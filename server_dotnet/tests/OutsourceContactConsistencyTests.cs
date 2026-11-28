@@ -145,6 +145,20 @@ public sealed class OutsourceContactConsistencyTests
         var written = await admin.PostAsync(Contacts + "/import", new { mode = "REPLACE_ALL", rows, previewVersion = version }, ct).Ok();
         Assert.Equal(1, written["createdPeople"]!.GetValue<int>());
 
+        var repeat = await admin.PostAsync(Contacts + "/import/preview", new { mode = "APPEND", rows }, ct).Ok();
+        Assert.Equal(0, repeat["ready"]!.GetValue<int>());
+        Assert.Equal(2, repeat["skipped"]!.GetValue<int>());
+        Assert.Equal(0, repeat["invalid"]!.GetValue<int>());
+        Assert.All(repeat["rows"]!.AsArray(), row => Assert.Equal("DUPLICATE", row!["status"]!.GetValue<string>()));
+        await admin.PostAsync(Contacts + "/import", new
+        {
+            mode = "APPEND", rows, previewVersion = repeat["previewVersion"]!.GetValue<string>()
+        }, ct).Status(HttpStatusCode.BadRequest);
+
+        var replacement = await admin.PostAsync(Contacts + "/import/preview", new { mode = "REPLACE_ALL", rows }, ct).Ok();
+        Assert.Equal(2, replacement["ready"]!.GetValue<int>());
+        Assert.Equal(2, replacement["replaceCount"]!.GetValue<int>());
+
         var a = await PersonInPortalAsync(vendorA, peopleKey, firstPhone, ct);
         var b = await PersonInPortalAsync(vendorB, peopleKey, firstPhone, ct);
         Assert.Equal(a, b);
@@ -161,6 +175,21 @@ public sealed class OutsourceContactConsistencyTests
         Assert.Equal(1, updated["updatedPhones"]!.GetValue<int>());
         Assert.Equal(a, await PersonInPortalAsync(vendorA, peopleKey, secondPhone, ct));
         Assert.Equal(a, await PersonInPortalAsync(vendorB, peopleKey, secondPhone, ct));
+
+        var mixedRows = new[]
+        {
+            new { rowNumber = 2, visibilityText = "联络甲厂", cells = Cells(textKey, peopleKey, secondPhone) },
+            new { rowNumber = 3, visibilityText = "全部外包", cells = Cells(textKey, peopleKey, secondPhone) },
+        };
+        var mixed = await admin.PostAsync(Contacts + "/import/preview", new { mode = "APPEND", rows = mixedRows }, ct).Ok();
+        Assert.Equal(new[] { "DUPLICATE", "READY" }, mixed["rows"]!.AsArray().Select(r => r!["status"]!.GetValue<string>()));
+        var mixedResult = await admin.PostAsync(Contacts + "/import", new
+        {
+            mode = "APPEND", rows = mixedRows, previewVersion = mixed["previewVersion"]!.GetValue<string>()
+        }, ct).Ok();
+        Assert.Equal(1, mixedResult["inserted"]!.GetValue<int>());
+        Assert.Equal(1, mixedResult["skipped"]!.GetValue<int>());
+        Assert.Equal(4, (await admin.GetAsync(Contacts, ct).Ok())["rows"]!.AsArray().Count);
     }
 
     private static async Task<ulong> PersonInPortalAsync(ApiClient vendor, string key, string phone, CancellationToken ct)
