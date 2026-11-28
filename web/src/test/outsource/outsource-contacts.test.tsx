@@ -49,7 +49,11 @@ describe('OutsourceContactsPage', () => {
     vi.restoreAllMocks()
   })
 
-  it.each(['COMBINED', 'SPLIT'])('shows the mapped Excel contents on each preview row (%s)', async (personDisplay) => {
+  it.each([
+    ['COMBINED', false],
+    ['SPLIT', false],
+    ['COMBINED', true],
+  ])('shows the mapped Excel contents on each preview row (%s, duplicates: %s)', async (personDisplay, duplicate) => {
     const user = userEvent.setup()
     const columns = [
       sampleColumns[0],
@@ -74,9 +78,11 @@ describe('OutsourceContactsPage', () => {
       : { data: { people: samplePeople, vendors: sampleVendors } }) as never)
     const post = vi.spyOn(http, 'post').mockResolvedValue({
       data: {
-        mode: 'APPEND', ready: 2, skipped: 0, invalid: 0, phoneChangeCount: 0, peoplePlans: [],
+        mode: 'APPEND', ready: duplicate ? 0 : 2, skipped: duplicate ? 2 : 0, invalid: 0, phoneChangeCount: 0, peoplePlans: [],
         rows: [2, 3].map((rowNumber) => ({
-          rowNumber, status: 'READY', message: null, visibility: 'INTERNAL_ONLY', vendorNames: [], groupValue: '研发端',
+          rowNumber, status: duplicate ? 'DUPLICATE' : 'READY',
+          message: duplicate ? '总表已有相同记录，导入时跳过' : null,
+          visibility: 'INTERNAL_ONLY', vendorNames: [], groupValue: '研发端',
         })),
       },
     })
@@ -96,6 +102,12 @@ describe('OutsourceContactsPage', () => {
       const row = within(modal.getByRole('row', { name: new RegExp(item) }))
       expect(row.getByRole('cell', { name: '研发端' })).toBeVisible()
       for (const value of contact) expect(row.getByRole('cell', { name: value })).toBeVisible()
+      expect(row.getByRole('cell', { name: duplicate ? '已存在' : '可导入' })).toBeVisible()
+    }
+    if (duplicate) {
+      expect(modal.getByText('重复跳过：2')).toBeVisible()
+      expect(modal.getByText('忽略范例：0')).toBeVisible()
+      expect(modal.getByRole('button', { name: '确认导入' })).toBeDisabled()
     }
     expect(post).toHaveBeenCalledTimes(1)
     expect(post).toHaveBeenCalledWith('/outsource/contacts/import/preview', expect.objectContaining({

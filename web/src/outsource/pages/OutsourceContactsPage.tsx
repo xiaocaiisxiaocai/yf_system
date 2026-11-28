@@ -39,6 +39,13 @@ const DATA_TYPE_LABELS: Record<string, string> = {
   PERSON: '人员与电话',
 }
 
+const IMPORT_ROW_STATUS: Record<string, { label: string; color: string }> = {
+  READY: { label: '可导入', color: 'green' },
+  SKIPPED: { label: '范例', color: 'gray' },
+  DUPLICATE: { label: '已存在', color: 'orange' },
+  INVALID: { label: '异常', color: 'red' },
+}
+
 export default function OutsourceContactsPage() {
   const [matrix, setMatrix] = useState<MatrixResponse | null>(null)
   const [peopleData, setPeopleData] = useState<PeopleResponse | null>(null)
@@ -184,6 +191,7 @@ export default function OutsourceContactsPage() {
   )
 
   const importSourceRows = importModal?.parsedRows
+  const importDuplicateCount = importModal?.preview?.rows.filter((row) => row.status === 'DUPLICATE').length ?? 0
   const importCellsByRow = useMemo(() => new Map(importSourceRows?.map((row) => [
     row.rowNumber, new Map(row.cells.map((cell) => [cell.colKey, cell])),
   ])), [importSourceRows])
@@ -644,7 +652,8 @@ export default function OutsourceContactsPage() {
         throw err
       })
       setImportModal(null)
-      Message.success(`导入成功：写入 ${res.data.inserted} 行，新建人员 ${res.data.createdPeople} 位，联动更新电话 ${res.data.updatedPhones} 位`)
+      const skipped = res.data.skipped > 0 ? `，跳过 ${res.data.skipped} 行` : ''
+      Message.success(`导入成功：写入 ${res.data.inserted} 行，新建人员 ${res.data.createdPeople} 位，联动更新电话 ${res.data.updatedPhones} 位${skipped}`)
       await loadAll()
     })
   }
@@ -1471,7 +1480,8 @@ export default function OutsourceContactsPage() {
                 <Space wrap>
                   <Tag color="green">待写入：{importModal.preview.ready}</Tag>
                   {importModal.mode !== 'APPEND' && <Tag color="orange">待覆盖：{importModal.preview.replaceCount}</Tag>}
-                  <Tag color="gray">忽略范例：{importModal.preview.skipped}</Tag>
+                  <Tag color="gray">忽略范例：{importModal.preview.skipped - importDuplicateCount}</Tag>
+                  {importDuplicateCount > 0 && <Tag color="orange">重复跳过：{importDuplicateCount}</Tag>}
                   <Tag color={importModal.preview.invalid > 0 ? 'red' : 'gray'}>异常：{importModal.preview.invalid}</Tag>
                 </Space>
 
@@ -1489,7 +1499,10 @@ export default function OutsourceContactsPage() {
                       title: '校验',
                       dataIndex: 'status',
                       width: 85,
-                      render: (s) => <Tag color={s === 'READY' ? 'green' : s === 'SKIPPED' ? 'gray' : 'red'}>{s}</Tag>,
+                      render: (status: string) => {
+                        const display = IMPORT_ROW_STATUS[status]
+                        return <Tag color={display?.color ?? 'gray'}>{display?.label ?? status}</Tag>
+                      },
                     },
                     { title: '分组值', dataIndex: 'groupValue', width: 110, render: (v) => v ?? '—' },
                     ...importContentColumns,

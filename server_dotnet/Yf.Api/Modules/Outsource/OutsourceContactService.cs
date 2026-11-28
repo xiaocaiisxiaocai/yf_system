@@ -1126,6 +1126,22 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
 
     private sealed record ImportReplacement(ulong Id, uint Version, int SortNo, string? GroupValue);
 
+    private static string ImportRowContentKey(
+        string visibility,
+        IEnumerable<ulong> vendorIds,
+        IEnumerable<(string Column, string Text)> values,
+        IEnumerable<(string Column, ulong PersonId, string? PrefixLabel)> people) =>
+        Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
+        {
+            visibility,
+            vendors = vendorIds.Order(),
+            values = values.Where(v => !string.IsNullOrWhiteSpace(v.Text))
+                .OrderBy(v => v.Column, StringComparer.Ordinal)
+                .Select(v => new { v.Column, Text = v.Text.Trim().ReplaceLineEndings("\n") }),
+            people = people.OrderBy(p => p.Column, StringComparer.Ordinal)
+                .Select(p => new { p.Column, p.PersonId, Prefix = p.PrefixLabel?.Trim() ?? "" }),
+        })));
+
     private static async Task<ImportReplacement[]> LoadImportReplacementsAsync(
         YfDbContext context, string mode, OutsourceContactColumnResponse? groupColumn,
         IReadOnlyList<PlannedImportRow> rows, CancellationToken ct)
@@ -1168,9 +1184,9 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         if (mode == ContactImportModes.ReplaceGroups && groupCol is null)
             throw ApiException.BadRequest("当前未设置分组列，不能使用按分组覆盖模式");
 
-        var colByKey = columns.ToDictionary(c => c.ColKey, StringComparer.Ordinal);
+        var colKeyById = columns.ToDictionary(c => c.Id, c => c.ColKey);
         var vendors = await context.OemCompanies.AsNoTracking()
-            .Select(v => new ImportVendorLookup(v.Id, v.Name, v.Status))
+            .Select(v => new OutsourceContactVendorOption(v.Id, v.Name, v.Status))
             .ToArrayAsync(ct);
         var vendorByName = vendors
             .GroupBy(v => v.Name.Trim(), StringComparer.OrdinalIgnoreCase)
@@ -1183,7 +1199,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
             .ToDictionary(o => o.MatchKey, o => o.VendorId, StringComparer.Ordinal);
 
         var previewRows = new List<OutsourceContactImportPreviewRow>(inputRows.Length);
-        var readyRows = new List<PlannedImportRow>();
+        var validRows = new List<(int PreviewIndex, PlannedImportRow Row)>();
         var peoplePlans = new Dictionary<string, OutsourceContactImportPersonPlan>(StringComparer.Ordinal);
         var filePhoneByIdentity = new Dictionary<ImportPersonIdentity, string>();
         var detectedPhoneChanges = new HashSet<ulong>();
@@ -1374,12 +1390,41 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
             }
             else
             {
+                validRows.Add((previewRows.Count, new(visibility, vendorIds, values, personTokensByCol)));
                 previewRows.Add(new(rowNum, "READY", null, visibility, resolvedVendorNames, groupVal, resolvedPeopleCount));
-                readyRows.Add(new(visibility, vendorIds, values, personTokensByCol));
             }
         }
 
-        var replacements = await LoadImportReplacementsAsync(context, mode, groupCol, readyRows, ct);
+        var replacements = await LoadImportReplacementsAsync(context, mode, groupCol, validRows.Select(r => r.Row).ToArray(), ct);
+        var existingKeys = new HashSet<string>(StringComparer.Ordinal);
+        if (mode != ContactImportModes.ReplaceAll && validRows.Count > 0)
+        {
+            var replacedIds = replacements.Select(r => r.Id).ToHashSet();
+            var existingRows = await LoadRowResponsesInternalAsync(context, columns, vendors, null, ct);
+            foreach (var existing in existingRows.Where(r => !replacedIds.Contains(r.Id)))
+            {
+                existingKeys.Add(ImportRowContentKey(existing.Visibility, existing.VendorIds,
+                    existing.Values.Select(v => (v.Key, v.Value)),
+                    existing.People.SelectMany(c => c.Value.Select(p => (c.Key, p.PersonId, p.PrefixLabel)))));
+            }
+        }
+        var readyRows = new List<PlannedImportRow>(validRows.Count);
+        foreach (var (previewIndex, row) in validRows)
+        {
+            // Only reused contacts match the stored phone. A proposed phone change remains in the normal import flow.
+            if (existingKeys.Count > 0
+                && row.PersonTokens.Values.SelectMany(tokens => tokens).All(p => peoplePlans[p.MatchKey].Action == "REUSE")
+                && existingKeys.Contains(ImportRowContentKey(row.Visibility, row.VendorIds,
+                    row.Values.Select(v => (colKeyById[v.Key], v.Value)),
+                    row.PersonTokens.SelectMany(c => c.Value.DistinctBy(p => p.ResolvedPersonId)
+                        .Select(p => (colKeyById[c.Key], p.ResolvedPersonId!.Value, p.PrefixLabel))))))
+            {
+                previewRows[previewIndex] = previewRows[previewIndex] with
+                    { Status = "DUPLICATE", Message = "总表已有相同记录，导入时跳过" };
+                continue;
+            }
+            readyRows.Add(row);
+        }
         // A committed append also invalidates its preview, so a lost response cannot replay the same append.
         var appendAfter = mode == ContactImportModes.Append
             ? await context.OutsourceContactRows.AsNoTracking().OrderByDescending(r => r.SortNo)
@@ -1403,7 +1448,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         var preview = new OutsourceContactImportPreviewResponse(
             mode,
             previewRows.Count(r => r.Status == "READY"),
-            previewRows.Count(r => r.Status == "SKIPPED"),
+            previewRows.Count(r => r.Status is "SKIPPED" or "DUPLICATE"),
             previewRows.Count(r => r.Status == "INVALID"),
             [.. previewRows],
             plans,
@@ -1422,11 +1467,9 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
             string.Equals(c.TextValue?.Trim(), "示例分组（导入时自动忽略本范例行）", StringComparison.Ordinal));
     }
 
-    private sealed record ImportVendorLookup(ulong Id, string Name, string Status);
-
     private static (string? Error, string Visibility, ulong[] VendorIds, string[] VendorNames) ParseVisibility(
         string? raw,
-        IReadOnlyDictionary<string, ImportVendorLookup> vendorByName)
+        IReadOnlyDictionary<string, OutsourceContactVendorOption> vendorByName)
     {
         var text = (raw ?? "").Trim();
         if (text.Length == 0 || text is "仅内部" or "仅内部可见" or "内部" or ContactRowVisibilities.InternalOnly)
