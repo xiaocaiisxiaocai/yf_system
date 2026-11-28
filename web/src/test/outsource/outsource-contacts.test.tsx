@@ -49,6 +49,63 @@ describe('OutsourceContactsPage', () => {
     vi.restoreAllMocks()
   })
 
+  it.each(['COMBINED', 'SPLIT'])('shows the mapped Excel contents on each preview row (%s)', async (personDisplay) => {
+    const user = userEvent.setup()
+    const columns = [
+      sampleColumns[0],
+      { ...sampleColumns[1], title: '对接事项', dataType: 'MULTILINE' },
+      { ...sampleColumns[2], title: '联系人', personDisplay, phoneTitle: '联系电话' },
+    ]
+    const split = personDisplay === 'SPLIT'
+    const phone = '202-555-0103'
+    const contact = split ? ['示例小林', phone] : [`示例小林 ${phone}`]
+    const sheet = XLSX.utils.aoa_to_sheet([
+      ['归属端', '对接事项', '联系人', ...(split ? ['联系电话'] : [])],
+      ['研发端', '装箱标签核对', ...contact],
+      [null, '包装说明确认', ...contact],
+    ])
+    sheet['!merges'] = [XLSX.utils.decode_range('A2:A3')]
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, sheet, '联络表')
+    const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+    const file = Object.assign(new File([bytes], '联络表.xlsx'), { arrayBuffer: async () => bytes })
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => (url === '/outsource/contacts'
+      ? { data: { columns, rows: [], vendors: sampleVendors, canManage: true, canConfigureColumns: false } }
+      : { data: { people: samplePeople, vendors: sampleVendors } }) as never)
+    const post = vi.spyOn(http, 'post').mockResolvedValue({
+      data: {
+        mode: 'APPEND', ready: 2, skipped: 0, invalid: 0, phoneChangeCount: 0, peoplePlans: [],
+        rows: [2, 3].map((rowNumber) => ({
+          rowNumber, status: 'READY', message: null, visibility: 'INTERNAL_ONLY', vendorNames: [], groupValue: '研发端',
+        })),
+      },
+    })
+
+    renderPage()
+    await user.click(await screen.findByRole('button', { name: 'Excel 导入' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Excel 导入对接联络表' })
+    const modal = within(dialog)
+    fireEvent.change(dialog.querySelector('input[type="file"]')!, {
+      target: { files: [file] },
+    })
+
+    expect(await modal.findByRole('columnheader', { name: /^对接事项/ })).toBeVisible()
+    expect(modal.getByRole('columnheader', { name: split ? /^联系人\s/ : /^联系人 \/ 电话/ })).toBeVisible()
+    if (split) expect(modal.getByRole('columnheader', { name: /^联系电话/ })).toBeVisible()
+    for (const item of ['装箱标签核对', '包装说明确认']) {
+      const row = within(modal.getByRole('row', { name: new RegExp(item) }))
+      expect(row.getByRole('cell', { name: '研发端' })).toBeVisible()
+      for (const value of contact) expect(row.getByRole('cell', { name: value })).toBeVisible()
+    }
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/outsource/contacts/import/preview', expect.objectContaining({
+      rows: expect.arrayContaining([expect.objectContaining({
+        rowNumber: 3,
+        cells: expect.arrayContaining([expect.objectContaining({ colKey: 'col_grp', textValue: '研发端' })]),
+      })]),
+    }))
+  })
+
   it('blocks confirmation during a mode change and requires a fresh preview after a conflict', async () => {
     const user = userEvent.setup()
     const rows = [{ rowNumber: 2, visibilityText: '仅内部',
