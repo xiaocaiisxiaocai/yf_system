@@ -2,9 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import * as XLSX from 'xlsx'
 import http from '../../api/client'
 import OutsourceContactsPage from '../../outsource/pages/OutsourceContactsPage'
-import * as contactsWorkbook from '../../outsource/contactsWorkbook'
 
 const sampleColumns = [
   { id: 1, colKey: 'col_grp', title: '归属端', dataType: 'TEXT', personDisplay: 'COMBINED', phoneTitle: null, autoMerge: true, vendorVisible: true, isGroupColumn: true, sortNo: 10, widthHint: 16, status: 'ACTIVE' },
@@ -53,7 +53,10 @@ describe('OutsourceContactsPage', () => {
     const user = userEvent.setup()
     const rows = [{ rowNumber: 2, visibilityText: '仅内部',
       cells: [{ colKey: 'col_grp', textValue: '研发端', phonePairText: null }] }]
-    vi.spyOn(contactsWorkbook, 'parseContactsWorkbook').mockResolvedValue(rows)
+    const workbook = XLSX.utils.book_new()
+    XLSX.utils.book_append_sheet(workbook, XLSX.utils.aoa_to_sheet([['归属端', '可见范围'], ['研发端', '仅内部']]), '联络表')
+    const bytes = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
+    const file = Object.assign(new File([bytes], '联络表.xlsx'), { arrayBuffer: async () => bytes })
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => (url === '/outsource/contacts'
       ? { data: { columns: sampleColumns, rows: sampleRows, vendors: sampleVendors, canManage: true, canConfigureColumns: false } }
       : { data: { people: samplePeople, vendors: sampleVendors } }) as never)
@@ -72,11 +75,13 @@ describe('OutsourceContactsPage', () => {
       .mockResolvedValueOnce({ data: { inserted: 1, replaced: 3, createdPeople: 0, updatedPhones: 1 } })
 
     renderPage()
+    expect(await screen.findByRole('heading', { name: '对接联络总表' })).toBeVisible()
+    expect(screen.queryByRole('tab', { name: /人员电话库/ })).not.toBeInTheDocument()
     await user.click(await screen.findByRole('button', { name: 'Excel 导入' }))
     const dialog = await screen.findByRole('dialog', { name: 'Excel 导入对接联络表' })
     const confirm = within(dialog).getByRole('button', { name: '确认导入' })
     fireEvent.change(dialog.querySelector('input[type="file"]')!, {
-      target: { files: [new File(['联络表'], '联络表.xlsx')] },
+      target: { files: [file] },
     })
     await user.click(await within(dialog).findByRole('checkbox', { name: /检测到 1 位/ }))
     expect(confirm).toBeEnabled()
@@ -116,12 +121,13 @@ describe('OutsourceContactsPage', () => {
     vi.restoreAllMocks()
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
       if (url === '/outsource/contacts') {
-        return { data: { columns: [], rows: [], vendors: sampleVendors, canManage: false, canConfigureColumns: true } } as never
+        return { data: { columns: [], rows: [], vendors: sampleVendors, canManage: true, canConfigureColumns: true } } as never
       }
       return { data: { people: [], vendors: sampleVendors } } as never
     })
     renderPage()
     expect(await screen.findByRole('button', { name: '立即配置列' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Excel 导入' })).toBeDisabled()
   })
 
   it('enforces read-only UI when canManage=false and allows merged-cell edit & batch visibility when canManage=true', async () => {
@@ -134,6 +140,7 @@ describe('OutsourceContactsPage', () => {
     })
     const { unmount } = renderPage()
     expect(await screen.findByText('电控工令')).toBeInTheDocument()
+    expect(http.get).not.toHaveBeenCalledWith('/outsource/contacts/people')
     expect(screen.getByRole('button', { name: '导出 Excel' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: /新增一行|管理列|Excel 导入|下载模板|复制/ })).not.toBeInTheDocument()
     await user.click(screen.getByText('电控工令'))
@@ -153,6 +160,7 @@ describe('OutsourceContactsPage', () => {
     const mergedGroupCell = await screen.findByText('研发端', { selector: 'td span' })
     expect(mergedGroupCell.closest('td')).toHaveAttribute('rowspan', '2')
     expect(screen.queryByRole('button', { name: '管理列' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab')).not.toBeInTheDocument()
 
     // Click merged 研发端 cell -> saves both rows 51 and 52
     await user.click(mergedGroupCell)
