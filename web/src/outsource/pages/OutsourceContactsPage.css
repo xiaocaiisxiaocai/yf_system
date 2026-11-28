@@ -33,11 +33,67 @@
   vertical-align: middle;
 }
 
-.contacts-matrix-table thead th {
+.contacts-matrix-table thead th,
+.contacts-matrix-column-headings > th:not(.contacts-group-band) {
   background: var(--color-fill-2);
   color: var(--color-text-1);
   font-weight: 600;
   text-align: center;
+  white-space: nowrap;
+}
+
+.contacts-group-matrix .contacts-matrix-column-headings > th:not(.contacts-group-band) {
+  white-space: normal;
+}
+
+.contacts-group-matrix .contacts-matrix-data-cell,
+.contacts-group-matrix .contacts-group-band {
+  background: rgba(var(--primary-6), 0.13);
+  border-color: var(--color-border-3);
+}
+
+.contacts-group-matrix .contacts-matrix-data-cell {
+  padding: 5px 8px;
+  overflow-wrap: anywhere;
+}
+
+.contacts-group-matrix .contacts-group-band {
+  width: 104px;
+  min-width: 104px;
+  padding: 8px;
+  color: var(--color-text-1);
+  text-align: center;
+  font-size: 24px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.contacts-group-band-action {
+  max-width: 100%;
+  padding: 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  overflow-wrap: inherit;
+  cursor: pointer;
+}
+
+.contacts-group-band-action:hover {
+  color: rgb(var(--primary-6));
+}
+
+.contacts-group-matrix .contacts-person-list {
+  align-items: center;
+  gap: 2px;
+}
+
+.contacts-group-matrix .contacts-person-item {
+  align-items: center;
+}
+
+.contacts-group-matrix .contacts-phone-link,
+.contacts-group-matrix .contacts-phone-plain {
   white-space: nowrap;
 }
 

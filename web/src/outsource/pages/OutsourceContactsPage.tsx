@@ -39,6 +39,14 @@ const DATA_TYPE_LABELS: Record<string, string> = {
   PERSON: '人员与电话',
 }
 
+const GROUP_MATRIX_COLUMN_WIDTH = {
+  TEXT: 130,
+  MULTILINE: 210,
+  PERSON: 155,
+  PERSON_NAME: 150,
+  PERSON_PHONE: 155,
+} as const
+
 const IMPORT_ROW_STATUS: Record<string, { label: string; color: string }> = {
   READY: { label: '可导入', color: 'green' },
   SKIPPED: { label: '范例', color: 'gray' },
@@ -767,6 +775,45 @@ export default function OutsourceContactsPage() {
 
   const allVisibleRowIds = useMemo(() => grid.rows.map((r) => r.id), [grid.rows])
   const allVisibleSelected = allVisibleRowIds.length > 0 && allVisibleRowIds.every((id) => selectedRowIds.includes(id))
+  const groupBand = activeGroup !== 'ALL' ? grid.grid[0]?.find((cell) =>
+    cell.visualCol.isGroupColumn && cell.visualCol.autoMerge && cell.rowSpan === grid.rows.length,
+  ) : undefined
+  const selectionHeading = canManage && (
+    <th scope="col" style={{ minWidth: 42, width: 42 }}>
+      <Checkbox
+        aria-label="选择当前显示的全部记录"
+        checked={allVisibleSelected}
+        onChange={(checked) => setSelectedRowIds(checked ? allVisibleRowIds : [])}
+      />
+    </th>
+  )
+  const columnHeadings = (
+    <tr className="contacts-matrix-column-headings">
+      {groupBand && (
+        <th className="contacts-group-band" scope="rowgroup" rowSpan={groupBand.rowSpan + 1}>
+          {canManage ? (
+            <button type="button" className="contacts-group-band-action"
+              onClick={() => openCellEdit(groupBand.visualCol.col, groupBand.rowIds)}>
+              {activeGroup}
+            </button>
+          ) : activeGroup}
+        </th>
+      )}
+      {!groupBand && selectionHeading}
+      {grid.visualCols.filter((column) => column.visualId !== groupBand?.visualCol.visualId).map((column) => (
+        <th
+          key={column.visualId}
+          scope="col"
+          style={groupBand ? { minWidth: GROUP_MATRIX_COLUMN_WIDTH[column.kind] } : undefined}
+        >
+          {column.title}
+        </th>
+      ))}
+      <th scope="col" style={{ minWidth: 150 }}>给谁看（可见范围）</th>
+      {groupBand && selectionHeading}
+      {canManage && <th scope="col" style={{ minWidth: 155, width: 155 }}>行操作</th>}
+    </tr>
+  )
 
   return (
     <Card className="page-card page-card--table contacts-page">
@@ -866,23 +913,10 @@ export default function OutsourceContactsPage() {
             <Empty description="当前条件下暂无联络记录" style={{ padding: '40px 0' }} />
           ) : (
             <div className="contacts-table-wrap">
-              <table className="contacts-matrix-table">
-                <thead>
-                  <tr>
-                    {canManage && (
-                      <th style={{ width: 42 }}>
-                        <Checkbox
-                          checked={allVisibleSelected}
-                          onChange={(checked) => setSelectedRowIds(checked ? allVisibleRowIds : [])}
-                        />
-                      </th>
-                    )}
-                    {grid.visualCols.map((vc) => <th key={vc.visualId}>{vc.title}</th>)}
-                    <th style={{ minWidth: 150 }}>给谁看（可见范围）</th>
-                    {canManage && <th style={{ width: 155 }}>行操作</th>}
-                  </tr>
-                </thead>
+              <table className={groupBand ? 'contacts-matrix-table contacts-group-matrix' : 'contacts-matrix-table'}>
+                {!groupBand && <thead>{columnHeadings}</thead>}
                 <tbody>
+                  {groupBand && columnHeadings}
                   {grid.grid.map((rowCells, rIdx) => {
                     const rowObj = grid.rows[rIdx]
                     const prevObj = rIdx > 0 ? grid.rows[rIdx - 1] : null
@@ -893,18 +927,19 @@ export default function OutsourceContactsPage() {
                     )
                     const checked = selectedRowIds.includes(rowObj.id)
                     const rawIndex = allRows.findIndex((r) => r.id === rowObj.id)
+                    const selectionCell = canManage && (
+                      <td className="contacts-cell--center">
+                        <Checkbox
+                          checked={checked}
+                          onChange={(val) => setSelectedRowIds((prev) => (val ? [...prev, rowObj.id] : prev.filter((id) => id !== rowObj.id)))}
+                        />
+                      </td>
+                    )
                     return (
                       <tr key={rowObj.id} className={isNewGroup ? 'contacts-group-divider' : undefined}>
-                        {canManage && (
-                          <td className="contacts-cell--center">
-                            <Checkbox
-                              checked={checked}
-                              onChange={(val) => setSelectedRowIds((prev) => (val ? [...prev, rowObj.id] : prev.filter((id) => id !== rowObj.id)))}
-                            />
-                          </td>
-                        )}
+                        {!groupBand && selectionCell}
                         {rowCells.map((cell) => {
-                          if (cell.skip) return null
+                          if (cell.skip || cell.visualCol.visualId === groupBand?.visualCol.visualId) return null
                           const { visualCol, rowIds, rowSpan } = cell
                           const isGroup = visualCol.isGroupColumn
                           const centered = isGroup || visualCol.kind === 'PERSON_NAME' || visualCol.kind === 'PERSON_PHONE' || visualCol.kind === 'TEXT'
@@ -913,6 +948,7 @@ export default function OutsourceContactsPage() {
                               key={visualCol.visualId}
                               rowSpan={rowSpan}
                               className={[
+                                'contacts-matrix-data-cell',
                                 isGroup ? 'contacts-cell--group' : '',
                                 centered ? 'contacts-cell--center' : '',
                                 canManage ? 'contacts-cell--editable' : '',
@@ -924,6 +960,7 @@ export default function OutsourceContactsPage() {
                           )
                         })}
                         <td>{renderVisibilityCell(rowObj)}</td>
+                        {groupBand && selectionCell}
                         {canManage && (
                           <td className="contacts-cell--center">
                             <Space size="mini">

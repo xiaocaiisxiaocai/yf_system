@@ -199,6 +199,60 @@ describe('OutsourceContactsPage', () => {
     expect(screen.getByRole('button', { name: 'Excel 导入' })).toBeDisabled()
   })
 
+  it('renders a selected department as a matrix with a shared group heading and independent row spans', async () => {
+    const user = userEvent.setup()
+    const duty = '1. 跟踪设备交期\n2. 审核异常处理方案'
+    const columns = [
+      sampleColumns[0],
+      { ...sampleColumns[1], title: '研发对应课别' },
+      { ...sampleColumns[2], title: '研发对应课别主管', phoneTitle: '研发对应课别主管电话' },
+      { ...sampleColumns[1], id: 4, colKey: 'col_duty', title: '研发主管职责与要求', dataType: 'MULTILINE', sortNo: 40 },
+      { ...sampleColumns[2], id: 5, colKey: 'col_lead', title: '研发总负责人', personDisplay: 'COMBINED', sortNo: 50 },
+    ]
+    const person = (personId: number, name: string, phone: string) =>
+      ({ ...sampleRows[0].people.col_mgr[0], personId, name, phone })
+    const mechanismLead = person(70, '示例机构负责人', '202-555-0150')
+    const electricalLead = person(71, '示例电控负责人', '202-555-0151')
+    const rows = Array.from({ length: 7 }, (_, index) => {
+      const manager = person(80 + index, `示例主管${index + 1}`, `202-555-016${index}`)
+      return {
+        ...sampleRows[0],
+        id: 100 + index,
+        sortNo: (index + 1) * 10,
+        values: { col_grp: '研发端', col_unit: `研发课别${index + 1}`, col_duty: duty },
+        people: {
+          col_mgr: index === 5 ? [manager, person(90, '示例协同主管', '202-555-0170')] : [manager],
+          col_lead: [index < 5 ? mechanismLead : electricalLead],
+        },
+      }
+    })
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => (url === '/outsource/contacts'
+      ? { data: { columns, rows, vendors: sampleVendors, canManage: true, canConfigureColumns: false } }
+      : { data: { people: samplePeople, vendors: sampleVendors } }) as never)
+
+    renderPage()
+    await user.click(await screen.findByRole('radio', { name: '研发端' }))
+    const table = within(screen.getByRole('table'))
+    const groupHeading = table.getByRole('button', { name: '研发端' }).closest('th')
+    expect(groupHeading).toHaveAttribute('scope', 'rowgroup')
+    expect(groupHeading).toHaveAttribute('rowspan', '8')
+    expect(groupHeading?.parentElement?.firstElementChild).toBe(groupHeading)
+    expect(table.queryByRole('columnheader', { name: '归属端' })).not.toBeInTheDocument()
+    expect(table.getByRole('columnheader', { name: '研发对应课别主管' })).toBeVisible()
+    expect(table.getByRole('columnheader', { name: '研发对应课别主管电话' })).toBeVisible()
+    expect(table.getByText(/跟踪设备交期/).closest('td')).toHaveAttribute('rowspan', '7')
+    expect(table.getByText('示例机构负责人').closest('td')).toHaveAttribute('rowspan', '5')
+    expect(table.getByText('示例电控负责人').closest('td')).toHaveAttribute('rowspan', '2')
+    const sharedManagers = within(table.getByRole('row', { name: /研发课别6/ }))
+    expect(sharedManagers.getByText('示例主管6 / 示例协同主管')).toBeVisible()
+    expect(sharedManagers.getByRole('button', { name: '202-555-0165' })).toBeVisible()
+    expect(sharedManagers.getByRole('button', { name: '202-555-0170' })).toBeVisible()
+
+    await user.click(table.getByRole('button', { name: '研发端' }))
+    const editor = within(await screen.findByRole('dialog', { name: '编辑 · 归属端' }))
+    expect(editor.getByRole('checkbox', { name: /同步更新当前合并块的全部 7 行/ })).toBeChecked()
+  })
+
   it('enforces read-only UI when canManage=false and allows merged-cell edit & batch visibility when canManage=true', async () => {
     const user = userEvent.setup()
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
