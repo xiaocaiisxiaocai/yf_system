@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Alert, Button, Card, Checkbox, Drawer, Empty, Input, InputNumber, Message, Modal, Radio, Select, Space, Spin, Tabs, Tag,
+  Alert, Button, Card, Checkbox, Drawer, Empty, Input, InputNumber, Message, Modal, Radio, Select, Space, Spin, Tag,
 } from '@arco-design/web-react'
-import type { TableColumnProps } from '@arco-design/web-react'
 import {
-  IconArrowDown, IconArrowUp, IconCopy, IconDelete, IconDownload, IconEdit, IconPhone, IconPlus, IconSearch, IconSettings, IconSwap, IconUpload,
+  IconArrowDown, IconArrowUp, IconCopy, IconDelete, IconDownload, IconEdit, IconPlus, IconSearch, IconSettings, IconUpload,
 } from '@arco-design/web-react/icon'
 import http from '../../api/client'
 import { requestErrorMessage } from '../../api/requestError'
@@ -12,6 +11,7 @@ import type { ApiResponses } from '../../api/types'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
+import ToolbarMenuButton from '../../components/ToolbarMenuButton'
 import { saveBlob } from '../../utils/saveBlob'
 import { buildMergedContactGrid, getDistinctGroups } from '../contactsMerge'
 import { parseContactsWorkbook, type ContactImportRowPayload } from '../contactsWorkbook'
@@ -26,8 +26,6 @@ type PersonRef = ApiResponses['GET /outsource/contacts/people/{id}/references'][
 type UserOption = ApiResponses['GET /outsource/contacts/user-options'][number]
 type ImportPreview = ApiResponses['POST /outsource/contacts/import/preview']
 
-type TabKey = 'matrix' | 'people'
-
 const VISIBILITY_LABELS: Record<string, string> = {
   INTERNAL_ONLY: '仅内部可见',
   ALL_VENDORS: '全部外包',
@@ -41,7 +39,6 @@ const DATA_TYPE_LABELS: Record<string, string> = {
 }
 
 export default function OutsourceContactsPage() {
-  const [tab, setTab] = useState<TabKey>('matrix')
   const [matrix, setMatrix] = useState<MatrixResponse | null>(null)
   const [peopleData, setPeopleData] = useState<PeopleResponse | null>(null)
   const [userOptions, setUserOptions] = useState<UserOption[]>([])
@@ -56,10 +53,6 @@ export default function OutsourceContactsPage() {
   const [vendorPreviewId, setVendorPreviewId] = useState<number | undefined>(undefined)
   const [selectedRowIds, setSelectedRowIds] = useState<number[]>([])
   const [pulsedPersonId, setPulsedPersonId] = useState<number | null>(null)
-
-  // People tab filters
-  const [peopleScopeFilter, setPeopleScopeFilter] = useState<'ALL' | 'INTERNAL' | 'VENDOR'>('ALL')
-  const [peopleSearch, setPeopleSearch] = useState('')
 
   // Modals / drawers
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false)
@@ -108,7 +101,6 @@ export default function OutsourceContactsPage() {
     phone: string
     email: string
     titleHint: string
-    returnToCellModal?: boolean
   } | null>(null)
 
   const [handoverModal, setHandoverModal] = useState<{
@@ -142,13 +134,14 @@ export default function OutsourceContactsPage() {
     setLoading(true)
     setError(false)
     try {
-      const [matRes, pplRes] = await Promise.all([
-        http.get<ApiResponses['GET /outsource/contacts']>('/outsource/contacts'),
-        http.get<ApiResponses['GET /outsource/contacts/people']>('/outsource/contacts/people'),
-      ])
+      const matRes = await http.get<MatrixResponse>('/outsource/contacts')
+      if (seq !== seqRef.current) return
+      const pplRes = matRes.data.canManage && matRes.data.columns.some(column => column.dataType === 'PERSON')
+        ? await http.get<PeopleResponse>('/outsource/contacts/people')
+        : null
       if (seq === seqRef.current) {
         setMatrix(matRes.data)
-        setPeopleData(pplRes.data)
+        setPeopleData(pplRes?.data ?? null)
       }
     } catch {
       if (seq === seqRef.current) setError(true)
@@ -394,7 +387,7 @@ export default function OutsourceContactsPage() {
   }
 
   // ---- Person master CRUD ----
-  const openCreatePerson = async (returnToCellModal = false) => {
+  const openCreatePerson = async () => {
     await ensureUserOptionsLoaded()
     setPersonModal({
       mode: 'CREATE',
@@ -403,7 +396,6 @@ export default function OutsourceContactsPage() {
       phone: '',
       email: '',
       titleHint: '',
-      returnToCellModal,
     })
   }
 
@@ -437,12 +429,10 @@ export default function OutsourceContactsPage() {
       if (personModal.mode === 'CREATE') {
         const res = await http.post<ApiResponses['POST /outsource/contacts/people']>('/outsource/contacts/people', payload)
         Message.success(`已新建「${res.data.name}」`)
-        if (personModal.returnToCellModal) {
-          setCellModal((curr) => (curr ? {
-            ...curr,
-            peopleList: [...curr.peopleList, { personId: res.data.id, prefixLabel: '' }],
-          } : curr))
-        }
+        setCellModal((curr) => (curr ? {
+          ...curr,
+          peopleList: [...curr.peopleList, { personId: res.data.id, prefixLabel: '' }],
+        } : curr))
       } else if (personModal.id) {
         const res = await http.put<ApiResponses['PUT /outsource/contacts/people/{id}']>(
           `/outsource/contacts/people/${personModal.id}`,
@@ -514,6 +504,7 @@ export default function OutsourceContactsPage() {
       )
       const targetId = handoverModal.targetPersonId!
       setHandoverModal(null)
+      setCellModal(null)
       Message.success(`已完成交接，共替换 ${res.data.replacedCount} 处`)
       await loadAll()
       pulse(targetId)
@@ -744,97 +735,18 @@ export default function OutsourceContactsPage() {
     )
   }
 
-  // ---- Filtered people list ----
-  const filteredPeople = useMemo(() => {
-    const q = peopleSearch.trim().toLowerCase()
-    return allPeople.filter((p) => {
-      if (peopleScopeFilter !== 'ALL' && p.scopeType !== peopleScopeFilter) return false
-      if (!q) return true
-      return p.name.toLowerCase().includes(q)
-        || p.phone.toLowerCase().includes(q)
-        || (p.titleHint ?? '').toLowerCase().includes(q)
-        || (p.vendorName ?? '').toLowerCase().includes(q)
-    })
-  }, [allPeople, peopleScopeFilter, peopleSearch])
-
-  const peopleColumns: TableColumnProps<ContactPerson>[] = [
-    {
-      title: '姓名与备注',
-      dataIndex: 'name',
-      render: (_, p) => (
-        <div>
-          <div style={{ fontWeight: 500 }}>{p.name}</div>
-          {p.titleHint && <div style={{ fontSize: 12, color: 'var(--color-text-3)' }}>{p.titleHint}</div>}
-        </div>
-      ),
-    },
-    {
-      title: '人员归属',
-      dataIndex: 'scopeType',
-      width: 180,
-      render: (_, p) => p.scopeType === 'VENDOR'
-        ? <Tag color="orangered">外包：{p.vendorName ?? `厂商#${p.vendorId}`}</Tag>
-        : <Tag color="arcoblue">我司内部{p.userEmployeeNo ? ` (${p.userEmployeeNo})` : ''}</Tag>,
-    },
-    {
-      title: '联系电话（联动唯一源）',
-      dataIndex: 'phone',
-      width: 170,
-      render: (_, p) => (
-        <span className={`contacts-phone-plain ${pulsedPersonId === p.id ? 'contacts-sync-pulse' : ''}`}>
-          {p.phone}
-        </span>
-      ),
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      width: 90,
-      render: (status) => status === 'ACTIVE' ? <Tag color="green">启用</Tag> : <Tag color="red">已停用</Tag>,
-    },
-    {
-      title: '操作',
-      width: canManage ? 280 : 110,
-      render: (_, p) => (
-        <Space size="mini" wrap>
-          <Button size="mini" onClick={() => void openPersonRefs(p)}>引用位置</Button>
-          {canManage && (
-            <>
-              <Button size="mini" icon={<IconPhone />} onClick={() => void openQuickPhone(p.id)}>改电话</Button>
-              <Button size="mini" icon={<IconEdit />} onClick={() => void openEditPerson(p)}>编辑</Button>
-              <Button size="mini" icon={<IconSwap />} onClick={() => void openHandover(p)}>交接</Button>
-              <DangerPopconfirm
-                title={p.status === 'ACTIVE' ? `确认停用「${p.name}」？停用后外包门户将自动隐藏该联系人。` : `确认恢复启用「${p.name}」？`}
-                onOk={() => void handleTogglePersonStatus(p)}
-              >
-                <Button size="mini" status={p.status === 'ACTIVE' ? 'warning' : 'success'}>
-                  {p.status === 'ACTIVE' ? '停用' : '启用'}
-                </Button>
-              </DangerPopconfirm>
-            </>
-          )}
-        </Space>
-      ),
-    },
-  ]
-
   const allVisibleRowIds = useMemo(() => grid.rows.map((r) => r.id), [grid.rows])
   const allVisibleSelected = allVisibleRowIds.length > 0 && allVisibleRowIds.every((id) => selectedRowIds.includes(id))
 
   return (
     <Card className="page-card page-card--table contacts-page">
-      <h1 className="visually-hidden">对接联络表</h1>
-
-      <Tabs activeTab={tab} onChange={(val) => setTab(val as TabKey)}>
-        <Tabs.TabPane key="matrix" title="对接联络总表" />
-        <Tabs.TabPane key="people" title={`人员电话库 (${allPeople.length})`} />
-      </Tabs>
+      <div className="page-heading"><h1>对接联络总表</h1></div>
 
       {loading ? (
         <div style={{ padding: 48, textAlign: 'center' }}><Spin /></div>
       ) : error ? (
         <LoadError message="对接联络表加载失败" onRetry={() => void loadAll()} />
-      ) : tab === 'matrix' ? (
+      ) : (
         <>
           <div className="contacts-toolbar">
             <Space wrap>
@@ -876,11 +788,12 @@ export default function OutsourceContactsPage() {
               <Button icon={<IconDownload />} loading={exporting} disabled={columns.length === 0} onClick={() => void handleExport()}>
                 导出 Excel
               </Button>
-              {canManage && columns.length > 0 && (
+              {canManage && (
                 <>
-                  <Button icon={<IconDownload />} onClick={() => void handleDownloadTemplate()}>下载模板</Button>
+                  <Button icon={<IconDownload />} disabled={columns.length === 0} onClick={() => void handleDownloadTemplate()}>下载模板</Button>
                   <Button
                     icon={<IconUpload />}
+                    disabled={columns.length === 0}
                     onClick={() => setImportModal({
                       mode: 'APPEND',
                       parsedRows: [],
@@ -893,7 +806,7 @@ export default function OutsourceContactsPage() {
                   >
                     Excel 导入
                   </Button>
-                  <Button type="primary" icon={<IconPlus />} loading={saving} onClick={() => void handleAddRow()}>
+                  <Button type="primary" icon={<IconPlus />} disabled={columns.length === 0} loading={saving} onClick={() => void handleAddRow()}>
                     新增一行
                   </Button>
                 </>
@@ -909,7 +822,7 @@ export default function OutsourceContactsPage() {
           {columns.length === 0 ? (
             <div style={{ padding: '48px 0', textAlign: 'center' }}>
               <Empty
-                description={canConfigureColumns ? '当前尚未配置联络表列结构，请点击「管理列」添加列' : '管理员尚未配置联络表结构'}
+                description={canConfigureColumns ? '配置列后即可按模板导入 Excel' : '管理员尚未配置联络表结构'}
               />
               {canConfigureColumns && (
                 <div style={{ marginTop: 12 }}>
@@ -1000,33 +913,6 @@ export default function OutsourceContactsPage() {
               </table>
             </div>
           )}
-        </>
-      ) : (
-        <>
-          <div className="contacts-toolbar">
-            <Space wrap>
-              <Radio.Group type="button" value={peopleScopeFilter} onChange={(val) => setPeopleScopeFilter(val as 'ALL' | 'INTERNAL' | 'VENDOR')}>
-                <Radio value="ALL">全部人员 ({allPeople.length})</Radio>
-                <Radio value="INTERNAL">我司内部</Radio>
-                <Radio value="VENDOR">外包厂商人员</Radio>
-              </Radio.Group>
-              <Input
-                allowClear
-                prefix={<IconSearch />}
-                placeholder="搜姓名、电话、备注或厂商"
-                style={{ width: 240 }}
-                value={peopleSearch}
-                onChange={(val) => setPeopleSearch(val)}
-              />
-            </Space>
-            {canManage && (
-              <Button type="primary" icon={<IconPlus />} onClick={() => void openCreatePerson(false)}>
-                新建人员
-              </Button>
-            )}
-          </div>
-          <ResizableTable tableId="outsource-contacts-people" growKey="name"
-            rowKey="id" columns={peopleColumns} data={filteredPeople} pagination={{ pageSize: 20 }} />
         </>
       )}
 
@@ -1198,15 +1084,15 @@ export default function OutsourceContactsPage() {
             {cellModal.column.dataType === 'PERSON' && (
               <>
                 <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-                  <span>已选人员（支持多人）：</span>
-                  <Button type="text" size="small" icon={<IconPlus />} onClick={() => void openCreatePerson(true)}>
-                    主档无此人？新建
+                  <span>已选联系人</span>
+                  <Button type="text" size="small" icon={<IconPlus />} onClick={() => void openCreatePerson()}>
+                    新建联系人
                   </Button>
                 </Space>
                 {cellModal.peopleList.map((entry, idx) => {
                   const p = personById.get(entry.personId)
                   return (
-                    <Space key={entry.personId} style={{ width: '100%' }}>
+                    <Space key={entry.personId} wrap style={{ width: '100%' }}>
                       <Input
                         style={{ width: 120 }}
                         placeholder="角色前缀(选填)"
@@ -1220,6 +1106,21 @@ export default function OutsourceContactsPage() {
                       <span style={{ flex: 1 }}>
                         {p ? `${p.name} (${p.phone})${p.scopeType === 'VENDOR' && p.vendorName ? ` [${p.vendorName}]` : ''}` : `人员#${entry.personId}`}
                       </span>
+                      {p && (
+                        <ToolbarMenuButton size="mini" label={`管理 ${p.name}`} items={[
+                          { key: 'edit', label: '编辑联系人', onClick: () => void openEditPerson(p) },
+                          { key: 'refs', label: '引用位置', onClick: () => void openPersonRefs(p) },
+                          { key: 'handover', label: '交接替换', onClick: () => void openHandover(p) },
+                        ]} />
+                      )}
+                      {p && (
+                        <DangerPopconfirm title={p.status === 'ACTIVE' ? `确认停用「${p.name}」？` : `确认启用「${p.name}」？`}
+                          onOk={() => void handleTogglePersonStatus(p)}>
+                          <Button size="mini" status={p.status === 'ACTIVE' ? 'warning' : 'success'}>
+                            {p.status === 'ACTIVE' ? '停用' : '启用'}
+                          </Button>
+                        </DangerPopconfirm>
+                      )}
                       <Button
                         size="mini"
                         status="danger"
@@ -1236,7 +1137,7 @@ export default function OutsourceContactsPage() {
                 <Space style={{ width: '100%' }}>
                   <Select
                     showSearch
-                    placeholder="从人员电话库选择并添加"
+                    placeholder="搜索姓名或电话并添加"
                     style={{ width: 320 }}
                     filterOption={(input, option) => String(option.props.children).toLowerCase().includes(input.toLowerCase())}
                     value={cellModal.pickedPersonId}
@@ -1334,7 +1235,7 @@ export default function OutsourceContactsPage() {
 
       {/* Create / Edit Person Modal */}
       <Modal
-        title={personModal?.mode === 'CREATE' ? '新建人员主档' : '编辑人员主档'}
+        title={personModal?.mode === 'CREATE' ? '新建联系人' : '编辑联系人'}
         visible={Boolean(personModal)}
         onOk={() => void handleSavePerson()}
         onCancel={() => setPersonModal(null)}
