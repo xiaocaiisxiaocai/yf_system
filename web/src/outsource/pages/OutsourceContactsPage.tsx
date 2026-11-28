@@ -25,6 +25,7 @@ type ContactPerson = PeopleResponse['people'][number]
 type PersonRef = ApiResponses['GET /outsource/contacts/people/{id}/references'][number]
 type UserOption = ApiResponses['GET /outsource/contacts/user-options'][number]
 type ImportPreview = ApiResponses['POST /outsource/contacts/import/preview']
+type ImportPreviewRow = ImportPreview['rows'][number]
 
 const VISIBILITY_LABELS: Record<string, string> = {
   INTERNAL_ONLY: '仅内部可见',
@@ -181,6 +182,26 @@ export default function OutsourceContactsPage() {
     }),
     [columns, previewFilteredRows, activeGroup, keyword, vendorNamesById],
   )
+
+  const importSourceRows = importModal?.parsedRows
+  const importCellsByRow = useMemo(() => new Map(importSourceRows?.map((row) => [
+    row.rowNumber, new Map(row.cells.map((cell) => [cell.colKey, cell])),
+  ])), [importSourceRows])
+  // The workbook parser emits the same mapped columns for every row, including blank cells.
+  const firstImportCells = importCellsByRow.get(importSourceRows?.[0]?.rowNumber ?? 0)
+  const importContentColumns = grid.visualCols.flatMap(({ col, kind, title, visualId, isGroupColumn }) => {
+    if (isGroupColumn) return []
+    const field = kind === 'PERSON_PHONE' ? 'phonePairText' : 'textValue'
+    if (firstImportCells?.get(col.colKey)?.[field] == null) return []
+    return [{
+      key: visualId,
+      title: kind === 'PERSON' ? `${title} / 电话` : title,
+      width: kind === 'MULTILINE' ? 240 : kind === 'PERSON' ? 180 : 140,
+      render: (_: unknown, row: ImportPreviewRow) => (
+        <span className="contacts-import-source">{importCellsByRow.get(row.rowNumber)?.get(col.colKey)?.[field] || '—'}</span>
+      ),
+    }]
+  })
 
   const rowById = useMemo(() => new Map(allRows.map((r) => [r.id, r])), [allRows])
   const personById = useMemo(() => new Map(allPeople.map((p) => [p.id, p])), [allPeople])
@@ -1382,7 +1403,7 @@ export default function OutsourceContactsPage() {
 
       {/* Excel Import Modal */}
       <Modal
-        style={{ width: 760 }}
+        style={{ width: 1120, maxWidth: 'calc(100vw - 32px)' }}
         title="Excel 导入对接联络表"
         visible={Boolean(importModal)}
         onOk={() => void handleConfirmImport()}
@@ -1454,7 +1475,7 @@ export default function OutsourceContactsPage() {
                   <Tag color={importModal.preview.invalid > 0 ? 'red' : 'gray'}>异常：{importModal.preview.invalid}</Tag>
                 </Space>
 
-                <ResizableTable
+                <ResizableTable<ImportPreviewRow>
                   tableId="outsource-contacts-import-preview"
                   growKey="message"
                   size="small"
@@ -1470,8 +1491,9 @@ export default function OutsourceContactsPage() {
                       width: 85,
                       render: (s) => <Tag color={s === 'READY' ? 'green' : s === 'SKIPPED' ? 'gray' : 'red'}>{s}</Tag>,
                     },
-                    { title: '可见范围', dataIndex: 'visibility', width: 140, render: (_, r) => r.vendorNames.length ? r.vendorNames.join('、') : (VISIBILITY_LABELS[r.visibility] ?? r.visibility) },
                     { title: '分组值', dataIndex: 'groupValue', width: 110, render: (v) => v ?? '—' },
+                    ...importContentColumns,
+                    { title: '可见范围', dataIndex: 'visibility', width: 140, render: (_, r) => r.vendorNames.length ? r.vendorNames.join('、') : (VISIBILITY_LABELS[r.visibility] ?? r.visibility) },
                     { title: '说明', dataIndex: 'message', render: (m) => m ?? '校验通过' },
                   ]}
                 />

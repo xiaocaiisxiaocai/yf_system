@@ -70,6 +70,11 @@
   line-height: 1.55;
 }
 
+.contacts-import-source {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .contacts-person-list {
   display: flex;
   flex-direction: column;
