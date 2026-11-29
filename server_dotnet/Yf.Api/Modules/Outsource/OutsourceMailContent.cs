@@ -8,10 +8,7 @@ internal static class OutsourceMailKinds
 {
     internal const string Notice = "NOTICE";
     internal const string Withdraw = "WITHDRAW";
-    internal const string ElectricalHandoff = "ELECTRICAL_HANDOFF";
-    internal const string ElectricalHandoffWithdraw = "ELECTRICAL_HANDOFF_WITHDRAW";
-
-    internal static bool IsElectricalHandoff(string kind) => kind is ElectricalHandoff or ElectricalHandoffWithdraw;
+    internal static readonly string[] Deliverable = [Notice, Withdraw];
 }
 
 /// <summary>
@@ -80,33 +77,6 @@ internal static class OutsourceMailContent
         OutsourceItemStatuses.Cancelled => "#fff7d1",
         _ => "#e6f4ea",
     };
-
-    internal static (string Subject, string Html, string Text) ElectricalHandoff(
-        OutsourceItemResponse item, string signer, DateTime occurredAt)
-    {
-        var action = item.ElectricalHandoff ? "转迅得电控" : "撤回转迅得电控";
-        var subject = $"【{action}】{item.VendorName} 工令 {item.WorkOrderNo}";
-        const string recipient = "迅得电控同仁";
-        var introduction = item.ElectricalHandoff
-            ? "以下 1 笔工令已由厂商签名转交迅得电控。"
-            : "厂商已签名撤回以下 1 笔工令的电控转交。";
-        var time = occurredAt.AddHours(8).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-        (string Label, string? Value)[] details =
-        [
-            ("工令", item.WorkOrderNo),
-            ("客户", item.Customer),
-            ("机型", item.MachineModel),
-            ("外发类型", item.TypeLabel ?? item.TypeCode),
-            ("外发厂商", item.VendorName),
-            ("签名人", signer),
-            ("操作时间", $"{time} (UTC+8)"),
-        ];
-        var headers = details.Select(field => field.Label);
-        var color = StatusColor(item.Status);
-        return (subject,
-            TableHtml(recipient, introduction, headers, [details.Select(field => (field.Value, (string?)color))]),
-            TableText(recipient, introduction, headers, [details.Select(field => field.Value)]));
-    }
 
     private static string TableHtml(string recipient, string introduction, IEnumerable<string> headers,
         IEnumerable<IEnumerable<(string? Value, string? Color)>> rows)

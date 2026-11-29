@@ -47,6 +47,5 @@ public sealed class OutsourceWorkbookTests
         Customer: null, MachineModel: null, Supervisor: null, MechanicalOwner: null, ElectricalOwner: null,
         WorkOrderIssuedOn: null, BomOn: null, DrawingReleasedOn: null, TypeCode: null, TypeId: null, TypeLabel: null,
         Quantity: null, OriginalDueDate: null, LatestDueDate: null, Remark: null, Status: "NORMAL", SendStatus: "UNSENT",
-        MatchState: "", Closed: false, IpmsSyncedAt: null, UpdatedAt: default, ElectricalHandoff: false,
-        ElectricalHandoffAt: null, ElectricalHandoffSigner: null);
+        MatchState: "", Closed: false, IpmsSyncedAt: null, UpdatedAt: default);
 }

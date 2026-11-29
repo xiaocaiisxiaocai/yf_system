@@ -1680,12 +1680,6 @@ export interface OutsourceDefaultCcResponse {
   modules: Array<string>
 }
 
-export interface OutsourceElectricalHandoffRequest {
-  handoff: boolean
-  expected: boolean
-  signerName?: string | null
-}
-
 export interface OutsourceExtraCc {
   key?: string | null
   userIds?: Array<number> | null
@@ -1869,9 +1863,6 @@ export interface OutsourceItemResponse {
   closed: boolean
   ipmsSyncedAt: string | null
   updatedAt: string
-  electricalHandoff: boolean
-  electricalHandoffAt: string | null
-  electricalHandoffSigner: string | null
   changedFields: Array<string> | null
   importedBy: string | null
   importedAt: string | null
@@ -2006,7 +1997,6 @@ export interface OutsourceTypeCreate {
   code?: string | null
   name?: string | null
   sortNo?: number | null
-  allowElectricalHandoff?: boolean | null
   vendorIds?: Array<number> | null
 }
 
@@ -2016,7 +2006,6 @@ export interface OutsourceTypeResponse {
   name: string
   status: string
   sortNo: number
-  allowElectricalHandoff: boolean
   vendorIds: Array<number>
 }
 
@@ -2024,7 +2013,6 @@ export interface OutsourceTypeUpsert {
   code?: string | null
   name?: string | null
   sortNo?: number | null
-  allowElectricalHandoff?: boolean | null
   vendorIds?: Array<number> | null
   status?: string | null
 }
@@ -2079,8 +2067,6 @@ export interface OutsourceVendorRow {
   id: number
   status: string
   closed: boolean
-  electricalHandoff: boolean
-  canElectricalHandoff: boolean
   values: Record<string, string | null>
   fileCount: number
   purgedFileCount: number
@@ -2980,7 +2966,6 @@ export interface ApiResponses {
   "PUT /oem/notify-policies": Array<OemSettingResponse>
   "GET /oem/outsource-items": OutsourceVendorPageResponse
   "GET /oem/outsource-items/export": Blob
-  "POST /oem/outsource-items/{id}/electrical-handoff": OutsourceVendorRow
   "GET /oem/outsource-items/{id}/files": OutsourceItemFilesResponse
   "GET /oem/retention-template-options": Array<OemRetentionTemplateResponse>
   "GET /oem/retention-templates": Array<OemRetentionTemplateResponse>

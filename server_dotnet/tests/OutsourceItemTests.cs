@@ -139,12 +139,6 @@ public sealed class OutsourceItemTests
         Assert.Equal("主管丙", all.List.Single(x => x.WorkOrderNo == "21089901").Supervisor);
         Assert.Null(all.List.Single(x => x.WorkOrderNo == "21089902").Supervisor);
         Assert.Equal(["21089902", "21089901"], all.List.Select(x => x.WorkOrderNo));
-        Assert.All(all.List, item =>
-        {
-            Assert.False(item.ElectricalHandoff);
-            Assert.Null(item.ElectricalHandoffAt);
-            Assert.Null(item.ElectricalHandoffSigner);
-        });
         var first = all.List.Single(x => x.WorkOrderNo == "21089901");
         Assert.Equal((OutsourceMatchStates.Ok, "鼎亚", new DateOnly(2026, 12, 31), "UNSENT", "NORMAL"),
             (first.MatchState, first.VendorName, first.OriginalDueDate, first.SendStatus, first.Status));
@@ -200,6 +194,7 @@ public sealed class OutsourceItemTests
             Assert.Contains("主管丙", sheet, StringComparison.Ordinal);
             Assert.DoesNotContain("历史机构测试课", sheet, StringComparison.Ordinal);
             Assert.Contains("超穎(泰國)", sheet, StringComparison.Ordinal);
+            Assert.DoesNotContain("转迅得研发电控设计", sheet, StringComparison.Ordinal);
             Assert.Contains("<c r=\"A2\" s=\"7\"", sheet, StringComparison.Ordinal);
         }
 
