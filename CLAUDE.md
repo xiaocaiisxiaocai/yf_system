@@ -27,7 +27,7 @@ dotnet run --project .\Yf.Api --launch-profile Yf.Local   # Development env, htt
 # Rebuild + restart local backend (Release, port 8080) and Vite (5180): backs up the local DB, stops only
 # this project's listeners, builds, --migrate-database, waits for /health. Logs -> .artifacts/runtime/restart-dev/
 # -ConfigPath defaults to the git-ignored Yf.Api/appsettings.Local.json; -DatabaseName/-StorageRoot override it.
-powershell -NoProfile -File .\scripts\restart-dev.ps1 -DatabaseName <dev_db> -StorageRoot <storage_dir>   # -SkipFrontend / -SkipBackup / -KeepBackups <n>
+powershell -NoProfile -File .\scripts\restart-dev.ps1 -DatabaseName <dev_db> -StorageRoot <storage_dir>   # -SkipFrontend / -SkipBackup / -KeepBackups <n> / -KeepRuns <n>
 
 # Pre-start dependency check (config, EF migrations, storage R/W); JSON output, non-zero on failure.
 # readyForStartup=true does not prove the API is listening — also hit /health and a real login.

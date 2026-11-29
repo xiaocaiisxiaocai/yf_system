@@ -11,6 +11,9 @@ project's backend (Yf.Api.dll) or Vite (web\node_modules\...vite) are stopped; a
 Logs, the backup and result.json go to .artifacts/runtime/restart-dev/<UTC timestamp>/.
 After a successful backup only the newest -KeepBackups (default 5) before-restart.sql files are kept;
 older ones are deleted from their run directories (logs and result.json stay).
+Once the new servers are up, the staged api\ build of every older run directory is deleted (only the newest
+one can be running), and run directories beyond the newest -KeepRuns (default 20, never fewer than
+-KeepBackups) are removed completely. A directory still locked by a running process is left with a warning.
 
 .EXAMPLE
 powershell -NoProfile -File .\scripts\restart-dev.ps1 `
@@ -29,6 +32,8 @@ param(
     [switch]$SkipBackup,
     # Keep only the newest N before-restart.sql backups (each lives in its timestamped run directory).
     [ValidateRange(1, 100)][int]$KeepBackups = 5,
+    # Keep only the newest N run directories (logs, result.json); older ones are deleted with everything in them.
+    [ValidateRange(1, 1000)][int]$KeepRuns = 20,
     [switch]$SkipFrontend,
     [int]$BackendPort = 8080,
     [int]$FrontendPort = 5180
@@ -131,6 +136,38 @@ function Remove-OldRestartBackups([string]$RunsRoot, [int]$Keep) {
     foreach ($old in @($backups | Select-Object -Skip $Keep)) {
         Remove-Item -LiteralPath $old.FullName -Force
         Write-Host "Pruned old backup: $($old.FullName)"
+    }
+}
+
+function Remove-OldRestartRuns([string]$RunsRoot, [string]$CurrentRun, [int]$Keep) {
+    # Only timestamped, non-reparse run directories directly inside $RunsRoot are touched, never $CurrentRun.
+    # The staged api\ build (~150 MB each) is dropped from every older run; whole directories go past $Keep.
+    if (!(Test-Path -LiteralPath $RunsRoot -PathType Container)) { return }
+    $prefix = ([IO.Path]::GetFullPath($RunsRoot)).TrimEnd('\') + '\'
+    $current = ([IO.Path]::GetFullPath($CurrentRun)).TrimEnd('\')
+    $runs = @(Get-ChildItem -LiteralPath $RunsRoot -Directory |
+        Where-Object { $_.Name -match '^\d{8}-\d{6}-\d{3}$' -and !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -and
+            ([IO.Path]::GetFullPath($_.FullName)).StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase) -and
+            ([IO.Path]::GetFullPath($_.FullName)).TrimEnd('\') -ne $current } |
+        Sort-Object Name -Descending)
+    # The current run counts toward the limit, so keep one fewer of the older ones.
+    $expired = @($runs | Select-Object -Skip ([Math]::Max($Keep - 1, 0)))
+    foreach ($run in $runs) {
+        try {
+            if ($expired -contains $run) {
+                Remove-Item -LiteralPath $run.FullName -Recurse -Force
+                Write-Host "Pruned old run: $($run.FullName)"
+            } else {
+                $api = Join-Path $run.FullName 'api'
+                $apiItem = Get-Item -LiteralPath $api -ErrorAction SilentlyContinue
+                if ($apiItem -and $apiItem.PSIsContainer -and !($apiItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+                    Remove-Item -LiteralPath $api -Recurse -Force
+                    Write-Host "Pruned old staged build: $api"
+                }
+            }
+        } catch {
+            Write-Warning "Could not prune $($run.FullName): $($_.Exception.Message)"
+        }
     }
 }
 
@@ -287,6 +324,8 @@ if (!$SkipFrontend) {
     $frontendPid = (Get-ListenerOwner $FrontendPort $isProjectFrontend).ProcessId
     Write-Host "Frontend ready: pid $frontendPid, $frontendUrl"
 }
+
+Remove-OldRestartRuns (Split-Path -Parent $runRoot) $runRoot ([Math]::Max($KeepRuns, $KeepBackups))
 
 $result = [ordered]@{
     backendPid = $backendPid; backendUrl = "http://127.0.0.1:$BackendPort"
