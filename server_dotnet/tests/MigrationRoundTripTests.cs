@@ -18,6 +18,7 @@ public sealed class MigrationRoundTripTests
     private const string ReplaceScanning = "20261006031500_ReplaceOemMalwareScanningWithValidation";
     private const string DirectoryDelete = "20261006032324_AddOemDirectoryDeletePermissions";
     private const string HardenIdentity = "20261006075638_HardenOemIdentityAndIndexes";
+    private const string BeforeSimplifyOutsourcePermissions = "20261119030550_SplitOutsourceSendPermission";
     private const string BeforeElectricalHandoff = "20261124003700_CorrectOutsourceDueDatesFromCustomerDate";
     private const string BeforeMechanicalSupervisor = "20261124010000_AddOutsourceElectricalHandoff";
     private const string RenameSupervisor = "20261124032519_RenameOutsourceMechanicalSupervisor";
@@ -27,7 +28,8 @@ public sealed class MigrationRoundTripTests
     private const string RenameHandoffLabel = "20261125030000_RenameOutsourceHandoffLabel";
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
-    private const string Latest = "20261128114631_AddOutsourceContacts";
+    private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
+    private const string Latest = "20261129120000_SplitOutsourceItemPermissions";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -316,6 +318,13 @@ public sealed class MigrationRoundTripTests
         await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
         var migrator = context.GetService<IMigrator>();
         Assert.Equal(Latest, await LastMigrationAsync(database, ct));
+        // Replaying AddOutsourceSettings must also respect the administrator's later selections.
+        await database.ExecuteAsync("""
+            DELETE rp FROM role_permissions rp JOIN roles r ON r.id=rp.role_id
+            JOIN permissions p ON p.id=rp.permission_id
+            WHERE r.is_built_in=1 AND r.name='系统管理员'
+              AND p.code IN ('outsource','outsource:view','outsource:import');
+            """, ct);
         var latestSchema = await SchemaAsync(database, ct);
         var latestData = await ReferenceDataAsync(database, ct);
         var latestCatalog = await CatalogCountsAsync(database, ct);
@@ -389,6 +398,7 @@ public sealed class MigrationRoundTripTests
         // + AddOutsourceElectricalHandoff (Down drops handoff fields and default CC module assignments).
         // + AddOutsourceTransferLink (Down drops the link and the outsource:file_view permission and grant).
         // + AddOutsourceFilesField (Down removes the files column from the field catalog).
+        // + SplitOutsourceItemPermissions (Down preserves all four codes and their grants).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);
@@ -576,6 +586,114 @@ public sealed class MigrationRoundTripTests
             """));
     }
 
+    [Fact(Timeout = 180_000)]
+    public async Task OutsourceActionsPreserveInternalAccessAndDoNotRestoreRevokedGrants()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_action_grants", ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync(BeforeOem, ct);
+        await SeedPreOemCatalogAsync(database, ct);
+        await migrator.MigrateAsync(BeforeSimplifyOutsourcePermissions, ct);
+        await database.ExecuteAsync("""
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at)
+            VALUES (72,'原生管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id)
+            SELECT 72,id FROM permissions WHERE code='outsource:import';
+            """, ct);
+        await migrator.MigrateAsync(BeforeOutsourceItemPermissions, ct);
+        await using (var conn = await database.Database.OpenAsync(ct))
+        {
+            Assert.Equal("outsource:manage", await conn.QuerySingleAsync<string>(new CommandDefinition("""
+                SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+                WHERE rp.role_id=72
+                """, cancellationToken: ct)));
+            Assert.Equal(0, await conn.ExecuteScalarAsync<int>(new CommandDefinition("""
+                SELECT COUNT(*) FROM permissions
+                WHERE code IN ('outsource:view','outsource:import','outsource:delete','outsource:field_settings')
+                """, cancellationToken: ct)));
+        }
+        await database.ExecuteAsync("""
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
+              (71,'普通员工',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (73,'供应商人员',1,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (74,'厂商自定义',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (75,'待分配角色',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (76,'已指定填写岗位',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (77,'待分配发信人',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (78,'联络表管理员',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (79,'联络表布局员',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (80,'停用栏位填写人',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (81,'已移除指定的填写人',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,status,created_at,updated_at)
+            VALUES (71,'staff71','unused','普通员工','','INTERNAL','ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+                   (72,'supplier72','unused','厂商人员','','SUPPLIER','ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+                   (73,'staff73','unused','混合角色员工','','INTERNAL','ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO user_roles(user_id,role_id) VALUES(71,71),(72,74),(73,74);
+            INSERT INTO role_permissions(role_id,permission_id)
+            SELECT 77,id FROM permissions WHERE code='outsource:send'
+            UNION ALL SELECT 78,id FROM permissions WHERE code='outsource:contact_manage'
+            UNION ALL SELECT 79,id FROM permissions WHERE code='outsource:contact_settings'
+            UNION ALL SELECT 73,id FROM permissions WHERE code='outsource:manage'
+            UNION ALL SELECT 74,id FROM permissions WHERE code='outsource:manage';
+            UPDATE outsource_fields SET editor_scope='ROLES' WHERE field_key='remark';
+            INSERT INTO outsource_field_editor_roles(field_id,role_id)
+            SELECT id,76 FROM outsource_fields WHERE field_key='remark';
+            UPDATE outsource_fields SET editor_scope='ROLES',status='DISABLED' WHERE field_key='customer';
+            INSERT INTO outsource_field_editor_roles(field_id,role_id)
+            SELECT id,80 FROM outsource_fields WHERE field_key='customer'
+            UNION ALL SELECT id,81 FROM outsource_fields WHERE field_key='workOrderNo';
+            """, ct);
+
+        await migrator.MigrateAsync(Latest, ct);
+        async Task<string[]> GrantsAsync()
+        {
+            await using var connection = await database.Database.OpenAsync(ct);
+            var grants = await connection.QueryAsync<string>(new CommandDefinition("""
+                SELECT CONCAT(rp.role_id,'|',p.code)
+                FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+                WHERE rp.role_id BETWEEN 71 AND 81 AND p.code IN
+                    ('outsource','outsource:view','outsource:export','outsource:import','outsource:delete')
+                ORDER BY rp.role_id,p.code
+                """, cancellationToken: ct));
+            return grants.ToArray();
+        }
+        string[] expected =
+        [
+            "71|outsource", "71|outsource:export", "71|outsource:view",
+            "72|outsource", "72|outsource:delete", "72|outsource:export", "72|outsource:import", "72|outsource:view",
+            "76|outsource", "76|outsource:export", "76|outsource:view",
+            "77|outsource", "77|outsource:export", "77|outsource:view",
+        ];
+        // Unassigned roles responsible only for contact information receive no work-order grants.
+        Assert.Equal(expected, await GrantsAsync());
+
+        await database.ExecuteAsync("""
+            DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+            WHERE rp.role_id=72 AND p.code IN ('outsource','outsource:delete','outsource:export');
+            INSERT INTO role_permissions(role_id,permission_id)
+            SELECT 71,id FROM permissions WHERE code='outsource:import';
+            """, ct);
+        var configured = await GrantsAsync();
+        await migrator.MigrateAsync(BeforeOutsourceItemPermissions, ct);
+        Assert.Equal(configured, await GrantsAsync());
+        await migrator.MigrateAsync(Latest, ct);
+        Assert.Equal(configured, await GrantsAsync());
+
+        // The 2026-11-19 migration folded the original import into manage. An independent
+        // import grant from this split must not become manage when that migration is replayed.
+        await migrator.MigrateAsync(BeforeSimplifyOutsourcePermissions, ct);
+        Assert.Equal(configured, await GrantsAsync());
+        await migrator.MigrateAsync(Latest, ct);
+        Assert.Equal(configured, await GrantsAsync());
+        await using var check = await database.Database.OpenAsync(ct);
+        Assert.Equal(0, await check.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+            WHERE rp.role_id=71 AND p.code='outsource:manage'
+            """));
+    }
+
     private static readonly string[] PreOemCodes = ["dashboard", "org:dept", "org:user", "user:manage", "dept:manage"];
 
     private static readonly string[] AnnouncementCodes =
@@ -583,7 +701,8 @@ public sealed class MigrationRoundTripTests
 
     /// <summary>The outsourcing codes the built-in administrator holds after an upgrade.</summary>
     private static readonly string[] OutsourceCodes =
-        ["outsource", "outsource:contact_manage", "outsource:contact_settings", "outsource:date_import", "outsource:file_view", "outsource:manage", "outsource:send", "outsource:settings"];
+        ["outsource", "outsource:contact_manage", "outsource:contact_settings", "outsource:date_import", "outsource:delete",
+         "outsource:export", "outsource:file_view", "outsource:import", "outsource:manage", "outsource:send", "outsource:settings", "outsource:view"];
 
     private static async Task<NotSupportedException> AssertRollbackRefusedAsync(
         SchemaShapeTests.SchemaDatabaseScope database,

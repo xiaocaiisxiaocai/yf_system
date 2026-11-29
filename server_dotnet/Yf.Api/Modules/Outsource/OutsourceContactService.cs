@@ -39,7 +39,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         CurrentUser actor, string? group, string? keyword, ulong? vendorId, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, null, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
         var codes = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
         var canManage = codes.Contains(OutsourcePermissions.ContactManage, StringComparer.Ordinal);
         var canConfigure = codes.Contains(OutsourcePermissions.ContactSettings, StringComparer.Ordinal);
@@ -50,7 +50,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         CurrentUser actor, string? group, string? keyword, ulong? vendorId, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, null, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
         var matrix = await LoadMatrixAsync(context, group, keyword, vendorId, false, false, ct);
         if (matrix.Columns.Length == 0)
             throw ApiException.BadRequest("请先配置至少一列后再导出");
@@ -63,7 +63,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
     public async Task<OutsourceExport> TemplateAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         var columns = await LoadActiveColumnsAsync(context, ct);
         if (columns.Length == 0)
             throw ApiException.BadRequest("请先配置至少一列后再下载导入模板");
@@ -78,7 +78,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
     public async Task<OutsourceContactColumnResponse[]> ListColumnsAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, OutsourcePermissions.ContactSettings, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactSettings);
         return await LoadActiveColumnsAsync(context, ct);
     }
 
@@ -96,7 +96,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactSettings, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactSettings);
 
         var columns = await context.OutsourceContactColumns
             .FromSqlRaw("SELECT * FROM outsource_contact_columns FOR UPDATE")
@@ -141,7 +141,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactSettings, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactSettings);
 
         var columns = await context.OutsourceContactColumns
             .FromSqlRaw("SELECT * FROM outsource_contact_columns FOR UPDATE")
@@ -253,7 +253,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactSettings, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactSettings);
 
         var columns = await context.OutsourceContactColumns
             .FromSqlRaw("SELECT * FROM outsource_contact_columns FOR UPDATE")
@@ -281,7 +281,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactSettings, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactSettings);
 
         var column = await context.OutsourceContactColumns
             .FromSqlInterpolated($"SELECT * FROM outsource_contact_columns WHERE id={id} FOR UPDATE")
@@ -306,7 +306,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var activeCols = await LoadActiveColumnEntitiesLockedAsync(context, ct);
         if (activeCols.Length == 0)
@@ -354,7 +354,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var rows = await context.OutsourceContactRows
             .FromSqlRaw("SELECT * FROM outsource_contact_rows ORDER BY sort_no, id FOR UPDATE")
@@ -405,7 +405,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var rows = await context.OutsourceContactRows
             .FromSqlRaw("SELECT * FROM outsource_contact_rows FOR UPDATE")
@@ -433,7 +433,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var row = await context.OutsourceContactRows
             .FromSqlInterpolated($"SELECT * FROM outsource_contact_rows WHERE id={id} FOR UPDATE")
@@ -454,7 +454,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var column = await context.OutsourceContactColumns
             .FromSqlInterpolated($"SELECT * FROM outsource_contact_columns WHERE id={request.ColumnId} FOR UPDATE")
@@ -568,7 +568,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var vendorNames = await LoadVendorNameMapAsync(context, ct);
         if (vendorIds.Length > 0)
@@ -628,7 +628,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         CurrentUser actor, string? scopeType, ulong? vendorId, string? keyword, string? status, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, null, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
 
         var query = context.OutsourceContactPeople.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(scopeType)) query = query.Where(p => p.ScopeType == scopeType.Trim());
@@ -673,7 +673,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
     public async Task<OutsourceContactUserOption[]> ListUserOptionsAsync(CurrentUser actor, string? keyword, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         var query = context.Users.AsNoTracking()
             .Where(u => u.UserType == UserTypes.Internal && u.Status == AccountStatuses.Active);
         var kw = keyword?.Trim() ?? "";
@@ -695,7 +695,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         await ValidatePersonForeignKeysAndDuplicatesAsync(context, null, scopeType, vendorId, userId, name, phone, ct);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
@@ -728,7 +728,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var person = await context.OutsourceContactPeople
             .FromSqlInterpolated($"SELECT * FROM outsource_contact_people WHERE id={id} FOR UPDATE")
@@ -796,7 +796,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var person = await context.OutsourceContactPeople
             .FromSqlInterpolated($"SELECT * FROM outsource_contact_people WHERE id={id} FOR UPDATE")
@@ -825,7 +825,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         CurrentUser actor, ulong id, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, null, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
 
         var rows = await context.OutsourceContactRows.AsNoTracking()
             .OrderBy(r => r.SortNo).ThenBy(r => r.Id)
@@ -872,7 +872,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         var firstId = Math.Min(sourcePersonId, request.TargetPersonId);
         var secondId = Math.Max(sourcePersonId, request.TargetPersonId);
@@ -949,7 +949,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         CurrentUser actor, OutsourceContactImportPreviewRequest request, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         await using var snapshot = await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var plan = await PlanImportAsync(context, request.Mode, request.Rows, request.PersonOverrides, ct);
         return plan.Preview;
@@ -961,7 +961,7 @@ public sealed class OutsourceContactService(IDbContextFactory<YfDbContext> dbFac
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, OutsourcePermissions.ContactManage, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
 
         await context.OutsourceContactColumns.FromSqlRaw("SELECT * FROM outsource_contact_columns FOR UPDATE").LoadAsync(ct);
         await context.OutsourceContactRows.FromSqlRaw("SELECT * FROM outsource_contact_rows FOR UPDATE").LoadAsync(ct);

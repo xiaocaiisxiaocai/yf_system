@@ -1,6 +1,6 @@
 import { OEM_UI_ENABLED } from '../features'
 import { oemHome } from '../oem/oemNavigation'
-import { OUTSOURCE_HOME } from '../outsource/outsourceNavigation'
+import { outsourceHome, OUTSOURCE_CONTACTS_PATH } from '../outsource/outsourceNavigation'
 
 export const WORK_ORDER_TITLE = 'ODM/OEM工令协作'
 
@@ -58,7 +58,7 @@ export function collaborationPages(grants: NavigationGrants) {
 
 export function workOrderHome({ permissions, user }: Pick<NavigationGrants, 'permissions' | 'user'>) {
   if (user?.userType !== 'INTERNAL') return null
-  return (OEM_UI_ENABLED && oemHome(permissions)) || OUTSOURCE_HOME
+  return (OEM_UI_ENABLED && oemHome(permissions)) || outsourceHome(permissions) || OUTSOURCE_CONTACTS_PATH
 }
 
 export function businessHomes(grants: NavigationGrants) {

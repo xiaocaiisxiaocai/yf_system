@@ -13,7 +13,6 @@ import ExcelImportDialog, { type ImportBatchOutcome, type ImportPreviewRow, type
 import LoadError from '../../components/LoadError'
 import { OemProvider } from '../../oem/OemContext'
 import { useInternalOem } from '../../oem/useInternalOem'
-import { useAuth } from '../../store/auth'
 import type { ExcelImportRow, ExcelWorkbookSheet } from '../../utils/excelWorkbook'
 import ItemHeaderFilter, { type HeaderFilterProps, type FilterControl, type FilterOption } from '../components/ItemHeaderFilter'
 import ItemFilesPopover from '../components/ItemFilesPopover'
@@ -114,12 +113,20 @@ const today = () => {
 
 /** The outsourcing list (外协清单契约 → 页面). */
 export default function OutsourceListPage() {
-  const permissions = useAuth((state) => state.permissions)
   const oem = useInternalOem()
-  const filesScope = JSON.stringify(oem.queryScope)
-  const canManage = permissions.includes(OUTSOURCE_PERMISSIONS.manage)
-  const canSend = permissions.includes(OUTSOURCE_PERMISSIONS.send)
-  const canDateImport = permissions.includes(OUTSOURCE_PERMISSIONS.dateImport)
+  if (!oem.permissions.has(OUTSOURCE_PERMISSIONS.view)) return null
+  return <OemProvider value={oem}>
+    <OutsourceList key={JSON.stringify(oem.queryScope)} permissions={oem.permissions} />
+  </OemProvider>
+}
+
+function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
+  const canManage = permissions.has(OUTSOURCE_PERMISSIONS.manage)
+  const canSend = permissions.has(OUTSOURCE_PERMISSIONS.send)
+  const canImport = permissions.has(OUTSOURCE_PERMISSIONS.import)
+  const canDelete = permissions.has(OUTSOURCE_PERMISSIONS.delete)
+  const canExport = permissions.has(OUTSOURCE_PERMISSIONS.export)
+  const canDateImport = permissions.has(OUTSOURCE_PERMISSIONS.dateImport)
   const [searchParams, setSearchParams] = useSearchParams()
   const [filters, setFilters] = useState<Filters>(() => ({ includeClosed: false, sendQueue: searchParams.get('sendQueue') === '1' }))
   const refreshQueue = useSendQueue((state) => state.refresh)
@@ -269,7 +276,7 @@ export default function OutsourceListPage() {
   }
 
   const exportItems = async () => {
-    if (exporting) return
+    if (!canExport || exporting) return
     setExporting(true)
     try {
       const response = await exportOutsourceItems(params)
@@ -467,7 +474,7 @@ export default function OutsourceListPage() {
   const builtIn: Record<string, Partial<TableColumnProps<Item>>> = {
     files: {
       width: 120, align: 'center',
-      render: (_, item) => <ItemFilesPopover key={filesScope} fileCount={item.fileCount} purgedFileCount={item.purgedFileCount}
+      render: (_, item) => <ItemFilesPopover fileCount={item.fileCount} purgedFileCount={item.purgedFileCount}
         loadFiles={async () => (await http.get<ApiResponses['GET /outsource/items/{id}/files']>(`/outsource/items/${item.id}/files`)).data} />,
     },
     outsourceDate: { dataIndex: 'outsourceDate', width: 110 },
@@ -579,7 +586,7 @@ export default function OutsourceListPage() {
           title={`将所选 ${openSelected.length} 条标记为已完成？之后不再同步、修改或发送。`} onOk={() => setCompletion(true)}>
           <Button icon={<IconCheckCircle />}>标记完成</Button>
         </Popconfirm>}
-        {canManage && selected.length > 0 && (
+        {canDelete && selected.length > 0 && (
           <DangerPopconfirm title={[
             sentSelected > 0 ? `所选含 ${sentSelected} 条已发送给厂商的记录，删除后不会通知厂商` : '',
             closedSelected > 0 ? `所选含 ${closedSelected} 条已完成记录` : '',
@@ -591,25 +598,23 @@ export default function OutsourceListPage() {
         {syncStatus && <SyncBadge status={syncStatus} />}
         {canManage && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && openSelected.length === 0)}
           onClick={() => void syncNow()}>{openSelected.length > 0 ? `同步所选 (${openSelected.length})` : '立即同步'}</Button>}
-        <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>
+        {canExport && <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>}
         {canDateImport && <Button icon={<IconUpload />} onClick={() => setDateImportOpen(true)}>导入BOM/发图</Button>}
-        {canManage && <Button type="primary" icon={<IconUpload />} onClick={() => void openImport()}>导入</Button>}
+        {canImport && <Button type="primary" icon={<IconUpload />} onClick={() => void openImport()}>导入</Button>}
       </Space>
     </div>
     {error ? <LoadError message="外发工令加载失败" onRetry={() => { void loadReference().catch(() => undefined); void load() }} />
-      : <OemProvider value={oem}>
-        <ResizableTable<Item> tableId="outsource-items" className="page-table outsource-table" rowKey="id" loading={loading} data={items} columns={columns}
-          rowClassName={(item) => [item.status === 'PAUSED' ? 'outsource-row--paused' : item.status === 'CANCELLED' ? 'outsource-row--cancelled' : 'outsource-row--normal',
-            item.closed ? 'outsource-row--closed' : ''].filter(Boolean).join(' ')}
-          rowSelection={canManage || canSend || editable.length > 0 ? {
-            type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
-          } : undefined}
-          noDataElement={loading ? <span /> : <Empty description="暂无外协记录" />}
-          scroll={{ x: 2200, y: 'var(--page-table-scroll-y)' }}
-          pagination={{
-            current: page, pageSize, total, onChange: (next, size) => { setPage(next); setPageSize(size) },
-          }} />
-      </OemProvider>}
+      : <ResizableTable<Item> tableId="outsource-items" className="page-table outsource-table" rowKey="id" loading={loading} data={items} columns={columns}
+        rowClassName={(item) => [item.status === 'PAUSED' ? 'outsource-row--paused' : item.status === 'CANCELLED' ? 'outsource-row--cancelled' : 'outsource-row--normal',
+          item.closed ? 'outsource-row--closed' : ''].filter(Boolean).join(' ')}
+        rowSelection={canManage || canDelete || canSend || editable.length > 0 ? {
+          type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
+        } : undefined}
+        noDataElement={loading ? <span /> : <Empty description="暂无外协记录" />}
+        scroll={{ x: 2200, y: 'var(--page-table-scroll-y)' }}
+        pagination={{
+          current: page, pageSize, total, onChange: (next, size) => { setPage(next); setPageSize(size) },
+        }} />}
     <ItemHistoryDrawer item={history} onClose={() => setHistory(null)} />
     <EditDialog item={editing} vendors={vendors} types={types} fields={editable} onClose={() => setEditing(null)}
       onSaved={async () => { const ids = editing ? [editing.id] : []; setEditing(null); await load(); offerMail(ids) }} />

@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using MySqlConnector;
 using Yf.Api.Infrastructure;
 using Yf.Api.Modules.Outsource;
 using Yf.Api.Modules.Outsource.Ipms;
@@ -12,14 +13,15 @@ public sealed class OutsourceSyncTests
     {
         public Dictionary<string, IpmsWorkOrder> Orders { get; } = new(StringComparer.Ordinal);
         public bool Unavailable { get; set; }
+        public Func<CancellationToken, Task>? DuringLookup { get; set; }
         public Task<bool> IsConfiguredAsync(CancellationToken ct) => Task.FromResult(true);
 
-        public Task<IReadOnlyDictionary<string, IpmsWorkOrder>> LookupAsync(IReadOnlyCollection<string> workOrderNos, CancellationToken ct)
+        public async Task<IReadOnlyDictionary<string, IpmsWorkOrder>> LookupAsync(IReadOnlyCollection<string> workOrderNos, CancellationToken ct)
         {
             if (Unavailable) throw new IpmsUnavailableException("IPMS 暂时无法连接，请稍后再试");
-            IReadOnlyDictionary<string, IpmsWorkOrder> found = workOrderNos.Where(Orders.ContainsKey)
+            if (DuringLookup is { } action) await action(ct);
+            return workOrderNos.Where(Orders.ContainsKey)
                 .ToDictionary(no => no, no => Orders[no], StringComparer.Ordinal);
-            return Task.FromResult(found);
         }
 
         public void Add(string no) => Orders[no] = new(
@@ -45,13 +47,15 @@ public sealed class OutsourceSyncTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_sync", ct);
+        // A separate connection commits the permission change while the IPMS request is in flight.
+        database.Options.ConnectionString = new MySqlConnectionStringBuilder(database.Options.ConnectionString) { MaximumPoolSize = 2 }.ConnectionString;
         await database.InitializeBusinessFixtureAsync(ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (80,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (81,'外协查看',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO role_permissions(role_id,permission_id) SELECT 80,id FROM permissions WHERE code LIKE 'outsource%';
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code IN ('outsource');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource:view';
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9811,'os_sync_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
               (9812,'os_sync_viewer','unused','主管','viewer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
@@ -178,6 +182,25 @@ public sealed class OutsourceSyncTests
         Assert.False((await sync.SetScheduleAsync(buyer, new(false), ct)).ScheduleEnabled);
         Assert.False((await sync.StatusAsync(viewer, ct)).ScheduleEnabled);
         Assert.True((await sync.SetScheduleAsync(buyer, new(true), ct)).ScheduleEnabled);
+        ipms.DuringLookup = token => database.ExecuteAsync("""
+            DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+            WHERE rp.role_id=80 AND p.code='outsource:import'
+            """, token);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => items.ImportAsync(buyer,
+            new([new(2, "2026-11-04", "REVOKED", "鼎亚", "OEMA")]), ct))).Status);
+        Assert.DoesNotContain((await items.ListAsync(viewer, Query(true), 1, 20, 0, ct)).List, x => x.WorkOrderNo == "REVOKED");
+
+        ipms.Orders["A1"] = ipms.Orders["A1"] with { MechanicalOwner = "另一个执行人" };
+        ipms.DuringLookup = token => database.ExecuteAsync("""
+            DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+            WHERE rp.role_id=80 AND p.code='outsource:view'
+            """, token);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new([a.Id]), ct))).Status);
+        Assert.Equal("新执行人", Row((await items.ListAsync(viewer, Query(true), 1, 20, 0, ct)).List, "A1").MechanicalOwner);
+        ipms.DuringLookup = null;
+        // Without list access, a settings operator with manage can still run a full sync.
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new([a.Id]), ct))).Status);
+        Assert.Equal("MANUAL", (await sync.SyncNowAsync(buyer, new(null), ct)).LastTrigger);
     }
 
     [Fact(Timeout = 180_000)]
@@ -328,7 +351,7 @@ public sealed class OutsourceSyncTests
               (80,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (81,'外协查看',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO role_permissions(role_id,permission_id) SELECT 80,id FROM permissions WHERE code LIKE 'outsource%';
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code IN ('outsource');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource:view';
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9821,'os_done_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
               (9822,'os_done_viewer','unused','主管','viewer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));

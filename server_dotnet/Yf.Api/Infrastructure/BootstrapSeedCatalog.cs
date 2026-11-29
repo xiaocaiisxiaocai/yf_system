@@ -91,6 +91,10 @@ internal static class BootstrapSeedCatalog
         (239, "announcement:reads", "查看公告阅读明细", "ACTION", 235, 85),
         (240, "outsource:contact_manage", "管理对接联络表", "ACTION", 217, 86),
         (241, "outsource:contact_settings", "管理联络表列布局", "ACTION", 217, 87),
+        (242, "outsource:view", "查看外发工令", "ACTION", 217, 82),
+        (243, "outsource:export", "导出外发工令", "ACTION", 217, 83),
+        (244, "outsource:import", "导入外发工令", "ACTION", 217, 84),
+        (245, "outsource:delete", "删除外发工令", "ACTION", 217, 85),
     ];
 
     private static readonly (string Key, string Value, string Description)[] Configs =

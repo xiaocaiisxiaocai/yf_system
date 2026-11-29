@@ -32,7 +32,7 @@ public sealed class OutsourceIpmsSyncService(
     public async Task<OutsourceSyncStatusResponse> StatusAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeAnyAsync(context, actor, ct);
+        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings);
         return await StatusAsync(context, ct);
     }
 
@@ -93,19 +93,10 @@ public sealed class OutsourceIpmsSyncService(
     {
         var ids = request.ItemIds?.Distinct().ToArray();
         if (ids is { Length: > MaximumManualItems }) throw ApiException.BadRequest($"一次最多同步 {MaximumManualItems} 条");
-        await using (var context = await dbFactory.CreateDbContextAsync(ct))
-        {
-            AccessService.RequireInternal(actor);
-            await context.Database.OpenConnectionAsync(ct);
-            actor = await AccessService.ReadActorAsync(context.Database.Connection(), null, actor, ct);
-            AccessService.RequireInternal(actor);
-            await AccessService.RequirePermissionAsync(context.Database.Connection(), null, actor, OutsourcePermissions.Manage, ct);
-        }
-        var outcome = await RunAsync("MANUAL", actor.Id, ids is { Length: > 0 } ? ids : null, null, ct)
+        var outcome = await RunAsync("MANUAL", actor, ids is { Length: > 0 } ? ids : null, null, ct)
             ?? throw ApiException.Conflict("IPMS 同步正在进行，请稍后再试");
         if (outcome.Error is not null) throw ApiException.Unavailable(outcome.Error);
-        await using var reader = await dbFactory.CreateDbContextAsync(ct);
-        return await StatusAsync(reader, ct);
+        return await StatusAsync(actor, ct);
     }
 
     // ---- run ----
@@ -115,28 +106,15 @@ public sealed class OutsourceIpmsSyncService(
     /// already started). Item updates are compare-and-set on <c>updated_at</c>, so a concurrent purchasing edit wins and
     /// the item is refreshed on the next run.
     /// </summary>
-    internal async Task<Outcome?> RunAsync(string trigger, ulong? actorId, ulong[]? itemIds, DateOnly? scheduledFor, CancellationToken ct)
+    internal async Task<Outcome?> RunAsync(string trigger, CurrentUser? actor, ulong[]? itemIds, DateOnly? scheduledFor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
-        await EnsureRowAsync(context, ct);
-        var claimed = scheduledFor is { } day
-            ? await context.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE outsource_sync_state
-                SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE, last_started_at=UTC_TIMESTAMP(3),
-                    last_trigger={trigger}, scheduled_for={day}
-                WHERE id=1 AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
-                  AND (scheduled_for IS NULL OR scheduled_for < {day})
-                """, ct)
-            : await context.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE outsource_sync_state
-                SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE, last_started_at=UTC_TIMESTAMP(3), last_trigger={trigger}
-                WHERE id=1 AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
-                """, ct);
-        if (claimed == 0) return null;
+        if (!await TryClaimAsync(context, trigger, actor, itemIds is not null, scheduledFor, ct)) return null;
 
         int processed = 0, changed = 0, closed = 0, missing = 0;
         string? error = null;
+        ApiException? authorizationError = null;
         try
         {
             var vendorKeys = (await OutsourceFieldLayout.LoadAsync(context, ct)).NoticeKeys;
@@ -154,13 +132,14 @@ public sealed class OutsourceIpmsSyncService(
                 var byNo = found.Values.ToDictionary(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
                 var now = await DbClock.UtcNowAsync(context, ct, 3);
                 var snapshots = await EffectiveSnapshotsAsync(context, batch, byNo, now, ct);
-                var supervisorNotices = await SupervisorNoticesAsync(context, batch, snapshots, vendorKeys, ct);
+                var supervisors = await SupervisorChangesAsync(context, batch, snapshots, vendorKeys, ct);
                 foreach (var item in batch)
                 {
                     processed++;
                     if (!byNo.TryGetValue(item.WorkOrderNo, out var order)) { missing++; continue; }
                     var result = await ApplyAsync(context, item, order, snapshots[item.Id], now,
-                        trigger == "SCHEDULED" ? OutsourceHistory.IpmsScheduled : OutsourceHistory.IpmsManual, actorId, vendorKeys, supervisorNotices.Contains(item.Id), ct);
+                        trigger == "SCHEDULED" ? OutsourceHistory.IpmsScheduled : OutsourceHistory.IpmsManual,
+                        actor, itemIds is not null, vendorKeys, supervisors.GetValueOrDefault(item.Id), ct);
                     if (result.Changed) changed++;
                     if (result.Closed) closed++;
                 }
@@ -168,6 +147,11 @@ public sealed class OutsourceIpmsSyncService(
                     $"UPDATE outsource_sync_state SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE WHERE id=1", ct);
                 if (batch.Length < BatchSize) break;
             }
+        }
+        catch (ApiException denied) when (denied.Status == 403)
+        {
+            error = denied.Message;
+            authorizationError = denied;
         }
         catch (Exception unexpected) when (unexpected is not OperationCanceledException)
         {
@@ -187,12 +171,46 @@ public sealed class OutsourceIpmsSyncService(
                 WHERE id=1
                 """, CancellationToken.None);
         }
-        await audit.WriteAsync(context.Database.Connection(), null, actorId, "OUTSOURCE_IPMS_SYNC", "outsource_item", null, new
+        await audit.WriteAsync(context.Database.Connection(), null, actor?.Id, "OUTSOURCE_IPMS_SYNC", "outsource_item", null, new
         {
             targetName = "IPMS 同步", trigger, processed, changed, closed, missing, error,
             selected = itemIds?.Length,
         }, null, ct);
+        if (authorizationError is not null) throw authorizationError;
         return new(processed, changed, closed, missing, error);
+    }
+
+    private static async Task<bool> TryClaimAsync(YfDbContext context, string trigger, CurrentUser? actor, bool selected,
+        DateOnly? scheduledFor, CancellationToken ct)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        if (actor is not null) await AuthorizeManualSyncAsync(context, actor, selected, ct);
+        await EnsureRowAsync(context, ct);
+        var claimed = scheduledFor is { } day
+            ? await context.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE outsource_sync_state
+                SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE, last_started_at=UTC_TIMESTAMP(3),
+                    last_trigger={trigger}, scheduled_for={day}
+                WHERE id=1 AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
+                  AND (scheduled_for IS NULL OR scheduled_for < {day})
+                """, ct)
+            : await context.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE outsource_sync_state
+                SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE, last_started_at=UTC_TIMESTAMP(3), last_trigger={trigger}
+                WHERE id=1 AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
+                """, ct);
+        await transaction.CommitAsync(ct);
+        return claimed != 0;
+    }
+
+    private static async Task AuthorizeManualSyncAsync(YfDbContext context, CurrentUser actor, bool selected, CancellationToken ct)
+    {
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct);
+        var grants = await AccessService.PermissionCodesAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct);
+        // Only the settings page can run a full sync without list access.
+        var canChooseScope = grants.Contains(OutsourcePermissions.View) || (!selected && grants.Contains(OutsourcePermissions.Settings));
+        if (!grants.Contains(OutsourcePermissions.Manage) || !canChooseScope)
+            throw ApiException.Forbidden();
     }
 
     // A previously imported Excel fallback fills only gaps in this snapshot. Existing records
@@ -220,7 +238,9 @@ public sealed class OutsourceIpmsSyncService(
     }
 
     // A vendor-visible supervisor can change when the directory changes, even if IPMS returns the same owner.
-    private static async Task<HashSet<ulong>> SupervisorNoticesAsync(YfDbContext context, OutsourceItem[] batch,
+    private readonly record struct SupervisorChange(bool NeedsNotice, string? RebasedSnapshot);
+
+    private static async Task<Dictionary<ulong, SupervisorChange>> SupervisorChangesAsync(YfDbContext context, OutsourceItem[] batch,
         IReadOnlyDictionary<ulong, OutsourceItem> snapshots, IReadOnlySet<string> vendorKeys, CancellationToken ct)
     {
         const string supervisorKey = "supervisor";
@@ -235,29 +255,28 @@ public sealed class OutsourceIpmsSyncService(
         var supervisors = await MechanicalSupervisorDirectory.ResolveAsync(context, owners, ct);
         string? SupervisorOf(string? owner) => owner is null ? null : supervisors.GetValueOrDefault(owner);
 
-        var notices = new HashSet<ulong>();
+        var changes = new Dictionary<ulong, SupervisorChange>();
         foreach (var (item, nextOwner) in sentItems)
         {
             var snapshot = OutsourceChangeMarks.LastNoticeValues(item);
             var before = snapshot is null ? SupervisorOf(item.MechanicalOwner) : snapshot.GetValueOrDefault(supervisorKey);
+            string? rebased = null;
             if (snapshot is not null && before == OutsourceWorkbook.LegacyBaseline)
             {
                 // A snapshot from before 上级主管 existed: adopt what the vendor was last told, i.e. the supervisor of the stored owner.
                 before = SupervisorOf(item.MechanicalOwner);
                 snapshot[supervisorKey] = before;
-                var rebased = System.Text.Json.JsonSerializer.Serialize(snapshot);
-                await context.OutsourceItems.Where(x => x.Id == item.Id && x.LastSentSnapshot == item.LastSentSnapshot)
-                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSentSnapshot, rebased).SetProperty(x => x.UpdatedAt, x => x.UpdatedAt), ct);
+                rebased = System.Text.Json.JsonSerializer.Serialize(snapshot);
             }
-            if (before != SupervisorOf(nextOwner)) notices.Add(item.Id);
+            changes[item.Id] = new(before != SupervisorOf(nextOwner), rebased);
         }
-        return notices;
+        return changes;
     }
 
     private sealed record ItemResult(bool Changed, bool Closed);
 
     private static async Task<ItemResult> ApplyAsync(YfDbContext context, OutsourceItem item, IpmsWorkOrder order, OutsourceItem next, DateTime now,
-        string source, ulong? actorId, IReadOnlySet<string> vendorKeys, bool supervisorNotice, CancellationToken ct)
+        string source, CurrentUser? actor, bool selected, IReadOnlySet<string> vendorKeys, SupervisorChange supervisor, CancellationToken ct)
     {
         // A work order imported before IPMS data exists gets its first due date here.
         var originalDue = item.OriginalDueDate ?? order.DueDate;
@@ -271,17 +290,21 @@ public sealed class OutsourceIpmsSyncService(
             new AuditChange("quantity", "", item.Quantity, next.Quantity),
             new AuditChange("originalDueDate", "", item.OriginalDueDate, originalDue),
             new AuditChange("latestDueDate", "", item.LatestDueDate, latestDue));
-        var changed = supervisorNotice || changes.Length > 0;
+        var changed = supervisor.NeedsNotice || changes.Length > 0;
         DateTime? closedAt = order.Closed ? now : null;
 
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        await AccessService.LockBusinessAsync(context.Database.Connection(), context.Database.RequireTransaction(), ct);
+        if (actor is null) await AccessService.LockBusinessAsync(context.Database.Connection(), context.Database.RequireTransaction(), ct);
+        else await AuthorizeManualSyncAsync(context, actor, selected, ct);
+        if (supervisor.RebasedSnapshot is { } rebased)
+            await context.OutsourceItems.Where(x => x.Id == item.Id && x.LastSentSnapshot == item.LastSentSnapshot)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSentSnapshot, rebased).SetProperty(x => x.UpdatedAt, x => x.UpdatedAt), ct);
         var row = context.OutsourceItems.Where(x => x.Id == item.Id && x.UpdatedAt == item.UpdatedAt && x.ClosedAt == null);
         int updated;
         if (changed)
         {
             // A sent item with new IPMS data the vendor sees waits for purchasing to notify the vendor; nothing is mailed here.
-            var noticeNeeded = supervisorNotice || changes.Any(x => vendorKeys.Contains(x.Field));
+            var noticeNeeded = supervisor.NeedsNotice || changes.Any(x => vendorKeys.Contains(x.Field));
             var sendStatus = noticeNeeded && item.SendStatus == OutsourceSendStatuses.Sent ? OutsourceSendStatuses.PendingNotice : item.SendStatus;
             updated = await row.ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.Customer, next.Customer).SetProperty(x => x.MachineModel, next.MachineModel)
@@ -301,7 +324,7 @@ public sealed class OutsourceIpmsSyncService(
         }
         if (updated > 0 && changes.Length > 0)
         {
-            OutsourceHistory.Add(context, item.Id, changes, source, actorId);
+            OutsourceHistory.Add(context, item.Id, changes, source, actor?.Id);
             await context.SaveChangesAsync(ct);
         }
         await transaction.CommitAsync(ct);
@@ -346,7 +369,7 @@ public sealed class OutsourceIpmsSyncService(
     // ---- helpers ----
 
     private static Task EnsureRowAsync(YfDbContext context, CancellationToken ct) =>
-        context.Database.ExecuteSqlInterpolatedAsync($"INSERT IGNORE INTO outsource_sync_state(id,sync_time) VALUES(1,{DefaultSyncTime})", ct);
+        context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO outsource_sync_state(id,sync_time) VALUES(1,{DefaultSyncTime}) ON DUPLICATE KEY UPDATE id=1", ct);
 
     private async Task<OutsourceSyncStatusResponse> StatusAsync(YfDbContext context, CancellationToken ct)
     {
@@ -359,7 +382,4 @@ public sealed class OutsourceIpmsSyncService(
     }
 
     private static DateTime? Utc(DateTime? value) => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
-
-    private static Task AuthorizeAnyAsync(YfDbContext context, CurrentUser actor, CancellationToken ct) =>
-        OutsourceItemService.AuthorizeReadAsync(context, actor, null, ct);
 }
