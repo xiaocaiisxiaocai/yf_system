@@ -12,7 +12,20 @@ import { useMemo, useState } from 'react'
 import { OemApi } from '../../oem/api/OemApi'
 import OemMailRulesPanel from '../../oem/components/OemMailRulesPanel'
 
-export default function SysConfig() {
+export default function SysConfig({ storageOnly = false }: { storageOnly?: boolean }) {
+  return (
+    <Card className="page-card page-card--table system-page">
+      <h1 className="visually-hidden">{storageOnly ? '存储位置' : '系统参数'}</h1>
+      {storageOnly ? (
+        <Tabs className="system-config-tabs" defaultActiveTab="storage">
+          <Tabs.TabPane key="storage" title="存储位置"><StorageLocationsPanel /></Tabs.TabPane>
+        </Tabs>
+      ) : <ConfigurationTabs />}
+    </Card>
+  )
+}
+
+function ConfigurationTabs() {
   const navigate = useNavigate()
   const state = useSystemConfig(http)
   const canManageStorage = useAuth().hasPerm('storage:manage')
@@ -63,33 +76,17 @@ export default function SysConfig() {
   const smtpPanel = renderMailSettingsPanel(mailPanelProps)
   const reminderPanel = renderMailSettingsPanel(mailPanelProps, 'rules')
 
+  if (state.loadError) return <LoadError onRetry={state.load} />
+  if (state.loading) return <Spin loading style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: 120 }} />
+
   return (
-    <Card className="page-card page-card--table system-page">
-      <h1 className="visually-hidden">系统参数</h1>
-      {state.loadError ? (
-        <LoadError onRetry={state.load} />
-      ) : state.loading ? (
-        <Spin loading style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: 120 }} />
-      ) : (
-        <>
-          <Tabs className="system-config-tabs" defaultActiveTab="system">
-            <Tabs.TabPane key="system" title="系统参数">
-              {systemPanel}
-            </Tabs.TabPane>
-            <Tabs.TabPane key="smtp" title="SMTP 配置">
-              {smtpPanel}
-            </Tabs.TabPane>
-            <Tabs.TabPane key="mail-rules" title="邮件提醒规则">
-              {reminderPanel}
-            </Tabs.TabPane>
-            {canManageStorage && (
-              <Tabs.TabPane key="storage" title="存储位置">
-                <StorageLocationsPanel />
-              </Tabs.TabPane>
-            )}
-          </Tabs>
-        </>
+    <Tabs key={canManageStorage ? 'with-storage' : 'config'} className="system-config-tabs" defaultActiveTab="system">
+      <Tabs.TabPane key="system" title="系统参数">{systemPanel}</Tabs.TabPane>
+      <Tabs.TabPane key="smtp" title="SMTP 配置">{smtpPanel}</Tabs.TabPane>
+      <Tabs.TabPane key="mail-rules" title="邮件提醒规则">{reminderPanel}</Tabs.TabPane>
+      {canManageStorage && (
+        <Tabs.TabPane key="storage" title="存储位置"><StorageLocationsPanel /></Tabs.TabPane>
       )}
-    </Card>
+    </Tabs>
   )
 }

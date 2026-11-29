@@ -162,6 +162,50 @@ describe('按可用功能决定模块导航与首页', () => {
     expect(get).not.toHaveBeenCalled()
   })
 
+  it.each(['/profile', '/system/config'])('只有存储管理权时可从 %s 打开存储位置', async (entry) => {
+    useAuth.setState({ permissions: ['storage:manage'] })
+    const get = vi.spyOn(http, 'get').mockImplementation(async url => ({
+      data: url === '/admin/storage-locations' ? { items: [] }
+        : url === '/outsource/items' ? { list: [], total: 0 }
+        : url === '/outsource/fields' ? { fields: [] } : [],
+    }))
+    render(<MemoryRouter initialEntries={[entry]}><App /><CurrentLocation /></MemoryRouter>)
+    const storageLink = await screen.findByRole('menuitem', { name: '存储位置' })
+    if (entry === '/profile') await userEvent.click(storageLink)
+
+    expect(await screen.findByRole('tab', { name: '存储位置', selected: true })).toBeVisible()
+    expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent('/system/config')
+    expect(screen.queryByRole('menuitem', { name: '系统参数' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['存储位置'])
+    expect(get.mock.calls.map(([url]) => url)).toEqual(['/admin/storage-locations'])
+  })
+
+  it('系统参数权限撤销后只保留存储位置，未完成的保存不会重新请求配置', async () => {
+    useAuth.setState({ menus: ['system:config'], permissions: ['config:manage', 'storage:manage'] })
+    const get = vi.spyOn(http, 'get').mockImplementation(async url => ({
+      data: url === '/admin/storage-locations' ? { items: [] }
+        : url === '/admin/system/configs' ? [{ key: 'security.internal_networks', value: '10.0.0.0/8' }] : [],
+    }))
+    let finishSave!: (result: { data: unknown }) => void
+    const pendingSave = new Promise<{ data: unknown }>(resolve => { finishSave = resolve })
+    const put = vi.spyOn(http, 'put').mockReturnValue(pendingSave)
+    const user = userEvent.setup()
+    render(<MemoryRouter initialEntries={['/system/config']}><App /></MemoryRouter>)
+    expect(await screen.findByRole('tab', { name: 'SMTP 配置' })).toBeVisible()
+    const networks = screen.getByRole('textbox', { name: '内网网段' })
+    await user.clear(networks)
+    await user.type(networks, '192.168.0.0/16')
+    await user.click(screen.getByRole('button', { name: '保存' }))
+    expect(put).toHaveBeenCalledWith('/admin/system/configs', expect.anything())
+
+    get.mockClear()
+    act(() => useAuth.setState({ permissions: ['storage:manage'] }))
+    expect(await screen.findByRole('tab', { name: '存储位置', selected: true })).toBeVisible()
+    await act(async () => finishSave({ data: {} }))
+    expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['存储位置'])
+    expect(get.mock.calls.map(([url]) => url)).toEqual(['/admin/storage-locations'])
+  })
+
   it('实际项目路由在没有菜单时回到首页并进入外发工令，不请求项目数据', async () => {
     useAuth.setState({ menus: [], permissions: [] })
     const get = vi.spyOn(http, 'get').mockImplementation(async (url) => {
