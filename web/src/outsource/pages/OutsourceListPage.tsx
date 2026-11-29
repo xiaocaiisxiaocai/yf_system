@@ -21,6 +21,7 @@ import { filterTerms } from '../filterTerms'
 import { exportOutsourceItems, listOutsourceItems } from '../itemRequests'
 import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
 import { normalizeImportDate } from '../importDate'
+import { isCurrentOutsourceField } from '../fieldLayout'
 import { ITEM_IMPORT_HEADERS, itemImportRow, itemImportTemplate } from '../itemImportWorkbook'
 import { ItemHistoryDrawer, LatestDueCell } from './ItemHistory'
 import SendMailDialog from './SendMailDialog'
@@ -174,8 +175,9 @@ export default function OutsourceListPage() {
       http.get<ApiResponses['GET /outsource/settings/types']>('/outsource/settings/types'),
       http.get<ApiResponses['GET /outsource/fields']>('/outsource/fields'),
     ])
-    setVendors(vendorResponse.data); setTypes(typeResponse.data); setLayout(fieldResponse.data.fields)
-    return fieldResponse.data.fields
+    const fields = fieldResponse.data.fields.filter(isCurrentOutsourceField)
+    setVendors(vendorResponse.data); setTypes(typeResponse.data); setLayout(fields)
+    return fields
   }, [])
 
   const load = useCallback(async () => {
@@ -445,7 +447,6 @@ export default function OutsourceListPage() {
           onApply: values => changeFilters({ dateRange: values.length === 2 ? [values[0], values[1]] : undefined }) })
       case 'files': return byColumn(field.key, field.label, 'choice', FILE_OPTIONS)
       case 'customer': return byColumn(field.key, field.label, 'customer', customerOptions)
-      case 'electricalHandoff': return byColumn(field.key, field.label, 'choice', BOOLEAN_OPTIONS)
       case 'quantity': return byColumn(field.key, field.label, 'number')
       case 'workOrderIssuedOn':
       case 'bomOn':
@@ -471,12 +472,6 @@ export default function OutsourceListPage() {
     },
     outsourceDate: { dataIndex: 'outsourceDate', width: 110 },
     status: { width: 80, align: 'center', render: (_, item) => <Tag color={STATUS_TAG[item.status]?.color}>{STATUS_TAG[item.status]?.label ?? item.status}</Tag> },
-    electricalHandoff: {
-      width: 150, align: 'center',
-      render: (_, item) => item.electricalHandoff
-        ? <Tooltip content={`签名：${item.electricalHandoffSigner ?? '-'}　时间：${fmtTime(item.electricalHandoffAt)}`}><span tabIndex={0}>是</span></Tooltip>
-        : '否',
-    },
     workOrderNo: {
       dataIndex: 'workOrderNo', width: 110,
       render: (_, item) => item.ipmsSyncedAt == null && !item.closed
@@ -520,16 +515,8 @@ export default function OutsourceListPage() {
       render: (value: unknown, item: Item, index: number) => {
         const raw = base.render ? base.render(value, item, index) : value
         const content = raw === null || raw === undefined || raw === '' ? '-' : raw
-        const changed = Boolean(item.changedFields?.includes(field.key))
-        const handedOff = field.key === 'electricalHandoff' && item.electricalHandoff
-        if (changed && handedOff) {
-          return { children: content, props: { className: 'outsource-cell-changed outsource-cell-handed-off outsource-cell-handed-off--changed' } }
-        }
-        if (changed) {
+        if (item.changedFields?.includes(field.key)) {
           return { children: content, props: { className: 'outsource-cell-changed' } }
-        }
-        if (handedOff) {
-          return { children: content, props: { className: 'outsource-cell-handed-off' } }
         }
         return content
       },
@@ -618,7 +605,7 @@ export default function OutsourceListPage() {
             type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
           } : undefined}
           noDataElement={loading ? <span /> : <Empty description="暂无外协记录" />}
-          scroll={{ x: 2350, y: 'var(--page-table-scroll-y)' }}
+          scroll={{ x: 2200, y: 'var(--page-table-scroll-y)' }}
           pagination={{
             current: page, pageSize, total, onChange: (next, size) => { setPage(next); setPageSize(size) },
           }} />

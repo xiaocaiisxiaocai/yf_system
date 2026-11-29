@@ -151,38 +151,6 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         return new(await MailsAsync(context, context.OutsourceMails.Where(x => mailIds.Contains(x.Id)), ct));
     }
 
-    /// <summary>Freezes one vendor-triggered mail in the caller's handoff transaction.</summary>
-    internal static async Task<bool> QueueElectricalHandoffAsync(YfDbContext context, OutsourceItemResponse item,
-        ulong oemAccountId, string signer, DateTime occurredAt, CancellationToken ct)
-    {
-        var to = await ModuleRecipientsAsync(context, OutsourceDefaultCcModules.ElectricalHandoff, ct);
-        if (to.Length == 0) return false;
-
-        var vendorEmails = await context.OutsourceVendorEmails.AsNoTracking().Where(x => x.VendorId == item.VendorId)
-            .OrderBy(x => x.Id).Select(x => x.Email).ToArrayAsync(ct);
-        // This prefix is outside the format accepted for a purchasing confirmation requestKey.
-        var requestKey = $"electrical:{Guid.NewGuid():N}";
-        var content = OutsourceMailContent.ElectricalHandoff(item, signer, occurredAt);
-        context.OutsourceMailBatches.Add(new OutsourceMailBatch
-        {
-            RequestKey = requestKey, CreatedByOemAccountId = oemAccountId, CreatedAt = occurredAt,
-        });
-        var mail = new OutsourceMail
-        {
-            BatchKey = requestKey, VendorId = item.VendorId, CreatedByOemAccountId = oemAccountId, SignerName = signer,
-            Kind = item.ElectricalHandoff ? OutsourceMailKinds.ElectricalHandoff : OutsourceMailKinds.ElectricalHandoffWithdraw,
-            Subject = content.Subject, BodyHtml = content.Html, BodyText = content.Text, CreatedAt = occurredAt,
-            Status = OutsourceMailStatuses.Queued, NextAttemptAt = occurredAt,
-        };
-        context.OutsourceMails.Add(mail);
-        await context.SaveChangesAsync(ct);
-        context.OutsourceMailRecipients.AddRange(to.Select(x => Recipient(mail.Id, "TO", x, "MODULE"))
-            .Concat(vendorEmails.Select(email => Recipient(mail.Id, "CC", new Address(email.Trim(), null, null), "VENDOR"))));
-        context.OutsourceMailItems.Add(new OutsourceMailItem { MailId = mail.Id, ItemId = item.Id, WorkOrderNo = item.WorkOrderNo });
-        await context.SaveChangesAsync(ct);
-        return true;
-    }
-
     private async Task<Plan> PlanAsync(YfDbContext context, ulong[] ids, IReadOnlyCollection<OutsourceItem> rows, CancellationToken ct)
     {
         if (rows.Count != ids.Length) throw ApiException.NotFound("外协记录不存在或已被删除");
@@ -215,7 +183,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         }
         if (problems.Count > 0) throw ApiException.BadRequest(string.Join("；", problems.Take(10)) + (problems.Count > 10 ? $"……共 {problems.Count} 项" : ""));
 
-        var defaultCc = await ModuleRecipientsAsync(context, OutsourceDefaultCcModules.Notice, ct);
+        var defaultCc = await DefaultRecipientsAsync(context, ct);
         Address[] To(ulong vendorId) => contacts[vendorId].Select(x => new Address(x.Email.Trim(), null, null))
             .DistinctBy(x => x.Email, StringComparer.OrdinalIgnoreCase).ToArray();
 
@@ -299,6 +267,8 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             .FromSqlInterpolated($"SELECT * FROM outsource_mails WHERE id={id} FOR UPDATE")
             .AsNoTracking()
             .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
+        if (!OutsourceMailKinds.Deliverable.Contains(mail.Kind))
+            throw ApiException.Conflict("该邮件类型已停用，不能重新发送");
         if (mail.Status != OutsourceMailStatuses.Failed)
             throw ApiException.Conflict("只有发送失败的邮件可以重新发送");
         var now = await DbClock.UtcNowAsync(context, ct, 3);
@@ -357,12 +327,12 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
 
     // ---- helpers ----
 
-    private static async Task<Address[]> ModuleRecipientsAsync(YfDbContext context, string module, CancellationToken ct)
+    private static async Task<Address[]> DefaultRecipientsAsync(YfDbContext context, CancellationToken ct)
     {
         var users = await (from cc in context.OutsourceDefaultCc.AsNoTracking()
                            join membership in context.OutsourceDefaultCcModules on cc.UserId equals membership.UserId
                            join user in context.Users on cc.UserId equals user.Id
-                           where membership.Module == module && user.Status == AccountStatuses.Active
+                           where membership.Module == OutsourceDefaultCcModules.Notice && user.Status == AccountStatuses.Active
                                && user.UserType == UserTypes.Internal && user.Email != ""
                            orderby cc.SortNo, user.Id
                            select new { user.Id, user.Email, user.RealName }).ToArrayAsync(ct);

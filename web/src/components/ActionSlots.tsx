@@ -16,7 +16,6 @@ export type ActionSlotsVariant =
   | 'outsource-customer'
   | 'outsource-field'
   | 'outsource-mail'
-  | 'outsource-handoff'
   | 'storage'
   | 'single'
 

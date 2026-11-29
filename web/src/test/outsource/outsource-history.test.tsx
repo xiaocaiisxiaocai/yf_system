@@ -5,6 +5,7 @@ import http from '../../api/client'
 import { ItemHistoryDrawer, LatestDueCell } from '../../outsource/pages/ItemHistory'
 
 const changes = [
+  { id: 4, field: 'electricalHandoff', label: '转迅得研发电控设计', oldValue: '否', newValue: '是', source: 'VENDOR', signerName: '王小明', actorName: null, changedAt: '2026-11-24T01:00:00Z' },
   { id: 3, field: 'latestDueDate', label: '最新交期', oldValue: '2027-01-15', newValue: '2027-01-20', source: 'IPMS_SCHEDULED', actorName: null, changedAt: '2026-11-12T18:00:00Z' },
   { id: 2, field: 'status', label: '状态', oldValue: '正常', newValue: '暂停', source: 'EDIT', actorName: '采购乙', changedAt: '2026-11-11T02:00:00Z' },
   { id: 1, field: 'latestDueDate', label: '最新交期', oldValue: '2026-12-31', newValue: '2027-01-15', source: 'IPMS_MANUAL', actorName: '采购乙', changedAt: '2026-11-10T03:00:00Z' },
@@ -55,5 +56,9 @@ describe('外发工令变更履历', () => {
     expect(within(row).getByText('采购乙')).toBeInTheDocument()
     expect(screen.getByText('定时同步')).toBeInTheDocument()
     expect(screen.getByText('手动同步')).toBeInTheDocument()
+    const historical = within(screen.getByText('转迅得研发电控设计').closest('tr')!)
+    expect(historical.getByText('厂商填写')).toBeVisible()
+    expect(historical.getByText('厂商签名：王小明')).toBeVisible()
+    expect(historical.getByText('是')).toBeVisible()
   })
 })

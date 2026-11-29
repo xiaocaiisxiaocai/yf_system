@@ -9,6 +9,7 @@ import DangerPopconfirm from '../../components/DangerPopconfirm'
 import EnterSubmit from '../../components/EnterSubmit'
 import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
+import { isCurrentOutsourceField } from '../fieldLayout'
 import StatusTag from '../../components/StatusTag'
 
 type Settings = ApiResponses['GET /outsource/settings/fields']
@@ -60,7 +61,6 @@ export default function OutsourceFieldsTab() {
   const toggleStatus = (field: Field) => run(async () => (await http.put<ApiResponses['PUT /outsource/settings/fields/{id}/status']>(
     `/outsource/settings/fields/${field.id}/status`, { status: field.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })).data)
   const move = (field: Field, offset: number) => {
-    const movable = (data?.fields ?? []).filter((item) => !item.pinned)
     const index = movable.findIndex((item) => item.id === field.id)
     const target = index + offset
     if (index < 0 || target < 0 || target >= movable.length) return
@@ -71,7 +71,8 @@ export default function OutsourceFieldsTab() {
 
   const roleName = new Map((data?.roles ?? []).map((role) => [role.id, role.name]))
   const userName = new Map((data?.users ?? []).map((user) => [user.id, user.realName]))
-  const movable = (data?.fields ?? []).filter((item) => !item.pinned)
+  const fields = (data?.fields ?? []).filter(isCurrentOutsourceField)
+  const movable = fields.filter(item => !item.pinned)
   const columns: TableColumnProps<Field>[] = [
     {
       title: '栏位', width: 200, align: 'left', ellipsis: true,
@@ -123,7 +124,7 @@ export default function OutsourceFieldsTab() {
 
   if (error) return <LoadError message="栏位设定加载失败" onRetry={load} />
   return <>
-    <ResizableTable<Field> tableId="outsource-fields" className="page-table" rowKey="id" loading={loading} data={data?.fields ?? []}
+    <ResizableTable<Field> tableId="outsource-fields" className="page-table" rowKey="id" loading={loading} data={fields}
       pagination={false} noDataElement={loading ? <span /> : <Empty description="暂无栏位" />}
       scroll={{ x: 1080, y: 'var(--page-table-scroll-y)' }} columns={columns} />
     <FieldDialog field={editing} roles={data?.roles ?? []} users={data?.users ?? []}

@@ -52,10 +52,6 @@ internal static class OutsourceColumnFilters
                     if (!int.TryParse(value, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var quantity)) throw Invalid(key);
                     items = items.Where(x => x.Quantity == quantity);
                     break;
-                case "electricalHandoff":
-                    var handoff = Boolean(value, key);
-                    items = items.Where(x => x.ElectricalHandoff == handoff);
-                    break;
                 case "files":
                     items = OutsourceFiles.FilterItems(db, items, value, await reference.ArchiveTimeAsync(db, ct));
                     break;

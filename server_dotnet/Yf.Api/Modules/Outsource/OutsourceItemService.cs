@@ -792,7 +792,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
 /// <summary>Type dictionary, vendor mapping and vendor names, loaded once per request to resolve items.</summary>
 internal sealed class OutsourceReference
 {
-    private readonly Dictionary<string, (ulong Id, string Code, string Name, bool AllowElectricalHandoff)> types;
+    private readonly Dictionary<string, (ulong Id, string Code, string Name)> types;
     private readonly HashSet<(ulong TypeId, ulong VendorId)> mapping;
     public IReadOnlyDictionary<ulong, string> VendorNames { get; }
     public IReadOnlySet<ulong> ActiveVendorIds { get; }
@@ -810,7 +810,7 @@ internal sealed class OutsourceReference
     public async Task<DateTime> ArchiveTimeAsync(YfDbContext db, CancellationToken ct) =>
         archiveTime ??= await DbClock.UtcNowAsync(db, ct, 3);
 
-    private OutsourceReference(Dictionary<string, (ulong, string, string, bool)> types, HashSet<(ulong, ulong)> mapping,
+    private OutsourceReference(Dictionary<string, (ulong, string, string)> types, HashSet<(ulong, ulong)> mapping,
         Dictionary<ulong, string> vendorNames, HashSet<ulong> activeVendorIds,
         Dictionary<string, (string FullName, string ShortName)> customerShortNames, OutsourceFieldLayout layout)
     {
@@ -832,12 +832,12 @@ internal sealed class OutsourceReference
     {
         // Only active types match; a disabled type behaves like an unknown one until it is re-enabled.
         var types = await context.OutsourceTypes.AsNoTracking().Where(x => x.Status == AccountStatuses.Active)
-            .Select(x => new { x.Id, x.Code, x.Name, x.AllowElectricalHandoff }).ToArrayAsync(ct);
+            .Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
         var mapping = await context.OutsourceTypeVendors.AsNoTracking().Select(x => new { x.TypeId, x.VendorId }).ToArrayAsync(ct);
         var vendors = await context.OemCompanies.AsNoTracking().Select(x => new { x.Id, x.Name, x.Status }).ToArrayAsync(ct);
         var aliases = await context.OutsourceCustomerAliases.AsNoTracking().Select(x => new { x.FullName, x.ShortName }).ToArrayAsync(ct);
         var layout = await OutsourceFieldLayout.LoadAsync(context, ct, lockForImport: lockImportFields);
-        return new(types.ToDictionary(x => Normalize(x.Code)!, x => (x.Id, x.Code, x.Name, x.AllowElectricalHandoff)),
+        return new(types.ToDictionary(x => Normalize(x.Code)!, x => (x.Id, x.Code, x.Name)),
             mapping.Select(x => (x.TypeId, x.VendorId)).ToHashSet(),
             vendors.ToDictionary(x => x.Id, x => x.Name),
             vendors.Where(x => x.Status == AccountStatuses.Active).Select(x => x.Id).ToHashSet(),
@@ -898,10 +898,8 @@ internal sealed class OutsourceReference
         return value.ToUpperInvariant();
     }
 
-    public (ulong Id, string Code, string Name, bool AllowElectricalHandoff)? Find(string? raw) =>
+    public (ulong Id, string Code, string Name)? Find(string? raw) =>
         Normalize(raw) is { } key && types.TryGetValue(key, out var type) ? type : null;
-
-    public bool AllowsElectricalHandoff(string? typeCode) => Find(typeCode)?.AllowElectricalHandoff ?? true;
 
     public string Match(string? rawType, ulong vendorId) => Find(rawType) is not { } type
         ? OutsourceMatchStates.UnknownType
@@ -957,8 +955,7 @@ internal sealed class OutsourceReference
         item.WorkOrderIssuedOn, item.BomOn, item.DrawingReleasedOn,
         item.TypeCode, Find(item.TypeCode)?.Id, Label(item.TypeCode), item.Quantity, item.OriginalDueDate, item.LatestDueDate,
         item.Remark, item.Status, item.SendStatus, Match(item.TypeCode, item.VendorId), item.ClosedAt is not null,
-        item.IpmsSyncedAt, item.UpdatedAt, item.ElectricalHandoff,
-        item.ElectricalHandoffAt is { } handoffAt ? DateTime.SpecifyKind(handoffAt, DateTimeKind.Utc) : null, item.ElectricalHandoffSigner,
+        item.IpmsSyncedAt, item.UpdatedAt,
         null, null, CreatedAtOf(item), null, item.ModifiedAt, item.Customer,
         custom);
 
@@ -1058,8 +1055,6 @@ internal static class OutsourceHistory
     internal const string IpmsManual = "IPMS_MANUAL";
     /// <summary>BOM时间 / 发图 written by their Excel import.</summary>
     internal const string DateImport = "DATE_IMPORT";
-    /// <summary>Filled in by the vendor in the portal; the change records the account and its signature.</summary>
-    internal const string Vendor = "VENDOR";
     private const int MaximumValueLength = 500;
 
     private static readonly Dictionary<string, string> Labels = new(StringComparer.Ordinal)
@@ -1069,14 +1064,13 @@ internal static class OutsourceHistory
         ["mechanicalOwner"] = "机构执行人", ["electricalOwner"] = "电控执行人", ["workOrderIssuedOn"] = "工令下发",
         ["bomOn"] = "BOM时间", ["drawingReleasedOn"] = "发图", ["typeCode"] = "外发类型", ["quantity"] = "数量",
         ["latestDueDate"] = "最新交期", ["completed"] = "完成状态", ["sendStatus"] = "发送状态",
-        [OutsourceBuiltInFields.ElectricalHandoffKey] = OutsourceBuiltInFields.ElectricalHandoffLabel,
+        [OutsourceBuiltInFields.RetiredHandoffKey] = "转迅得研发电控设计", // historical change records
         [OutsourceBuiltInFields.FilesKey] = OutsourceBuiltInFields.FilesLabel,
     };
 
     internal static string Label(string field) => Labels.GetValueOrDefault(field, field);
 
-    internal static void Add(YfDbContext context, ulong itemId, IEnumerable<AuditChange> changes, string source, ulong? actorUserId,
-        ulong? oemAccountId = null, string? signerName = null)
+    internal static void Add(YfDbContext context, ulong itemId, IEnumerable<AuditChange> changes, string source, ulong? actorUserId)
     {
         static string? Value(object? value) => value switch
         {
@@ -1088,7 +1082,7 @@ internal static class OutsourceHistory
         context.OutsourceItemChanges.AddRange(changes.Select(change => new OutsourceItemChange
         {
             ItemId = itemId, Field = change.Field, OldValue = Value(change.Before), NewValue = Value(change.After),
-            Source = source, ActorUserId = actorUserId, ActorOemAccountId = oemAccountId, SignerName = signerName,
+            Source = source, ActorUserId = actorUserId,
         }));
     }
 }

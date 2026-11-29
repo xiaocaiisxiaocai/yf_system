@@ -19,7 +19,6 @@ interface TypeForm {
   code: string
   name: string
   sortNo?: number
-  allowElectricalHandoff: boolean
   vendorIds?: number[]
   enabled: boolean
 }
@@ -77,7 +76,6 @@ export default function OutsourceTypesTab() {
       code: type?.code ?? '',
       name: type?.name ?? '',
       sortNo: type?.sortNo ?? Math.min(9999, Math.max(0, ...types.map((row) => row.sortNo)) + 10),
-      allowElectricalHandoff: type?.allowElectricalHandoff ?? true,
       vendorIds: type?.vendorIds ?? [],
       enabled: !type || type.status === ACTIVE,
     })
@@ -92,7 +90,6 @@ export default function OutsourceTypesTab() {
       code: values.code.trim(),
       name: values.name.trim(),
       sortNo: values.sortNo ?? 0,
-      allowElectricalHandoff: values.allowElectricalHandoff,
     }
     if (editing) {
       const status = values.enabled ? ACTIVE : DISABLED
@@ -138,10 +135,6 @@ export default function OutsourceTypesTab() {
         ? <Space wrap size={4}>{type.vendorIds.map((id) => <Tag key={id}>{vendorName.get(id) ?? id}</Tag>)}</Space>
         : <Typography.Text type="secondary">未设置，任何厂商都无法匹配</Typography.Text>,
     },
-    {
-      title: '转迅得电控', dataIndex: 'allowElectricalHandoff', width: 120, align: 'center',
-      render: (_, type) => <Tag color={type.allowElectricalHandoff ? 'green' : 'gray'}>{type.allowElectricalHandoff ? '是' : '否'}</Tag>,
-    },
     { title: '状态', width: 90, align: 'center', render: (_, type) => <StatusTag status={type.status} /> },
     {
       title: '操作', width: 100, align: 'center', render: (_, type) => actionSlots([
@@ -157,7 +150,7 @@ export default function OutsourceTypesTab() {
       <Button type="primary" icon={<IconPlus />} disabled={loading} onClick={() => startEdit()}>新增外发类型</Button>
     </div>
     <ResizableTable<OutsourceType> tableId="outsource-types" className="page-table" rowKey="id" loading={loading} data={types} pagination={false}
-      noDataElement={loading ? <span /> : <Empty description="暂无外发类型" />} scroll={{ x: 930, y: 'var(--page-table-scroll-y)' }}
+      noDataElement={loading ? <span /> : <Empty description="暂无外发类型" />} scroll={{ x: 810, y: 'var(--page-table-scroll-y)' }}
       columns={columns} />
     <Modal className="form-dialog" title={editing ? '编辑外发类型' : '新增外发类型'} visible={open} onOk={save}
       onCancel={() => { if (!saving) setOpen(false) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
@@ -174,9 +167,6 @@ export default function OutsourceTypesTab() {
           },
         }]}><Input maxLength={64} /></Form.Item>
         <Form.Item field="sortNo" label="排序号"><InputNumber min={0} max={9999} precision={0} style={{ width: '100%' }} /></Form.Item>
-        <Form.Item field="allowElectricalHandoff" label="允许转迅得电控" triggerPropName="checked">
-          <Switch aria-label="允许转迅得电控" />
-        </Form.Item>
         {vendorOptions.length > 0
           ? <Form.Item field="vendorIds" label="可用厂商"><Checkbox.Group direction="vertical" options={vendorOptions} /></Form.Item>
           : <Form.Item label="可用厂商"><Empty description="请先新增外协厂商" /></Form.Item>}

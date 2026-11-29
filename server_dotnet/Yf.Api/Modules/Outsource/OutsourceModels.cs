@@ -6,11 +6,9 @@ namespace Yf.Api.Modules.Outsource;
 
 
 public sealed record OutsourceTypeCreate(string? Code, string? Name, int? SortNo,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AllowElectricalHandoff = null,
     ulong[]? VendorIds = null);
 
 public sealed record OutsourceTypeUpsert(string? Code, string? Name, int? SortNo,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AllowElectricalHandoff = null,
     ulong[]? VendorIds = null, string? Status = null);
 
 public sealed record OutsourceDefaultCcEntry(ulong UserId, IReadOnlyList<string>? Modules);
@@ -39,7 +37,7 @@ public sealed record OutsourceCustomerSyncResponse(int Rows, int Customers, int 
 /// <summary>An ODM/OEMA company used as an outsourcing vendor (its contacts are maintained and read in the ODM/OEMA directory).</summary>
 public sealed record OutsourceVendorResponse(ulong Id, string Name, string Status);
 
-public sealed record OutsourceTypeResponse(ulong Id, string Code, string Name, string Status, int SortNo, bool AllowElectricalHandoff, ulong[] VendorIds);
+public sealed record OutsourceTypeResponse(ulong Id, string Code, string Name, string Status, int SortNo, ulong[] VendorIds);
 
 public sealed record OutsourceCcUserResponse(ulong UserId, string EmployeeNo, string RealName, string Email, string Status);
 public sealed record OutsourceDefaultCcResponse(ulong UserId, string EmployeeNo, string RealName, string Email, string Status,
@@ -72,7 +70,6 @@ public sealed record OutsourceItemResponse(
     DateOnly? WorkOrderIssuedOn, DateOnly? BomOn, DateOnly? DrawingReleasedOn,
     string? TypeCode, ulong? TypeId, string? TypeLabel, int? Quantity, DateOnly? OriginalDueDate, DateOnly? LatestDueDate,
     string? Remark, string Status, string SendStatus, string MatchState, bool Closed, DateTime? IpmsSyncedAt, DateTime UpdatedAt,
-    bool ElectricalHandoff, DateTime? ElectricalHandoffAt, string? ElectricalHandoffSigner,
     string[]? ChangedFields = null, string? ImportedBy = null, DateTime? ImportedAt = null, string? ModifiedBy = null, DateTime? ModifiedAt = null,
     string? CustomerFullName = null, IReadOnlyDictionary<string, string?>? CustomValues = null,
     int FileCount = 0, int PurgedFileCount = 0);

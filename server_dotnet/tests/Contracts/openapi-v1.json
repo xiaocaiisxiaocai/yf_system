@@ -8268,56 +8268,6 @@
         }
       }
     },
-    "/api/v1/oem/outsource-items/{id}/electrical-handoff": {
-      "post": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OutsourceElectricalHandoffRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceVendorRow"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/oem/outsource-items/export": {
       "get": {
         "tags": [
@@ -19331,27 +19281,6 @@
         },
         "additionalProperties": false
       },
-      "OutsourceElectricalHandoffRequest": {
-        "required": [
-          "expected",
-          "handoff",
-          "signerName"
-        ],
-        "type": "object",
-        "properties": {
-          "handoff": {
-            "type": "boolean"
-          },
-          "expected": {
-            "type": "boolean"
-          },
-          "signerName": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
       "OutsourceExtraCc": {
         "required": [
           "emails",
@@ -20041,9 +19970,6 @@
           "customer",
           "customerFullName",
           "drawingReleasedOn",
-          "electricalHandoff",
-          "electricalHandoffAt",
-          "electricalHandoffSigner",
           "electricalOwner",
           "fileCount",
           "id",
@@ -20185,18 +20111,6 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
-          },
-          "electricalHandoff": {
-            "type": "boolean"
-          },
-          "electricalHandoffAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true
-          },
-          "electricalHandoffSigner": {
-            "type": "string",
-            "nullable": true
           },
           "changedFields": {
             "type": "array",
@@ -20776,10 +20690,6 @@
             "format": "int32",
             "nullable": true
           },
-          "allowElectricalHandoff": {
-            "type": "boolean",
-            "nullable": true
-          },
           "vendorIds": {
             "type": "array",
             "items": {
@@ -20793,7 +20703,6 @@
       },
       "OutsourceTypeResponse": {
         "required": [
-          "allowElectricalHandoff",
           "code",
           "id",
           "name",
@@ -20819,9 +20728,6 @@
           "sortNo": {
             "type": "integer",
             "format": "int32"
-          },
-          "allowElectricalHandoff": {
-            "type": "boolean"
           },
           "vendorIds": {
             "type": "array",
@@ -20854,10 +20760,6 @@
           "sortNo": {
             "type": "integer",
             "format": "int32",
-            "nullable": true
-          },
-          "allowElectricalHandoff": {
-            "type": "boolean",
             "nullable": true
           },
           "vendorIds": {
@@ -21053,9 +20955,7 @@
       },
       "OutsourceVendorRow": {
         "required": [
-          "canElectricalHandoff",
           "closed",
-          "electricalHandoff",
           "fileCount",
           "id",
           "purgedFileCount",
@@ -21072,12 +20972,6 @@
             "type": "string"
           },
           "closed": {
-            "type": "boolean"
-          },
-          "electricalHandoff": {
-            "type": "boolean"
-          },
-          "canElectricalHandoff": {
             "type": "boolean"
           },
           "values": {
