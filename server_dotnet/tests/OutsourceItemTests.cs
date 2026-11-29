@@ -1,10 +1,12 @@
 using System.IO.Compression;
+using System.Net;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Dapper;
 using Yf.Api.Infrastructure;
 using Yf.Api.Modules.Outsource;
 using Yf.Api.Modules.Outsource.Ipms;
+using Yf.Api.Tests.Oem;
 
 namespace Yf.Api.Tests;
 
@@ -31,6 +33,46 @@ public sealed class OutsourceItemTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task ItemEndpointsCheckViewAlongsideEachAction()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        const string password = "Items#2026";
+        await host.CreateInternalUserAsync("oi_no_view", password,
+            ["outsource", "outsource:import", "outsource:export", "outsource:delete", "outsource:file_view", "outsource:date_import"], null, ct);
+        await host.CreateInternalUserAsync("oi_view_only", password, ["outsource:view"], null, ct);
+        var noView = await host.LoginInternalAsync("oi_no_view", password, ct);
+        var viewer = await host.LoginInternalAsync("oi_view_only", password, ct);
+        const string prefix = "/api/v1/outsource";
+        string[] sharedReads = ["/items", "/fields", "/settings/vendors", "/settings/types", "/settings/customers", "/sync-status"];
+        foreach (var path in sharedReads)
+        {
+            await noView.GetAsync(prefix + path, ct).Status(HttpStatusCode.Forbidden);
+            await viewer.GetAsync(prefix + path, ct).Status(HttpStatusCode.OK);
+        }
+        await noView.PostAsync(prefix + "/items/query", new { keyword = "W1" }, ct).Status(HttpStatusCode.Forbidden);
+        await viewer.PostAsync(prefix + "/items/query", new { keyword = "W1" }, ct).Status(HttpStatusCode.OK);
+        foreach (var path in new[] { "/items/1/changes", "/items/1/files" })
+            await noView.GetAsync(prefix + path, ct).Status(HttpStatusCode.Forbidden);
+
+        var import = new OutsourceImportRequest([new(2, "2026-11-04", "W1", "鼎亚", "OEMA")]);
+        var dates = new OutsourceDateImportRequest([new(2, "W1", "2026-11-20", null)]);
+        var deletion = new OutsourceBatchDelete([new(1, DateTime.UtcNow)]);
+        foreach (var reader in new[] { viewer, noView })
+        {
+            await reader.GetAsync(prefix + "/items/export", ct).Status(HttpStatusCode.Forbidden);
+            await reader.PostAsync(prefix + "/items/export", new { }, ct).Status(HttpStatusCode.Forbidden);
+            await reader.PostAsync(prefix + "/items/import/preview", import, ct).Status(HttpStatusCode.Forbidden);
+            await reader.PostAsync(prefix + "/items/import", import, ct).Status(HttpStatusCode.Forbidden);
+            await reader.PostAsync(prefix + "/items/batch-delete", deletion, ct).Status(HttpStatusCode.Forbidden);
+            await reader.PostAsync(prefix + "/items/date-import/preview", dates, ct).Status(HttpStatusCode.Forbidden);
+            await reader.PostAsync(prefix + "/items/date-import", dates, ct).Status(HttpStatusCode.Forbidden);
+            foreach (var path in new[] { "/send-queue", "/settings/customers/missing", "/settings/default-cc", "/settings/cc-user-options" })
+                await reader.GetAsync(prefix + path, ct).Status(HttpStatusCode.Forbidden);
+        }
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task ImportListEditDeleteAndExportFollowTheContract()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -41,9 +83,9 @@ public sealed class OutsourceItemTests
               (70,'生管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (71,'采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (72,'主管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource','outsource:manage');
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource','outsource:manage','outsource:settings');
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 72,id FROM permissions WHERE code IN ('outsource');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource:view','outsource:import');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource:view','outsource:manage','outsource:settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 72,id FROM permissions WHERE code IN ('outsource:view','outsource:export');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9711,'oi_planner','unused','生管甲','planner@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
               (9712,'oi_buyer','unused','采购乙','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
@@ -108,6 +150,8 @@ public sealed class OutsourceItemTests
 
         // Only planners import; the confirmed import re-checks and stores only READY rows.
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.PreviewImportAsync(viewer, request, ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.ImportAsync(buyer, request, ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.ExportAsync(planner, Query(), ct))).Status);
         // This missing order arrives in IPMS already closed between preview and confirmation.
         ipms.Add("99999999", closed: true);
         var imported = await service.ImportAsync(planner, request, ct);
@@ -198,13 +242,16 @@ public sealed class OutsourceItemTests
             Assert.Contains("<c r=\"A2\" s=\"7\"", sheet, StringComparison.Ordinal);
         }
 
-        // Deletion needs outsource:manage; a row already mailed to the vendor can be deleted too (the audit keeps its send status).
+        // Managing or importing does not grant deletion.
         var latest = (await service.ListAsync(buyer, Query(), 1, 20, 0, ct)).List;
         var sentRow = latest.Single(x => x.WorkOrderNo == "21089901");
         var unsentRow = latest.Single(x => x.WorkOrderNo == "21089902");
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
-            service.BatchDeleteAsync(viewer, new([new(unsentRow.Id, unsentRow.UpdatedAt)]), ct))).Status);
-        await service.BatchDeleteAsync(buyer, new([new(unsentRow.Id, unsentRow.UpdatedAt)]), ct);
+            service.BatchDeleteAsync(planner, new([new(unsentRow.Id, unsentRow.UpdatedAt)]), ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
+            service.BatchDeleteAsync(buyer, new([new(unsentRow.Id, unsentRow.UpdatedAt)]), ct))).Status);
+        await database.ExecuteAsync("INSERT INTO role_permissions(role_id,permission_id) SELECT 72,id FROM permissions WHERE code='outsource:delete'", ct);
+        await service.BatchDeleteAsync(viewer, new([new(unsentRow.Id, unsentRow.UpdatedAt)]), ct);
         Assert.Equal(1UL, (await service.ListAsync(buyer, Query(), 1, 20, 0, ct)).Total);
 
         // Closed rows are hidden unless asked for and cannot be edited.
@@ -235,6 +282,9 @@ public sealed class OutsourceItemTests
         await database.ExecuteAsync("""
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9721,'oo_viewer','unused','查看甲','oo@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES(70,'查看清单',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code='outsource:view';
+            INSERT INTO user_roles(user_id,role_id) VALUES(9721,70);
             """, ct);
         var viewer = new CurrentUser(9721, "oo_viewer", "INTERNAL", null);
         var factory = EfTestSupport.DbContextFactory(database.Options);
@@ -267,6 +317,9 @@ public sealed class OutsourceItemTests
         await database.ExecuteAsync("""
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9722,'wo_viewer','unused','查看甲','wo@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES(70,'查看导出',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource:view','outsource:export');
+            INSERT INTO user_roles(user_id,role_id) VALUES(9722,70);
             """, ct);
         var viewer = new CurrentUser(9722, "wo_viewer", "INTERNAL", null);
         var factory = EfTestSupport.DbContextFactory(database.Options);

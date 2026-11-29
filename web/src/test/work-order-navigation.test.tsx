@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import http from '../api/client'
 import AppRail from '../layouts/AppRail'
 import { OemInternalLayout } from '../oem/layouts/OemLayouts'
-import OutsourceLayout from '../outsource/OutsourceLayout'
+import OutsourceLayout, { OutsourceLanding } from '../outsource/OutsourceLayout'
 import { useSendQueue } from '../outsource/sendQueue'
 import { useAuth } from '../store/auth'
 
@@ -17,7 +17,7 @@ const employee = {
   userType: 'INTERNAL' as const, supplierId: null, isSystemAdmin: false,
 }
 const allScreens = ['外发工令', '对接联络表', '文件传递单', '审批', '发送记录', '公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定', '文件传递设置', '操作日志', '公告管理']
-const allGrants = ['oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
+const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
 
 function Location() {
   const { pathname, search } = useLocation()
@@ -30,7 +30,10 @@ function renderWorkArea(initialPath = '/outsource/items') {
       <Routes>
         <Route path="/profile" element={<AppRail active="collaboration" />} />
         <Route path="/oem/*" element={<OemInternalLayout />} />
-        <Route path="/outsource/*" element={<OutsourceLayout />} />
+        <Route path="/outsource" element={<OutsourceLayout />}>
+          <Route index element={<OutsourceLanding />} />
+          <Route path="*" element={null} />
+        </Route>
       </Routes>
       <Location />
     </MemoryRouter>,
@@ -69,18 +72,19 @@ describe('工令协作模块导航', () => {
   })
 
   it.each([
-    ['', ['外发工令', '对接联络表', '公告中心']],
-    ['outsource:manage', ['外发工令', '对接联络表', '公告中心']],
-    ['outsource:send', ['外发工令', '对接联络表', '发送记录', '公告中心']],
-    ['outsource:settings', ['外发工令', '对接联络表', '公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']],
-    ['oem:company_manage', ['外发工令', '对接联络表', '公告中心', '外协管理设定']],
-    ['oem:account_manage', ['外发工令', '对接联络表', '公告中心', '外协管理设定']],
-    ['oem:directory_view', ['外发工令', '对接联络表', '公告中心', '外协管理设定']],
-    ['oem:transfer_create', ['外发工令', '对接联络表', '文件传递单', '公告中心']],
-    ['oem:approval_recover', ['外发工令', '对接联络表', '审批', '公告中心']],
-    ['oem:file_policy_manage', ['外发工令', '对接联络表', '公告中心', '文件传递设置']],
-    ['oem:audit_view', ['外发工令', '对接联络表', '公告中心', '操作日志']],
-    ['announcement:reads', ['外发工令', '对接联络表', '公告中心', '公告管理']],
+    ['', ['对接联络表', '公告中心']],
+    ['outsource:view', ['外发工令', '对接联络表', '公告中心']],
+    ['outsource:manage', ['对接联络表', '公告中心']],
+    ['outsource:send', ['对接联络表', '发送记录', '公告中心']],
+    ['outsource:settings', ['对接联络表', '公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']],
+    ['oem:company_manage', ['对接联络表', '公告中心', '外协管理设定']],
+    ['oem:account_manage', ['对接联络表', '公告中心', '外协管理设定']],
+    ['oem:directory_view', ['对接联络表', '公告中心', '外协管理设定']],
+    ['oem:transfer_create', ['对接联络表', '文件传递单', '公告中心']],
+    ['oem:approval_recover', ['对接联络表', '审批', '公告中心']],
+    ['oem:file_policy_manage', ['对接联络表', '公告中心', '文件传递设置']],
+    ['oem:audit_view', ['对接联络表', '公告中心', '操作日志']],
+    ['announcement:reads', ['对接联络表', '公告中心', '公告管理']],
   ] as [string, string[]][])('仅显示权限 %s 可用的菜单', (permission, expected) => {
     useAuth.setState({ permissions: permission ? [permission] : [] })
     renderWorkArea()
@@ -90,7 +94,9 @@ describe('工令协作模块导航', () => {
   it.each([
     ['oem:transfer_create', '/oem/transfers'],
     ['oem:directory_view', '/oem/admin/outsource-settings'],
-    ['outsource:settings', '/outsource/items'],
+    ['outsource:settings', '/outsource/settings'],
+    ['outsource:send', '/outsource/mails'],
+    ['outsource:view', '/outsource/items'],
   ])('切换栏按权限 %s 进入 %s', async (permission, path) => {
     const user = userEvent.setup()
     useAuth.setState({ permissions: [permission] })
@@ -99,10 +105,22 @@ describe('工令协作模块导航', () => {
     expect(screen.getByLabelText('当前地址').textContent).toBe(path)
   })
 
+  it.each([
+    ['', '/outsource/contacts'],
+    ['outsource:view', '/outsource/items'],
+    ['outsource:send', '/outsource/mails'],
+    ['outsource:settings', '/outsource/settings'],
+    ['oem:approval_recover', '/oem/approvals'],
+  ])('外发根路径按授权 %s 进入 %s', (permission, home) => {
+    useAuth.setState({ permissions: permission ? [permission] : [] })
+    renderWorkArea('/outsource')
+    expect(screen.getByLabelText('当前地址').textContent).toBe(home)
+  })
+
   it('发送人点击带有队列数量的外发工令时打开待发送筛选', async () => {
     const user = userEvent.setup()
     vi.mocked(http.get).mockResolvedValue({ data: { count: 3 } })
-    useAuth.setState({ permissions: ['oem:transfer_view', 'outsource:send'] })
+    useAuth.setState({ permissions: ['oem:transfer_view', 'outsource:view', 'outsource:send'] })
     renderWorkArea('/oem/transfers')
     const item = screen.getByRole('menuitem', { name: /^外发工令/ })
     expect(await within(item).findByText('3')).toBeVisible()

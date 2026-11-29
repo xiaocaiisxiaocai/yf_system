@@ -29,7 +29,7 @@ function item(id: number, fileCount: number, purgedFileCount = 0): OutsourceItem
 function renderList(items: OutsourceItemResponse[], loadFiles: () => Promise<OutsourceItemFilesResponse>, permissions: string[] = []) {
   useAuth.setState({
     token: 'token', user: { id: 7, employeeNo: 'buyer', realName: '采购', email: '', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
-    permissions, menus: [], generation: 1, mustChangePassword: false, booted: true,
+    permissions: ['outsource:view', ...permissions], menus: [], generation: 1, mustChangePassword: false, booted: true,
   })
   const fields = [{ key: 'workOrderNo', label: '工令', pinned: true }, { key: 'files', label: '档案', pinned: false }]
     .map((field) => ({ ...field, category: 'FIXED', dataType: 'TEXT', options: [], vendorVisible: true, vendorEditable: false, canEdit: false }))
@@ -106,6 +106,18 @@ describe('外发工令档案', () => {
     expect(row.getByText('已清除')).toBeInTheDocument()
     expect(row.getByText('厂商发来')).toBeInTheDocument()
     expect(row.queryAllByRole('button')).toHaveLength(0)
+  })
+
+  it('撤销查看权限后，仍持有档案权限也无法继续查看已打开的档案清单', async () => {
+    const user = userEvent.setup()
+    const get = renderList([item(1, 1)], async () => ({ canOpen: true, files: [available] }), ['outsource:file_view'])
+    await user.click(await screen.findByRole('button', { name: '档案：1 个文件' }))
+    expect(await screen.findByText(available.name)).toBeVisible()
+    get.mockClear()
+    await act(async () => { useAuth.setState({ permissions: ['outsource:file_view'] }) })
+    expect(screen.queryByRole('button', { name: '档案：1 个文件' })).not.toBeInTheDocument()
+    expect(screen.queryByText(available.name)).not.toBeInTheDocument()
+    expect(get).not.toHaveBeenCalled()
   })
 
   it('viewer without canOpen sees names but no preview or download buttons', async () => {

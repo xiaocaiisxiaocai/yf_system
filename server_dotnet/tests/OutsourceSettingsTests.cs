@@ -18,7 +18,7 @@ public sealed class OutsourceSettingsTests
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (60,'外协查看',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (61,'外协设定',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 60,id FROM permissions WHERE code IN ('outsource');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 60,id FROM permissions WHERE code='outsource:view';
             INSERT INTO role_permissions(role_id,permission_id) SELECT 61,id FROM permissions WHERE code IN ('outsource','outsource:settings');
             INSERT INTO suppliers(id,name,status,created_at,updated_at) VALUES(9601,'外协隔离供应商','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
@@ -88,11 +88,11 @@ public sealed class OutsourceSettingsTests
         Assert.Contains(all, x => x.UserId == 9614 && x.Email == "");
         Assert.DoesNotContain(all, x => x.UserId is 9615 or 9616);
 
-        // Every internal account reads reference data (2026-11-19) but cannot change it; suppliers see nothing.
+        // List readers see the vendor choices. Only senders or settings operators read the CC directory.
         Assert.Equal(2, (await service.VendorsAsync(viewer, ct)).Length);
-        Assert.Equal(2, (await service.DefaultCcAsync(viewer, ct)).Length);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.DefaultCcAsync(viewer, ct))).Status);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.CreateTypeAsync(viewer, new("HK", "合科", 5), ct))).Status);
-        Assert.Equal(2, (await service.VendorsAsync(member, ct)).Length);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.VendorsAsync(member, ct))).Status);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.TypesAsync(supplier, ct))).Status);
 
         // Deleting an internal account drops it from the copy list.

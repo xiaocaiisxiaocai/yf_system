@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -15,7 +15,7 @@ function setSession(permissions: string[]) {
   useAuth.setState({
     token: 'token',
     user: { id: 7, employeeNo: 'buyer', realName: '采购', email: 'buyer@example.test', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
-    permissions, menus: [], mustChangePassword: false, booted: true, generation: 1,
+    permissions: ['outsource:view', ...permissions], menus: [], mustChangePassword: false, booted: true, generation: 1,
   })
 }
 
@@ -34,6 +34,7 @@ const items = [
 const vendors = [
   { id: 1, name: '鼎亚', remark: null, status: 'ACTIVE', sortNo: 1, contacts: [] },
   { id: 2, name: '元控', remark: null, status: 'ACTIVE', sortNo: 2, contacts: [] },
+  { id: 3, name: '旧厂商', remark: null, status: 'DISABLED', sortNo: 3, contacts: [] },
 ]
 const types = [
   { id: 5, code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 1, vendorIds: [1] },
@@ -88,7 +89,7 @@ async function readyForPointer<T extends HTMLElement>(element: T) {
 }
 
 async function openWorkOrderImport(user: ReturnType<typeof userEvent.setup>, orders: string[]) {
-  setSession(['outsource:manage'])
+  setSession(['outsource:import'])
   mockApi()
   render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
   await screen.findByText('21089901')
@@ -117,7 +118,73 @@ describe('外发工令页面', () => {
     expect(normalizeImportDate('下周')).toBe('下周')
   })
 
-  it('没有任何外协权限、但被指定填写某栏的人可以编辑，不能汇入、删除、标记完成或同步', async () => {
+  it.each([
+    ['outsource:manage', false, false, false, false],
+    ['outsource:import', true, false, false, false],
+    ['outsource:delete', false, true, false, false],
+    ['outsource:export', false, false, true, false],
+    ['outsource:date_import', false, false, false, true],
+  ] as const)('独立授权 %s 只开放相应清单操作', async (grant, canImport, canDelete, canExport, canDateImport) => {
+    setSession([grant])
+    mockApi(readOnlyLayout)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    const row = (await screen.findByText('21089901')).closest('tr')!
+    const checkbox = within(row).queryByRole('checkbox')
+    if (checkbox) await userEvent.click(checkbox)
+    expect(Boolean(screen.queryByRole('button', { name: '导入' }))).toBe(canImport)
+    expect(Boolean(screen.queryByRole('button', { name: '删除' }))).toBe(canDelete)
+    expect(Boolean(screen.queryByRole('button', { name: '导出' }))).toBe(canExport)
+    expect(Boolean(screen.queryByRole('button', { name: '导入BOM/发图' }))).toBe(canDateImport)
+  })
+
+  it('撤销导入授权关闭导入窗口，撤销查看授权移除清单和履历', async () => {
+    setSession(['outsource:import'])
+    const get = mockApi(readOnlyLayout)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    await screen.findByText('21089901')
+    await userEvent.click(screen.getByRole('button', { name: '导入' }))
+    expect(await screen.findByRole('dialog')).toHaveTextContent('汇入外发工令')
+
+    act(() => { useAuth.setState({ permissions: ['outsource:view'] }) })
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导入' })).not.toBeInTheDocument()
+    await userEvent.click(await screen.findByRole('button', { name: '工令 21089901 变更履历' }))
+    expect(await screen.findByText('工令 21089901 · 变更履历')).toBeVisible()
+    expect(get).toHaveBeenCalledWith('/outsource/items/1/changes')
+
+    get.mockClear()
+    await act(async () => {
+      useAuth.setState({ permissions: ['outsource:import', 'outsource:export', 'outsource:delete', 'outsource:date_import'] })
+    })
+    expect(screen.queryByText('工令 21089901 · 变更履历')).not.toBeInTheDocument()
+    expect(screen.queryByText('21089901')).not.toBeInTheDocument()
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('切换厂商页签清空勾选，持有删除权的用户可重新勾选并确认删除', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:delete'])
+    mockApi(readOnlyLayout)
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    const checkbox = () => within(screen.getByText('21089961').closest('tr')!).getByRole('checkbox')
+    await screen.findByText('21089961')
+    await user.click(checkbox())
+    expect(screen.getByRole('button', { name: '删除' })).toBeEnabled()
+    await user.click(screen.getByRole('tab', { name: '元控' }))
+    await waitFor(() => expect(screen.queryByText('21089901')).not.toBeInTheDocument())
+    expect(checkbox()).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+    await user.click(checkbox())
+    await user.click(screen.getByRole('button', { name: '删除' }))
+    expect(post).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: '确定' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/items/batch-delete', {
+      items: [{ id: 2, expectedUpdatedAt: items[1].updatedAt }],
+    }))
+  })
+
+  it('只有查看权限且被指定填写某栏的人可以编辑，不能导入、删除、导出、标记完成或同步', async () => {
     const user = userEvent.setup()
     setSession([])
     mockApi({ fields: readOnlyLayout.fields.map((field) => field.key === 'remark' ? { ...field, canEdit: true } : field) })
@@ -126,13 +193,13 @@ describe('外发工令页面', () => {
     expect(await screen.findByRole('button', { name: '编辑工令 21089901' })).toBeEnabled()
     await user.click(within(screen.getByText('21089901').closest('tr')!).getByRole('checkbox'))
     expect(screen.getByRole('button', { name: /批量修改 \(1\)/ })).toBeInTheDocument()
-    for (const name of ['导入', '删除', '标记完成', /立即同步|同步所选/, /发送邮件/]) {
+    for (const name of ['导入', '删除', '导出', '导入BOM/发图', '标记完成', /立即同步|同步所选/, /发送邮件/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
   })
 
   it('按厂商页签筛选并导出，暂停整行标红，类型与厂商不符时提示', async () => {
-    setSession([])
+    setSession(['outsource:export'])
     const get = mockApi(readOnlyLayout)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
 
@@ -146,7 +213,7 @@ describe('外发工令页面', () => {
     expect(screen.queryByRole('button', { name: /编辑工令/ })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '重置筛选' })).not.toBeInTheDocument()
 
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['全部', '鼎亚', '元控'])
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['全部', '鼎亚', '元控', '旧厂商（已停用）'])
     expect(screen.getByRole('tab', { name: '全部', selected: true })).toBeVisible()
     vi.spyOn(downloads, 'saveBlob').mockImplementation(() => undefined)
     expect(get).not.toHaveBeenCalledWith('/outsource/items/summary', expect.anything())
@@ -188,7 +255,7 @@ describe('外发工令页面', () => {
 
   it('工令表头可组合多个工令与同步状态，筛选回到第一页，导出和重置复用筛选条件', async () => {
     const user = userEvent.setup()
-    setSession([])
+    setSession(['outsource:export'])
     const get = mockApi(readOnlyLayout, 101)
     const saveBlob = vi.spyOn(downloads, 'saveBlob').mockImplementation(() => undefined)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -244,7 +311,7 @@ describe('外发工令页面', () => {
 
   it('数据列表头均可筛选，厂商与页签同步，自定义选项保留空格且导出复用组合条件', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:manage', 'outsource:export'])
     const sample = readOnlyLayout.fields[0]
     const get = mockApi({ fields: [...readOnlyLayout.fields,
       { ...sample, key: 'files', label: '档案', pinned: false },
@@ -465,7 +532,7 @@ describe('外发工令页面', () => {
 
   it('旧四列表可跳过范例；IPMS 暂无资料的工令可预览并确认导入', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:import'])
     mockApi()
     const pending = 'IPMS 暂无资料，可先导入，后续同步补齐'
     const post = vi.spyOn(http, 'post').mockResolvedValueOnce({ data: { ready: 1, skipped: 0, invalid: 0, rows: [{
@@ -498,7 +565,7 @@ describe('外发工令页面', () => {
 
   it('下载的全列模板可填自定义和选填资料，按服务端最终值预览，确认后才提交', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage', 'outsource:date_import'])
+    setSession(['outsource:import', 'outsource:date_import'])
     const layout = { fields: [...fieldLayout.fields,
       { ...fieldLayout.fields[0], key: 'files', label: '档案', category: 'FIXED', canEdit: false },
       { ...fieldLayout.fields[0], key: 'custom_stage', label: '加工阶段', category: 'CUSTOM', dataType: 'SELECT', options: ['一阶段'] },
@@ -558,7 +625,7 @@ describe('外发工令页面', () => {
 
   it('缺少必填表头时不能预览，填写无权导入的日期列时保留源行和错误原因', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:import'])
     mockApi()
     const message = '没有导入BOM时间与发图的权限'
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { ready: 0, skipped: 0, invalid: 1, rows: [

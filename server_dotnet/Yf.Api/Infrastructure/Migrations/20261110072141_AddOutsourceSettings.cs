@@ -195,11 +195,15 @@ namespace Yf.Api.Infrastructure.Migrations
                 WHERE parent.code='outsource'
                   AND NOT EXISTS (SELECT 1 FROM permissions existing WHERE existing.code=action.code);
                 """);
+            // A deep rollback retains the later split catalog and the administrator's explicit
+            // selections. Only seed menu/view/import on their original introduction.
             migrationBuilder.Sql("""
                 INSERT IGNORE INTO role_permissions(role_id,permission_id)
                 SELECT r.id,p.id FROM roles r
                 INNER JOIN permissions p ON p.code IN ('outsource','outsource:view','outsource:import','outsource:manage','outsource:settings')
-                WHERE r.is_built_in=1 AND r.name='系统管理员';
+                WHERE r.is_built_in=1 AND r.name='系统管理员'
+                  AND (p.code IN ('outsource:manage','outsource:settings')
+                       OR NOT EXISTS (SELECT 1 FROM permissions marker WHERE marker.code='outsource:delete'));
                 """);
         }
 

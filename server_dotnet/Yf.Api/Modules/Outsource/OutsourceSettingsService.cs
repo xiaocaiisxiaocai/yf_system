@@ -9,16 +9,14 @@ using Yf.Api.Modules.Outsource.Ipms.Mes;
 
 namespace Yf.Api.Modules.Outsource;
 
-/// <summary>
-/// Three permissions since 2026-11-19 (外协清单契约 → 权限): every internal account sees the list without one; who fills
-/// a column in is decided per column on the field settings page.
-/// </summary>
+/// <summary>Internal work order permissions. Field assignments control edits to individual columns.</summary>
 internal static class OutsourcePermissions
 {
-    /// <summary>
-    /// Manages records: import, delete, complete/reopen and the manual IPMS sync; also fills in every column whose
-    /// editor setting is ALL. Columns limited to roles or people need no permission.
-    /// </summary>
+    internal const string View = "outsource:view";
+    internal const string Export = "outsource:export";
+    internal const string Import = "outsource:import";
+    internal const string Delete = "outsource:delete";
+    /// <summary>Completes and reopens records, runs manual IPMS syncs and fills columns assigned to managers.</summary>
     internal const string Manage = "outsource:manage";
     /// <summary>Previews and sends vendor mails, queues failed ones again, sees the mail records and the send queue.</summary>
     internal const string Send = "outsource:send";
@@ -52,7 +50,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     public async Task<OutsourceVendorResponse[]> VendorsAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct);
+        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings, OutsourcePermissions.Send);
         return await context.OemCompanies.AsNoTracking().OrderBy(x => x.Name).ThenBy(x => x.Id)
             .Select(x => new OutsourceVendorResponse(x.Id, x.Name, x.Status)).ToArrayAsync(ct);
     }
@@ -62,7 +60,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     public async Task<OutsourceTypeResponse[]> TypesAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct);
+        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings);
         var types = await context.OutsourceTypes.AsNoTracking().OrderBy(x => x.SortNo).ThenBy(x => x.Id).ToArrayAsync(ct);
         var mapping = (await context.OutsourceTypeVendors.AsNoTracking().ToArrayAsync(ct)).ToLookup(x => x.TypeId, x => x.VendorId);
         return types.Select(type => Json(type, mapping[type.Id])).ToArray();
@@ -172,7 +170,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     public async Task<OutsourceCustomerAliasResponse[]> CustomerAliasesAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct);
+        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings);
         return await AliasListAsync(context, ct);
     }
 
@@ -293,7 +291,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     public async Task<OutsourceMissingCustomerResponse[]> MissingCustomerAliasesAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.Settings);
         var known = (await context.OutsourceCustomerAliases.AsNoTracking().Select(x => x.FullName).ToArrayAsync(ct))
             .Select(CustomerKey).ToHashSet(StringComparer.Ordinal);
         var mes = await context.MesWorkOrders.AsNoTracking().Where(x => x.CustomerName != null && x.CustomerName != "")
@@ -381,7 +379,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     public async Task<OutsourceDefaultCcResponse[]> DefaultCcAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct);
+        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.Send, OutsourcePermissions.Settings);
         return await ReadDefaultCcAsync(context, ct);
     }
 
@@ -455,7 +453,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     public async Task<OutsourceCcUserResponse[]> CcUserOptionsAsync(CurrentUser actor, string? keyword, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct);
+        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.Send, OutsourcePermissions.Settings);
         var term = keyword?.Trim() ?? "";
         var query = context.Users.AsNoTracking().Where(x => x.UserType == UserTypes.Internal && x.Status == AccountStatuses.Active);
         if (term.Length > 0) query = query.Where(x => x.RealName.Contains(term) || x.EmployeeNo.Contains(term) || x.Email.Contains(term));
@@ -464,10 +462,6 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     }
 
     // ---- helpers ----
-
-    /// <summary>Every internal account reads the list's vendor tabs, type filters and copy list.</summary>
-    private static Task AuthorizeReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct) =>
-        OutsourceItemService.AuthorizeReadAsync(context, actor, null, ct);
 
     private static async Task<CurrentUser> AuthorizeWriteAsync(YfDbContext context, CurrentUser actor, CancellationToken ct, bool management = false)
     {

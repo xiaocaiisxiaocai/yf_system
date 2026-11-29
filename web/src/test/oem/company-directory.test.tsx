@@ -164,6 +164,21 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(screen.queryByRole('region', { name: '联络人' })).not.toBeInTheDocument()
   })
 
+  it('撤回账号查看权限时同时关闭已打开的删除确认框', async () => {
+    const api = baseApi()
+    const view = renderDirectory(api, ['oem:account_manage', 'oem:account_delete'])
+    const panel = await findAccountsPanel()
+    const user = userEvent.setup()
+    await user.click(await within(panel).findByRole('button', { name: '删除' }))
+    const title = '删除账号“OEM_0031”'
+    expect(await screen.findByText(title)).toBeVisible()
+
+    view.rerender(directoryElement(api, ['oem:company_manage']))
+    expect(screen.queryByRole('region', { name: '账号管理' })).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument())
+    expect(api.deleteAccount).not.toHaveBeenCalled()
+  })
+
   it('撤回账号管理后立即关闭依赖账号列表的导入对话框', async () => {
     const api = baseApi()
     const view = renderDirectory(api, ['oem:account_manage'])

@@ -42,8 +42,8 @@ public sealed class OutsourceItemTypeTests
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (70,'生管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (71,'采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource','outsource:manage');
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource','outsource:manage','outsource:settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource:view','outsource:import','outsource:manage');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource:view','outsource:export','outsource:delete','outsource:manage','outsource:settings');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9731,'ot_planner','unused','生管甲','planner@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
               (9732,'ot_buyer','unused','采购乙','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
@@ -443,13 +443,14 @@ public sealed class OutsourceItemTypeTests
             VALUES('M1','b',UTC_TIMESTAMP(3),'深圳市泰雪科技有限公司','X','{}'),('M2','b',UTC_TIMESTAMP(3),'深圳市泰雪科技有限公司','X','{}'),
                   ('M3','b',UTC_TIMESTAMP(3),'超穎（泰國)','X','{}');
             """, ct);
-        var missing = await settings.MissingCustomerAliasesAsync(f.Planner, ct);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => settings.MissingCustomerAliasesAsync(f.Planner, ct))).Status);
+        var missing = await settings.MissingCustomerAliasesAsync(f.Buyer, ct);
         Assert.Equal([("深圳市泰雪科技有限公司", 2, 0)], missing.Select(x => (x.FullName, x.MesWorkOrders, x.OutsourceItems)));
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
             settings.CreateCustomerAliasAsync(f.Planner, new("深圳市泰雪科技有限公司", "泰雪"), ct))).Status);
         var added = await settings.CreateCustomerAliasAsync(f.Buyer, new(" 深圳市泰雪科技有限公司 ", " 泰雪 "), ct);
         Assert.Equal(("深圳市泰雪科技有限公司", "泰雪", true), (added.FullName, added.ShortName, added.Manual));
-        Assert.Empty(await settings.MissingCustomerAliasesAsync(f.Planner, ct));
+        Assert.Empty(await settings.MissingCustomerAliasesAsync(f.Buyer, ct));
         // The same customer in another spelling already has a short name.
         Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() =>
             settings.CreateCustomerAliasAsync(f.Buyer, new("超穎（泰國)", "重复"), ct))).Status);
@@ -458,7 +459,7 @@ public sealed class OutsourceItemTypeTests
         var fromIpms = (await settings.CustomerAliasesAsync(f.Buyer, ct)).Single(x => x.FullName == "其他客户有限公司");
         Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => settings.DeleteCustomerAliasAsync(f.Buyer, fromIpms.Id, ct))).Status);
         await settings.DeleteCustomerAliasAsync(f.Buyer, added.Id, ct);
-        Assert.Equal(["深圳市泰雪科技有限公司"], (await settings.MissingCustomerAliasesAsync(f.Planner, ct)).Select(x => x.FullName));
+        Assert.Equal(["深圳市泰雪科技有限公司"], (await settings.MissingCustomerAliasesAsync(f.Buyer, ct)).Select(x => x.FullName));
     }
 
     private static OutsourceItemQuery All() => new(null, null, null, null, null, null, null, false);
