@@ -31,6 +31,11 @@ export function canManageLeaders({ permissions, user }: Pick<NavigationGrants, '
   return user?.userType === 'INTERNAL' && permissions.includes('dept:leader_manage')
 }
 
+export function canOpenStorageWithoutSystemConfig({ menus, permissions, user }: NavigationGrants) {
+  return user?.userType === 'INTERNAL' && permissions.includes('storage:manage')
+    && !(menus.includes('system:config') && permissions.includes('config:manage'))
+}
+
 /**
  * 页面路由守卫的条件，与菜单共用 COLLABORATION_PAGES 这一份规则：需要该菜单，并持有任一所需操作权限。
  * 工作台（首页）由 Home 按同一规则决定落点，不走这里。
@@ -40,11 +45,15 @@ export function pageGuard(code: Exclude<CollaborationPageCode, 'dashboard'>): { 
   return { menu: page.code, anyPermission: page.anyPermission.length > 0 ? [...page.anyPermission] : undefined }
 }
 
-export function collaborationPages({ menus, permissions, user }: NavigationGrants) {
+export function collaborationPages(grants: NavigationGrants) {
+  const { menus, permissions, user } = grants
+  const storageOnly = canOpenStorageWithoutSystemConfig(grants)
   return COLLABORATION_PAGES.filter(page =>
     (page.code === 'org:dept' && canManageLeaders({ permissions, user }))
+    || (page.code === 'system:config' && storageOnly)
     || (menus.includes(page.code) && (page.anyPermission.length === 0
       || page.anyPermission.some(permission => permissions.includes(permission)))))
+    .map(page => page.code === 'system:config' && storageOnly ? { ...page, label: '存储位置' } : page)
 }
 
 export function workOrderHome({ permissions, user }: Pick<NavigationGrants, 'permissions' | 'user'>) {

@@ -9,7 +9,7 @@ import { ANNOUNCEMENT_MANAGEMENT_PERMISSIONS } from './announcements/announcemen
 import { OEM_UI_ENABLED } from './features'
 import { decideAuthStorageSync } from './store/authStorageSync'
 import RouteErrorBoundary from './components/RouteErrorBoundary'
-import { canManageLeaders, pageGuard } from './layouts/navigation'
+import { canManageLeaders, canOpenStorageWithoutSystemConfig, pageGuard } from './layouts/navigation'
 import UploadLeaveGuard from './components/UploadLeaveGuard'
 import UploadNavigationGuard from './components/UploadNavigationGuard'
 
@@ -135,6 +135,12 @@ function OrganizationRoute() {
   return <Guard {...(leaderManager ? {} : pageGuard('org:dept'))}><DeptManage /></Guard>
 }
 
+function SystemConfigRoute() {
+  const storageOnly = useAuth(canOpenStorageWithoutSystemConfig)
+  const guard = storageOnly ? { permission: 'storage:manage' } : pageGuard('system:config')
+  return <Guard {...guard}><SysConfig storageOnly={storageOnly} /></Guard>
+}
+
 export default function App() {
   const booted = useAuth((s) => s.booted)
   const token = useAuth((s) => s.token)
@@ -239,7 +245,7 @@ export default function App() {
           <Route path="org/depts" element={<OrganizationRoute />} />
           <Route path="rbac/roles" element={<Guard {...pageGuard('rbac:role')}><RoleList /></Guard>} />
           <Route path="logs" element={<Guard {...pageGuard('log:audit')}><AuditLog /></Guard>} />
-          <Route path="system/config" element={<Guard {...pageGuard('system:config')}><SysConfig /></Guard>} />
+          <Route path="system/config" element={<SystemConfigRoute />} />
           <Route path="system/dictionaries" element={<Guard {...pageGuard('system:dict')}><Dictionaries /></Guard>} />
           {token ? <Route path="*" element={<NotFound />} /> : null}
         </Route>
