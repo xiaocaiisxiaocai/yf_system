@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Button, Card, Space, Spin, Tag } from '@arco-design/web-react'
+import { Button, Card, Result, Space, Spin, Tag } from '@arco-design/web-react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useParams } from 'react-router-dom'
 import { fmtTime } from '../api/types'
@@ -7,13 +7,16 @@ import LoadError from '../components/LoadError'
 import { useOem } from '../oem/OemContext'
 import { getAnnouncement, recordAnnouncementRead, type AnnouncementContent } from './announcementReaderApi'
 import AnnouncementRichBody from './AnnouncementRichBody'
+import './announcementCenter.css'
 
 function inaccessible(error: unknown) {
   const status = (error as { response?: { status?: number } } | null)?.response?.status
   return status === 403 || status === 404
 }
 
-export function OpenAnnouncement({ id }: { id: string }) {
+/** `inDialog`：嵌在「公告全文」弹窗内时，弹窗标题已是页面标题，正文标题降为 h2。 */
+export function OpenAnnouncement({ id, inDialog = false }: { id: string; inDialog?: boolean }) {
+  const Heading = inDialog ? 'h2' : 'h1'
   const { api, realm } = useOem()
   const queryClient = useQueryClient()
   const [content, setContent] = useState<AnnouncementContent | null>(null)
@@ -44,15 +47,15 @@ export function OpenAnnouncement({ id }: { id: string }) {
     return () => { active = false }
   }, [api, realm, content, recordAttempt, queryClient])
 
-  if (failure === 'access') return <p role="alert">此公告不可查看</p>
+  if (failure === 'access') return <div role="alert"><Result status="403" title="此公告不可查看" /></div>
   if (failure === 'load') return <LoadError message="公告正文加载失败" onRetry={() => {
     setFailure(null)
     setAttempt((value) => value + 1)
   }} />
   if (!content) return <Spin tip="正在加载公告…" />
   return <article>
-    <h1 style={{ overflowWrap: 'anywhere' }}>{content.title}</h1>
-    <Space wrap>
+    <Heading className="announcement-detail-title">{content.title}</Heading>
+    <Space wrap className="announcement-detail-meta">
       {content.pinnedAt && <Tag color="orange">置顶</Tag>}
       <span>{content.departmentName}</span>
       <time dateTime={content.publishedAt ?? undefined}>{fmtTime(content.publishedAt)}</time>
@@ -77,6 +80,6 @@ export default function AnnouncementDetail() {
     <Link className="table-link" to={`${base}/announcements${location.search}`}>返回公告中心</Link>
     {id && /^[1-9]\d*$/.test(id)
       ? <OpenAnnouncement key={JSON.stringify([queryScope, id, location.key])} id={id} />
-      : <p role="alert">此公告不可查看</p>}
+      : <div role="alert"><Result status="403" title="此公告不可查看" /></div>}
   </Card>
 }
