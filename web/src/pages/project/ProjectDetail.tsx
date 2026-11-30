@@ -562,7 +562,7 @@ function ProjectDetailContent({ id }: { id?: string }) {
         <Tabs activeTab={tab} onChange={handleTabChange}>
           <Tabs.TabPane key="files" title="文件">
             <FileTable
-              key={`${pid}:${filesTargetId ?? 'all'}`}
+              key={pid}
               projectId={pid}
               projectStatus={project.status}
               targetId={filesTargetId}

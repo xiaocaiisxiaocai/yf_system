@@ -1,5 +1,6 @@
 import { http, type QuietRequestConfig } from '../api/client'
 import type { ApiResponses } from '../api/types'
+import { retainActiveUpload } from '../components/uploadActivity'
 
 export type AnnouncementAsset = ApiResponses['POST /announcements/manage/{id}/assets']
 export type UploadKind = 'IMAGE' | 'ATTACHMENT'
@@ -42,6 +43,15 @@ async function thumbnail(file: File, signal: AbortSignal) {
 
 export const announcementUploads = {
   async send(id: number, kind: UploadKind, file: File, uploadKey: string, signal: AbortSignal, onProgress: (percent: number) => void) {
+    // 上传期间登记为进行中，路由离开守卫才会拦截。
+    const release = retainActiveUpload()
+    try {
+      return await announcementUploads.upload(id, kind, file, uploadKey, signal, onProgress)
+    } finally {
+      release()
+    }
+  },
+  async upload(id: number, kind: UploadKind, file: File, uploadKey: string, signal: AbortSignal, onProgress: (percent: number) => void) {
     const data = new FormData()
     data.set('kind', kind)
     data.set('uploadKey', uploadKey)
