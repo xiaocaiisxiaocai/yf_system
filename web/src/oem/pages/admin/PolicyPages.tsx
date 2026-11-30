@@ -244,8 +244,8 @@ function PolicySettingsForm({ group }: { group: 'file' | 'notify' }) {
           const fieldError = fieldErrors[item.key]
           const numericBytes = rawValue === undefined || rawValue.trim() === '' ? NaN : Number(rawValue)
           return (
-            <Space key={item.key} align="start" wrap style={{ width: '100%', padding: '8px 0' }}>
-              <span style={{ display: 'inline-block', width: 260, lineHeight: '32px' }}>{label}</span>
+            <Space key={item.key} className="oem-setting-row" align="start" wrap style={{ width: '100%', padding: '8px 0' }}>
+              <span className="oem-setting-label">{label}</span>
               {item.kind === 'boolean'
                 ? <Switch aria-label={label} disabled={item.readOnly} checked={rawValue === 'true'} onChange={(checked) => setValues((v) => ({ ...v, [item.key]: String(checked) }))} />
                 : item.kind === 'integer' && isByteSetting
@@ -283,7 +283,7 @@ function PolicySettingsForm({ group }: { group: 'file' | 'notify' }) {
                         })} />
                     </span>
                 : item.kind === 'extensions'
-                  ? <Input.TextArea style={{ width: 520, maxWidth: '100%' }} autoSize={{ minRows: 2, maxRows: 8 }} value={rawValue}
+                  ? <Input.TextArea className="oem-setting-extensions" autoSize={{ minRows: 2, maxRows: 8 }} value={rawValue}
                       aria-label={label} disabled={item.readOnly}
                       onChange={(value) => setValues((v) => ({ ...v, [item.key]: value }))} />
                   : <Input style={{ width: 220 }} value={rawValue}

@@ -212,3 +212,7 @@
     background-color: transparent;
   }
 }
+
+/* 人员单元格编辑弹窗：选择框占满剩余宽度，窄屏下不把「添加」按钮挤出弹窗。 */
+.contacts-cell-add-row { display: flex; gap: 8px; width: 100%; }
+.contacts-cell-add-select { flex: 1 1 0; min-width: 0; }

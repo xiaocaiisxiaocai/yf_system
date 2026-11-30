@@ -101,6 +101,9 @@ html, body, #root {
 }
 .auth-heading { margin: 0 0 20px; color: #17243a; font-size: 20px; font-weight: 600; line-height: 30px; text-align: center; }
 .oem-setting-size { line-height: 32px; }
+.oem-setting-label { display: inline-block; width: 260px; max-width: 100%; line-height: 32px; }
+.oem-setting-extensions { width: 520px; max-width: 100%; }
+.oem-setting-row > .arco-space-item { min-width: 0; max-width: 100%; }
 .auth-form .arco-form-item { margin-bottom: 20px; }
 .auth-form .arco-form-label-item { margin-bottom: 6px; }
 .auth-form .arco-input-inner-wrapper { height: 50px; border-radius: 6px; background: #fff; border-color: #d9e1ec; box-shadow: 0 8px 24px rgba(27, 64, 114, .05); }
@@ -1525,4 +1528,10 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* 手机宽度下 Arco 范围选择器的双日历并排会超出视口：改为上下叠放并限制高度。 */
+@media (max-width: 720px) {
+  .arco-picker-range-wrapper { flex-direction: column; }
+  .arco-picker-range-container { max-width: calc(100vw - 16px); max-height: 70dvh; overflow-y: auto; }
 }

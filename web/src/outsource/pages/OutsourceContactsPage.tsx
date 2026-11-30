@@ -1201,11 +1201,11 @@ export default function OutsourceContactsPage() {
                     </Space>
                   )
                 })}
-                <Space style={{ width: '100%' }}>
+                <div className="contacts-cell-add-row">
                   <Select
                     showSearch
                     placeholder="搜索姓名或电话并添加"
-                    style={{ width: 320 }}
+                    className="contacts-cell-add-select"
                     filterOption={(input, option) => String(option.props.children).toLowerCase().includes(input.toLowerCase())}
                     value={cellModal.pickedPersonId}
                     onChange={(val) => setCellModal({ ...cellModal, pickedPersonId: val as number })}
@@ -1231,7 +1231,7 @@ export default function OutsourceContactsPage() {
                   >
                     添加
                   </Button>
-                </Space>
+                </div>
               </>
             )}
           </Space>
