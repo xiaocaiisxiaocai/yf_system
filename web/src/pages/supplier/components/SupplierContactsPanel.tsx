@@ -200,7 +200,7 @@ export function SupplierContactsPanel({ supplier, refreshVersion = 0 }: Supplier
           ]}
         />}
 
-        <Modal
+        <Modal unmountOnExit
           className="form-dialog"
           title={editing ? '编辑联络人' : '新增联络人'}
           visible={editOpen}

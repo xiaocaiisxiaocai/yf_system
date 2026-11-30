@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Card, Checkbox, Empty, Form, Input, Message, Modal, Select, Space, Spin, Switch, Tag, Tooltip, TreeSelect, Typography,
 } from '@arco-design/web-react'
@@ -89,8 +89,14 @@ function TemplateEditor({ template, onClose, onSaved }: { template: FlowTemplate
   const [departments, setDepartments] = useState<DepartmentNode[]>([])
   const [saving, setSaving] = useState(false)
   const savingRef = useRef(false)
+  const [formError, setFormError] = useState('')
+  const [departmentsFailed, setDepartmentsFailed] = useState(false)
 
-  useEffect(() => { void api.departments().then(setDepartments) }, [api])
+  const loadDepartments = useCallback(() => {
+    setDepartmentsFailed(false)
+    void api.departments().then(setDepartments).catch(() => setDepartmentsFailed(true))
+  }, [api])
+  useLoadEffect(loadDepartments)
   const tree = useMemo(() => toTree(departments, new Set(scopes)), [departments, scopes])
 
   const patch = (key: number, value: Partial<EditableNode>) => setNodes((list) => list.map((node) => (node.key === key ? { ...node, ...value } : node)))
@@ -107,8 +113,20 @@ function TemplateEditor({ template, onClose, onSaved }: { template: FlowTemplate
     }
   })
 
+  /** 提交前先拦住名称留空；审批人、备用审批人是否齐全由服务端按业务规则校验并给出具体提示。 */
+  const validate = (): string => {
+    if (!name.trim()) return '请填写模板名称'
+    for (const [index, node] of nodes.entries()) {
+      if (!node.name.trim()) return `节点 ${index + 1} 请填写节点名称`
+    }
+    return ''
+  }
+
   const save = async () => {
     if (savingRef.current) return
+    const problem = validate()
+    setFormError(problem)
+    if (problem) return
     savingRef.current = true
     setSaving(true)
     try {
@@ -140,8 +158,11 @@ function TemplateEditor({ template, onClose, onSaved }: { template: FlowTemplate
       confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving} unmountOnExit
       cancelButtonProps={{ disabled: saving }} onCancel={() => { if (!saving) onClose() }} onOk={save}>
       <Space direction="vertical" style={{ width: '100%' }} size={12}>
+        {formError && <div role="alert"><Alert type="error" content={formError} /></div>}
+        {departmentsFailed && <Alert type="error" content="组织列表加载失败，无法选择适用组织。"
+          action={<Button size="small" onClick={loadDepartments}>重试</Button>} />}
         <Space wrap>
-          <Input style={{ width: 280 }} placeholder="模板名称" value={name} onChange={setName} onPressEnter={() => void save()} maxLength={64} />
+          <Input style={{ width: 280 }} aria-label="模板名称" placeholder="模板名称" value={name} onChange={setName} onPressEnter={() => void save()} maxLength={64} />
           <Checkbox checked={isDefault} onChange={setIsDefault} disabled={existing?.isDefault}>默认模板</Checkbox>
           {existing && <Space><span>启用</span><Switch checked={active} onChange={setActive} disabled={existing.isDefault} /></Space>}
         </Space>

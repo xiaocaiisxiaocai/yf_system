@@ -3,7 +3,7 @@ import { Button, Empty, InputNumber, Message, Modal, Radio, Space, Spin, Tooltip
 import { IconArrowDown, IconArrowUp, IconDragDotVertical } from '@arco-design/web-react/icon'
 import { useQuery } from '@tanstack/react-query'
 import { useSessionQueryScope } from '../api/queryClient'
-import { requestErrorMessage } from '../api/requestError'
+import { isReportedByInterceptor, requestErrorMessage } from '../api/requestError'
 import LoadError from '../components/LoadError'
 import ResizableTable from '../components/ResizableTable'
 import { MAX_ORDER, moveOrderRow, previewOrder } from './announcementOrder'
@@ -55,7 +55,7 @@ export default function AnnouncementOrderDialog({ onClose, onSaved }: { onClose:
     } catch (e) {
       const status = (e as { response?: { status?: number } })?.response?.status
       if (status === 401 || status === 403) {
-        Message.error('当前账号无权调整这些公告')
+        if (!isReportedByInterceptor(e)) Message.error('当前账号无权调整这些公告')
         onClose()
       } else {
         setConflict(status === 409)

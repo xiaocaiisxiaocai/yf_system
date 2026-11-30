@@ -172,12 +172,17 @@ export default function ExcelImportDialog<T>({
     }
   }
 
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const downloadTemplate = async () => {
+    if (downloadingTemplate) return
+    setDownloadingTemplate(true)
     try {
       const sheets = templateSheets.length > 0 ? templateSheets : [{ name: '数据', headers: requiredHeaders, rows: [] }]
       await downloadExcelWorkbook(templateName, sheets)
     } catch (error) {
       Message.error(error instanceof Error ? error.message : '模板下载失败')
+    } finally {
+      setDownloadingTemplate(false)
     }
   }
 
@@ -260,7 +265,7 @@ export default function ExcelImportDialog<T>({
       style={{ width: 820, maxWidth: 'calc(100vw - 32px)' }}
     >
       <Space wrap style={{ marginBottom: 12 }}>
-        <Button size="small" onClick={() => void downloadTemplate()}>下载模板</Button>
+        <Button size="small" loading={downloadingTemplate} onClick={() => void downloadTemplate()}>下载模板</Button>
         <Button
           size="small"
           loading={parsing}
