@@ -285,7 +285,7 @@ describe('外协邮件发送', () => {
     fireEvent(document, new Event('visibilitychange'))
     await act(async () => { await vi.advanceTimersByTimeAsync(10) })
     expect(mailGets).toBe(3)
-    expect(screen.getByText('已寄出')).toBeInTheDocument()
+    expect(screen.getByText('已发送')).toBeInTheDocument()
   })
 
   it('点击重新发送仅旋转重新发送按钮，不会误让附件按钮进入加载态', async () => {

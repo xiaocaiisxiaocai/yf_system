@@ -104,7 +104,7 @@ export default function PortalOutsourcePage() {
     {error ? <LoadError message="外发工令加载失败" onRetry={load} />
       : <ResizableTable<Row> tableId="oem-portal-outsource" className="page-table outsource-table" rowKey="id" loading={loading}
           data={data?.list ?? []} columns={columns} rowClassName={rowClass}
-          noDataElement={loading ? <span /> : <Empty description="暂无外协记录" />}
+          noDataElement={loading ? <span /> : <Empty description="暂无外发工令" />}
           scroll={{ x: 1540, y: 'var(--page-table-scroll-y)' }}
           pagination={{
             ...TABLE_PAGINATION, current: page, pageSize, total: Number(data?.total ?? 0),

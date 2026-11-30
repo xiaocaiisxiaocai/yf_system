@@ -487,7 +487,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     workOrderNo: {
       dataIndex: 'workOrderNo', width: 110,
       render: (_, item) => item.ipmsSyncedAt == null && !item.closed
-        ? <Tooltip content="IPMS 尚无此工令资料；若长期不消失，请确认工令号是否正确">
+        ? <Tooltip content="IPMS 尚无此工令资料；若长期不消失，请确认工令号是否正确" trigger={['hover', 'click']}>
           <span><span role="img" aria-label="待同步" className="outsource-files-light outsource-files-light--unsynced" />{item.workOrderNo}</span>
         </Tooltip> : item.workOrderNo,
     },
@@ -617,7 +617,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         rowSelection={canManage || canDelete || canSend || editable.length > 0 ? {
           type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
         } : undefined}
-        noDataElement={loading ? <span /> : <Empty description="暂无外协记录" />}
+        noDataElement={loading ? <span /> : <Empty description="暂无外发工令" />}
         scroll={{ x: 2200, y: 'var(--page-table-scroll-y)' }}
         pagination={{
           current: page, pageSize, total, onChange: (next, size) => { setPage(next); setPageSize(size) },
@@ -629,7 +629,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       onSaved={async () => { const ids = openSelectedItems.map((item) => item.id); setBatchOpen(false); await load(); offerMail(ids) }} />
     <SendMailDialog itemIds={mailing} onClose={() => setMailing(null)}
       onSent={() => { setMailing(null); setSelected([]); void load() }} />
-    <ExcelImportDialog<ImportRow> visible={importOpen} title="汇入外发工令" templateName="外发工令汇入模板.xlsx"
+    <ExcelImportDialog<ImportRow> visible={importOpen} title="导入外发工令" templateName="外发工令导入模板.xlsx"
       requiredHeaders={ITEM_IMPORT_HEADERS} optionalHeaders={importTemplate.optionalHeaders} matchHeadersByName
       templateSheets={importTemplate.sheets} previewFields={importTemplate.columns.filter(column => column.key !== 'workOrderNo')}
       maxRows={500} keyTitle="工令" updateExisting

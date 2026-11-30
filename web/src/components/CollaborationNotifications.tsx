@@ -240,7 +240,7 @@ export default function CollaborationNotifications() {
       <Drawer
         className="collaboration-drawer"
         title="协作动态通知"
-        width={480}
+        width="min(480px, 100vw)"
         visible={visible}
         footer={null}
         unmountOnExit

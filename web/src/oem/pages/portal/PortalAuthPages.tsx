@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import axios from 'axios'
-import { Button, Form, Input, Message, Result, Space, Spin } from '@arco-design/web-react'
+import { Button, Form, Input, Message, Spin } from '@arco-design/web-react'
 import { IconLock, IconUser } from '@arco-design/web-react/icon'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { isOemPortalPath, isSafeLoginReturnPath } from '../../../api/client'
 import AuthShell from '../../../components/AuthShell'
 import PasswordInput from '../../../components/PasswordInput'
+import SessionRecoveryScreen from '../../../components/SessionRecoveryScreen'
 import { confirmPasswordRule, passwordRule } from '../../../utils/password'
 import {
   bootPortalSession, portalChangePassword, portalLogin, portalLogout, PORTAL_BASE, retryBootPortalSession,
@@ -72,7 +73,6 @@ export function PortalChangePasswordPage() {
   const { booted, bootUnavailable, token, mustChangePassword, logout } = usePortalAuth()
   const [form] = Form.useForm()
   const [loading, setLoading] = useState(false)
-  const [retryingBoot, setRetryingBoot] = useState(false)
   const submitting = useRef(false)
   useEffect(() => { void bootPortalSession() }, [])
 
@@ -128,38 +128,7 @@ export function PortalChangePasswordPage() {
       </div>
     )
   }
-  if (!token && bootUnavailable) {
-    return (
-      <div className="app-boot">
-        <img src="/saa-logo.svg" alt="SAA" />
-        <Result
-          status="warning"
-          title="暂时无法恢复登录状态"
-          subTitle="当前网络连接异常或服务暂时不可用，已保留本地会话。您可以重试恢复，或重新登录。"
-          extra={(
-            <Space>
-              <Button
-                type="primary"
-                loading={retryingBoot}
-                onClick={async () => {
-                  if (retryingBoot) return
-                  setRetryingBoot(true)
-                  try {
-                    await retryBootPortalSession()
-                  } finally {
-                    setRetryingBoot(false)
-                  }
-                }}
-              >
-                重试恢复会话
-              </Button>
-              <Button disabled={retryingBoot} onClick={() => logout()}>重新登录</Button>
-            </Space>
-          )}
-        />
-      </div>
-    )
-  }
+  if (!token && bootUnavailable) return <SessionRecoveryScreen onRetry={retryBootPortalSession} onRelogin={() => logout()} />
   if (!token) return <Navigate to={`${PORTAL_BASE}/login`} replace />
 
   return (
@@ -178,7 +147,7 @@ export function PortalChangePasswordPage() {
           <Button size="large" long disabled={loading} onClick={mustChangePassword ? () => void exitLogin() : goBack}>
             {mustChangePassword ? '退出登录' : '返回'}
           </Button>
-          <Button type="primary" size="large" long htmlType="submit" loading={loading}>保存</Button>
+          <Button type="primary" size="large" long htmlType="submit" loading={loading}>确认修改</Button>
         </div>
       </Form>
     </AuthShell>

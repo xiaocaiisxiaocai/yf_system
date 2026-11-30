@@ -674,7 +674,7 @@ describe('ODM/OEMA 前端入口与路由', () => {
     await user.type(screen.getByLabelText('当前密码'), 'Same#2026')
     await user.type(screen.getByLabelText('新密码'), 'Same#2026')
     await user.type(screen.getByLabelText('确认新密码'), 'Same#2026')
-    await user.click(screen.getByRole('button', { name: '保存' }))
+    await user.click(screen.getByRole('button', { name: '确认修改' }))
     expect(await screen.findByText('新密码不能与当前密码相同')).toBeInTheDocument()
     expect(put).not.toHaveBeenCalled()
 

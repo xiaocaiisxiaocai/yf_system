@@ -424,8 +424,8 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
       <Space direction="vertical" style={{ width: '100%', marginTop: entries.length ? 12 : 0 }}>
         {entries.map((entry) => (
           <div key={entry.key}>
-            <Space style={{ width: '100%', justifyContent: 'space-between' }}>
-              <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ flex: '1 1 0', minWidth: 0, overflowWrap: 'anywhere' }}>
                 <Typography.Text>{entry.file.name}</Typography.Text>
                 <Typography.Text type="secondary" style={{ marginLeft: 8 }}>{fmtSize(entry.file.size)}</Typography.Text>
               </span>
@@ -443,12 +443,13 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
                     aria-label={`移除「${entry.file.name}」`} onClick={(event) => { event.stopPropagation(); void remove(entry) }} />
                 </Space>
               )}
-            </Space>
+            </div>
             <Progress
               percent={entry.phase === 'done' ? 100 : entry.percent}
               status={entry.phase === 'failed' ? 'error' : entry.phase === 'done' ? 'success' : 'normal'}
-              formatText={() => label(entry)}
+              formatText={() => (entry.phase === 'failed' ? '失败' : label(entry))}
             />
+            {entry.phase === 'failed' && <Typography.Text type="error" role="alert" style={{ overflowWrap: 'anywhere' }}>{entry.error ?? '上传失败'}</Typography.Text>}
             {entry.phase === 'failed' && entry.session?.mergeReady && (
               <Typography.Text type="secondary">合并结果尚未确认，请重试。移除前请确认附件列表中没有该文件。</Typography.Text>
             )}

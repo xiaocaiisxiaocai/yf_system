@@ -595,8 +595,8 @@ export default function TransferListPage() {
           <div className="oem-row-actions" role="presentation" onClick={(event) => event.stopPropagation()}>
             {/* Every row shows both buttons; one that cannot be used is greyed out, so the column lines up. */}
             {actionSlots([
-              <Tooltip key="preview" content={previewReason} disabled={!previewDisabled}>{previewBtn}</Tooltip>,
-              <Tooltip key="download" content={downloadReason} disabled={!downloadDisabled}>{downloadBtn}</Tooltip>,
+              <Tooltip key="preview" content={previewReason} disabled={!previewDisabled} trigger={['hover', 'click']}>{previewBtn}</Tooltip>,
+              <Tooltip key="download" content={downloadReason} disabled={!downloadDisabled} trigger={['hover', 'click']}>{downloadBtn}</Tooltip>,
             ], 'oem-file')}
           </div>
         )
@@ -647,7 +647,7 @@ export default function TransferListPage() {
               <Radio value="OEM_TO_INTERNAL">ODM/OEMA 发来</Radio>
             </Radio.Group>
           )}
-          <Select allowClear placeholder="状态" style={{ width: 140 }} value={status} options={LIFECYCLE_OPTIONS}
+          <Select allowClear aria-label="状态" placeholder="状态" style={{ width: 140 }} value={status} options={LIFECYCLE_OPTIONS}
             onChange={(value) => { setStatus(value); setPage(1) }} />
           {realm === 'internal' && <TreeSelect
             allowClear showSearch aria-label="发送人组织" placeholder="发送人组织" style={{ width: 190 }}

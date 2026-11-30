@@ -155,7 +155,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
             catch (DbUpdateException error) when (error.InnerException is MySqlException { Number: 1062 } duplicate)
             {
                 throw ApiException.Conflict(duplicate.Message.Contains("uk_outsource_items_serial", StringComparison.Ordinal)
-                    ? "另一批汇入刚刚完成，请重新预览后再汇入" : "部分工令已被他人汇入，请重新预览");
+                    ? "另一批导入刚刚完成，请重新预览后再导入" : "部分工令已被他人导入，请重新预览");
             }
             foreach (var row in created)
                 foreach (var (fieldId, value) in row.StoredValues)
@@ -217,7 +217,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
             if (!ValidWorkOrder(row.WorkOrderNo))
             { result.Add(new("INVALID", Preview("INVALID", "工令需为 1~32 位字母、数字、连字符或下划线"), 0, null)); continue; }
             if (repeated.Contains(row.WorkOrderNo))
-            { result.Add(new("SKIPPED", Preview("SKIPPED", "文件内工令重复，本重复组未汇入"), 0, null)); continue; }
+            { result.Add(new("SKIPPED", Preview("SKIPPED", "文件内工令重复，本重复组未导入"), 0, null)); continue; }
             if (!DateOnly.TryParseExact(row.DateText, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
             { result.Add(new("INVALID", Preview("INVALID", "外发日期格式不正确"), 0, null)); continue; }
             if (!vendorLookup.TryGetValue(row.VendorName, out var vendor))
@@ -294,7 +294,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     private static OutsourceImportRow[] ValidateRowCount(OutsourceImportRequest request)
     {
         if (request.Rows is null || request.Rows.Length is < 1 or > MaximumImportRows || request.Rows.Any(row => row is null))
-            throw ApiException.BadRequest($"汇入行数需为 1–{MaximumImportRows} 行");
+            throw ApiException.BadRequest($"导入行数需为 1–{MaximumImportRows} 行");
         return request.Rows;
     }
 

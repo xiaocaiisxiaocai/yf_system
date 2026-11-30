@@ -21,6 +21,7 @@ import { validateInitialPassword } from '../../utils/password'
 import ToolbarMenuButton from '../../components/ToolbarMenuButton'
 import { ACCOUNT_NAME_MESSAGE, isValidAccountName } from '../../utils/accountName'
 import StatusTag from '../../components/StatusTag'
+import '../../styles/directory-workspace.css'
 import './SupplierList.css'
 
 const SUPPLIER_ACCOUNT_HEADERS = ['供应商名称', '账号', '角色', '初始密码'] as const

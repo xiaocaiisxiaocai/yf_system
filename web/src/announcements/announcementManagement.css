@@ -6,7 +6,6 @@
 .announcement-metadata dt { color: var(--color-text-3); }
 .announcement-metadata dd { margin: 0; overflow-wrap: anywhere; }
 .announcement-metadata summary { cursor: pointer; }
-.announcement-body { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--color-border-2); }
 .announcement-form-error { margin-bottom: 12px; }
 .announcement-dialog .arco-modal-content { max-height: calc(100dvh - 180px); overflow-y: auto; }
 .announcement-attachments-editor { width: 100%; }
