@@ -283,13 +283,13 @@ public sealed class IdentitySecurityTests
     {
         var options = new AppOptions
         {
-            WebBaseUrl = "http://192.168.7.102:3340/",
-            AdditionalWebOrigins = ["http://183.238.37.108:8090"]
+            WebBaseUrl = "http://10.10.10.10:3340/",
+            AdditionalWebOrigins = ["http://203.0.113.10:8090"]
         };
-        Assert.Equal(["http://192.168.7.102:3340", "http://183.238.37.108:8090"], options.AllowedWebOrigins);
-        Assert.True(IdentityModule.OriginAllowed("http://192.168.7.102:3340", options.AllowedWebOrigins));
-        Assert.True(IdentityModule.OriginAllowed("http://183.238.37.108:8090", options.AllowedWebOrigins));
-        Assert.False(IdentityModule.OriginAllowed("http://183.238.37.108:3340", options.AllowedWebOrigins));
+        Assert.Equal(["http://10.10.10.10:3340", "http://203.0.113.10:8090"], options.AllowedWebOrigins);
+        Assert.True(IdentityModule.OriginAllowed("http://10.10.10.10:3340", options.AllowedWebOrigins));
+        Assert.True(IdentityModule.OriginAllowed("http://203.0.113.10:8090", options.AllowedWebOrigins));
+        Assert.False(IdentityModule.OriginAllowed("http://203.0.113.10:3340", options.AllowedWebOrigins));
         Assert.False(IdentityModule.OriginAllowed("https://evil.example", options.AllowedWebOrigins));
     }
 

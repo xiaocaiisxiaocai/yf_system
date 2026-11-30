@@ -60,7 +60,7 @@ public sealed class MailHtmlTests
     private static Yf.Api.Infrastructure.AppOptions Deployment() => new()
     {
         WebBaseUrl = "https://yf.example.test",
-        AdditionalWebOrigins = ["http://192.168.7.102:3340"],
+        AdditionalWebOrigins = ["http://10.10.10.10:3340"],
     };
 
     [Fact]
@@ -70,13 +70,13 @@ public sealed class MailHtmlTests
         var status = Samples[2].Body;
         var internalBody = MailLinks.ForRecipient(status, options, internalStaff: true);
         Assert.Contains("外网访问：https://yf.example.test/projects/5?tab=activity", internalBody);
-        Assert.Contains("内网访问：http://192.168.7.102:3340/projects/5?tab=activity", internalBody);
+        Assert.Contains("内网访问：http://10.10.10.10:3340/projects/5?tab=activity", internalBody);
         Assert.DoesNotContain("请登录平台查看", internalBody);
         Assert.Equal(status, MailLinks.ForRecipient(status, options, internalStaff: false));
 
         var file = MailLinks.ForRecipient(Samples[1].Body, options, internalStaff: true);
         Assert.Contains("  外网访问：https://yf.example.test/projects/5?tab=files&target=31", file);
-        Assert.Contains("  内网访问：http://192.168.7.102:3340/projects/5?tab=files&target=31", file);
+        Assert.Contains("  内网访问：http://10.10.10.10:3340/projects/5?tab=files&target=31", file);
         var html = MailHtml.Render(Samples[1].Subject, file);
         Assert.Contains(">外网访问 →</a>", html);
         Assert.Contains(">内网访问 →</a>", html);
@@ -86,16 +86,16 @@ public sealed class MailHtmlTests
 
         // No private origin, or a site that is itself on the private network: one link, unchanged.
         Assert.Equal(status, MailLinks.ForRecipient(status, new() { WebBaseUrl = "https://yf.example.test", AdditionalWebOrigins = ["https://other.example.test"] }, true));
-        Assert.Equal(status, MailLinks.ForRecipient(status, new() { WebBaseUrl = "http://192.168.7.102:3340", AdditionalWebOrigins = ["http://10.0.0.5"] }, true));
+        Assert.Equal(status, MailLinks.ForRecipient(status, new() { WebBaseUrl = "http://10.10.10.10:3340", AdditionalWebOrigins = ["http://10.0.0.5"] }, true));
     }
 
     [Theory]
-    [InlineData("http://192.168.7.102:3340", true)]
+    [InlineData("http://10.10.10.10:3340", true)]
     [InlineData("http://10.1.2.3", true)]
     [InlineData("http://172.20.0.1", true)]
     [InlineData("http://127.0.0.1:5180", true)]
     [InlineData("http://intranet-host", true)]
-    [InlineData("http://183.238.37.108:8090", false)]
+    [InlineData("http://203.0.113.10:8090", false)]
     [InlineData("https://yf.example.test", false)]
     [InlineData("http://172.32.0.1", false)]
     public void PrivateOriginsAreRecognised(string origin, bool expected) => Assert.Equal(expected, MailLinks.IsPrivate(origin));
