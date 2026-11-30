@@ -470,7 +470,7 @@ public sealed class FilesRecoveryTests
             "SELECT id FROM projects WHERE id=1 FOR UPDATE", transaction: holdTx, cancellationToken: ct));
         var submit = scope.Upload.SubmitMd5Async(FilesDatabaseScope.Context(), sessionId,
             new SubmitUploadMd5Request(md5), ct);
-        await Task.Delay(TimeSpan.FromSeconds(1.5), ct);
+        await LockWaitProbe.WaitForLockWaitAsync(scope.Options.ConnectionString, ct, submit);
         Assert.False(submit.IsCompleted);
 
         // While queued on the project it must not hold the session row, or a merge that already owns the
