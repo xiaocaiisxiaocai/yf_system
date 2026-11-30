@@ -55,6 +55,40 @@ class VerificationConfigurationContracts(unittest.TestCase):
         self.assertIn("$ErrorActionPreference = 'Continue'", check_dev)
         self.assertIn("$buildExitCode = $LASTEXITCODE", check_dev)
 
+    @unittest.skipUnless(os.name == "nt", "Windows PowerShell")
+    def test_restart_dev_rotation_removes_staged_builds_and_expired_runs_only(self):
+        restart = (ROOT / "server_dotnet/scripts/restart-dev.ps1").read_text(encoding="utf-8-sig")
+        function = re.search(r"^function Remove-OldRestartRuns\(.*?^\}\r?$", restart, re.M | re.S)
+        self.assertIsNotNone(function)
+        # The rotation must run after the new servers are up, so the previous run's api\ is no longer locked.
+        self.assertGreater(restart.index("Remove-OldRestartRuns (Split-Path"), restart.index("Frontend ready"))
+        names = ["20261101-000000-001", "20261102-000000-001", "20261103-000000-001",
+                 "20261104-000000-001", "20261105-000000-001"]
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp, "restart-dev")
+            for name in names:
+                (root / name / "api").mkdir(parents=True)
+                (root / name / "api" / "Yf.Api.dll").write_text("x")
+                (root / name / "result.json").write_text("{}")
+            (root / "keep-me-not-timestamped" / "api").mkdir(parents=True)
+            snippet = function.group(0) + f"""
+Remove-OldRestartRuns '{root}' '{root / names[-1]}' 3
+"""
+            completed = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-Command", snippet],
+                capture_output=True, text=True, timeout=60)
+            self.assertEqual(0, completed.returncode, completed.stderr)
+            # Keep 3 = the current run plus the two newest older ones; the two oldest are gone completely.
+            self.assertFalse((root / names[0]).exists())
+            self.assertFalse((root / names[1]).exists())
+            # Older kept runs lose only the staged build; the current run is untouched.
+            for name in names[2:4]:
+                self.assertTrue((root / name / "result.json").exists())
+                self.assertFalse((root / name / "api").exists())
+            self.assertTrue((root / names[4] / "api" / "Yf.Api.dll").exists())
+            # Anything that is not a timestamped run directory is never touched.
+            self.assertTrue((root / "keep-me-not-timestamped" / "api").exists())
+
     @unittest.skipUnless(os.name == "nt", "Windows PowerShell handle inheritance")
     def test_restart_dev_detached_server_does_not_hold_captured_output_open(self):
         restart = (ROOT / "server_dotnet/scripts/restart-dev.ps1").read_text(encoding="utf-8-sig")
