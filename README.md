@@ -18,7 +18,6 @@ React + TypeScript 前端、ASP.NET Core 8 后端、MySQL 数据库，包含协�
 | `.artifacts/cache/` | 可复用的开发下载缓存 |
 | `.artifacts/reports/` | 验证报告和保留的近期验收证据 |
 | `.artifacts/backups/` | 本地旧数据库及源码备份，可能含私有数据，不提交 Git |
-| `.artifacts/cleanup/` | 本轮目录整理记录 |
 
 `web/node_modules`、`web/dist`、`web/generated`、预览编译目录及 .NET `bin/obj` 是项目内的标准依赖或构建目录，保留现有工具链布局。`.artifacts` 不纳入 Git，也不会作为源码发布。
 
