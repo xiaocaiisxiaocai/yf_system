@@ -26,7 +26,9 @@ public sealed class OemBackgroundWorkerTests
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
         var slow = new BlockingFirstJob("slow", TimeSpan.FromMilliseconds(10));
-        var fast = new CountingJob("fast", TimeSpan.FromMilliseconds(10), target: 2);
+        // Several scheduler ticks of the fast job must pass while the slow job is still blocked; counting ticks replaces
+        // guessing a wall-clock delay, and a starved machine only gives the slow job more chances to re-enter.
+        var fast = new CountingJob("fast", TimeSpan.FromMilliseconds(10), target: 8);
         using var worker = Create(slow, fast);
 
         await worker.StartAsync(timeout.Token);
@@ -34,7 +36,6 @@ public sealed class OemBackgroundWorkerTests
         {
             await slow.FirstStarted.Task.WaitAsync(timeout.Token);
             await fast.TargetReached.Task.WaitAsync(timeout.Token);
-            await Task.Delay(75, timeout.Token);
 
             Assert.Equal(1, slow.RunCount);
             Assert.Equal(1, slow.MaximumConcurrentRuns);
