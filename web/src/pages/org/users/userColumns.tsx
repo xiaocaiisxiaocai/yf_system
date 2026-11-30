@@ -1,0 +1,89 @@
+import { Button, Popconfirm, Tag, Tooltip } from '@arco-design/web-react'
+import type { TableColumnProps } from '@arco-design/web-react'
+import { actionSlots } from '../../../components/ActionSlots'
+import DangerPopconfirm from '../../../components/DangerPopconfirm'
+import StatusTag from '../../../components/StatusTag'
+import { fmtTime } from '../../../api/types'
+import { NETWORK_SCOPE_LABELS, type NetworkScope, type UserRow } from './shared'
+
+type Options = {
+  canManage: boolean
+  canDelete: boolean
+  currentUserId?: number
+  onEdit: (user: UserRow) => void
+  onResetPassword: (user: UserRow) => void
+  onToggleStatus: (user: UserRow) => Promise<void>
+  onRemove: (user: UserRow) => Promise<void>
+}
+
+/** 用户表格的列；内置管理员和当前登录账号的停用/删除按钮保留但不可用，各行操作上下对齐。 */
+export function buildUserColumns({ canManage, canDelete, currentUserId, onEdit, onResetPassword, onToggleStatus, onRemove }: Options): TableColumnProps<UserRow>[] {
+  return [
+    { title: '账号', dataIndex: 'employeeNo', width: 110, ellipsis: true },
+    { title: '姓名', dataIndex: 'realName', width: 110, align: 'left' as const, ellipsis: true },
+    {
+      title: '组织',
+      dataIndex: 'departmentName',
+      width: 140,
+      align: 'left' as const,
+      render: (v?: string) => <span className="table-cell-wrap">{v || '-'}</span>,
+    },
+    {
+      title: '角色',
+      dataIndex: 'roleName',
+      width: 150,
+      render: (v?: string) => (v ? <Tag size="small" className="table-cell-wrap">{v}</Tag> : '-'),
+    },
+    { title: '邮箱', dataIndex: 'email', width: 220, align: 'left' as const, ellipsis: true, render: (v?: string) => v || '-' },
+    {
+      title: '访问范围', dataIndex: 'networkScope', width: 112,
+      render: (value: NetworkScope) => <Tag size="small" color={value === 'INTERNAL_ONLY' ? 'orange' : undefined}>
+        {NETWORK_SCOPE_LABELS[value ?? 'ANY']}
+      </Tag>,
+    },
+    {
+      title: '状态',
+      dataIndex: 'status',
+      width: 72,
+      align: 'center' as const,
+      render: (v: string) => <StatusTag status={v} />,
+    },
+    { title: '最近登录', dataIndex: 'lastLoginAt', width: 160, render: fmtTime },
+    {
+      title: '操作',
+      width: 200,
+      fixed: 'right' as const,
+      render: (_: unknown, r: UserRow) => {
+        const protectedAccount = r.employeeNo === 'admin' || r.id === currentUserId
+        return actionSlots([
+          canManage && <Button key="edit" size="mini" type="text" onClick={() => onEdit(r)}>编辑</Button>,
+          canManage && <Button key="reset-password" size="mini" type="text" onClick={() => onResetPassword(r)}>重置密码</Button>,
+          canManage && (protectedAccount ? (
+            <Tooltip key="status" content={r.employeeNo === 'admin' ? '内置管理员不可停用' : '当前登录账号不可停用'}>
+              <Button size="mini" type="text" status={r.status === 'ACTIVE' ? 'danger' : 'success'} disabled>
+                {r.status === 'ACTIVE' ? '停用' : '启用'}
+              </Button>
+            </Tooltip>
+          ) : r.status === 'ACTIVE' ? (
+            <DangerPopconfirm key="status" title="停用后立即无法登录，确认？" onOk={() => onToggleStatus(r)}>
+              <Button size="mini" type="text" status="danger">停用</Button>
+            </DangerPopconfirm>
+          ) : (
+            <Popconfirm key="status" title="确认启用？" onOk={() => onToggleStatus(r)}>
+              <Button size="mini" type="text" status="success">启用</Button>
+            </Popconfirm>
+          )),
+          canDelete && (protectedAccount ? (
+            <Tooltip key="delete" content={r.employeeNo === 'admin' ? '内置管理员不可删除' : '当前登录账号不可删除'}>
+              <Button size="mini" type="text" status="danger" disabled>删除</Button>
+            </Tooltip>
+          ) : (
+            <DangerPopconfirm key="delete" title="删除后不可恢复；存在历史业务记录时请改为停用。确认删除该用户？" onOk={() => onRemove(r)}>
+              <Button size="mini" type="text" status="danger">删除</Button>
+            </DangerPopconfirm>
+          )),
+        ], 'user')
+      },
+    },
+  ]
+}
