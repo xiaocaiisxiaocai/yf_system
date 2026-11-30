@@ -1,9 +1,11 @@
 import { useState, type ReactNode } from 'react'
 import { Badge, Layout, Menu, Tooltip } from '@arco-design/web-react'
 import { IconMenuFold, IconMenuUnfold } from '@arco-design/web-react/icon'
+import { useMediaQuery } from '../hooks/useMediaQuery'
 
 const { Sider } = Layout
 const STORAGE_KEY = 'yf:sider-collapsed'
+const TABLET_QUERY = '(max-width: 1279px)'
 
 export interface NavItem {
   key: string
@@ -39,14 +41,20 @@ export function NavMenu({ items, selectedKey, onSelect, collapsed = false }: {
 export default function NavSider({ items, selectedKey, onSelect }: {
   items: NavItem[]; selectedKey?: string; onSelect: (key: string) => void
 }) {
-  const [collapsed, setCollapsed] = useState(() => {
-    try { return window.localStorage.getItem(STORAGE_KEY) === 'true' } catch { return false }
+  // 用户没有手动选择过时，平板宽度（桌面侧栏仍显示的 901–1279px）自动收起为图标栏，把宽度让给内容。
+  const [preference, setPreference] = useState<boolean | null>(() => {
+    try {
+      const stored = window.localStorage.getItem(STORAGE_KEY)
+      return stored === null ? null : stored === 'true'
+    } catch { return null }
   })
-  const toggle = () => setCollapsed((current) => {
-    const next = !current
+  const tablet = useMediaQuery(TABLET_QUERY)
+  const collapsed = preference ?? tablet
+  const toggle = () => {
+    const next = !collapsed
+    setPreference(next)
     try { window.localStorage.setItem(STORAGE_KEY, String(next)) } catch { /* 本地存储不可用时仍保留当前会话状态 */ }
-    return next
-  })
+  }
   return <Sider className={`layout-sider${collapsed ? ' layout-sider--collapsed' : ''}`} width={200} collapsedWidth={64}
     collapsed={collapsed} collapsible trigger={null} theme="dark">
     <NavMenu items={items} selectedKey={selectedKey} onSelect={onSelect} collapsed={collapsed} />

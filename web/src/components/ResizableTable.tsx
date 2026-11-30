@@ -8,6 +8,7 @@ import { TABLE_PAGINATION } from './tablePagination'
 import type { ColumnLayoutSpec } from './tableColumnLayout'
 import { useAdjustableColumns } from './useAdjustableColumns'
 import { useColumnTextSelection } from './useColumnTextSelection'
+import { useEllipsisTitle } from './useEllipsisTitle'
 
 /** 列没写宽度时的初始宽度；拖动后按用户记在浏览器。 */
 const RESIZABLE_DEFAULT_WIDTH = 120
@@ -79,6 +80,7 @@ function FlatResizableTable<T extends object>({ tableId, columns, growKey, locke
   const { storageTableId, userId } = useTableOwner(tableId, pathname)
   const hostRef = useRef<HTMLDivElement>(null)
   useColumnTextSelection(hostRef)
+  useEllipsisTitle(hostRef)
   const keyed: (KeyedColumn<T> & { locked: boolean })[] = columns.map((column, index) => ({
     onHeaderCell: columnHeaderProps,
     ...column,
@@ -139,6 +141,7 @@ function GroupedTable<T extends object>({ tableId, columns, lockedKeys, classNam
   const { storageTableId, userId } = useTableOwner(tableId, pathname)
   const hostRef = useRef<HTMLDivElement>(null)
   useColumnTextSelection(hostRef)
+  useEllipsisTitle(hostRef)
   const leaves = flattenColumns(columns)
   const keyed: (KeyedColumn<T> & { locked: boolean; groupKey?: string; group?: TableColumnProps<T> })[] = leaves.map(({ column, groupKey, group }, index) => {
     const key = keyOf(column, index)
