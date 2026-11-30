@@ -438,6 +438,7 @@ async function choose(page, placeholder, optionName) {
     await record('审计具体动作对象日期组合筛选匹配服务端结果', async () => {
       await page.goto(s.base + '/logs');
       await page.getByRole('button', { name: '查询', exact: true }).waitFor();
+      await choose(page, '业务分类', '项目协作');
       await choose(page, '具体操作', '开始项目');
       await choose(page, '对象类型', '项目');
       const rangeInputs = page.locator('.audit-filter-panel .arco-picker input');

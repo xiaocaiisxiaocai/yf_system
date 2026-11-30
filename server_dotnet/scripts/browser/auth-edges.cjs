@@ -154,7 +154,7 @@ async function initializePassword(browser, user) {
       await password.focus();
       await page.keyboard.press('Enter');
       await failed;
-      await page.getByText('登录失败', { exact: true }).waitFor();
+      await page.getByText('网络连接失败，请稍后重试', { exact: true }).waitFor();
       assert.equal(new URL(page.url()).pathname, '/login');
       assert.equal(loginRequests, 1, 'password Enter sends one login request');
       assert.equal(await employee.inputValue(), 'admin');

@@ -45,7 +45,6 @@ function flattenDepartments(nodes, result = []) {
     assert.ok(internalRoleId > 0, 'fixture must contain the 内部成员 role id');
 
     const currentModal = () => page.locator('.arco-modal:visible').last();
-    const currentDrawer = () => page.locator('.account-drawer:visible');
     const confirmPop = () => page.locator('.arco-popconfirm:visible').last()
       .getByRole('button', { name: '确定', exact: true }).click();
 
@@ -60,11 +59,6 @@ function flattenDepartments(nodes, result = []) {
 
     async function openChoice(root, placeholder) {
       await root.getByPlaceholder(placeholder, { exact: true }).locator('..').click();
-    }
-
-    async function closeDrawer(drawer) {
-      await drawer.locator('.arco-drawer-close-icon').click();
-      await drawer.waitFor({ state: 'hidden' });
     }
 
     async function filteredList(path, expectedQuery, interact) {
@@ -319,8 +313,14 @@ function flattenDepartments(nodes, result = []) {
 
     let supplier;
     let account;
-    const supplierRow = () => page.getByRole('row').filter({ hasText: editedSupplierName });
-    const accountRow = () => currentDrawer().getByRole('row').filter({ hasText: accountNo });
+    const supplierItem = (name) => page.locator('.supplier-list-item').filter({ hasText: name });
+    const selectSupplier = async (name) => {
+      await supplierItem(name).click();
+      await page.locator('.supplier-summary-name', { hasText: name }).waitFor();
+    };
+    const supplierSummary = () => page.locator('section[aria-label="供应商信息"]');
+    const accountsPanel = () => page.locator('section[aria-label="账号管理"]');
+    const accountRow = () => accountsPanel().getByRole('row').filter({ hasText: accountNo });
     await navigate(page, '/suppliers');
     await page.getByRole('heading', { name: '供应商管理', exact: true }).waitFor();
 
@@ -340,10 +340,8 @@ function flattenDepartments(nodes, result = []) {
         modal.getByRole('button', { name: '创建供应商', exact: true }).click()
       ));
       assert.ok(supplier.id, 'supplier create response id');
-      await page.getByRole('row').filter({ hasText: supplierName }).waitFor();
-
-      const originalRow = page.getByRole('row').filter({ hasText: supplierName });
-      await originalRow.getByRole('button', { name: '编辑', exact: true }).click();
+      await selectSupplier(supplierName);
+      await supplierSummary().getByRole('button', { name: '编辑', exact: true }).click();
       modal = currentModal();
       await modal.getByPlaceholder('公司全称', { exact: true }).fill(editedSupplierName);
       await modal.getByPlaceholder('选填', { exact: true }).fill('UI自动验收已编辑');
@@ -351,7 +349,7 @@ function flattenDepartments(nodes, result = []) {
         modal.getByRole('button', { name: '保存修改', exact: true }).click()
       ));
       assert.equal(updated.id, supplier.id, 'supplier update response id');
-      await supplierRow().waitFor();
+      await selectSupplier(editedSupplierName);
       let saved = await readSupplier(supplier.id);
       assert.equal(saved.name, editedSupplierName);
       assert.equal(saved.remark, 'UI自动验收已编辑');
@@ -377,7 +375,7 @@ function flattenDepartments(nodes, result = []) {
 
     await navigate(page, '/suppliers');
     await page.getByRole('heading', { name: '供应商管理', exact: true }).waitFor();
-    await supplierRow().waitFor();
+    await selectSupplier(editedSupplierName);
 
     await record('供应商账号必填取消、创建编辑与密码重置', async () => {
       const manualRoleName = '手工供应商角色-' + marker;
@@ -386,9 +384,8 @@ function flattenDepartments(nodes, result = []) {
       await getJson('PUT', '/admin/roles/' + manualRole.id + '/permissions', {
         permissionIds: permissionList.filter(item => ['dashboard', 'project:list'].includes(item.code)).map(item => item.id),
       });
-      await supplierRow().getByRole('button', { name: '账号管理', exact: true }).click();
-      let drawer = currentDrawer();
-      await drawer.getByText('账号管理 · ' + editedSupplierName, { exact: true }).waitFor();
+      await selectSupplier(editedSupplierName);
+      const drawer = accountsPanel();
       await drawer.getByRole('button', { name: '新增账号', exact: true }).click();
       let modal = currentModal();
       await modal.getByRole('button', { name: '创建账号', exact: true }).click();
@@ -428,7 +425,7 @@ function flattenDepartments(nodes, result = []) {
     });
 
     await record('供应商及账号启停边界持久化', async () => {
-      let drawer = currentDrawer();
+      const drawer = accountsPanel();
       // 停用账号需要先在确认框里确认；启用不需要确认。
       await accountRow().getByRole('button', { name: '停用', exact: true }).click();
       let updated = await action(page, '/admin/supplier-accounts/' + account.id + '/status', 'PUT', confirmPop);
@@ -445,43 +442,35 @@ function flattenDepartments(nodes, result = []) {
       savedAccount = (await readAccounts(supplier.id)).find((item) => item.id === account.id);
       assert.equal(savedAccount.status, 'ACTIVE');
 
-      await closeDrawer(drawer);
-      await supplierRow().getByRole('button', { name: '停用', exact: true }).click();
+      await supplierSummary().getByRole('button', { name: '停用', exact: true }).click();
       let savedSupplier = await action(page, '/admin/suppliers/' + supplier.id + '/status', 'PUT', confirmPop);
       assert.equal(savedSupplier.status, 'DISABLED');
-      await supplierRow().getByRole('button', { name: '启用', exact: true }).waitFor();
+      await supplierSummary().getByRole('button', { name: '启用', exact: true }).waitFor();
       savedSupplier = await readSupplier(supplier.id);
       assert.equal(savedSupplier.status, 'DISABLED');
 
-      await supplierRow().getByRole('button', { name: '账号管理', exact: true }).click();
-      drawer = currentDrawer();
-      await drawer.getByText('账号管理 · ' + editedSupplierName, { exact: true }).waitFor();
       assert.equal(await drawer.getByRole('button', { name: '新增账号', exact: true }).isDisabled(), true);
-      await closeDrawer(drawer);
 
-      await supplierRow().getByRole('button', { name: '启用', exact: true }).click();
+      await supplierSummary().getByRole('button', { name: '启用', exact: true }).click();
       savedSupplier = await action(page, '/admin/suppliers/' + supplier.id + '/status', 'PUT', confirmPop);
       assert.equal(savedSupplier.status, 'ACTIVE');
-      await supplierRow().getByRole('button', { name: '停用', exact: true }).waitFor();
+      await supplierSummary().getByRole('button', { name: '停用', exact: true }).waitFor();
       savedSupplier = await readSupplier(supplier.id);
       assert.equal(savedSupplier.status, 'ACTIVE');
     });
 
     await record('供应商账号和供应商删除生效', async () => {
-      await supplierRow().getByRole('button', { name: '账号管理', exact: true }).click();
-      const drawer = currentDrawer();
-      await drawer.getByText('账号管理 · ' + editedSupplierName, { exact: true }).waitFor();
+      await selectSupplier(editedSupplierName);
       await accountRow().getByRole('button', { name: '删除', exact: true }).click();
       const removedAccount = await action(page, '/admin/supplier-accounts/' + account.id, 'DELETE', confirmPop);
       assert.deepEqual(removedAccount, {});
       await accountRow().waitFor({ state: 'detached' });
       assert.equal((await readAccounts(supplier.id)).some((item) => item.id === account.id), false);
-      await closeDrawer(drawer);
 
-      await supplierRow().getByRole('button', { name: '删除', exact: true }).click();
+      await supplierSummary().getByRole('button', { name: '删除', exact: true }).click();
       const removedSupplier = await action(page, '/admin/suppliers/' + supplier.id, 'DELETE', confirmPop);
       assert.deepEqual(removedSupplier, {});
-      await supplierRow().waitFor({ state: 'detached' });
+      await supplierItem(editedSupplierName).waitFor({ state: 'detached' });
       await api(context, 'GET', '/admin/suppliers/' + supplier.id, undefined, token, 404);
     });
 
