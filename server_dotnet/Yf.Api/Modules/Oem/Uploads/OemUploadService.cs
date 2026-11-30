@@ -570,7 +570,7 @@ public sealed partial class OemUploadService(
 
     private static void TryDeleteFile(string path)
     {
-        try { if (File.Exists(path)) File.Delete(path); } catch { }
+        try { if (File.Exists(path)) File.Delete(path); } catch { /* Best-effort temp file cleanup. */ }
     }
 
     [GeneratedRegex("^[0-9a-fA-F]{32}$")]

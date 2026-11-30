@@ -326,11 +326,11 @@ internal static class FileBlobStore
         catch
         {
             // Put the previous content back rather than leaving the canonical path empty.
-            try { File.Move(aside, canonicalPath, overwrite: false); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            try { File.Move(aside, canonicalPath, overwrite: false); } catch (IOException) { /* Restoring is best effort; the original error is rethrown below. */ } catch (UnauthorizedAccessException) { /* Same as above. */ }
             throw;
         }
         // Delete-pending until the last reader closes; a leftover name is not a SHA-256 and is never served.
-        try { File.Delete(aside); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        try { File.Delete(aside); } catch (IOException) { /* A leftover aside copy is harmless and is cleaned up later. */ } catch (UnauthorizedAccessException) { /* Same as above. */ }
         return true;
     }
 

@@ -17,7 +17,7 @@ internal sealed class ProjectCopyWakeSignal
     internal void Ring()
     {
         try { signal.Release(); }
-        catch (SemaphoreFullException) { }
+        catch (SemaphoreFullException) { /* A wake-up is already pending. */ }
     }
 
     internal async Task WaitAsync(TimeSpan timeout, CancellationToken ct) => await signal.WaitAsync(timeout, ct);

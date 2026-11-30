@@ -396,7 +396,7 @@ public sealed partial class UploadService
         public async ValueTask DisposeAsync()
         {
             try { await StopAsync(CancellationToken.None); }
-            catch { }
+            catch { /* Disposal must not throw; a failed stop leaves nothing further to clean up. */ }
             stop.Dispose();
         }
     }

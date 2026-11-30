@@ -39,8 +39,8 @@ internal static class FileStorage
         if (fallback is not null)
         {
             try { return ResolveExistingFile(primary, Path.Combine(primary, relative), ct); }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
+            catch (FileNotFoundException) { /* Not in the primary root: try the fallback root below. */ }
+            catch (DirectoryNotFoundException) { /* Same as above. */ }
             return ResolveExistingFile(fallback, Path.Combine(fallback, relative), ct);
         }
         return ResolveExistingFile(primary, Path.Combine(primary, relative), ct);

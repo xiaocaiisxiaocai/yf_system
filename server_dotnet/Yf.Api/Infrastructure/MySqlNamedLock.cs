@@ -79,7 +79,7 @@ internal sealed class MySqlNamedLock : IAsyncDisposable
             // the physical MySQL session closed. Clearing its pool generation
             // makes this active connection close physically when returned.
             try { MySqlConnection.ClearPool(connection); }
-            catch { }
+            catch { /* Best effort: nothing else can close the physical session. */ }
         }
     }
 }

@@ -18,7 +18,7 @@ public sealed class OutsourceMailSignal
 
     public void Wake()
     {
-        if (signal.CurrentCount == 0) { try { signal.Release(); } catch (SemaphoreFullException) { } }
+        if (signal.CurrentCount == 0) { try { signal.Release(); } catch (SemaphoreFullException) { /* A wake-up is already pending. */ } }
     }
 
     internal async Task WaitAsync(TimeSpan timeout, CancellationToken ct) => await signal.WaitAsync(timeout, ct);

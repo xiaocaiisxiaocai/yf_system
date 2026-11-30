@@ -473,7 +473,7 @@ public sealed class OemPromotionService(
             // that copy now has no owner and would linger until the row is purged.
             if (failure is null && !lost && storage.Migrating)
                 foreach (var stale in storage.AbsoluteEverywhere(claim.SourcePath).Where(File.Exists))
-                    try { File.Delete(stale); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                    try { File.Delete(stale); } catch (IOException) { /* A stale copy that cannot be removed now is purged with its row. */ } catch (UnauthorizedAccessException) { /* Same as above. */ }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {

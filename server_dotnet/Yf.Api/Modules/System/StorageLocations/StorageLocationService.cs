@@ -76,7 +76,7 @@ public sealed class StorageMigrationSignal
         lock (gate)
         {
             try { current?.Cancel(); }
-            catch (ObjectDisposedException) { }
+            catch (ObjectDisposedException) { /* The migration already finished and released its token source. */ }
         }
         Wake();
     }
