@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUrlNumber, useUrlOptional, useUrlString } from '../../hooks/useUrlStates'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
-  Button, Card, Form, Input, Message, Modal, Popconfirm, Radio, Result, Select, Space, Tag, Tooltip, TreeSelect, Typography,
+  Button, Card, Empty, Form, Input, Message, Modal, Popconfirm, Radio, Result, Select, Space, Tag, Tooltip, TreeSelect, Typography,
 } from '@arco-design/web-react'
 import ResizableTable from '../../components/ResizableTable'
 import { IconPlus } from '@arco-design/web-react/icon'
@@ -706,6 +706,7 @@ export default function UserList() {
       ) : (
         <ResizableTable tableId="users"
           className="page-table"
+          noDataElement={loading ? <span /> : <Empty description={hasActiveFilters ? '没有符合条件的用户，请调整筛选条件' : '暂无用户'} />}
           rowKey="id"
           rowSelection={canManageUsers ? {
             type: 'checkbox',

@@ -1,3 +1,4 @@
+import { useEllipsisTitle } from '../../components/useEllipsisTitle'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { actionSlots } from '../../components/ActionSlots'
@@ -180,6 +181,7 @@ function TransferFilesTable({ files, approval, approvalStatus, canEdit, onDownlo
 }) {
   const { userId, realm } = useOem()
   const tableHostRef = useRef<HTMLDivElement>(null)
+  useEllipsisTitle(tableHostRef)
   const columns = [
     {
       key: 'name', title: '文件名', dataIndex: 'originalName', align: 'left' as const, ellipsis: true,

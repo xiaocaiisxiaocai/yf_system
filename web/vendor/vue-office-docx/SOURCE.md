@@ -30,3 +30,10 @@ React 的 `DocxPreview` 通过鉴权接口读取 DOCX 字节（Robot 协作默�
 ## 验证（2026-11-10）
 
 用含标题、中文正文、表格、PNG 图片、外部超链接和分页符的 DOCX，在真实浏览器的沙箱 iframe 中渲染并截图核对，适合宽度与 150% 缩放均正常。Robot 协作文件列表与 ODM/OEMA 传递单共用该组件。组件消息边界、外部取数、非 ZIP 拒绝与重试由 `src/test/previews/docx-preview.test.tsx` 覆盖。
+
+## 本地适配（2026-11-30）
+
+删除上游 `index.css` 中 `max-width: 800px` 的媒体查询（强制页面 `width:100
+## 本地适配（2026-11-30）
+
+删除上游 `index.css` 中 `max-width: 800px` 的媒体查询（强制页面 `width:100%`），否则手机上缩放与适合宽度互相冲突；页面宽度完全由文档与缩放比例决定。

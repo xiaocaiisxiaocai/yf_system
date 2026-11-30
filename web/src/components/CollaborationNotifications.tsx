@@ -311,6 +311,7 @@ export default function CollaborationNotifications() {
                           type="text"
                           disabled={marking.has(item.id)}
                           aria-label={`查看通知：${item.title}`}
+                          title={item.title}
                           onClick={() => { void openNotification(item) }}
                         >
                           {item.title}
@@ -318,7 +319,7 @@ export default function CollaborationNotifications() {
                         {!item.read && <span className="collaboration-unread-mark" role="img" aria-label="未查看" />}
                       </div>
                       {item.summary && (
-                        <Typography.Paragraph className="collaboration-notification-summary" ellipsis={{ rows: 2 }}>
+                        <Typography.Paragraph className="collaboration-notification-summary" ellipsis={{ rows: 2, showTooltip: true }}>
                           {item.summary}
                         </Typography.Paragraph>
                       )}

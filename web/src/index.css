@@ -976,6 +976,14 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
   .file-preview-tools:not(:has(> :not(.file-preview-controls:empty))) { display: none; }
   .file-preview-controls:empty { display: none; }
 }
+@media (max-width: 640px) {
+  /* 手机上 PDF/PPTX/图片的工具栏收成一行，横向滑动，不占多行高度。 */
+  .file-preview-controls { overflow-x: auto; scrollbar-width: none; }
+  .file-preview-controls .pdf-preview-toolbar,
+  .file-preview-controls .pptx-preview-toolbar,
+  .file-preview-controls .image-preview-toolbar { flex-wrap: nowrap; width: max-content; }
+  .file-preview-controls .arco-btn { flex: 0 0 auto; }
+}
 .file-preview-modal .arco-modal-content { display: flex; flex-direction: column; flex: 1; min-height: 0; max-height: none; overflow: hidden; padding: 12px 16px 16px; }
 .file-preview-surface {
   position: relative;

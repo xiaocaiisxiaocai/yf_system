@@ -1,5 +1,7 @@
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useUrlMirror } from '../../hooks/useUrlMirror'
 import { Button, Card, DatePicker, Input, Select, Space } from '@arco-design/web-react'
 import { IconSearch } from '@arco-design/web-react/icon'
 import http from '../../api/client'
@@ -24,6 +26,28 @@ interface Filters {
 
 const EMPTY_FILTERS: Filters = { keyword: '', range: [] }
 
+/** 网址里的值不可信：只取已知字段，类型不对的丢弃。 */
+function parseFilters(raw: string | null): Filters {
+  if (!raw) return EMPTY_FILTERS
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>
+    const text = (item: unknown) => (typeof item === 'string' && item.length > 0 && item.length <= 200 ? item : undefined)
+    const range = Array.isArray(value.range) && value.range.length === 2 && value.range.every((item) => typeof item === 'string')
+      ? (value.range as string[]) : []
+    return { keyword: text(value.keyword) ?? '', category: text(value.category), action: text(value.action), targetType: text(value.targetType), range }
+  } catch { return EMPTY_FILTERS }
+}
+
+function serializeFilters(filters: Filters): string {
+  const compact: Record<string, unknown> = {}
+  if (filters.keyword) compact.keyword = filters.keyword
+  if (filters.category) compact.category = filters.category
+  if (filters.action) compact.action = filters.action
+  if (filters.targetType) compact.targetType = filters.targetType
+  if (filters.range.length === 2 && filters.range[0] && filters.range[1]) compact.range = filters.range
+  return Object.keys(compact).length ? JSON.stringify(compact) : ''
+}
+
 const PRESENTER: AuditPresenter = {
   meta: (row) => ACTIONS[row.action] || { label: row.action, categoryCode: '', categoryLabel: '其他', color: 'gray' },
   actor: actorIdentity,
@@ -34,13 +58,20 @@ const PRESENTER: AuditPresenter = {
 }
 
 export default function AuditLog() {
-  const [draft, setDraft] = useState<Filters>(EMPTY_FILTERS)
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS)
+  // 已生效的筛选条件和页码记在网址里（?f=、?page=），刷新或从别的页面回来后保持原样。
+  const [searchParams] = useSearchParams()
+  const [initialFilters] = useState(() => parseFilters(searchParams.get('f')))
+  const [draft, setDraft] = useState<Filters>(initialFilters)
+  const [filters, setFilters] = useState<Filters>(initialFilters)
   const [data, setData] = useState<PageResp<AuditLogRow>>({ list: [], total: 0, page: 1, pageSize: DEFAULT_PAGE_SIZE })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [selected, setSelected] = useState<AuditLogRow | null>(null)
-  const [page, setPage] = useState(1)
+  const [page, setPage] = useState(() => {
+    const requested = Number(searchParams.get('page'))
+    return Number.isSafeInteger(requested) && requested > 1 ? requested : 1
+  })
+  useUrlMirror({ f: serializeFilters(filters), page: page > 1 ? String(page) : '' })
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [reloadKey, setReloadKey] = useState(0)
   const fetchLogs = useCallback(async () => {

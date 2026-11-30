@@ -1,3 +1,4 @@
+import { useEllipsisTitle } from '../../components/useEllipsisTitle'
 import { useMemo, useRef, useState } from 'react'
 import { Alert, Button, Card, Space, Table, Typography } from '@arco-design/web-react'
 import { useQuery } from '@tanstack/react-query'
@@ -32,6 +33,7 @@ export default function BlockedRecoveryPage() {
   const switcher = useHubSwitcher()
   const navigate = useNavigate()
   const tableHostRef = useRef<HTMLDivElement>(null)
+  useEllipsisTitle(tableHostRef)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const blocked = useQuery({

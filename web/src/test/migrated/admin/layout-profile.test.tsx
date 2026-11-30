@@ -308,7 +308,7 @@ describe('管理员布局与个人资料', () => {
       <MemoryRouter key="projects"><ProjectList /></MemoryRouter>,
       <MemoryRouter key="users"><UserList /></MemoryRouter>,
       <RoleList key="roles" />,
-      <AuditLog key="audit" />,
+      <MemoryRouter key="audit"><AuditLog /></MemoryRouter>,
     ]
 
     for (const pageComponent of pages) {

@@ -307,7 +307,7 @@ describe('供应商与分页列表行为', () => {
       { api: '/admin/suppliers', render: () => render(<SupplierList />) },
       { api: '/admin/users', render: () => render(<MemoryRouter><UserList /></MemoryRouter>) },
       { api: '/admin/roles', render: () => render(<RoleList />) },
-      { api: '/admin/audit-logs', render: () => render(<AuditLog />) },
+      { api: '/admin/audit-logs', render: () => render(<MemoryRouter><AuditLog /></MemoryRouter>) },
       { api: '/projects/1/files', render: () => render(<FileTable projectId={1} projectStatus="IN_PROGRESS" />) },
     ]
     const user = userEvent.setup()

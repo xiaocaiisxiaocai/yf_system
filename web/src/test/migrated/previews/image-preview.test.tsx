@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deferred } from './testUtils'
@@ -49,6 +49,26 @@ async function loadImage(width = 2000, height = 1000) {
 }
 
 describe('image preview', () => {
+  it('image preview zooms with a two-finger pinch on touch screens', async () => {
+    mocks.get.mockResolvedValue({ data: new Blob(['image']) })
+    const view = render(<ImagePreview fileId={1} name="test.png" />)
+    await loadImage()
+    const viewport = view.container.querySelector('.image-preview-viewport') as HTMLElement
+    const touch = (type: string, pointerId: number, clientX: number) => {
+      const event = new Event(type, { bubbles: true })
+      Object.assign(event, { pointerType: 'touch', pointerId, clientX, clientY: 0 })
+      act(() => { viewport.dispatchEvent(event) })
+    }
+    expect(screen.getByText('50%')).toBeInTheDocument()
+    touch('pointerdown', 1, 0)
+    touch('pointerdown', 2, 100)
+    touch('pointermove', 2, 200)
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    touch('pointerup', 2, 200)
+    touch('pointermove', 1, 50)
+    expect(screen.getByText('100%')).toBeInTheDocument()
+  })
+
   it('image preview fits large images and supports original size and reset', async () => {
     mocks.get.mockResolvedValue({ data: new Blob(['image']) })
     const user = userEvent.setup()
