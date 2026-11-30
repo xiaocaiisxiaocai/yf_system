@@ -93,7 +93,7 @@ export default function AnnouncementCenter() {
           }} />}
     {openId !== null && <Modal visible title="公告全文" footer={null} onCancel={() => setOpenId(null)}
       className="announcement-full-text" style={{ width: 'min(720px, 94vw)' }}>
-      <OpenAnnouncement key={JSON.stringify([queryScope, openId])} id={String(openId)} />
+      <OpenAnnouncement key={JSON.stringify([queryScope, openId])} id={String(openId)} inDialog />
     </Modal>}
   </Card>
 }
