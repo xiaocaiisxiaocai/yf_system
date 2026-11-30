@@ -202,6 +202,8 @@ internal sealed class ProjectRow
     public string? MaterialReviewReason { get; init; }
     /// <summary>Latest available supplier-to-company file id; only loaded while the project is in progress.</summary>
     public ulong? LatestSupplierFileId { get; init; }
+    public DateTime? FirstInternalFileAt { get; init; }
+    public DateTime? FirstInternalMessageAt { get; init; }
     public bool HasCopyHistory { get; set; }
     public ulong UnreadMessages { get; set; }
     public ulong? CopySourceProjectId { get; set; }
@@ -291,6 +293,9 @@ internal sealed class AuditRow
 
 internal static class ProjectJson
 {
+    private static DateTime? EarliestOf(DateTime? first, DateTime? second) =>
+        first is null ? second : second is null ? first : first < second ? first : second;
+
     internal static DateTime Utc(DateTime value) => value.Kind switch
     {
         DateTimeKind.Utc => value,
@@ -342,6 +347,7 @@ internal static class ProjectJson
         CopySource = row.CopySourceProjectId is { } sourceProjectId && row.CopySourceProjectName is { } sourceProjectName
             ? new ProjectCopySourceRef(sourceProjectId, sourceProjectName)
             : null,
+        RequirementStartedAt = EarliestOf(row.FirstInternalFileAt, row.FirstInternalMessageAt) is { } startedAt ? Utc(startedAt) : null,
         CompletedAt = row.CompletedAt is { } completedAt ? Utc(completedAt) : null,
         CanManage = includeEmployeeNo && viewerId is { } viewer && row.ResponsibleUserId == viewer,
         CanDelete = includeEmployeeNo && canSupervise && row.Status == ProjectStatuses.Terminated,

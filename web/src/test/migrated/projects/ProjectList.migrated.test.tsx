@@ -359,7 +359,7 @@ describe('ProjectList migrated behavior', () => {
     const seen: Array<Record<string, unknown>> = []
     const overdueGroup = {
       id: 4, name: '逾期主项目', supplierId: 8, status: 'IN_PROGRESS', workOrderNos: [], unreadMessages: 0,
-      expectedCompletionDate: '2000-01-01',
+      expectedCompletionDate: '2000-01-01', requirementStartedAt: '2026-10-05T12:00:00Z',
     }
     const doneGroup = { ...overdueGroup, id: 5, name: '已完成主项目', status: 'COMPLETED' }
     mocks.get.mockImplementation((url: string, config?: { params?: Record<string, unknown> }) => {
@@ -373,6 +373,9 @@ describe('ProjectList migrated behavior', () => {
     render(<MemoryRouter initialEntries={['/projects?material=RETURNED']}><ProjectList /><LocationProbe /></MemoryRouter>)
     const row = await screen.findByRole('row', { name: /逾期主项目/ })
     expect(within(row).getByText(/^逾期 \d+ 天$/)).toBeInTheDocument()
+    expect(screen.getAllByText('需求开始时间').length).toBeGreaterThan(0)
+    expect(within(row).getByText('2026-10-05')).toBeInTheDocument()
+    expect(within(screen.getByRole('row', { name: /已完成主项目/ })).getByText('2026-10-05')).toBeInTheDocument()
     expect(within(screen.getByRole('row', { name: /已完成主项目/ })).queryByText(/逾期/)).not.toBeInTheDocument()
     expect(seen.at(-1)).toMatchObject({ materialState: 'RETURNED' })
     expect(seen.at(-1)?.overdue).toBeUndefined()

@@ -22108,6 +22108,7 @@
           "name",
           "priorityId",
           "priorityName",
+          "requirementStartedAt",
           "responsibleUserEmployeeNo",
           "responsibleUserId",
           "responsibleUserName",
@@ -22263,6 +22264,11 @@
                 "$ref": "#/components/schemas/ProjectCopySourceRef"
               }
             ],
+            "nullable": true
+          },
+          "requirementStartedAt": {
+            "type": "string",
+            "format": "date-time",
             "nullable": true
           },
           "completedAt": {
