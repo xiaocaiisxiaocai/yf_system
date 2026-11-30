@@ -1,6 +1,6 @@
 import { lazy, Suspense, useRef, useState } from 'react'
 import { Button, Card, Empty, Input, Message, Modal, Select, Space, Spin, Tag, Typography } from '@arco-design/web-react'
-import { IconPlus, IconSearch } from '@arco-design/web-react/icon'
+import { IconPlus } from '@arco-design/web-react/icon'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSessionQueryScope } from '../api/queryClient'
 import { fmtTime } from '../api/types'
@@ -135,8 +135,8 @@ function ManagementContent() {
   return <Card className="page-card page-card--table announcement-management">
     <div className="page-heading"><h1>公告管理</h1></div>
     <div className="page-toolbar responsive-toolbar"><Space wrap>
-      <Input aria-label="搜索公告标题" allowClear prefix={<IconSearch />} value={searchInput} placeholder="搜索公告标题"
-        onChange={value => { setSearchInput(value); if (!value) { setKeyword(''); setPage(1) } }} onPressEnter={search} />
+      <Input.Search aria-label="搜索公告标题" allowClear value={searchInput} placeholder="搜索公告标题" style={{ width: 260 }}
+        onChange={value => { setSearchInput(value); if (!value) { setKeyword(''); setPage(1) } }} onSearch={search} />
       <Select aria-label="公告状态" placeholder="全部状态" allowClear style={{ width: 130 }}
         value={status} onChange={value => { setStatus(value || undefined); setPage(1) }}
         options={Object.entries(states).map(([value, label]) => ({ value, label }))} />

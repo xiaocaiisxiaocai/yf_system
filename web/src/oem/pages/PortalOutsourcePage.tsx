@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Card, Checkbox, Empty, Input, Space } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
-import { IconDownload, IconSearch } from '@arco-design/web-react/icon'
+import { IconDownload } from '@arco-design/web-react/icon'
 import type { ApiResponses } from '../../api/types'
 import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
@@ -94,9 +94,9 @@ export default function PortalOutsourcePage() {
     <h1 className="visually-hidden">外发工令</h1>
     <div className="page-toolbar responsive-toolbar">
       <Space wrap>
-        <Input allowClear prefix={<IconSearch />} placeholder="工令、客户或机型" style={{ width: 260 }} value={keyword}
+        <Input.Search allowClear placeholder="工令、客户或机型" style={{ width: 260 }} value={keyword}
           onChange={(value) => { setKeyword(value); if (!value) { setPage(1); setApplied('') } }}
-          onPressEnter={() => { setPage(1); setApplied(keyword.trim()) }} />
+          onSearch={() => { setPage(1); setApplied(keyword.trim()) }} />
         <Checkbox checked={includeClosed} onChange={(value) => { setPage(1); setIncludeClosed(value) }}>显示已完成</Checkbox>
       </Space>
       <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>

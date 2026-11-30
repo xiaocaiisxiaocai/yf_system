@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Button, Card, Checkbox, Empty, Input, Modal, Space, Tag } from '@arco-design/web-react'
-import { IconSearch } from '@arco-design/web-react/icon'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fmtTime } from '../api/types'
@@ -44,16 +43,11 @@ export default function AnnouncementCenter() {
     <div className="page-heading"><h1>公告中心</h1></div>
     <div className="page-toolbar responsive-toolbar">
       <Space wrap>
-        <form onSubmit={(event) => { event.preventDefault(); searchTitle() }}>
-          <Space>
-            <Input allowClear prefix={<IconSearch />} aria-label="搜索公告标题" placeholder="搜索公告标题"
-              value={input} onChange={(value) => {
-                setInput(value)
-                if (!value && keyword) update({ keyword: '', page: '' })
-              }} />
-            <Button htmlType="submit">查询</Button>
-          </Space>
-        </form>
+        <Input.Search allowClear aria-label="搜索公告标题" placeholder="搜索公告标题" style={{ width: 260 }}
+          value={input} onChange={(value) => {
+            setInput(value)
+            if (!value && keyword) update({ keyword: '', page: '' })
+          }} onSearch={searchTitle} />
         <Checkbox checked={unreadOnly} onChange={(checked) => update({ unreadOnly: checked ? 'true' : '', page: '' })}>
           只看未读
         </Checkbox>

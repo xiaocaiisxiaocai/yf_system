@@ -101,7 +101,7 @@ export function RetentionPage() {
   }
 
   return (
-    <Card title={<h1 className="visually-hidden">统一删除策略</h1>}>
+    <Card className="page-card page-card--table" title={<h1 className="visually-hidden">统一删除策略</h1>}>
       <HubToolbar />
       <Typography.Paragraph type="secondary">
         此策略对所有传递单生效（含已提交、已发布的），发送人无需选择。保存后立即按发布时间重新计算到期时间。

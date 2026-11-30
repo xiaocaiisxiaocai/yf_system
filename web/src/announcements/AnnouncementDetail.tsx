@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Button, Card, Result, Space, Spin, Tag } from '@arco-design/web-react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link, useLocation, useParams } from 'react-router-dom'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { fmtTime } from '../api/types'
+import DetailBackButton from '../components/DetailBackButton'
 import LoadError from '../components/LoadError'
 import { useOem } from '../oem/OemContext'
 import { getAnnouncement, recordAnnouncementRead, type AnnouncementContent } from './announcementReaderApi'
@@ -76,8 +77,9 @@ export default function AnnouncementDetail() {
   const { id } = useParams()
   const { base, queryScope } = useOem()
   const location = useLocation()
+  const navigate = useNavigate()
   return <Card className="page-card">
-    <Link className="table-link" to={`${base}/announcements${location.search}`}>返回公告中心</Link>
+    <DetailBackButton label="返回公告中心" onClick={() => navigate(`${base}/announcements${location.search}`)} />
     {id && /^[1-9]\d*$/.test(id)
       ? <OpenAnnouncement key={JSON.stringify([queryScope, id, location.key])} id={id} />
       : <div role="alert"><Result status="403" title="此公告不可查看" /></div>}

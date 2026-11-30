@@ -6,7 +6,8 @@ import {
   Alert, Button, Card, Descriptions, Empty, Input, Message, Modal, Popover, Result, Space, Spin, Table, Tooltip, Typography,
 } from '@arco-design/web-react'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
-import { IconDownload, IconEye, IconLeft } from '@arco-design/web-react/icon'
+import DetailBackButton from '../../components/DetailBackButton'
+import { IconDownload, IconEye } from '@arco-design/web-react/icon'
 import { useNavigate, useParams } from 'react-router-dom'
 import { downloadOemFile } from '../components/downloadOemFile'
 import RecipientChoiceSelect from '../components/RecipientChoiceSelect'
@@ -433,7 +434,7 @@ export default function TransferDetailPage() {
   return (
     <div className="oem-transfer-detail">
       <Card
-        title={<Space wrap><Tooltip content="返回传递单列表"><Button type="text" icon={<IconLeft />} aria-label="返回传递单列表" onClick={() => navigate(`${base}/transfers`)} /></Tooltip>{summary.title}
+        title={<Space wrap><DetailBackButton label="返回传递单列表" onClick={() => navigate(`${base}/transfers`)} /><h1 className="detail-card-title">{summary.title}</h1>
           <Counterpart direction={summary.direction} companyName={summary.companyName} recipientNames={summary.recipientNames}
             senderName={summary.sender.realm === 'internal' ? summary.sender.realName : undefined} realm={realm} />
           <LifecycleTag value={summary.lifecycleStatus} />

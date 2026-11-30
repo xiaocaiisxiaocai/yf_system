@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import { Button, Checkbox, Popover } from '@arco-design/web-react'
-import { IconDragDotVertical, IconPushpin, IconSettings } from '@arco-design/web-react/icon'
+import { IconDown, IconDragDotVertical, IconPushpin, IconSettings, IconUp } from '@arco-design/web-react/icon'
 import type { ColumnLayoutSpec } from './tableColumnLayout'
 
 interface ColumnResizeActions {
@@ -214,6 +214,14 @@ function ColumnVisibilityPicker({ picker }: { picker: ColumnPickerState }) {
                   disabled={entry.locked}
                   onChange={(checked) => picker.toggle(entry.key, checked)}
                 >{entry.title}</Checkbox>
+                {entry.movable && (
+                  <span className="table-column-picker-step">
+                    <Button type="text" size="mini" icon={<IconUp />} aria-label={`上移${entry.title}列`} title="上移"
+                      disabled={!neighbour(entry.key, -1)} onClick={() => { const target = neighbour(entry.key, -1); if (target) picker.move(entry.key, target) }} />
+                    <Button type="text" size="mini" icon={<IconDown />} aria-label={`下移${entry.title}列`} title="下移"
+                      disabled={!neighbour(entry.key, 1)} onClick={() => { const target = neighbour(entry.key, 1); if (target) picker.move(entry.key, target) }} />
+                  </span>
+                )}
                 {entry.movable && (
                   <Button type="text" size="mini" className="table-column-picker-pin" icon={<IconPushpin />}
                     aria-label={entry.pinned ? `取消固定${entry.title}列` : `固定${entry.title}列`} aria-pressed={entry.pinned}

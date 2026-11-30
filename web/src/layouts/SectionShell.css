@@ -15,9 +15,6 @@
 .oem-shell .layout-header-account { display: flex; align-items: center; min-width: 0; max-width: 50%; margin-left: auto; }
 .oem-shell .layout-header-account > .arco-space { min-width: 0; max-width: 100%; }
 .oem-shell .layout-header-account .arco-space-item:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.oem-shell .oem-account-button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; }
-.oem-shell .oem-account-button > .arco-icon { flex-shrink: 0; }
-.oem-account-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 @media (max-width: 480px) {
   .oem-shell .layout-brand-full { display: none; }

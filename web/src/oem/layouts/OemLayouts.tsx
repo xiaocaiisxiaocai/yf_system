@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Avatar, Button, Dropdown, Menu, Result, Space, Spin } from '@arco-design/web-react'
+import { Button, Result, Space, Spin } from '@arco-design/web-react'
 import {
-  IconDown, IconFile, IconList, IconLock, IconNotification, IconPhone, IconPoweroff,
+  IconFile, IconList, IconLock, IconNotification, IconPhone, IconPoweroff,
 } from '@arco-design/web-react/icon'
 import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { useAuth } from '../../store/auth'
+import AccountDropdown from '../../components/AccountDropdown'
 import { OemApi } from '../api/OemApi'
 import {
   bootPortalSession, createPortalQueryScope, portalHttp, portalLogout, portalQueryClient, PORTAL_BASE,
@@ -107,25 +108,17 @@ export function PortalLayout() {
           { path: `${PORTAL_BASE}/transfers`, label: '文件传递单', icon: <IconFile />, visible: true },
           { path: `${PORTAL_BASE}/announcements`, label: '公告中心', icon: <IconNotification />, visible: true },
         ]} account={
-          <Dropdown trigger="click" droplist={
-            <Menu onClickMenuItem={(key) => {
+          <AccountDropdown
+            name={account?.employeeNo}
+            items={[
+              { key: 'password', label: '修改密码', icon: <IconLock /> },
+              { key: 'logout', label: '退出登录', icon: <IconPoweroff /> },
+            ]}
+            onSelect={(key) => {
               if (key === 'password') navigate(`${PORTAL_BASE}/change-password`)
               if (key === 'logout') confirmUploadLeave(() => void portalLogout())
-            }}>
-              <Menu.Item key="password"><IconLock style={{ marginRight: 8 }} />修改密码</Menu.Item>
-              <Menu.Item key="logout"><IconPoweroff style={{ marginRight: 8 }} />退出登录</Menu.Item>
-            </Menu>
-          }>
-            <Button className="oem-account-button" type="text" style={{ color: 'inherit' }} title={account?.employeeNo}>
-              <span aria-hidden="true" style={{ display: 'inline-flex', flexShrink: 0 }}>
-                <Avatar size={30} style={{ background: 'rgb(var(--primary-6))' }}>
-                  {account?.employeeNo?.slice(0, 1)}
-                </Avatar>
-              </span>
-              <span className="oem-account-name">{account?.employeeNo}</span>
-              <IconDown />
-            </Button>
-          </Dropdown>
+            }}
+          />
         } />
       </OemProvider>
     </QueryClientProvider>
