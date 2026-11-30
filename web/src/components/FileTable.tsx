@@ -21,6 +21,7 @@ import { useCollaboration } from '../store/collaboration'
 import type { ApiResponses } from '../api/types'
 import { downloadFile, downloadFiles } from '../api/download'
 import { PreviewWatermark } from './PreviewWatermark'
+import { lastPageOf } from '../hooks/useClampPage'
 
 // Excel 解析器仅在用户真正打开工作簿预览时按需加载
 const ExcelPreview = lazy(() => import('./ExcelPreview'))
@@ -167,7 +168,7 @@ export default function FileTable({
           setData(next)
           setSelected((current) => current.filter((id) => next.list.some((file) => file.id === id)))
           setLoadError(false)
-          const lastPage = Math.max(1, Math.ceil(next.total / (next.pageSize || pageSize)))
+          const lastPage = lastPageOf(next.total, next.pageSize || pageSize)
           if (page > lastPage) setPage(lastPage)
         }
       })

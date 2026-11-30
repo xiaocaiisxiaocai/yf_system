@@ -236,7 +236,6 @@ export default function ProjectActivityPanel({ projectId, active = true, onNavig
       return
     }
     // Loading is the external synchronization triggered by entering this tab.
-    // eslint-disable-next-line react/set-state-in-effect
     void load(false)
   }, [active, load])
 
