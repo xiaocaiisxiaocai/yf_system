@@ -786,7 +786,8 @@ try {
             'test_test_host_artifacts',
             'test_maintenance_optimization_guard',
             'test_verify_all_guards',
-            'test_test_shards'
+            'test_test_shards',
+            'test_ci_changes'
         )
         $step = Invoke-VerificationStep -Name 'python-script-self-tests' -FilePath 'python' -Arguments (@('-m', 'unittest') + $scriptSelfTests) -WorkingDirectory $scriptDirectory
         Assert-Passed $step
