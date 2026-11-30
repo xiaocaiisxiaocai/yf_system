@@ -207,6 +207,8 @@ try:
             'App__WebBaseUrl': base, 'App__CookieSecure': 'false', 'App__WorkerEnabled': 'false',
             'App__Smtp__Host': '',
             'App__OemStorageRoot': str(oem_storage_path),
+            # The full suite starts far more than the default 60 uploads per minute as one admin; the limiter itself is covered by FileRateLimiterTests.
+            'App__FileTransferStartsPerMinutePerUser': '1000',
             # Workers stay off; the test-only TestHost loop runs just OEM validate/promote.
             'YF_TESTHOST_OEM_PROCESS': '1',
             'ASPNETCORE_URLS': base, 'URLS': base, 'ASPNETCORE_WEBROOT': str(ROOT / 'web/dist'),

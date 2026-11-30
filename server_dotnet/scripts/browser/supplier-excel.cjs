@@ -37,7 +37,7 @@ let accountSpecs = [];
       assert(supplier.id > 0);
       assert.equal((await read('GET', `/admin/suppliers/${supplier.id}/accounts`)).length, 0);
       assert.equal((await read('GET', `/admin/suppliers/${supplier.id}/contacts`)).length, 0);
-      await page.getByRole('row').filter({ hasText: supplierName }).waitFor();
+      await page.locator('.supplier-list-item').filter({ hasText: supplierName }).waitFor();
     });
 
     await record('Robot 账号模板仅含新增必需字段，短密码拦截，重复填写厂商可批量新增账号', async () => {

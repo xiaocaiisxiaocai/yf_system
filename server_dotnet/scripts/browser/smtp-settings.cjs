@@ -351,7 +351,7 @@ const isMailSettingsWrite = value => pathOf(value) === MAIL_SETTINGS_PATH
       assert.equal(await fields.from().inputValue(), FIRST.from);
       assert.equal(await fields.password().inputValue(), '');
       assert.equal(await fields.password().getAttribute('type'), 'password');
-      assert.equal(await fields.password().getAttribute('placeholder'), '已设置，留空保留原授权码');
+      assert.equal(await fields.password().getAttribute('placeholder'), '已设置，留空保持原值');
       assertSettings(await readSettings(), { ...FIRST, hasPassword: true, configured: true, passwordNeedsUpdate: false });
 
       await fields.from().fill(RETAINED_FROM);
@@ -488,7 +488,7 @@ const isMailSettingsWrite = value => pathOf(value) === MAIL_SETTINGS_PATH
       assert(metrics.editorLeft < metrics.logsLeft, `SMTP settings must be left of the log: ${metricSummary}`);
     });
 
-    await record('SMTP 与 Robot/OEM 提醒规则在窄屏内滚动且不撑高页面', async () => {
+    await record('SMTP 与 Robot/OEM 提醒规则在窄屏按自然高度上下排列、不横向溢出也不裁切内容', async () => {
       const previousViewport = page.viewportSize();
       await page.setViewportSize({ width: 390, height: 600 });
       try {
@@ -503,8 +503,8 @@ const isMailSettingsWrite = value => pathOf(value) === MAIL_SETTINGS_PATH
           const cardRect = card?.getBoundingClientRect();
           const root = document.documentElement;
           return {
-            viewportHeight: window.innerHeight,
-            documentScrollHeight: root.scrollHeight,
+            viewportWidth: window.innerWidth,
+            documentScrollWidth: root.scrollWidth,
             tabsBottom: tabsRect?.bottom ?? Number.POSITIVE_INFINITY,
             cardBottom: cardRect?.bottom ?? Number.POSITIVE_INFINITY,
             bodyClientHeight: body?.clientHeight ?? 0,
@@ -512,10 +512,9 @@ const isMailSettingsWrite = value => pathOf(value) === MAIL_SETTINGS_PATH
             workspaceRows: workspace ? getComputedStyle(workspace).gridTemplateRows : '',
           };
         });
-        assert(metrics.tabsBottom <= metrics.viewportHeight + 1, `窄屏 SMTP tabs 必须在视口内: ${JSON.stringify(metrics)}`);
-        assert(metrics.cardBottom <= metrics.viewportHeight + 1, `窄屏 SMTP 卡片必须在视口内: ${JSON.stringify(metrics)}`);
-        assert(metrics.documentScrollHeight <= metrics.viewportHeight + 1, `窄屏 SMTP 不得产生外层滚动: ${JSON.stringify(metrics)}`);
-        assert(metrics.bodyScrollHeight >= metrics.bodyClientHeight, '窄屏 SMTP 卡片 body 必须承载溢出');
+        assert(metrics.documentScrollWidth <= metrics.viewportWidth + 1, `窄屏 SMTP 不得横向溢出: ${JSON.stringify(metrics)}`);
+        assert(metrics.cardBottom <= metrics.tabsBottom + 1, `窄屏 SMTP 卡片必须在页签容器内: ${JSON.stringify(metrics)}`);
+        assert(metrics.bodyScrollHeight <= metrics.bodyClientHeight + 1, `窄屏 SMTP 卡片内容不得被裁切: ${JSON.stringify(metrics)}`);
         assert.equal(metrics.workspaceRows.split(' ').length, 2, '窄屏设置与日志应上下排列');
         await selectTab('邮件提醒规则');
         await page.getByRole('switch', { name: '邮件通知总开关', exact: true }).waitFor();
@@ -523,17 +522,16 @@ const isMailSettingsWrite = value => pathOf(value) === MAIL_SETTINGS_PATH
           const tabs = document.querySelector('.system-config-tabs');
           const card = document.querySelector('.system-reminder-card');
           const grid = card?.querySelector('.system-notification-grid');
-          return { viewportHeight: innerHeight, documentScrollHeight: document.documentElement.scrollHeight,
+          return { viewportWidth: innerWidth, documentScrollWidth: document.documentElement.scrollWidth,
             tabsBottom: tabs?.getBoundingClientRect().bottom ?? Infinity,
             cardBottom: card?.getBoundingClientRect().bottom ?? Infinity,
             gridColumns: grid ? getComputedStyle(grid).gridTemplateColumns : '',
             gridClientHeight: grid?.clientHeight ?? 0, gridScrollHeight: grid?.scrollHeight ?? 0 };
         });
-        assert(reminder.tabsBottom <= reminder.viewportHeight + 1, `窄屏提醒页签必须在视口内: ${JSON.stringify(reminder)}`);
-        assert(reminder.cardBottom <= reminder.viewportHeight + 1, `窄屏提醒卡片必须在视口内: ${JSON.stringify(reminder)}`);
-        assert(reminder.documentScrollHeight <= reminder.viewportHeight + 1, `窄屏提醒页不得产生外层滚动: ${JSON.stringify(reminder)}`);
+        assert(reminder.documentScrollWidth <= reminder.viewportWidth + 1, `窄屏提醒页不得横向溢出: ${JSON.stringify(reminder)}`);
+        assert(reminder.cardBottom <= reminder.tabsBottom + 1, `窄屏提醒卡片必须在页签容器内: ${JSON.stringify(reminder)}`);
         assert.equal(reminder.gridColumns.split(' ').length, 1, '窄屏 Robot 提醒规则必须为单列');
-        assert(reminder.gridScrollHeight >= reminder.gridClientHeight, '窄屏提醒规则在卡片内部承载溢出');
+        assert(reminder.gridScrollHeight <= reminder.gridClientHeight + 1, '窄屏提醒规则不得被裁切');
         await page.locator('.system-reminder-card .arco-radio-button').filter({ hasText: 'ODM/OEMA' })
           .evaluate(element => element.click());
         await page.getByRole('button', { name: '保存 ODM/OEMA 邮件提醒', exact: true }).waitFor();

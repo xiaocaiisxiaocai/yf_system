@@ -133,16 +133,16 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
     });
     page.off('request', countCaptcha);
 
-    await record('O07 无菜单账号主页说明且仍可进入个人资料', async () => {
+    await record('O07 无菜单内部账号落在对接联络总表且仍可进入个人资料', async () => {
       let dashboardRequests = 0;
       const countDashboard = request => {
         if (new URL(request.url()).pathname.startsWith('/api/v1/dashboard/')) dashboardRequests += 1;
       };
       page.on('request', countDashboard);
       await page.goto(s.base + '/');
-      await page.getByRole('heading', { name: '暂未开通功能权限', exact: true }).waitFor();
+      await page.waitForURL(s.base + '/outsource/contacts');
+      await page.getByRole('heading', { name: '对接联络总表', exact: true }).waitFor();
       assert.equal(dashboardRequests, 0, 'no dashboard API without dashboard menu');
-      assert.equal(await page.getByRole('button', { name: '打开导航菜单', exact: true }).count(), 0);
       await page.getByRole('button', { name: '账号菜单：' + noMenu.realName, exact: true }).click();
       await page.getByRole('menuitem', { name: '个人资料', exact: true }).click();
       await page.waitForURL(s.base + '/profile');
@@ -238,8 +238,8 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
       await search.press('Enter');
       await denied;
       await refreshedProfile;
-      await page.waitForURL(s.base + '/');
-      await page.getByRole('heading', { name: '暂未开通功能权限', exact: true }).waitFor();
+      await page.waitForURL(s.base + '/outsource/contacts');
+      await page.getByRole('heading', { name: '对接联络总表', exact: true }).waitFor();
       assert.equal(await page.getByRole('menuitem', { name: '用户管理', exact: true }).count(), 0);
       assert.equal(await page.getByRole('heading', { name: '用户管理', exact: true }).count(), 0);
       await api(revokeContext, 'GET', '/admin/users', undefined, revokeAuth.accessToken, 403);

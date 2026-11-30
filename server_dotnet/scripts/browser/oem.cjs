@@ -162,11 +162,13 @@ async function openReleasedFile(page, url, fileName) {
       assert.equal(Object.hasOwn(company, 'contactPhone'), false, 'company profile must not store a primary phone');
       f.oem.companyId = company.id;
       save();
-      const row = page.getByRole('row').filter({ hasText: companyName });
-      await row.waitFor();
-      await row.getByRole('button', { name: '联络人', exact: true }).click();
-      let contacts = page.locator('.arco-drawer:visible').last();
-      await contacts.getByText('联络人 · ' + companyName, { exact: true }).waitFor();
+      // 厂商页是「左侧厂商列表 + 右侧详情」：新建后自动选中，账号和联络人都是详情里的页内面板。
+      const vendorItem = page.locator('.oem-vendor-item').filter({ hasText: companyName });
+      await vendorItem.waitFor();
+      await vendorItem.click();
+      await page.locator('.oem-company-summary-name', { hasText: companyName }).waitFor();
+      const contacts = page.locator('section[aria-label="联络人"]');
+      await contacts.waitFor();
       const contactRows = [];
       for (const index of [1, 2]) {
         await contacts.getByRole('button', { name: '新增联络人', exact: true }).click();
@@ -184,14 +186,12 @@ async function openReleasedFile(page, url, fileName) {
       f.oem.contacts = contactRows;
       save();
       await contacts.getByRole('row').filter({ hasText: contactRows[1].email }).waitFor();
-      await contacts.locator('.arco-drawer-close-icon').click();
-      await page.getByRole('row').filter({ hasText: companyName }).getByRole('button', { name: '账号管理', exact: true }).click();
-      const drawer = page.locator('.oem-accounts-drawer .arco-drawer:visible');
-      await drawer.getByText('账号管理 · ' + companyName, { exact: true }).waitFor();
-      const headers = await drawer.getByRole('row').first().innerText();
+      const accounts = page.locator('section[aria-label="账号管理"]');
+      await accounts.waitFor();
+      const headers = await accounts.getByRole('row').first().innerText();
       assert.match(headers, /账号/);
       assert.doesNotMatch(headers, /姓名|邮箱/);
-      await drawer.getByRole('button', { name: '新增账号', exact: true }).click();
+      await accounts.getByRole('button', { name: '新增账号', exact: true }).click();
       modal = visibleModal(page);
       await modal.getByLabel('账号', { exact: true }).fill(vendor.username);
       await modal.getByLabel('初始密码', { exact: true }).fill(vendor.password);
@@ -201,14 +201,13 @@ async function openReleasedFile(page, url, fileName) {
       assert.equal(account.status, 'ACTIVE');
       assert.equal(account.mustChangePassword, true);
       assert.equal(account.lastLoginAt, null);
-      const accountRow = drawer.getByRole('row').filter({ hasText: vendor.username });
+      const accountRow = accounts.getByRole('row').filter({ hasText: vendor.username });
       await accountRow.waitFor();
       assert.doesNotMatch(await accountRow.innerText(), /姓名|邮箱|待改密/);
       await page.screenshot({ path: OUT + '/oem-admin-vendor-account.png', fullPage: true });
-      await drawer.locator('.arco-drawer-close-icon').click();
-      await drawer.waitFor({ state: 'hidden' });
       await page.reload();
-      await page.getByRole('row').filter({ hasText: companyName }).getByRole('button', { name: '账号管理', exact: true }).waitFor();
+      await page.locator('.oem-vendor-item').filter({ hasText: companyName }).waitFor();
+      await page.locator('section[aria-label="账号管理"]').getByRole('button', { name: '新增账号', exact: true }).waitFor();
     });
 
     await record('ODM/OEMA 账号与联络人 Excel 导入重复厂商绑定、密码不导出且多联络人可导出', async () => {
@@ -339,7 +338,7 @@ async function openReleasedFile(page, url, fileName) {
       assert.equal(importedCompany.contactCount, 0);
       assert.equal(Object.hasOwn(importedCompany, 'contactName'), false);
       assert.equal(Object.hasOwn(importedCompany, 'contactEmail'), false);
-      await page.getByRole('row').filter({ hasText: importedCompanyName }).waitFor();
+      await page.locator('.oem-vendor-item').filter({ hasText: importedCompanyName }).waitFor();
 
       const ready = page.waitForEvent('download');
       await toolbarMenu(page, '导出厂商');
@@ -455,8 +454,11 @@ async function openReleasedFile(page, url, fileName) {
       // 审批人在“待审批”状态下看到的详情页：决定按钮在附件卡片标题右侧。
       await page.getByRole('button', { name: '审批通过', exact: true }).waitFor();
       await page.screenshot({ path: OUT + '/oem-approver-pending.png', fullPage: true });
-      const approved = await action(page, '/approve', 'POST',
-        () => page.getByRole('button', { name: '审批通过', exact: true }).click());
+      // 审批通过要二次确认（Popconfirm），确认后才发出请求。
+      const approved = await action(page, '/approve', 'POST', async () => {
+        await page.getByRole('button', { name: '审批通过', exact: true }).click();
+        await page.getByRole('button', { name: '确认通过', exact: true }).click();
+      });
       assert.equal(approved.summary.approvalStatus, 'APPROVED');
       await page.getByText('已审批通过', { exact: true }).waitFor();
       await page.screenshot({ path: OUT + '/oem-approved.png', fullPage: true });
@@ -476,7 +478,7 @@ async function openReleasedFile(page, url, fileName) {
       await page.getByLabel('新密码', { exact: true }).fill(vendor.changedPassword);
       await page.getByLabel('确认新密码', { exact: true }).fill(vendor.changedPassword);
       await action(page, '/oem/auth/password', 'PUT',
-        () => page.getByRole('button', { name: '保存', exact: true }).click());
+        () => page.getByRole('button', { name: '确认修改', exact: true }).click());
       await page.waitForURL('**/oem-portal/login');
       const second = await portalLogin(page, vendor.username, vendor.changedPassword);
       assert.equal(second.mustChangePassword, false);

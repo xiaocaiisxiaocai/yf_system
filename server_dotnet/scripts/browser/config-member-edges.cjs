@@ -6,6 +6,8 @@ const {
 
 const MB = 1024 * 1024;
 const configLabels = {
+  'security.internal_networks': '内网网段',
+  'security.external_hosts': '外网访问地址',
   'upload.allowed_exts': '允许上传类型',
   'upload.chunk_size': '上传分片大小',
   'upload.max_file_size': '单文件大小上限',
@@ -106,6 +108,12 @@ const normalizeExtensions = value => Array.from(new Set(String(value).split(',')
       if (key === 'upload.allowed_exts') {
         const input = value + ',' + extToken;
         return [key, { input, persisted: normalizeExtensions(input) }];
+      }
+      if (key === 'security.internal_networks' || key === 'security.external_hosts') {
+        // The server validates these lists (CIDR / host:port) and stores them comma-joined, so append one valid entry.
+        const extra = key === 'security.internal_networks' ? '198.51.100.0/24' : 'edge-' + marker + '.example.invalid:8443';
+        const next = [...value.split(/[,\s]+/).map(item => item.trim()).filter(Boolean), extra].join(',');
+        return [key, { input: next, persisted: next }];
       }
       const next = value + '-edge-' + marker;
       return [key, { input: next, persisted: next }];
