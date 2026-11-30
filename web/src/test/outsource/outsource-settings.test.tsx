@@ -276,7 +276,7 @@ describe('工令协作入口与外发工令设定', () => {
       lastSuccessAt: null, lastError: null, lastTrigger: null, lastProcessed: 0, lastChanged: 0, lastClosed: 0, lastMissing: 0,
     }
     const mirrorSettings = {
-      baseUrl: 'http://183.238.37.108:6001', configBaseUrl: null, saved: true, account: 'reader', passwordSet: true,
+      baseUrl: 'http://203.0.113.10:6001', configBaseUrl: null, saved: true, account: 'reader', passwordSet: true,
       accountConfigured: true, syncTime: '03:00', scheduleEnabled: true,
     }
     const mirrorStatus = {
@@ -489,7 +489,7 @@ describe('外协设定与入口回归保护', () => {
     lastSuccessAt: null, lastError: null, lastTrigger: null, lastProcessed: 0, lastChanged: 0, lastClosed: 0, lastMissing: 0,
   }
   const baseMirrorSettings = {
-    baseUrl: 'http://183.238.37.108:6001', configBaseUrl: null, saved: true, account: 'reader', passwordSet: true,
+    baseUrl: 'http://203.0.113.10:6001', configBaseUrl: null, saved: true, account: 'reader', passwordSet: true,
     accountConfigured: true, syncTime: '03:00', scheduleEnabled: true,
   }
   const baseMirrorStatus = {

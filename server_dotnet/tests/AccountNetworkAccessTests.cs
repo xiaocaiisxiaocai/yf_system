@@ -30,11 +30,11 @@ public sealed class AccountNetworkAccessTests
     [InlineData("PUBLIC.Example:8090", true)]
     [InlineData("public.example:8091", false)]
     [InlineData("public.example", false)]
-    [InlineData("183.238.37.108:8090", true)]
+    [InlineData("203.0.113.10:8090", true)]
     [InlineData("[2001:DB8::1]:8443", true)]
     public void ExternalHostTakesPrecedenceOverInternalIp(string host, bool external) =>
         Assert.Equal(external, AccountNetworkAccess.IsExternal(new("10.0.0.1", host), Networks,
-            "public.example:8090,183.238.37.108:8090,[2001:db8::1]:8443"));
+            "public.example:8090,203.0.113.10:8090,[2001:db8::1]:8443"));
 
     [Fact]
     public void NormalizesMappedCidrsAndFailsClosedWithMissingOrInvalidStoredSettings()

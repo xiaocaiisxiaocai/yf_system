@@ -82,7 +82,7 @@ describe('系统参数与 SMTP 生产界面', () => {
   it('edits internal networks and external hosts as one item per line', async () => {
     let stored = [
       { key: 'security.internal_networks', value: '10.0.0.0/8,172.16.0.0/12,::1' },
-      { key: 'security.external_hosts', value: 'external.example.invalid:8090,183.238.37.108:8090' },
+      { key: 'security.external_hosts', value: 'external.example.invalid:8090,203.0.113.10:8090' },
     ]
     mocks.get.mockImplementation(async (url: string) => ({
       data: url.endsWith('/configs') ? stored : url.endsWith('/mail-settings') ? baseSmtp : baseMail,
@@ -97,7 +97,7 @@ describe('系统参数与 SMTP 生产界面', () => {
     const networks = await screen.findByRole('textbox', { name: '内网网段' })
     const hosts = screen.getByRole('textbox', { name: '外网访问地址' })
     expect(networks).toHaveValue('10.0.0.0/8\n172.16.0.0/12\n::1')
-    expect(hosts).toHaveValue('external.example.invalid:8090\n183.238.37.108:8090')
+    expect(hosts).toHaveValue('external.example.invalid:8090\n203.0.113.10:8090')
     expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
 
     const newNetworks = '10.0.0.0/8\nfd00::/8'

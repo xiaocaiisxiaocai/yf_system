@@ -30,7 +30,7 @@ const preview = [
 const stopped: Status = { ...idle, phase: 'AWAITING_CONFIRM', runMode: 'ALL', fetched: 200, pages: 2, total: 1778, pendingReason: 'STOPPED', preview }
 const pageFetched: Status = { ...idle, phase: 'AWAITING_CONFIRM', runMode: 'PAGE', page: 3, pageSize: 50, fetched: 50, pages: 1, total: 1778, pendingReason: 'PAGE_FETCHED', preview }
 const settings: Settings = {
-  baseUrl: 'http://183.238.37.108:6001', configBaseUrl: 'http://183.238.37.108:6001', saved: false,
+  baseUrl: 'http://203.0.113.10:6001', configBaseUrl: 'http://203.0.113.10:6001', saved: false,
   account: 'reader', passwordSet: true, accountConfigured: true, syncTime: '03:00', scheduleEnabled: true,
 }
 
@@ -177,7 +177,7 @@ describe('IPMS 连接与手动抓取', () => {
     const address = await screen.findByRole('textbox', { name: 'IPMS 地址' })
     const account = screen.getByRole('textbox', { name: 'IPMS 账号' })
     const password = screen.getByLabelText('IPMS 密码')
-    expect(address).toHaveValue('http://183.238.37.108:6001')
+    expect(address).toHaveValue('http://203.0.113.10:6001')
     expect(account).toHaveValue('reader')
     expect(password).toHaveValue('')
     expect(password).toHaveAttribute('placeholder', '已设定，留空不修改')

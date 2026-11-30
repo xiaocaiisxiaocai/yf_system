@@ -274,12 +274,12 @@ public class SystemTests
     }
 
     [Theory]
-    [InlineData("http://192.168.7.102:3340", "http://183.238.37.108:8090", true)]
+    [InlineData("http://10.10.10.10:3340", "http://203.0.113.10:8090", true)]
     [InlineData("https://yf.example.invalid", "https://yf-lan.example.invalid:8443/", true)]
-    [InlineData("http://192.168.7.102:3340", "http://192.168.7.102:3340,http://183.238.37.108:8090", false)]
-    [InlineData("http://192.168.7.102:3340", "http://183.238.37.108:8090/portal", false)]
-    [InlineData("http://192.168.7.102:3340", "https://yf.example.invalid", false)]
-    [InlineData("http://192.168.7.102:3340", "", false)]
+    [InlineData("http://10.10.10.10:3340", "http://10.10.10.10:3340,http://203.0.113.10:8090", false)]
+    [InlineData("http://10.10.10.10:3340", "http://203.0.113.10:8090/portal", false)]
+    [InlineData("http://10.10.10.10:3340", "https://yf.example.invalid", false)]
+    [InlineData("http://10.10.10.10:3340", "", false)]
     public void AdditionalWebOriginsMustBeOriginsWithTheSameScheme(string webBaseUrl, string extra, bool accepted)
     {
         var options = ValidOptions();
@@ -292,8 +292,8 @@ public class SystemTests
 
     [Theory]
     [InlineData("http://localhost:5180", false, true)]
-    [InlineData("http://192.168.7.102:3340", false, false)]
-    [InlineData("http://192.168.7.102:3340", true, true)]
+    [InlineData("http://10.10.10.10:3340", false, false)]
+    [InlineData("http://10.10.10.10:3340", true, true)]
     public void InsecureCookiesConsiderEveryWebOrigin(string extra, bool allowInsecure, bool accepted)
     {
         var options = ValidOptions();
