@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Empty, Form, Input, Message, Modal, Radio, Select, Space, Switch, Tag } from '@arco-design/web-react'
+import { Button, Empty, Form, Input, Message, Modal, Radio, Select, Space, Switch, Tag, Tooltip } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconArrowDown, IconArrowUp } from '@arco-design/web-react/icon'
 import http from '../../api/client'
@@ -109,10 +109,10 @@ export default function OutsourceFieldsTab() {
       render: (_, field) => {
         const index = movable.findIndex((item) => item.id === field.id)
         return actionSlots([
-          <Button key="up" type="text" size="mini" icon={<IconArrowUp />} aria-label={`${field.label} 上移`}
-            disabled={saving || field.pinned || index <= 0} onClick={() => move(field, -1)} />,
-          <Button key="down" type="text" size="mini" icon={<IconArrowDown />} aria-label={`${field.label} 下移`}
-            disabled={saving || field.pinned || index < 0 || index >= movable.length - 1} onClick={() => move(field, 1)} />,
+          <Tooltip key="up" content="上移"><Button type="text" size="mini" icon={<IconArrowUp />} aria-label={`${field.label} 上移`}
+            disabled={saving || field.pinned || index <= 0} onClick={() => move(field, -1)} /></Tooltip>,
+          <Tooltip key="down" content="下移"><Button type="text" size="mini" icon={<IconArrowDown />} aria-label={`${field.label} 下移`}
+            disabled={saving || field.pinned || index < 0 || index >= movable.length - 1} onClick={() => move(field, 1)} /></Tooltip>,
           <Button key="edit" type="text" size="mini" disabled={saving || (field.builtIn && !field.editorScopeAllowed)}
             onClick={() => setEditing(field)}>编辑</Button>,
           field.status === 'ACTIVE'

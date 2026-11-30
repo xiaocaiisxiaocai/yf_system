@@ -1,3 +1,4 @@
+import { useEllipsisTitle } from '../../components/useEllipsisTitle'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, Message, Modal, Radio, Select, Space, Spin, Table, Tabs, Tooltip, TreeSelect, Typography } from '@arco-design/web-react'
@@ -439,6 +440,7 @@ export default function TransferListPage() {
   const [picking, setPicking] = useState<{ title: string; files: TransferFile[] } | null>(null)
   const [previewing, setPreviewing] = useState<TransferFile | null>(null)
   const tableHostRef = useRef<HTMLDivElement>(null)
+  useEllipsisTitle(tableHostRef)
 
   const transfers = useQuery({
     queryKey: ['oem', ...queryScope, 'transfers', { page, pageSize, direction, status, keyword, mine, toMe, companyId, scope, sender, sentRange, departmentId }],

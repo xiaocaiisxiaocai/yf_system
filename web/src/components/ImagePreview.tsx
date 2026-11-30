@@ -41,6 +41,45 @@ function ImageDocument({ fileId, contentUrl, sourceUrl, name, toolbarContainer, 
     return () => element.removeEventListener('wheel', wheel)
   }, [status, fit])
 
+  // 触屏双指捏合缩放：按两指间距相对起始距离的比例调整缩放；单指仍是原生滚动。
+  const scaleRef = useRef(scale)
+  useEffect(() => { scaleRef.current = scale }, [scale])
+  useEffect(() => {
+    const element = viewport.current
+    if (!element || status !== 'ready') return
+    const touches = new Map<number, { x: number; y: number }>()
+    let startDistance = 0
+    let startScale = 1
+    const distance = () => {
+      const [a, b] = [...touches.values()]
+      return Math.hypot(a.x - b.x, a.y - b.y)
+    }
+    const down = (event: PointerEvent) => {
+      if (event.pointerType !== 'touch') return
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size === 2) { startDistance = distance(); startScale = scaleRef.current }
+    }
+    const move = (event: PointerEvent) => {
+      if (!touches.has(event.pointerId)) return
+      touches.set(event.pointerId, { x: event.clientX, y: event.clientY })
+      if (touches.size === 2 && startDistance > 0) setZoom(Math.max(0.01, Math.min(8, startScale * distance() / startDistance)))
+    }
+    const up = (event: PointerEvent) => {
+      touches.delete(event.pointerId)
+      if (touches.size < 2) startDistance = 0
+    }
+    element.addEventListener('pointerdown', down)
+    element.addEventListener('pointermove', move)
+    element.addEventListener('pointerup', up)
+    element.addEventListener('pointercancel', up)
+    return () => {
+      element.removeEventListener('pointerdown', down)
+      element.removeEventListener('pointermove', move)
+      element.removeEventListener('pointerup', up)
+      element.removeEventListener('pointercancel', up)
+    }
+  }, [status])
+
   useLayoutEffect(() => {
     const anchor = zoomAnchor.current
     const element = viewport.current

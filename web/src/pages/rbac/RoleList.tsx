@@ -2,7 +2,7 @@ import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { textLengthRule } from '../../utils/textRules'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Button, Card, Drawer, Form, Input, Message, Modal, Popconfirm, Select, Space, Spin, Tag, Tooltip, Tree, Typography,
+  Button, Card, Drawer, Empty, Form, Input, Message, Modal, Popconfirm, Select, Space, Spin, Tag, Tooltip, Tree, Typography,
 } from '@arco-design/web-react'
 import ResizableTable from '../../components/ResizableTable'
 import { IconPlus } from '@arco-design/web-react/icon'
@@ -360,6 +360,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       ) : (
         <ResizableTable tableId="roles"
           className="page-table"
+          noDataElement={loading ? <span /> : <Empty description="暂无角色" />}
           rowKey="id"
           loading={loading}
           data={data.list}

@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -37,7 +38,7 @@ const loginRow = (overrides: Partial<AuditLogRow> = {}): AuditLogRow => ({
 })
 
 async function renderLoaded() {
-  const result = render(<AuditLog />)
+  const result = render(<MemoryRouter><AuditLog /></MemoryRouter>)
   await screen.findByText(/共 \d+ 条记录/)
   await waitFor(() => expect(mocks.get).toHaveBeenCalled())
   return result
@@ -51,7 +52,7 @@ describe('操作日志真实界面', () => {
 
   it('a capped audit count is shown as a lower bound with a filter hint', async () => {
     mocks.get.mockResolvedValue({ data: page([loginRow()], 1, 10_001) })
-    render(<AuditLog />)
+    render(<MemoryRouter><AuditLog /></MemoryRouter>)
     expect(await screen.findByText('10000+ 条记录，请缩小筛选范围查看完整结果')).toBeVisible()
     expect(screen.queryByText('共 10001 条记录')).not.toBeInTheDocument()
     expect(screen.queryByText('共 10001 条')).not.toBeInTheDocument()

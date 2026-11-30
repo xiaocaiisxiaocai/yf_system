@@ -1,3 +1,4 @@
+import { useEllipsisTitle } from '../../components/useEllipsisTitle'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Badge, Button, Card, Checkbox, Input, Message, Select, Space, Table, Tabs, Tag, Tooltip, Typography,
@@ -122,6 +123,7 @@ export default function ProjectList() {
   const supplierOptionsSeq = useRef(0)
   const { hasPerm, user } = useAuth()
   const tableHostRef = useRef<HTMLDivElement>(null)
+  useEllipsisTitle(tableHostRef)
   const isInternal = user?.userType === 'INTERNAL'
   // 供应商账号看不到厂商筛选，地址栏里的 supplier 参数对其无效。
   const supplierId = isInternal ? supplierParam : undefined

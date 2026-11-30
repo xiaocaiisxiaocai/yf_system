@@ -2,7 +2,7 @@
 .image-preview-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 12px; }
 .file-preview-controls .image-preview-toolbar { padding-bottom: 0; }
 .image-preview-toolbar > span { min-width: 42px; text-align: center; color: var(--color-text-2); }
-.image-preview-viewport { flex: 1; min-height: 0; min-width: 0; overflow: auto; background: var(--color-fill-2); }
+.image-preview-viewport { touch-action: pan-x pan-y; flex: 1; min-height: 0; min-width: 0; overflow: auto; background: var(--color-fill-2); }
 .image-preview-viewport:focus-visible { outline: 2px solid rgb(var(--primary-6)); outline-offset: -2px; }
 .image-preview-stage { display: grid; place-items: center; }
 .image-preview-stage img { display: block; max-width: none; max-height: none; object-fit: contain; cursor: default; user-select: none; }

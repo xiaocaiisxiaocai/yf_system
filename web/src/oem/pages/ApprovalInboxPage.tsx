@@ -1,4 +1,6 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEllipsisTitle } from '../../components/useEllipsisTitle'
+import { useMemo, useRef } from 'react'
+import { useUrlNumber } from '../../hooks/useUrlStates'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Space, Table, Tag } from '@arco-design/web-react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -26,8 +28,9 @@ export default function ApprovalInboxPage() {
   const switcher = useHubSwitcher()
   const navigate = useNavigate()
   const tableHostRef = useRef<HTMLDivElement>(null)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  useEllipsisTitle(tableHostRef)
+  const [page, setPage] = useUrlNumber('page', 1)
+  const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
   const approvals = useQuery({
     queryKey: ['oem', ...queryScope, 'pending-approvals', page, pageSize],
     queryFn: () => api.pendingApprovals({ page, pageSize }),
