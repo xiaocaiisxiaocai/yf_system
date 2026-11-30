@@ -122,6 +122,57 @@ public sealed class ProjectLifecycleTests
     }
 
     [Fact(Timeout = 90_000)]
+    public async Task RequirementStartIsTheFirstInternalFileOrMessageEvenWhenWithdrawn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("project_req_start", ct);
+        var fixture = await SeedAsync(database, "开始", 8400, ct);
+        await using var conn = fixture.Conn;
+        var projects = fixture.Projects;
+        var created = await projects.CreateAsync(conn, fixture.Owner, fixture.Request("开始项目"), null, ct);
+        var source = await projects.CreateAsync(conn, fixture.Owner, fixture.Request("复制来源"), null, ct);
+
+        async Task<DateTime?> StartAsync() => (await projects.ListAsync(
+            conn, fixture.Owner, 1, 20, null, null, null, null, false, false, null, null, ct)).List
+            .Single(item => item.Id == created.Id).RequirementStartedAt;
+
+        // Creating the project is not collaboration content.
+        Assert.Null(await StartAsync());
+
+        // Supplier content, and a copied-over internal file, do not start the requirement.
+        await conn.ExecuteAsync(new CommandDefinition($"""
+            INSERT INTO messages(id,project_id,sender_id,content,status,created_at)
+            VALUES(84001,{created.Id},{fixture.Supplier.Id},'厂商先留言','NORMAL','2026-11-01 08:00:00.000');
+            INSERT INTO files(id,project_id,uploader_id,direction,original_name,stored_name,ext,size_bytes,sha256,storage_path,status,created_at)
+            VALUES(84101,{created.Id},{fixture.Owner.Id},'C2S','复制来.txt','copied.txt','txt',1,'{new string('a', 64)}','files/copied.txt','AVAILABLE','2026-11-01 08:30:00.000'),
+                  (84102,{created.Id},{fixture.Supplier.Id},'S2C','厂商文件.txt','supplier.txt','txt',1,'{new string('b', 64)}','files/supplier.txt','AVAILABLE','2026-11-01 08:40:00.000');
+            INSERT INTO files(id,project_id,uploader_id,direction,original_name,stored_name,ext,size_bytes,sha256,storage_path,status,created_at)
+            VALUES(84103,{source.Id},{fixture.Owner.Id},'C2S','复制来.txt','origin.txt','txt',1,'{new string('e', 64)}','files/origin.txt','AVAILABLE','2026-10-01 08:00:00.000');
+            INSERT INTO project_copies(id,source_project_id,target_project_id,source_project_name,target_project_name,copied_by,copied_by_name,file_count,total_bytes,created_at)
+            VALUES(84201,{source.Id},{created.Id},'复制来源','开始项目',{fixture.Owner.Id},'负责人',1,1,'2026-11-01 08:30:00.000');
+            INSERT INTO file_copy_refs(copy_id,source_file_id,target_file_id,source_file_name,target_file_name,created_at)
+            VALUES(84201,84103,84101,'复制来.txt','复制来.txt','2026-11-01 08:30:00.000');
+            """, cancellationToken: ct));
+        Assert.Null(await StartAsync());
+
+        // The first internal message starts it; a later internal file does not move it.
+        await conn.ExecuteAsync(new CommandDefinition($"""
+            INSERT INTO messages(id,project_id,sender_id,content,status,created_at)
+            VALUES(84002,{created.Id},{fixture.Colleague.Id},'内部留言','DELETED','2026-11-02 09:00:00.000');
+            INSERT INTO files(id,project_id,uploader_id,direction,original_name,stored_name,ext,size_bytes,sha256,storage_path,status,created_at)
+            VALUES(84104,{created.Id},{fixture.Owner.Id},'C2S','内部文件.txt','own.txt','txt',1,'{new string('c', 64)}','files/own.txt','AVAILABLE','2026-11-03 10:00:00.000');
+            """, cancellationToken: ct));
+        Assert.Equal(new DateTime(2026, 11, 2, 9, 0, 0, DateTimeKind.Utc), await StartAsync());
+
+        // An earlier internal file wins even after it was withdrawn.
+        await conn.ExecuteAsync(new CommandDefinition($"""
+            INSERT INTO files(id,project_id,uploader_id,direction,original_name,stored_name,ext,size_bytes,sha256,storage_path,status,created_at)
+            VALUES(84105,{created.Id},{fixture.Owner.Id},'C2S','更早.txt','early.txt','txt',1,'{new string('d', 64)}','files/early.txt','WITHDRAWN','2026-11-01 12:00:00.000');
+            """, cancellationToken: ct));
+        Assert.Equal(new DateTime(2026, 11, 1, 12, 0, 0, DateTimeKind.Utc), await StartAsync());
+    }
+
+    [Fact(Timeout = 90_000)]
     public async Task EveryInternalAccountSeesEveryProjectButOnlyTheResponsibleUserChangesIt()
     {
         var ct = TestContext.Current.CancellationToken;

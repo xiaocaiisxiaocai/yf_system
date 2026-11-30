@@ -2369,6 +2369,7 @@ export interface ProjectResponse {
   hasCopyHistory: boolean
   unreadMessages: number
   copySource: ProjectCopySourceRef | null
+  requirementStartedAt: string | null
   completedAt: string | null
   canManage: boolean
   canDelete: boolean

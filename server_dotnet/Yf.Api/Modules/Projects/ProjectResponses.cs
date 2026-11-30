@@ -139,6 +139,8 @@ public record ProjectResponse
     public bool HasCopyHistory { get; init; }
     public ulong UnreadMessages { get; init; }
     public ProjectCopySourceRef? CopySource { get; init; }
+    /// <summary>First file or message an internal account added to the project; null while there is none.</summary>
+    public DateTime? RequirementStartedAt { get; init; }
     public DateTime? CompletedAt { get; init; }
     /// <summary>The viewer is the responsible user and may change the project and its collaboration content.</summary>
     public bool CanManage { get; init; }

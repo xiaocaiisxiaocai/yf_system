@@ -12,7 +12,7 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS, TABLE_PAGINATION } from '../../co
 import type { ColumnLayoutSpec } from '../../components/tableColumnLayout'
 import { useAdjustableColumns } from '../../components/useAdjustableColumns'
 import { useAuth } from '../../store/auth'
-import { type PageResp, type ProjectSummary, MATERIAL_REVIEW, PROJECT_STATUS } from '../../api/types'
+import { type PageResp, type ProjectSummary, MATERIAL_REVIEW, PROJECT_STATUS, fmtTime } from '../../api/types'
 import { useCollaboration } from '../../store/collaboration'
 import type { ApiResponses } from '../../api/types'
 import LoadError from '../../components/LoadError'
@@ -42,7 +42,8 @@ const PROJECT_LIST_COLUMNS: readonly ColumnLayoutSpec[] = [
   { key: 'robotOwnerName', title: 'Robot 负责人', defaultWidth: 124, minWidth: 116 },
   { key: 'sectionName', title: '课别', defaultWidth: 72, minWidth: 64 },
   { key: 'priorityName', title: '优先级', defaultWidth: 76, minWidth: 72 },
-  { key: 'expectedCompletionDate', title: '需求完成时间', defaultWidth: 184, minWidth: 150 },
+  { key: 'requirementStartedAt', title: '需求开始时间', defaultWidth: 124, minWidth: 112 },
+  { key: 'expectedCompletionDate', title: '需求完成时间', defaultWidth: 216, minWidth: 196 },
   { key: 'materialReviewStatus', title: '资料状态', defaultWidth: 112, minWidth: 96 },
   { key: 'status', title: '状态', defaultWidth: 96, minWidth: 88 },
   { key: 'unreadMessages', title: '未读留言', defaultWidth: 100, minWidth: 96 },
@@ -242,6 +243,7 @@ export default function ProjectList() {
     { key: 'robotOwnerName', title: 'Robot 负责人', dataIndex: 'robotOwnerName', ellipsis: true, render: cellText },
     { key: 'sectionName', title: '课别', dataIndex: 'sectionName', ellipsis: true, render: cellText },
     { key: 'priorityName', title: '优先级', dataIndex: 'priorityName', align: 'center' as const, render: cellText },
+    { key: 'requirementStartedAt', title: '需求开始时间', dataIndex: 'requirementStartedAt', align: 'center' as const, render: (value?: string | null) => cellText(value ? fmtTime(value).slice(0, 10) : null) },
     { key: 'expectedCompletionDate', title: '需求完成时间', dataIndex: 'expectedCompletionDate', align: 'center' as const, render: (value: string | null | undefined, row: ProjectSummary) => (
       <span className="project-due-cell">{displayText(value)}<OverdueTag date={value} status={row.status} /></span>
     ) },
