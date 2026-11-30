@@ -727,9 +727,9 @@ export default function OutsourceContactsPage() {
             <span>
               {p.prefixLabel ? <span style={{ color: 'var(--color-text-3)' }}>{p.prefixLabel}：</span> : null}
               {p.name}
-              {p.status !== 'ACTIVE' && <Tag size="small" color="red" style={{ marginLeft: 4 }}>已停用</Tag>}
+              {p.status !== 'ACTIVE' && <Tag size="small" color="gray" style={{ marginLeft: 4 }}>已停用</Tag>}
               {p.scopeType === 'VENDOR' && p.vendorName && (
-                <Tag size="small" color="orangered" style={{ marginLeft: 4 }}>{p.vendorName}</Tag>
+                <Tag size="small" color="arcoblue" style={{ marginLeft: 4 }}>{p.vendorName}</Tag>
               )}
             </span>
             {canManage ? (

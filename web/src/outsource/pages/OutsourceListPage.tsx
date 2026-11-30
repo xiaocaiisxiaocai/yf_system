@@ -52,12 +52,12 @@ const SEND_STATUS_OPTIONS = [
 ]
 const STATUS_TAG: Record<string, { label: string; color: string }> = {
   NORMAL: { label: '正常', color: 'green' },
-  PAUSED: { label: '暂停', color: 'red' },
-  CANCELLED: { label: '取消', color: 'gold' },
+  PAUSED: { label: '暂停', color: 'orange' },
+  CANCELLED: { label: '取消', color: 'gray' },
 }
 const SEND_TAG: Record<string, { label: string; color: string }> = {
   UNSENT: { label: '未发送', color: 'gray' },
-  SENT: { label: '已发送', color: 'arcoblue' },
+  SENT: { label: '已发送', color: 'green' },
   PENDING_NOTICE: { label: '有变更待通知', color: 'orange' },
   NOT_NEEDED: { label: '无需发送', color: 'gray' },
 }
@@ -538,7 +538,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       ...byOption('sendStatus', '发送状态', SEND_STATUS_OPTIONS), title: '发送状态', width: 120, align: 'center',
       render: (_, item) => <Space size={4}>
         <Tag color={SEND_TAG[item.sendStatus]?.color}>{SEND_TAG[item.sendStatus]?.label ?? item.sendStatus}</Tag>
-        {item.closed && <Tag color="gray">已完成</Tag>}
+        {item.closed && <Tag color="green">已完成</Tag>}
       </Space>,
     },
     { ...byColumn('importedBy', '导入人', 'text'), title: '导入人', dataIndex: 'importedBy', width: 100, ellipsis: true, render: (value: string | null) => value || '-' },

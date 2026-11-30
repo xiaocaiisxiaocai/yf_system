@@ -100,8 +100,10 @@ export function FileBlobPreview({ file, realm, loadBlob, navigation, onClose }: 
       closable={false}
       title={file ? <div className="file-preview-heading">
         <span className="file-preview-name" title={file.originalName}>预览：{file.originalName}</span>
-        {navigation}
-        <div className="file-preview-controls" ref={setToolbar} />
+        <div className="file-preview-tools">
+          {navigation}
+          <div className="file-preview-controls" ref={setToolbar} />
+        </div>
         <Button className="file-preview-close" type="text" aria-label="关闭文件预览" icon={<IconClose />} onClick={onClose} />
       </div> : ''}
       visible={Boolean(file && kind)}
