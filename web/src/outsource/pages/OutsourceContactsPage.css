@@ -112,6 +112,11 @@
   transition: background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.contacts-cell--editable:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: -2px;
+}
+
 .contacts-cell--editable:hover {
   background: rgba(var(--primary-6), 0.05);
   box-shadow: inset 0 0 0 1px rgba(var(--primary-6), 0.4);

@@ -162,6 +162,7 @@ describe('OutsourceContactsPage', () => {
     expect(confirm).toBeDisabled()
     await user.click(within(dialog).getByRole('checkbox', { name: /检测到 1 位/ }))
     await user.click(confirm)
+    await user.click(await screen.findByRole('button', { name: '确认覆盖' }))
     expect(post).toHaveBeenNthCalledWith(3, '/outsource/contacts/import', expect.objectContaining({
       mode: 'REPLACE_ALL', previewVersion: 'replace-version', confirmPhoneUpdates: true,
     }))
@@ -170,6 +171,7 @@ describe('OutsourceContactsPage', () => {
     expect(confirm).toBeDisabled()
     await user.click(within(dialog).getByRole('checkbox', { name: /检测到 1 位/ }))
     await user.click(confirm)
+    await user.click(await screen.findByRole('button', { name: '确认覆盖' }))
     expect(post).toHaveBeenNthCalledWith(5, '/outsource/contacts/import', expect.objectContaining({
       rows, previewVersion: 'fresh-version', confirmPhoneUpdates: true,
     }))

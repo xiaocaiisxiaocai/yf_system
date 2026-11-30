@@ -67,3 +67,10 @@ describe('全站统一的表格与侧边栏', () => {
     expect(offenders).toEqual([])
   })
 })
+
+describe('表单校验提示', () => {
+  it('校验规则必须带中文 message，否则会向用户暴露英文字段名', () => {
+    const offenders = files.flatMap(({ path, text }) => [...text.matchAll(/\{\s*(?:required: true|type: 'email'|maxLength: \d+|minLength: \d+)\s*\}/g)].map(() => path))
+    expect(offenders).toEqual([])
+  })
+})
