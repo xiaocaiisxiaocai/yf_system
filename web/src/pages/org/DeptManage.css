@@ -115,7 +115,7 @@
   .org-view-tree-panel, .org-view-detail-panel { max-height: none; }
   .org-view-page-header.page-heading { margin-bottom: 16px; align-items: flex-start; }
   .org-view-summary { gap: 12px; }
-  .org-view-tree-scroll { max-height: 36vh; }
+  .org-view-tree-scroll { max-height: 36dvh; }
   .org-view-detail-panel { padding: 16px; }
   .org-view-leader { align-items: flex-start; flex-direction: column; }
   .org-view-breadcrumb button { max-width: 160px; }

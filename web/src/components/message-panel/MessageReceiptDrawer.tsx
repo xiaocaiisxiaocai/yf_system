@@ -30,7 +30,7 @@ interface Props {
 export function MessageReceiptDrawer({ receipt, receiptRequest, fmtTime, onCancel, onRetry }: Props) {
   return (
     <Drawer
-      width={420}
+      width="min(420px, 100vw)"
       title="留言已读回执"
       visible={!!receipt || !!receiptRequest}
       onCancel={onCancel}

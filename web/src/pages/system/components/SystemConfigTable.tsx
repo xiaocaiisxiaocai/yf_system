@@ -57,7 +57,7 @@ export function renderSystemConfigTable({
     if (lineList || cfg.key === 'upload.allowed_exts') {
       return (
         <Input.TextArea aria-label={label} value={value} disabled={saving} autoSize={{ minRows: 2, maxRows: 8 }}
-          placeholder={lineList ? '每行一項' : undefined}
+          placeholder={lineList ? '每行一项' : undefined}
           onChange={(next) => onSetValue(cfg.key, next)} />
       )
     }

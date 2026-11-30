@@ -158,7 +158,7 @@
 }
 
 .outsource-files-list {
-  max-height: min(360px, 55vh);
+  max-height: min(360px, 55dvh);
   margin: 0;
   padding: 0;
   overflow-y: auto;

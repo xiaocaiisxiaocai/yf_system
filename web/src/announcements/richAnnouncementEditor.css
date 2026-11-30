@@ -35,7 +35,7 @@
 .rich-announcement-toolbar .rich-block-grip { cursor: grab; }
 .rich-announcement-document {
   min-height: 170px;
-  max-height: min(44vh, 480px);
+  max-height: min(44dvh, 480px);
   padding: 10px 14px;
   overflow: auto;
   overflow-wrap: anywhere;

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { actionSlots } from '../../components/ActionSlots'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Alert, Button, Card, Descriptions, Empty, Input, Message, Modal, Popover, Result, Space, Spin, Table, Tooltip, Typography,
+  Alert, Button, Card, Descriptions, Empty, Input, Message, Modal, Popconfirm, Popover, Result, Space, Spin, Table, Tooltip, Typography,
 } from '@arco-design/web-react'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import DetailBackButton from '../../components/DetailBackButton'
@@ -118,8 +118,9 @@ function ApprovalPanel({ detail, onChanged, toolbarHost }: { detail: TransferDet
   })
   const decisionButtons = myTask && toolbarHost ? createPortal(
     <Space size={8}>
-      <Button type="primary" size="small" loading={deciding === 'approve'} disabled={deciding !== null}
-        onClick={() => void approve(myTask)}>审批通过</Button>
+      <Popconfirm title="确认审批通过？通过后将按流程继续发送给厂商。" okText="确认通过" onOk={() => approve(myTask)}>
+        <Button type="primary" size="small" loading={deciding === 'approve'} disabled={deciding !== null}>审批通过</Button>
+      </Popconfirm>
       <Button status="danger" size="small" loading={deciding === 'reject'} disabled={deciding !== null}
         onClick={() => void reject(myTask)}>驳回</Button>
     </Space>,
@@ -473,7 +474,7 @@ export default function TransferDetailPage() {
                 <Button type="primary" loading={sending} disabled={sendDisabled}
                   onClick={() => void send().catch(() => undefined)}>{summary.direction === 'INTERNAL_TO_OEM' ? '提交审批' : '发送文件'}</Button>
               )
-              return <Tooltip content={sendDisabledReason} disabled={!sendDisabled}>{sendBtn}</Tooltip>
+              return <Tooltip content={sendDisabledReason} disabled={!sendDisabled} trigger={['hover', 'click']}>{sendBtn}</Tooltip>
             })()}
             {caps.canDelete && (
               <DangerPopconfirm title="删除草稿后附件将被清理，确定删除？" onOk={remove}>

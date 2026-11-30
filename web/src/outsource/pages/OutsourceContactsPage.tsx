@@ -838,8 +838,8 @@ export default function OutsourceContactsPage() {
               <Input
                 allowClear
                 prefix={<IconSearch />}
-                placeholder="搜姓名、电话、内容或外包厂商"
-                style={{ width: 240 }}
+                placeholder="姓名、电话、内容或厂商"
+                style={{ width: 260 }}
                 value={keyword}
                 onChange={(val) => setKeyword(val)}
               />
@@ -930,6 +930,7 @@ export default function OutsourceContactsPage() {
                     const selectionCell = canManage && (
                       <td className="contacts-cell--center">
                         <Checkbox
+                          aria-label="选择这一行"
                           checked={checked}
                           onChange={(val) => setSelectedRowIds((prev) => (val ? [...prev, rowObj.id] : prev.filter((id) => id !== rowObj.id)))}
                         />
@@ -991,7 +992,7 @@ export default function OutsourceContactsPage() {
 
       {/* Columns Drawer (outsource:contact_settings) */}
       <Drawer
-        width={560}
+        width="min(560px, 100vw)"
         title="管理动态列配置"
         visible={columnsDrawerOpen}
         onCancel={() => setColumnsDrawerOpen(false)}
@@ -1145,7 +1146,9 @@ export default function OutsourceContactsPage() {
                   <Space wrap>
                     <span style={{ fontSize: 12, color: 'var(--color-text-3)' }}>快速选用：</span>
                     {groups.map((g) => (
-                      <Tag key={g} style={{ cursor: 'pointer' }} onClick={() => setCellModal({ ...cellModal, textValue: g })}>{g}</Tag>
+                      <Tag key={g} role="button" tabIndex={0} style={{ cursor: 'pointer' }}
+                        onClick={() => setCellModal({ ...cellModal, textValue: g })}
+                        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); setCellModal({ ...cellModal, textValue: g }) } }}>{g}</Tag>
                     ))}
                   </Space>
                 )}

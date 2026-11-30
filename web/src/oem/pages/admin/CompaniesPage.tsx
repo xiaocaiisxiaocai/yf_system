@@ -13,6 +13,7 @@ import ExcelImportDialog, { type ImportBatchOutcome, type ImportPreviewRow, type
 import { downloadExcelWorkbook, type ExcelImportRow, type ExcelWorkbookSheet } from '../../../utils/excelWorkbook'
 import { PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, passwordRule, validateInitialPassword, validatePassword } from '../../../utils/password'
 import { useLatestRequest, useLoadEffect } from '../../useLoadEffect'
+import '../../../styles/directory-workspace.css'
 import './CompaniesPage.css'
 import EnterSubmit from '../../../components/EnterSubmit'
 import PasswordInput from '../../../components/PasswordInput'
@@ -188,7 +189,7 @@ function InternalRecipientsDrawer({ open, onClose }: InternalRecipientsDrawerPro
         />
       </Modal>
       <ResizableTable tableId="oem-internal-recipients" rowKey="userId" size="small" loading={loading} data={shown}
-        scroll={{ y: 'calc(100dvh - 330px)' }}
+        scroll={{ y: 'max(200px, calc(100dvh - 330px))' }}
         pagination={{ total: shown.length, current: page, pageSize,
           onChange: (nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize) } }}
         noDataElement={<Empty description="没有具备 ODM/OEMA 查看和下载权限的人员" />}

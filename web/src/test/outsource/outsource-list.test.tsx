@@ -94,7 +94,7 @@ async function openWorkOrderImport(user: ReturnType<typeof userEvent.setup>, ord
   render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
   await screen.findByText('21089901')
   await user.click(screen.getByRole('button', { name: '导入' }))
-  const dialog = within(await screen.findByRole('dialog', { name: '汇入外发工令' }))
+  const dialog = within(await screen.findByRole('dialog', { name: '导入外发工令' }))
   const bytes = await workbook.createExcelWorkbook([{
     name: '数据', headers: ['外发日期', '工令', '外发类型', '外发厂商', '备注'],
     rows: orders.map(order => ['2026-11-27', order, 'OEMA', '鼎亚', '已复核']),
@@ -109,7 +109,7 @@ describe('外发工令页面', () => {
     useAuth.setState({ token: null, user: null, permissions: [], menus: [] })
   })
 
-  it('汇入日期支持年份在前和 Excel 默认的月/日/年格式', () => {
+  it('导入日期支持年份在前和 Excel 默认的月/日/年格式', () => {
     expect(normalizeImportDate('2026/11/4')).toBe('2026-11-04')
     expect(normalizeImportDate('2026.11.04')).toBe('2026-11-04')
     expect(normalizeImportDate('11/4/26')).toBe('2026-11-04')
@@ -143,7 +143,7 @@ describe('外发工令页面', () => {
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
     await screen.findByText('21089901')
     await userEvent.click(screen.getByRole('button', { name: '导入' }))
-    expect(await screen.findByRole('dialog')).toHaveTextContent('汇入外发工令')
+    expect(await screen.findByRole('dialog')).toHaveTextContent('导入外发工令')
 
     act(() => { useAuth.setState({ permissions: ['outsource:view'] }) })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -584,9 +584,9 @@ describe('外发工令页面', () => {
 
     await screen.findByText('21089901')
     await user.click(screen.getByRole('button', { name: '导入' }))
-    const dialog = await screen.findByRole('dialog', { name: '汇入外发工令' })
+    const dialog = await screen.findByRole('dialog', { name: '导入外发工令' })
     await user.click(within(dialog).getByRole('button', { name: '下载模板' }))
-    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.any(Blob), '外发工令汇入模板.xlsx'))
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.any(Blob), '外发工令导入模板.xlsx'))
     const book = XLSX.read(await save.mock.calls[0][0].arrayBuffer(), { type: 'array' })
     const sheet = book.Sheets['数据']
     const [headers] = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1 })

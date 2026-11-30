@@ -868,7 +868,7 @@ export default function UserList() {
         footer={<Button type="primary" onClick={() => setBatchFailures([])}>关闭</Button>}
         onCancel={() => setBatchFailures([])}
       >
-        <ul style={{ maxHeight: 'min(50vh, 360px)', overflowY: 'auto', paddingInlineStart: 20, margin: 0 }}>
+        <ul style={{ maxHeight: 'min(50dvh, 360px)', overflowY: 'auto', paddingInlineStart: 20, margin: 0 }}>
           {batchFailures.map(({ id, employeeNo, message }) => (
             <li key={id}><strong>{employeeNo ?? `#${id}`}</strong>：{message}</li>
           ))}

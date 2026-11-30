@@ -145,7 +145,7 @@ export default function PortalContactsPage() {
           <table className="contacts-matrix-table">
             <thead>
               <tr>
-                {grid.visualCols.map((vc) => <th key={vc.visualId}>{vc.title}</th>)}
+                {grid.visualCols.map((vc) => <th key={vc.visualId} scope="col">{vc.title}</th>)}
               </tr>
             </thead>
             <tbody>

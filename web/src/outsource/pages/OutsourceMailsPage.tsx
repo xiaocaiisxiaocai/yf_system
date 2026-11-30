@@ -19,7 +19,7 @@ type Recipient = Mail['recipients'][number]
 const STATUS: Record<string, { label: string; color: string }> = {
   QUEUED: { label: '排队中', color: 'arcoblue' },
   SENDING: { label: '发送中', color: 'arcoblue' },
-  SENT: { label: '已寄出', color: 'green' },
+  SENT: { label: '已发送', color: 'green' },
   PARTIAL: { label: '部分送达', color: 'orange' },
   FAILED: { label: '失败', color: 'red' },
 }
@@ -177,7 +177,7 @@ export default function OutsourceMailsPage() {
       render: (_, mail) => <Tag color={MAIL_KIND[mail.kind]?.color}>{MAIL_KIND[mail.kind]?.label ?? mail.kind}</Tag>,
     },
     { title: '厂商', dataIndex: 'vendorName', width: 90, align: 'left', ellipsis: true },
-    { title: '主旨', dataIndex: 'subject', width: 190, align: 'left', ellipsis: true },
+    { title: '主题', dataIndex: 'subject', width: 190, align: 'left', ellipsis: true },
     {
       title: '工令', width: 120, align: 'left', ellipsis: true,
       render: (_, mail) => mail.workOrderNos.length > 0
@@ -239,7 +239,7 @@ export default function OutsourceMailsPage() {
             { label: '发送时间', value: fmtTime(viewing.createdAt) },
             { label: '邮件类型', value: MAIL_KIND[viewing.kind]?.detail ?? viewing.kind },
             { label: '外发厂商', value: viewing.vendorName },
-            { label: '邮件主旨', value: viewing.subject },
+            { label: '邮件主题', value: viewing.subject },
             { label: '关联工令', value: viewing.workOrderNos.join('、') || '-' },
             {
               label: '收件人',

@@ -278,7 +278,7 @@ describe('ODM/OEMA 厂商门户登录页跳转', () => {
     await user.type(screen.getByLabelText('当前密码'), 'Old#Pass1')
     await user.type(screen.getByLabelText('新密码'), 'New#Pass9')
     await user.type(screen.getByLabelText('确认新密码'), 'New#Pass9')
-    await user.click(screen.getByRole('button', { name: '保存' }))
+    await user.click(screen.getByRole('button', { name: '确认修改' }))
     await waitFor(() => expect(toast).toHaveBeenCalledWith('登录状态协调超时，请稍后重试'))
   })
 
@@ -338,7 +338,7 @@ describe('ODM/OEMA 厂商门户登录页跳转', () => {
     await user.type(screen.getByLabelText('当前密码'), 'Old#Pass1')
     await user.type(screen.getByLabelText('新密码'), 'password1')
     await user.type(screen.getByLabelText('确认新密码'), 'password1')
-    await user.click(screen.getByRole('button', { name: '保存' }))
+    await user.click(screen.getByRole('button', { name: '确认修改' }))
     expect(await screen.findByText('密码需 5-20 个字符，不能使用常见弱密码或简单重复序列')).toBeInTheDocument()
   })
 
@@ -350,7 +350,7 @@ describe('ODM/OEMA 厂商门户登录页跳转', () => {
 
     expect(screen.getByLabelText('当前密码')).toHaveFocus()
     const backBtn = screen.getByRole('button', { name: '返回' })
-    const saveBtn = screen.getByRole('button', { name: '保存' })
+    const saveBtn = screen.getByRole('button', { name: '确认修改' })
     expect(backBtn).toHaveClass('arco-btn-size-large')
     expect(saveBtn).toHaveClass('arco-btn-size-large')
 

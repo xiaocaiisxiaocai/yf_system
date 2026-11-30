@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from 'react'
-import { Button, Empty, InputNumber, Message, Modal, Radio, Space, Spin } from '@arco-design/web-react'
+import { Button, Empty, InputNumber, Message, Modal, Radio, Space, Spin, Tooltip } from '@arco-design/web-react'
 import { IconArrowDown, IconArrowUp, IconDragDotVertical } from '@arco-design/web-react/icon'
 import { useQuery } from '@tanstack/react-query'
 import { useSessionQueryScope } from '../api/queryClient'
@@ -113,10 +113,10 @@ export default function AnnouncementOrderDialog({ onClose, onSaved }: { onClose:
         })}
         columns={[
           { title: '公告标题', key: 'title', width: 250, render: (_, row) => <Space>
-            {!preview && <Button type="text" size="mini" icon={<IconDragDotVertical />} draggable={!readonly}
+            {!preview && <Tooltip content="拖动调整顺序"><Button type="text" size="mini" icon={<IconDragDotVertical />} draggable={!readonly}
               aria-label={`拖动${row.title}`} style={{ cursor: 'grab' }}
               onDragStart={e => { dragging.current = row.id; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(row.id)) }}
-              onDragEnd={() => { dragging.current = null }} />}
+              onDragEnd={() => { dragging.current = null }} /></Tooltip>}
             {row.title}
           </Space> },
           { title: '发布部门', dataIndex: 'departmentName', width: 120 },
@@ -127,10 +127,10 @@ export default function AnnouncementOrderDialog({ onClose, onSaved }: { onClose:
           ...(!preview ? [{ title: '移动', key: 'move', width: 90, render: (_: unknown, row: OrderRow) => {
             const index = rows.findIndex(item => item.id === row.id)
             return <Space size={0}>
-              <Button type="text" size="mini" aria-label={`${row.title}上移`} icon={<IconArrowUp />}
-                disabled={index === 0 || readonly} onClick={() => move(row.id, rows[index - 1].id)} />
-              <Button type="text" size="mini" aria-label={`${row.title}下移`} icon={<IconArrowDown />}
-                disabled={index === rows.length - 1 || readonly} onClick={() => move(row.id, rows[index + 1].id)} />
+              <Tooltip content="上移"><Button type="text" size="mini" aria-label={`${row.title}上移`} icon={<IconArrowUp />}
+                disabled={index === 0 || readonly} onClick={() => move(row.id, rows[index - 1].id)} /></Tooltip>
+              <Tooltip content="下移"><Button type="text" size="mini" aria-label={`${row.title}下移`} icon={<IconArrowDown />}
+                disabled={index === rows.length - 1 || readonly} onClick={() => move(row.id, rows[index + 1].id)} /></Tooltip>
             </Space>
           } }] : []),
         ]}

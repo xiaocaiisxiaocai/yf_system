@@ -30,6 +30,8 @@ export default function SectionShell({ title, shortTitle, subtitle, menu, accoun
   const selected = items.filter(({ path }) => location.pathname === path || location.pathname.startsWith(`${path}/`))
     .sort((a, b) => b.path.length - a.path.length)[0]?.path
   const target = (key: string) => items.find((item) => item.path === key)?.to ?? key
+  // 只有业务线切换、没有二级菜单时，手机上也要能打开导航抽屉。
+  const hasNavigation = items.length > 0 || Boolean(line)
   const navItems: NavItem[] = items.map((item, index) => ({
     key: item.path, label: item.label, icon: item.icon, badge: item.badge,
     // A thin rule separates daily work from administration; no heading text.
@@ -38,7 +40,7 @@ export default function SectionShell({ title, shortTitle, subtitle, menu, accoun
   return (
     <Layout className="layout-shell oem-shell">
       <Header className="layout-header">
-        {items.length > 0 && <Button ref={(node) => { mobileMenuTrigger.current = node as HTMLElement | null }}
+        {hasNavigation && <Button ref={(node) => { mobileMenuTrigger.current = node as HTMLElement | null }}
           className="mobile-menu-trigger" type="text" aria-label="打开导航菜单" aria-expanded={mobileMenuOpen}
           icon={<IconMenu />} onClick={() => setMobileMenuOpen(true)} />}
         <div className="layout-logo" title={subtitle ? `${title} · ${subtitle}` : title}>
@@ -53,7 +55,7 @@ export default function SectionShell({ title, shortTitle, subtitle, menu, accoun
         {items.length > 0 && <NavSider items={navItems} selectedKey={selected} onSelect={(key) => navigate(target(key))} />}
         <Content className="layout-content"><RouteErrorBoundary><Outlet /></RouteErrorBoundary></Content>
       </Layout>
-      {items.length > 0 && <Drawer className="mobile-nav-drawer" title={(
+      {hasNavigation && <Drawer className="mobile-nav-drawer" title={(
         <div className="drawer-brand"><img className="drawer-logo" src="/saa-logo.svg" alt="SAA" /><span>{title}</span></div>
       )} placement="left" width={240} visible={mobileMenuOpen} footer={null} unmountOnExit focusLock autoFocus
         onCancel={() => setMobileMenuOpen(false)} afterClose={() => mobileMenuTrigger.current?.focus({ preventScroll: true })}>

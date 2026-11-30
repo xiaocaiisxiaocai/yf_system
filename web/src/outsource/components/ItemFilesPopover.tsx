@@ -74,7 +74,7 @@ export default function ItemFilesPopover({ fileCount, purgedFileCount, loadFiles
                 <div className="outsource-files-details">
                   <span>{fmtSize(file.sizeBytes)}</span><span>{file.vendorName}</span><span>{fmtTime(file.sentAt)}</span>
                   {load.response.canOpen === true && file.state === 'AVAILABLE' && <Space size={4} className="outsource-files-actions">
-                    <Tooltip content={previewDisabledReason} disabled={!previewDisabledReason}>
+                    <Tooltip content={previewDisabledReason} disabled={!previewDisabledReason} trigger={['hover', 'click']}>
                       <Button type="text" size="mini" aria-label={`预览 ${file.name}`}
                         disabled={Boolean(previewDisabledReason)}
                         onClick={() => setPreview({ id: file.fileId, originalName: file.name, ext })}>预览</Button>

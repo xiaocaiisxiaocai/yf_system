@@ -11,6 +11,16 @@
   --app-success-text: #007a21;
   --app-danger-text: #cb2634;
   --app-icon-muted: #6b7280;
+  /* 深色导航（侧栏与手机导航抽屉）的三个色阶。 */
+  --app-sider-bg: #17243a;
+  --app-sider-header-bg: #111c2e;
+  --app-sider-hover-bg: #23344e;
+  /* 叠放层级：表格拖动条 < 列选择器 < 吸底保存栏 < 预览状态层；水印与拖动条同层，状态层必须压住水印。 */
+  --z-table-resize: 3;
+  --z-watermark: 3;
+  --z-table-picker: 4;
+  --z-sticky-bar: 5;
+  --z-preview-status: 6;
 }
 body {
   font-family: var(--app-font);
@@ -99,7 +109,7 @@ html, body, #root {
   box-shadow: 0 30px 90px rgba(0, 9, 31, .48), inset 0 1px 0 rgba(255, 255, 255, .8);
   backdrop-filter: blur(14px);
 }
-.auth-heading { margin: 0 0 20px; color: #17243a; font-size: 20px; font-weight: 600; line-height: 30px; text-align: center; }
+.auth-heading { margin: 0 0 20px; color: var(--app-sider-bg); font-size: 20px; font-weight: 600; line-height: 30px; text-align: center; }
 .oem-setting-size { line-height: 32px; }
 .oem-setting-label { display: inline-block; width: 260px; max-width: 100%; line-height: 32px; }
 .oem-setting-extensions { width: 520px; max-width: 100%; }
@@ -170,7 +180,7 @@ html, body, #root {
 .access-empty-card h1 { margin: 18px 0 8px; color: var(--app-text); font-size: 20px; line-height: 28px; font-weight: 600; }
 .access-empty-card p { margin: 0 0 24px; color: var(--app-text-muted); }
 .mobile-menu-trigger { display: none; }
-.layout-sider { min-height: 0; background: #17243a; }
+.layout-sider { min-height: 0; background: var(--app-sider-bg); }
 .layout-sider > .arco-layout-sider-children {
   min-height: 0;
   display: flex;
@@ -186,7 +196,7 @@ html, body, #root {
   white-space: nowrap;
 }
 .layout-logo img { display: block; width: 52px; height: 28px; flex: 0 0 52px; object-fit: contain; }
-.layout-logo > span { color: #17243a; font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
+.layout-logo > span { color: var(--app-sider-bg); font-size: 14px; font-weight: 600; letter-spacing: 0.01em; }
 .layout-sider .arco-menu { flex: 1; min-height: 0; height: auto; }
 .layout-sider--collapsed .arco-menu.arco-menu-collapse { width: 100%; }
 .layout-sider .arco-menu-inner { overflow-x: hidden; }
@@ -198,13 +208,13 @@ html, body, #root {
 }
 .layout-sider--collapsed .arco-menu .arco-menu-item .arco-icon { margin: 0 !important; }
 .layout-sider .arco-menu-dark,
-.mobile-nav-drawer .arco-menu-dark { background: #17243a; padding: 12px 8px; box-sizing: border-box; }
+.mobile-nav-drawer .arco-menu-dark { background: var(--app-sider-bg); padding: 12px 8px; box-sizing: border-box; }
 .layout-sider .arco-menu-item,
 .mobile-nav-drawer .arco-menu-item { border-radius: 6px; margin-bottom: 6px; height: 42px; line-height: 42px; }
 .layout-sider .arco-menu-dark .arco-menu-item,
 .mobile-nav-drawer .arco-menu-dark .arco-menu-item { color: #c3cddd; background: transparent; }
 .layout-sider .arco-menu-dark .arco-menu-item:hover,
-.mobile-nav-drawer .arco-menu-dark .arco-menu-item:hover { background: #23344e; color: #fff; }
+.mobile-nav-drawer .arco-menu-dark .arco-menu-item:hover { background: var(--app-sider-hover-bg); color: #fff; }
 .layout-sider .arco-menu-dark .arco-menu-item.arco-menu-selected,
 .mobile-nav-drawer .arco-menu-dark .arco-menu-item.arco-menu-selected { background: rgb(var(--primary-6)); color: #fff; font-weight: 600; }
 .layout-sider .arco-menu-dark .arco-menu-item .arco-icon,
@@ -217,21 +227,20 @@ html, body, #root {
 .nav-menu-badge .arco-badge-number { box-shadow: none; }
 .nav-menu-badge-dot { display: inline-flex; align-items: center; justify-content: center; vertical-align: middle; line-height: 1; }
 .nav-menu-badge-dot .arco-badge-dot { box-shadow: none; }
-.layout-sider-toggle:hover { background: #23344e; color: #fff; }
+.layout-sider-toggle:hover { background: var(--app-sider-hover-bg); color: #fff; }
 .layout-sider-toggle .arco-icon { font-size: 17px; }
 .layout-sider--collapsed .layout-sider-toggle { padding: 0; }
 .drawer-brand { display: flex; align-items: center; gap: 10px; min-width: 0; color: #f5f9ff; font-size: 14px; font-weight: 600; }
 .drawer-brand > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .drawer-logo { display: block; flex: 0 0 auto; width: 54px; height: 28px; object-fit: contain; filter: brightness(0) invert(1); }
-.mobile-nav-drawer .arco-drawer-header { min-height: 56px; padding: 12px 16px; background: #111c2e; border-bottom: 1px solid rgb(255 255 255 / 8%); }
+.mobile-nav-drawer .arco-drawer-header { min-height: 56px; padding: 12px 16px; background: var(--app-sider-header-bg); border-bottom: 1px solid rgb(255 255 255 / 8%); }
 .mobile-nav-drawer .arco-drawer-header-title { min-width: 0; padding-right: 28px; color: #f5f9ff; }
 .mobile-nav-drawer .arco-drawer-close-icon { color: #c3cddd; }
 .mobile-nav-drawer .arco-drawer-close-icon:hover { color: #fff; }
 .mobile-nav-drawer .drawer-close-button:hover { background: rgb(255 255 255 / 12%); color: #fff; }
-.mobile-nav-drawer .arco-drawer-content { padding: 0; background: #17243a; }
+.mobile-nav-drawer .arco-drawer-content { padding: 0; background: var(--app-sider-bg); }
 .mobile-nav-drawer .arco-menu { min-height: 100%; }
 /* 抽屉内的宽表交给 Table 自身滚动，保留窄屏操作列的可达性。 */
-.account-drawer .arco-table { min-width: 0; }
 .page-card { background: #fff; border: 1px solid var(--app-border); border-radius: var(--app-radius); padding: 20px; box-shadow: 0 2px 8px rgb(25 42 70 / 3%); }
 .page-card > .arco-card-header { height: auto; min-height: 40px; padding: 0 0 16px; margin-bottom: 16px; border-color: var(--app-border); }
 /* page-card 的 padding 已在外层定义，去掉 Card body 的默认内边距，避免双层 padding 挤压表格 */
@@ -453,7 +462,7 @@ html, body, #root {
   position: absolute;
   top: 0;
   right: 0;
-  z-index: 3;
+  z-index: var(--z-table-resize);
   box-sizing: border-box;
   width: 10px;
   height: 100%;
@@ -475,7 +484,7 @@ html, body, #root {
 body.table-col-resizing,
 body.table-col-resizing * { cursor: col-resize !important; user-select: none !important; }
 .table-th-with-picker { position: relative; padding-right: 30px !important; }
-.table-column-picker-trigger.arco-btn { position: absolute; top: 50%; right: 8px; z-index: 4; transform: translateY(-50%); color: var(--color-text-3); }
+.table-column-picker-trigger.arco-btn { position: absolute; top: 50%; right: 8px; z-index: var(--z-table-picker); transform: translateY(-50%); color: var(--color-text-3); }
 .table-column-picker-trigger.arco-btn:hover { color: rgb(var(--primary-6)); }
 .table-column-picker { display: flex; flex-direction: column; gap: 8px; width: 280px; }
 .table-column-picker-list { display: flex; flex-direction: column; gap: 2px; max-height: 320px; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
@@ -583,7 +592,6 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .arco-drawer-content { padding: 24px; }
 .arco-drawer-footer { border-color: var(--app-border); padding: 16px 24px; }
 .arco-drawer-footer .arco-btn { min-width: 80px; }
-.drawer-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; margin-bottom: 20px; }
 .arco-popconfirm-content {
   max-width: min(320px, calc(100vw - 32px));
   padding: 20px;
@@ -598,7 +606,8 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .detail-heading > div:first-child { flex: 1; min-width: 200px; }
 .detail-heading h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 30px; overflow-wrap: anywhere; }
 .detail-heading p { margin: 4px 0 0; font-size: 13px; color: var(--app-text-muted); }
-.detail-heading + .arco-descriptions .arco-descriptions-item-value { overflow-wrap: anywhere; }
+/* 长邮箱、网址等不带空格的内容不撑宽弹窗和详情。 */
+.arco-descriptions-item-value { overflow-wrap: anywhere; }
 .project-description { white-space: pre-wrap; overflow-wrap: anywhere; }
 .upload-dropzone {
   display: flex;
@@ -833,14 +842,11 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .action-slots--user > .action-slot:nth-child(2),
 .action-slots--account > .action-slot:nth-child(1),
 .action-slots--role > .action-slot:nth-child(1),
-.action-slots--supplier > .action-slot:nth-child(1) { --action-slot-width: 56px; }
-.action-slots--supplier > .action-slot:nth-child(2) { --action-slot-width: 44px; }
 .action-slots--file > .action-slot { --action-slot-width: 52px; }
 /* 窄表格里操作列只放图标按钮，两个槽位要装进 76px 的列，否则两侧被单元格裁掉。 */
 .file-table--narrow .action-slots--file > .action-slot { --action-slot-width: 28px; }
 .action-slots--oem-file > .action-slot { --action-slot-width: 56px; }
 /* 外协设定：第二个操作是四个字（联络邮箱、可用厂商）。 */
-.action-slots--outsource > .action-slot:nth-child(2) { --action-slot-width: 60px; }
 /* 外协发送记录：详情 / 附件 / 重新发送 三个槽位各自宽度（"重新发送"是四个字）。 */
 .action-slots--outsource-mail > .action-slot:nth-child(1) { --action-slot-width: 40px; }
 .action-slots--outsource-mail > .action-slot:nth-child(2) { --action-slot-width: 44px; }
@@ -983,8 +989,8 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .file-preview-surface .excel-source-status,
 .file-preview-surface .video-preview-status,
 .file-preview-surface .image-preview-status,
-.file-preview-surface .pptx-preview-status { z-index: 6; }
-.file-preview-surface .pdf-preview-status { position: relative; z-index: 6; }
+.file-preview-surface .pptx-preview-status { z-index: var(--z-preview-status); }
+.file-preview-surface .pdf-preview-status { position: relative; z-index: var(--z-preview-status); }
 .file-preview-surface > :not(.preview-watermark) {
   flex: 1;
   min-width: 0;
@@ -992,7 +998,7 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 }
 .preview-watermark {
   position: absolute;
-  z-index: 3;
+  z-index: var(--z-watermark);
   inset: 0;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
@@ -1355,7 +1361,7 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 
 /* 业务线切换栏：最左侧图标加短名，悬停显示全称；窄屏改为抽屉顶部的纵向业务切换列表。
    当前项只用左侧指示条和淡色图标底，实心蓝留给二级菜单的选中项。 */
-.app-rail { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 0 0 72px; width: 72px; padding: 12px 0; background: #111c2e; border-right: 1px solid rgb(255 255 255 / 6%); box-sizing: border-box; }
+.app-rail { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: 0 0 72px; width: 72px; padding: 12px 0; background: var(--app-sider-header-bg); border-right: 1px solid rgb(255 255 255 / 6%); box-sizing: border-box; }
 .app-rail-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 5px; width: 64px; padding: 6px 0; border: 0; border-radius: 8px; background: transparent; color: #8d9bb0; cursor: pointer; font: inherit; }
 .app-rail-icon { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 10px; transition: background-color .15s, color .15s; }
 .app-rail-icon .arco-icon { font-size: 19px; }
@@ -1367,7 +1373,7 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .app-rail-item--active:hover .app-rail-icon { background: rgba(var(--primary-6), 0.24); color: rgb(var(--primary-4)); }
 .app-rail-item--active::before { content: ''; position: absolute; top: 12px; left: -4px; width: 3px; height: 24px; border-radius: 0 3px 3px 0; background: rgb(var(--primary-5)); }
 .app-rail-item:focus-visible { outline: 2px solid rgb(var(--primary-5)); outline-offset: 1px; }
-.app-rail--drawer { flex-direction: column; align-items: stretch; gap: 4px; flex: 0 0 auto; width: 100%; padding: 10px 10px 8px; background: #111c2e; border-right: 0; border-bottom: 1px solid rgb(255 255 255 / 8%); }
+.app-rail--drawer { flex-direction: column; align-items: stretch; gap: 4px; flex: 0 0 auto; width: 100%; padding: 10px 10px 8px; background: var(--app-sider-header-bg); border-right: 0; border-bottom: 1px solid rgb(255 255 255 / 8%); }
 .app-rail--drawer .app-rail-item { flex: 0 0 auto; flex-direction: row; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-width: 0; height: 38px; padding: 0 10px; box-sizing: border-box; background: transparent; color: #c3cddd; text-align: left; }
 .app-rail--drawer .app-rail-item:hover { background: rgb(255 255 255 / 8%); color: #fff; }
 .app-rail--drawer .app-rail-icon { flex: 0 0 auto; width: 20px; height: 20px; background: none !important; }
@@ -1585,3 +1591,14 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .mobile-filters-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 .detail-card-title { display: inline; margin: 0; font-size: 18px; font-weight: 600; line-height: 28px; overflow-wrap: anywhere; }
+
+/* 手机导航抽屉是深色底：滚动条槽也用深色，避免右缘出现一条白色竖槽。 */
+.mobile-nav-drawer .arco-drawer-content { background: var(--app-sider-bg); scrollbar-width: thin; scrollbar-color: #3a4a66 var(--app-sider-bg); }
+
+/* 触屏：行内小按钮、图片移除键和列宽拖动条放大到容易点中的尺寸（桌面鼠标不受影响）。 */
+@media (pointer: coarse) {
+  .arco-btn-size-mini { height: 36px; min-width: 36px; }
+  .arco-btn-size-small { height: 36px; }
+  .message-image-remove.arco-btn { width: 36px; min-width: 36px; height: 36px; }
+  .table-col-resize { width: 20px; }
+}

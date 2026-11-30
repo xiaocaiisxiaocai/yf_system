@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Button, Result, Space, Spin } from '@arco-design/web-react'
+import { useEffect, useMemo } from 'react'
+import { Spin } from '@arco-design/web-react'
 import {
   IconFile, IconList, IconLock, IconNotification, IconPhone, IconPoweroff,
 } from '@arco-design/web-react/icon'
@@ -7,6 +7,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { useAuth } from '../../store/auth'
 import AccountDropdown from '../../components/AccountDropdown'
+import SessionRecoveryScreen from '../../components/SessionRecoveryScreen'
 import { OemApi } from '../api/OemApi'
 import {
   bootPortalSession, createPortalQueryScope, portalHttp, portalLogout, portalQueryClient, PORTAL_BASE,
@@ -42,7 +43,6 @@ export function PortalLayout() {
   usePortalSessionSync()
   const navigate = useNavigate()
   const location = useLocation()
-  const [retryingBoot, setRetryingBoot] = useState(false)
   useEffect(() => { void bootPortalSession() }, [])
   const permissions = useMemo(() => new Set<string>(), [])
   const queryScope = useMemo(
@@ -65,38 +65,7 @@ export function PortalLayout() {
       </div>
     )
   }
-  if (!token && bootUnavailable) {
-    return (
-      <div className="app-boot">
-        <img src="/saa-logo.svg" alt="SAA" />
-        <Result
-          status="warning"
-          title="暂时无法恢复登录状态"
-          subTitle="当前网络连接异常或服务暂时不可用，已保留本地会话。您可以重试恢复，或重新登录。"
-          extra={(
-            <Space>
-              <Button
-                type="primary"
-                loading={retryingBoot}
-                onClick={async () => {
-                  if (retryingBoot) return
-                  setRetryingBoot(true)
-                  try {
-                    await retryBootPortalSession()
-                  } finally {
-                    setRetryingBoot(false)
-                  }
-                }}
-              >
-                重试恢复会话
-              </Button>
-              <Button disabled={retryingBoot} onClick={() => logout()}>重新登录</Button>
-            </Space>
-          )}
-        />
-      </div>
-    )
-  }
+  if (!token && bootUnavailable) return <SessionRecoveryScreen onRetry={retryBootPortalSession} onRelogin={() => logout()} />
   if (!token) return <Navigate to={`${PORTAL_BASE}/login`} state={{ from: `${location.pathname}${location.search}` }} replace />
   if (mustChangePassword) return <Navigate to={`${PORTAL_BASE}/change-password`} replace />
   return (

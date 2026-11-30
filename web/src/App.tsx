@@ -1,6 +1,7 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
-import { Button, Result, Space, Spin } from '@arco-design/web-react'
+import { Result, Spin } from '@arco-design/web-react'
+import SessionRecoveryScreen from './components/SessionRecoveryScreen'
 import { useAuth } from './store/auth'
 import { bootAuth, isOemPortalPath, isSafeLoginReturnPath, retryBootAuth } from './api/client'
 import { OEM_SETTINGS_PERMISSIONS, OUTSOURCE_MANAGEMENT_PATH, OUTSOURCE_MANAGEMENT_PERMISSIONS } from './oem/oemNavigation'
@@ -57,35 +58,6 @@ function PageLoader() {
   return (
     <div className="page-loader">
       <Spin size={36} tip="正在加载页面…" />
-    </div>
-  )
-}
-
-function SessionRecoveryScreen({ onRetry, onRelogin }: { onRetry: () => Promise<void>; onRelogin: () => void }) {
-  const [retrying, setRetrying] = useState(false)
-  const handleRetry = async () => {
-    if (retrying) return
-    setRetrying(true)
-    try {
-      await onRetry()
-    } finally {
-      setRetrying(false)
-    }
-  }
-  return (
-    <div className="app-boot">
-      <img src="/saa-logo.svg" alt="SAA" />
-      <Result
-        status="warning"
-        title="暂时无法恢复登录状态"
-        subTitle="当前网络连接异常或服务暂时不可用，已保留本地会话。您可以重试恢复，或重新登录。"
-        extra={(
-          <Space>
-            <Button type="primary" loading={retrying} onClick={() => void handleRetry()}>重试恢复会话</Button>
-            <Button disabled={retrying} onClick={onRelogin}>重新登录</Button>
-          </Space>
-        )}
-      />
     </div>
   )
 }

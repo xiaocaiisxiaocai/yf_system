@@ -56,7 +56,7 @@ export function ItemHistoryDrawer({ item, onClose }: { item: { id: number; workO
       render: (_, change) => change.source === 'VENDOR' ? `厂商签名：${change.signerName || '-'}` : change.actorName || '-',
     },
   ]
-  return <Drawer width={820} title={item ? `工令 ${item.workOrderNo} · 变更履历` : '变更履历'} visible={item !== null}
+  return <Drawer width="min(820px, 100vw)" title={item ? `工令 ${item.workOrderNo} · 变更履历` : '变更履历'} visible={item !== null}
     footer={null} onCancel={onClose} unmountOnExit>
     {error ? <LoadError message="履历加载失败" onRetry={retry} /> : <ResizableTable<Change> tableId="outsource-item-history" size="small" rowKey="id" loading={changes === null} data={changes ?? []}
       columns={columns} pagination={false} scroll={{ x: 760 }} noDataElement={<Empty description="暂无变更" />} />}
