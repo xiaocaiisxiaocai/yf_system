@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { createMemoryRouter, Link, Route, RouterProvider, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import UploadNavigationGuard from '../components/UploadNavigationGuard'
 import { confirmUploadLeave, UPLOAD_ROUTE_LEAVE_TITLE } from '../components/uploadLeave'
@@ -19,13 +19,11 @@ function Probe() {
 }
 
 function renderGuarded() {
-  return render(
-    <MemoryRouter initialEntries={['/start', '/']} initialIndex={1}>
-      <UploadNavigationGuard>
-        <Routes><Route path="*" element={<Probe />} /></Routes>
-      </UploadNavigationGuard>
-    </MemoryRouter>,
+  const router = createMemoryRouter(
+    [{ path: '*', element: <UploadNavigationGuard><Routes><Route path="*" element={<Probe />} /></Routes></UploadNavigationGuard> }],
+    { initialEntries: ['/start', '/'], initialIndex: 1 },
   )
+  return render(<RouterProvider router={router} />)
 }
 
 const address = () => screen.getByLabelText('当前地址').textContent

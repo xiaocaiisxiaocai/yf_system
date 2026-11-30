@@ -1,7 +1,7 @@
 .rich-announcement-editor {
   width: 100%;
   border: 1px solid var(--color-border-2);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   background: var(--color-bg-2);
 }
@@ -21,7 +21,7 @@
 .rich-announcement-toolbar select, .rich-announcement-toolbar input, .rich-image-controls input:not([type="range"]) {
   min-height: 26px;
   border: 1px solid var(--color-border-2);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   padding: 2px 6px;
   background: var(--color-bg-2);
   color: var(--color-text-1);

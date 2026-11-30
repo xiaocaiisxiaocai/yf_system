@@ -7,7 +7,7 @@
 
 .audit-detail-drawer .arco-drawer-content {
   padding: 20px;
-  background: #fff;
+  background: var(--app-white);
 }
 
 .audit-detail {
@@ -54,7 +54,7 @@
   margin: 0 0 16px;
   padding: 14px 16px;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--color-fill-1);
   color: var(--color-text-2);
   overflow-wrap: anywhere;
@@ -80,8 +80,8 @@
   min-width: 0;
   padding: 14px 16px;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
-  background: #fff;
+  border-radius: var(--radius-md);
+  background: var(--app-white);
   gap: 3px;
 }
 
@@ -112,7 +112,7 @@
   margin-top: 5px;
   padding: 1px 7px;
   border: 1px solid var(--color-border-2);
-  border-radius: 10px;
+  border-radius: var(--radius-xl);
   background: var(--color-fill-1);
   color: var(--color-text-3);
   font-size: 13px;
@@ -129,13 +129,13 @@
 .audit-source--current {
   border-color: rgb(var(--orange-2));
   background: rgb(var(--orange-1));
-  color: var(--app-warning-text, #b54708);
+  color: var(--app-warning-text, var(--app-warning-text));
 }
 
 .audit-change-table {
   overflow: hidden;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .audit-change-head,
@@ -179,7 +179,7 @@
 }
 
 .audit-after {
-  color: var(--app-success-text, #007a21);
+  color: var(--app-success-text, var(--app-success-text));
   background: rgb(var(--green-1));
   font-weight: 500;
 }
@@ -195,8 +195,8 @@
   min-width: 0;
   overflow: hidden;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
-  background: #fff;
+  border-radius: var(--radius-md);
+  background: var(--app-white);
 }
 
 .audit-collection--added {
@@ -253,7 +253,7 @@
 .audit-history-note {
   padding: 12px 14px;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--color-fill-1);
   color: var(--color-text-2);
   overflow-wrap: anywhere;
@@ -270,7 +270,7 @@
   grid-template-columns: 92px minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .audit-detail-note > * {
@@ -302,7 +302,7 @@
   margin-top: 12px;
   border-color: rgb(var(--orange-2));
   background: rgb(var(--orange-1));
-  color: var(--app-warning-text, #b54708);
+  color: var(--app-warning-text, var(--app-warning-text));
   font-size: 13px;
 }
 
@@ -311,7 +311,7 @@
   grid-template-columns: 92px minmax(0, 1fr);
   overflow: hidden;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .audit-source-grid > * {
@@ -352,7 +352,7 @@
 .audit-raw-collapse {
   margin-top: 20px;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .audit-raw-collapse .arco-collapse-item-header {
@@ -392,7 +392,7 @@
   padding: 12px;
   overflow: auto;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: #f7f8fa;
   color: var(--color-text-2);
   font-family: var(--app-mono);
@@ -402,7 +402,7 @@
   word-break: break-word;
 }
 
-@media (max-width: 520px) {
+@media (max-width: 767px) {
   .audit-detail-drawer .arco-drawer-content {
     padding: 16px;
   }

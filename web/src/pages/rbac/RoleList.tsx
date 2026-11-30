@@ -358,7 +358,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       {loadError ? (
         <LoadError onRetry={load} />
       ) : (
-        <ResizableTable tableId="roles"
+        <ResizableTable tableId="roles" mobileCards
           className="page-table"
           noDataElement={loading ? <span /> : <Empty description="暂无角色" />}
           rowKey="id"

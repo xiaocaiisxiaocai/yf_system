@@ -16,7 +16,7 @@
   width: 100%;
   overflow-x: auto;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
 }
 
 .contacts-matrix-table {
@@ -183,7 +183,7 @@
   width: 100%;
   padding: 4px 6px;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -197,7 +197,7 @@
 .contacts-col-card {
   padding: 12px;
   border: 1px solid var(--color-border-2);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--color-fill-1);
   display: flex;
   flex-direction: column;
@@ -206,7 +206,7 @@
 
 .contacts-sync-pulse {
   animation: contactsPulse 2.2s ease-out;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 @keyframes contactsPulse {

@@ -1,6 +1,8 @@
 import { useMemo, useRef, type ReactNode } from 'react'
 import { Table, type TableColumnProps, type TableProps } from '@arco-design/web-react'
 import { useInRouterContext, useLocation } from 'react-router-dom'
+import { useMediaQuery } from '../hooks/useMediaQuery'
+import MobileCardList from './MobileCardList'
 import { PORTAL_BASE, usePortalAuth } from '../oem/api/portalSession'
 import { useAuth } from '../store/auth'
 import { ColumnResizeProvider } from './columnResize'
@@ -38,6 +40,8 @@ export type ResizableTableProps<T> = Omit<TableProps<T>, 'columns' | 'components
    * 标题不是纯文字的列也始终显示。
    */
   lockedKeys?: string[]
+  /** 手机宽度（≤767px）下改成卡片列表：第一列作标题，「操作」列在底部。仅适用于简单列表（无多选、展开行、分组表头）。 */
+  mobileCards?: boolean
 }
 
 type KeyedColumn<T> = TableColumnProps<T> & { key: string; originalTitle: ReactNode }
@@ -185,17 +189,22 @@ function GroupedTable<T extends object>({ tableId, columns, lockedKeys, classNam
   )
 }
 
+function TableOrCards<T extends object>({ mobileCards, ...props }: ResizableTableProps<T> & { pathname: string }) {
+  const phone = useMediaQuery('(max-width: 767px)')
+  const grouped = props.columns.some((column) => column.children?.length)
+  if (mobileCards && phone && !grouped && !props.rowSelection && !props.expandedRowRender) {
+    return <MobileCardList<T> columns={props.columns} data={props.data ?? []} rowKey={props.rowKey} loading={props.loading} pagination={mergePagination(props.pagination)} noDataElement={props.noDataElement} />
+  }
+  return grouped ? <GroupedTable<T> {...props} /> : <FlatResizableTable<T> {...props} />
+}
+
 function RoutedResizableTable<T extends object>(props: ResizableTableProps<T>) {
   const { pathname } = useLocation()
-  return props.columns.some((column) => column.children?.length)
-    ? <GroupedTable<T> {...props} pathname={pathname} />
-    : <FlatResizableTable<T> {...props} pathname={pathname} />
+  return <TableOrCards<T> {...props} pathname={pathname} />
 }
 
 export default function ResizableTable<T extends object>(props: ResizableTableProps<T>) {
   if (useInRouterContext()) return <RoutedResizableTable<T> {...props} />
   const pathname = typeof window === 'undefined' ? '' : window.location.pathname
-  return props.columns.some((column) => column.children?.length)
-    ? <GroupedTable<T> {...props} pathname={pathname} />
-    : <FlatResizableTable<T> {...props} pathname={pathname} />
+  return <TableOrCards<T> {...props} pathname={pathname} />
 }
