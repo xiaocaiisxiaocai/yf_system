@@ -1,5 +1,6 @@
 import { TABLE_PAGINATION } from '../../components/tablePagination'
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useUrlTab } from '../../hooks/useUrlTab'
 import { actionSlots } from '../../components/ActionSlots'
 import { Button, Card, Empty, Form, Input, InputNumber, Message, Modal, Select, Space, Switch, Tabs, Tooltip, Typography } from '@arco-design/web-react'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
@@ -24,6 +25,7 @@ const TYPES: { key: TabType; name: string }[] = [
   { key: 'ROBOT_PART', name: 'Robot 料号' },
   { key: 'PRIORITY', name: '优先级' },
 ]
+const TYPE_KEYS = TYPES.map((item) => item.key)
 const EMPTY_DICTIONARIES: Record<DictionaryType, ProjectDictionaryOption[]> = { ROBOT_TYPE: [], PRIORITY: [] }
 const isRobotPart = (item: ManagedItem): item is RobotPart => 'partNumber' in item
 
@@ -37,7 +39,7 @@ function prefixLabel(prefix: string, name: string): string {
 }
 
 export default function Dictionaries() {
-  const [type, setType] = useState<TabType>('ROBOT_TYPE')
+  const [type, setType] = useUrlTab(TYPE_KEYS)
   const [parts, setParts] = useState<RobotPart[]>([])
   const [dictionaries, setDictionaries] = useState(EMPTY_DICTIONARIES)
   const [suppliers, setSuppliers] = useState<SupplierItem[]>([])

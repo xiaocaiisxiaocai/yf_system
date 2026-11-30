@@ -55,3 +55,11 @@
 .rich-image-controls input[aria-label="图注"] { flex: 1; min-width: 95px; }
 .rich-image-controls input[type="range"] { width: 70px; vertical-align: middle; }
 .rich-pending-image { padding: 6px; margin: 4px 0; border: 1px dashed var(--color-border-3); }
+
+/* 手机宽度：工具栏单行横向滚动、按钮放大到易点击的高度，正文不再套一层内部滚动。 */
+@media (max-width: 767px) {
+  .rich-announcement-toolbar { flex-wrap: nowrap; overflow-x: auto; }
+  .rich-announcement-toolbar button, .rich-announcement-toolbar select, .rich-announcement-toolbar input { flex: none; min-height: 36px; }
+  .rich-announcement-toolbar input { min-width: 140px; }
+  .rich-announcement-document { max-height: none; }
+}

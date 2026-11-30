@@ -306,7 +306,7 @@ describe('管理员布局与个人资料', () => {
     const removeStyles = installApplicationStyles()
     const pages = [
       <MemoryRouter key="projects"><ProjectList /></MemoryRouter>,
-      <UserList key="users" />,
+      <MemoryRouter key="users"><UserList /></MemoryRouter>,
       <RoleList key="roles" />,
       <AuditLog key="audit" />,
     ]

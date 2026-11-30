@@ -1,6 +1,7 @@
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { optionalTextLengthRule, textLengthRule } from '../../utils/textRules'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useUrlNumber, useUrlOptional, useUrlString } from '../../hooks/useUrlStates'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import {
   Button, Card, Form, Input, Message, Modal, Popconfirm, Radio, Result, Select, Space, Tag, Tooltip, TreeSelect, Typography,
@@ -164,12 +165,16 @@ export default function UserList() {
     [sessionGeneration, sessionGrants, sessionUserId],
   )
   const me = auth.user
-  const [keyword, setKeyword] = useState('')
-  const [searchText, setSearchText] = useState('')
-  const [departmentId, setDepartmentId] = useState<number>()
-  const [status, setStatus] = useState<string>()
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  // 筛选和页码放在网址里：刷新或从别的页面回来后保持原样。
+  const [keyword, setKeyword] = useUrlString('q')
+  const [searchText, setSearchText] = useState(keyword)
+  const [departmentRaw, setDepartmentRaw] = useUrlOptional('dept')
+  const departmentNumber = Number(departmentRaw)
+  const departmentId = Number.isSafeInteger(departmentNumber) && departmentNumber > 0 ? departmentNumber : undefined
+  const setDepartmentId = useCallback((value: number | undefined) => setDepartmentRaw(value ? String(value) : undefined), [setDepartmentRaw])
+  const [status, setStatus] = useUrlOptional('status')
+  const [page, setPage] = useUrlNumber('page', 1)
+  const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
   const [selectedIds, setSelectedIds] = useState<number[]>([])
   const [batchField, setBatchField] = useState<BatchEditField | null>(null)
   const [batchChanges, setBatchChanges] = useState<BatchChanges>({})
@@ -274,7 +279,7 @@ export default function UserList() {
     const lastPage = Math.max(1, Math.ceil(next.total / (next.pageSize || pageSize)))
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the server can shrink the last page between requests
     if (page > lastPage) setPage(lastPage)
-  }, [page, pageSize, usersQuery.data])
+  }, [page, pageSize, setPage, usersQuery.data])
 
   const invalidateUsers = () => queryClient.invalidateQueries({ queryKey: usersQueryKey })
   const prepareUserImport = async (sourceRows: ExcelImportRow[]): Promise<PreparedImport<InternalUserImportPayload>> => {

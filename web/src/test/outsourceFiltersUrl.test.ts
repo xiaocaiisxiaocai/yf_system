@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest'
+import { parseOutsourceFilters, serializeOutsourceFilters } from '../outsource/outsourceFiltersUrl'
+
+describe('外发工令筛选与网址互转', () => {
+  it('无筛选时不写网址，写出再读回得到同样的筛选', () => {
+    expect(serializeOutsourceFilters({ includeClosed: false, sendQueue: false })).toBe('')
+    const filters = {
+      workOrders: 'WO-1', vendorId: 3, typeId: 2, status: 'PAUSED', sendStatus: 'UNSENT',
+      dateRange: ['2026-11-01', '2026-11-30'] as [string, string], includeClosed: true, sendQueue: false,
+      columnFilters: { remark: '急' },
+    }
+    expect(parseOutsourceFilters(serializeOutsourceFilters(filters))).toEqual(filters)
+  })
+
+  it('网址里的坏数据被丢弃，不抛错', () => {
+    expect(parseOutsourceFilters('不是 JSON')).toEqual({ includeClosed: false, sendQueue: false })
+    expect(parseOutsourceFilters('[1,2]')).toEqual({ includeClosed: false, sendQueue: false })
+    expect(parseOutsourceFilters(JSON.stringify({ vendorId: '3', typeId: -1, status: 5, dateRange: ['2026-11-01'], columnFilters: { a: 1 } })))
+      .toEqual({ includeClosed: false, sendQueue: false })
+  })
+
+  it('旧的 sendQueue=1 参数仍能打开待发送视图', () => {
+    expect(parseOutsourceFilters(null, true).sendQueue).toBe(true)
+  })
+})

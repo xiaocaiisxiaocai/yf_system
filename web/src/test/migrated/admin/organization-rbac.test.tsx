@@ -311,7 +311,7 @@ describe('组织、角色与权限行为', () => {
   it('有用户查看权和删除权但没有管理权时，只能查看用户', async () => {
     mocks.permissions = ['user:view', 'user:delete']
     mocks.users = [{ id: 2, employeeNo: 'staff', realName: '普通员工', status: 'ACTIVE' }]
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
 
     const row = (await screen.findByText('普通员工')).closest('tr')!
     expect(within(row).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
@@ -330,7 +330,7 @@ describe('组织、角色与权限行为', () => {
         },
       },
       {
-        render: () => render(<UserList />),
+        render: () => render(<MemoryRouter><UserList /></MemoryRouter>),
         pagePermission: 'user:manage', deletePermission: 'user:delete', rowText: '可删用户',
         setup: () => { mocks.users = [{ id: 2, employeeNo: 'staff', realName: '可删用户', email: 'staff@example.invalid', status: 'ACTIVE', createdAt: '' }] },
         findContainer: async () => (await screen.findByText('可删用户')).closest('tr')!,
@@ -496,7 +496,7 @@ describe('组织、角色与权限行为', () => {
       departmentId: 4, departmentName: '研发部', roleId: 41, roleName: '历史角色', status: 'DISABLED', createdAt: '',
     }]
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     const row = (await screen.findByText('停用用户')).closest('tr')!
     await user.click(within(row).getByRole('button', { name: '编辑' }))
 
@@ -517,7 +517,7 @@ describe('组织、角色与权限行为', () => {
       id: 9, employeeNo: 'e9', realName: '在职用户', email: 'e9@example.invalid',
       departmentId: 4, departmentName: '研发部', roleId: 7, roleName: '内部成员', status: 'ACTIVE', createdAt: '',
     }]
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     const row = (await screen.findByText('在职用户')).closest('tr')!
     let userListCalls = 0
     mocks.get.mockImplementation(async (url: string) => {
@@ -564,7 +564,7 @@ describe('组织、角色与权限行为', () => {
         departmentId: 4, departmentName: '研发部', roleId: 7, roleName: '内部成员', status: 'ACTIVE', createdAt: '',
       },
     ]
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     const self = (await screen.findByText('在职用户')).closest('tr')!
     const other = screen.getByText('其他用户').closest('tr')!
     expect(within(self).getByRole('button', { name: '停用' })).toBeDisabled()
@@ -612,7 +612,7 @@ describe('组织、角色与权限行为', () => {
       departmentId: 4, departmentName: '研发部', roleId: 7, roleName: '内部成员', status: 'ACTIVE', createdAt: '',
     }]
     const user = userEvent.setup()
-    const view = render(<UserList />)
+    const view = render(<MemoryRouter><UserList /></MemoryRouter>)
     expect(await screen.findByText('只读查看对象')).toBeInTheDocument()
 
     expect(screen.queryByPlaceholderText('全部组织')).not.toBeInTheDocument()
@@ -641,7 +641,7 @@ describe('组织、角色与权限行为', () => {
     // With user:manage, the organization TreeSelect is rendered.
     mocks.permissions = ['user:view', 'user:manage']
     mocks.departments = [{ id: 4, name: '研发部', kind: 'DEPARTMENT', status: 'ACTIVE', sortNo: 1, children: [] }]
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     expect(await screen.findByText('只读查看对象')).toBeInTheDocument()
     expect(screen.getByPlaceholderText('全部组织')).toBeInTheDocument()
   })

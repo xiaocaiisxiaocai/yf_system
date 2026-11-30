@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, Message, Modal, Radio, Select, Space, Spin, Table, Tabs, Tooltip, TreeSelect, Typography } from '@arco-design/web-react'
 import { IconDownload, IconEye, IconSearch, IconUpload } from '@arco-design/web-react/icon'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
+import { useUrlFlag, useUrlNumber, useUrlOneOf, useUrlOptional, useUrlString } from '../../hooks/useUrlStates'
 import ResponsiveFilters from '../../components/ResponsiveFilters'
 import { fmtSize, fmtTime } from '../../api/types'
 import { oemRequestError } from '../api/requestError'
@@ -380,40 +381,37 @@ export default function TransferListPage() {
   const { api, realm, base, queryScope, userId } = useOem()
   const can = useCan()
   const navigate = useNavigate()
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
-  const [direction, setDirection] = useState('')
+  // 筛选和页码都放在网址里：刷新或从详情返回后保持原样。
+  const [page, setPage] = useUrlNumber('page', 1)
+  const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
+  const [direction, setDirection] = useUrlString('direction')
   // 厂商页签使用 ?companyId=，刷新或直接打开地址时保留筛选。
-  const [searchParams, setSearchParams] = useSearchParams()
-  const companyParam = Number(searchParams.get('companyId'))
+  const [companyRaw, setCompanyRaw] = useUrlOptional('companyId')
+  const companyParam = Number(companyRaw)
   const companyId = realm === 'internal' && Number.isSafeInteger(companyParam) && companyParam > 0 ? companyParam : undefined
-  const departmentParam = Number(searchParams.get('departmentId'))
+  const [departmentRaw, setDepartmentRaw] = useUrlOptional('departmentId')
+  const departmentParam = Number(departmentRaw)
   const departmentId = realm === 'internal' && Number.isSafeInteger(departmentParam) && departmentParam > 0 ? departmentParam : undefined
   const changeDepartment = (value: string | undefined) => {
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current)
-      if (value) next.set('departmentId', value); else next.delete('departmentId')
-      return next
-    }, { replace: true })
+    setDepartmentRaw(value)
     setPage(1)
   }
   const changeCompany = (value: number | undefined) => {
-    setSearchParams((current) => {
-      const next = new URLSearchParams(current)
-      if (value) next.set('companyId', String(value)); else next.delete('companyId')
-      return next
-    }, { replace: true })
+    setCompanyRaw(value ? String(value) : undefined)
     setPage(1)
   }
-  const [status, setStatus] = useState<string | undefined>()
-  const [keyword, setKeyword] = useState('')
-  const [searchText, setSearchText] = useState('')
-  const [mine, setMine] = useState(false)
-  const [toMe, setToMe] = useState(false)
-  const [scope, setScope] = useState<'latest' | 'purged'>('latest')
-  const [sender, setSender] = useState('')
-  const [senderDraft, setSenderDraft] = useState('')
-  const [sentRange, setSentRange] = useState<[string, string] | undefined>()
+  const [status, setStatus] = useUrlOptional('status')
+  const [keyword, setKeyword] = useUrlString('q')
+  const [searchText, setSearchText] = useState(keyword)
+  const [mine, setMine] = useUrlFlag('mine')
+  const [toMe, setToMe] = useUrlFlag('toMe')
+  const [scope, setScope] = useUrlOneOf('scope', ['latest', 'purged'] as const)
+  const [sender, setSender] = useUrlString('sender')
+  const [senderDraft, setSenderDraft] = useState(sender)
+  const [sentFrom, setSentFrom] = useUrlOptional('from')
+  const [sentTo, setSentTo] = useUrlOptional('to')
+  const sentRange = useMemo<[string, string] | undefined>(() => (sentFrom && sentTo ? [sentFrom, sentTo] : undefined), [sentFrom, sentTo])
+  const setSentRange = (value: [string, string] | undefined) => { setSentFrom(value?.[0]); setSentTo(value?.[1]) }
   const hasActiveFilters = Boolean(direction || status || keyword || searchText || departmentId || sentRange || mine || toMe || sender)
   const resetFilters = () => {
     setDirection('')
@@ -604,7 +602,7 @@ export default function TransferListPage() {
         )
       },
     },
-  ], [base, realm, downloadingId, busyAction, openRow, sender, senderDraft])
+  ], [base, realm, downloadingId, busyAction, openRow, sender, senderDraft, setPage, setSender])
   const tableId = realm === 'oem' ? 'oem-portal-transfers' : 'oem-transfers'
   const columnSpecs = realm === 'internal' ? OEM_TRANSFER_COLUMNS : PORTAL_TRANSFER_COLUMNS
   const table = useAdjustableColumns(tableId, userId, columnSpecs, transferColumns, 'title', tableHostRef, true, false, SELECTION_COLUMN_WIDTH)

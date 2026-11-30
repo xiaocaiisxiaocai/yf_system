@@ -42,7 +42,8 @@ export function PortalLoginPage() {
   }
 
   if (booted && token) {
-    const from = (location.state as { from?: unknown } | null)?.from
+    // 跳转登录页时来源放在 state；会话失效整页跳转时放在 ?from=。
+    const from = (location.state as { from?: unknown } | null)?.from ?? new URLSearchParams(location.search).get('from')
     const pathOnly = typeof from === 'string' ? from.split(/[?#]/)[0] : ''
     const safeFrom = isSafeLoginReturnPath(from) && isOemPortalPath(pathOnly) && pathOnly !== `${PORTAL_BASE}/login`
       ? from

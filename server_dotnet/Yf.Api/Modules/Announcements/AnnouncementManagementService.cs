@@ -205,6 +205,28 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         return await CommitOperationAsync(uow, row, actor.Id, "ANNOUNCEMENT_PUBLISH", row.PublishedAt.Value, ct);
     }
 
+    /// <summary>
+    /// Deletes a draft. Only its author can, drafts are the only deletable state (published rows keep their read
+    /// history and are withdrawn instead). Links, scopes and reads go with the row; asset files that no
+    /// announcement links to any more are swept by the hourly orphan cleanup.
+    /// </summary>
+    public async Task<EmptyResponse> DeleteDraftAsync(CurrentUser actor, ulong id, ulong? version, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
+        var access = await AuthorizeAsync(uow, actor, ct);
+        if (!access.Publish) throw ApiException.Forbidden();
+        var row = await LockedAsync(uow, id, ct);
+        if (row.CreatedBy != actor.Id) throw ApiException.Forbidden();
+        if (row.Status != "DRAFT") throw ApiException.Conflict("仅草稿可删除，已发布的公告请下架");
+        if (version.HasValue && version != row.Version) throw ApiException.VersionConflict("草稿已变更，请刷新后再删除");
+        uow.Db.Announcements.Remove(row);
+        await uow.Db.SaveChangesAsync(ct);
+        await audit.WriteAsync(uow.Connection, uow.Transaction, actor.Id, "ANNOUNCEMENT_DRAFT_DELETE", "announcement", id,
+            new { targetName = row.Title, department = row.DepartmentName }, null, ct);
+        await uow.CommitAsync(ct);
+        return EmptyResponse.Instance;
+    }
+
     public async Task<EmptyResponse> WithdrawAsync(CurrentUser actor, ulong id, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
