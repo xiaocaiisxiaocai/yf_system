@@ -6,6 +6,10 @@ on:
   # from the Actions page when needed.
   pull_request:
   workflow_dispatch:
+  # A weekly full run (never path-filtered) keeps the time-dependent checks, such as the dependency
+  # vulnerability scans, current even when pull requests only touched documentation or the web part.
+  schedule:
+    - cron: "0 18 * * 0"
 
 # A newer push to the same branch makes the previous run obsolete; cancel it instead of paying for both.
 concurrency:
@@ -16,12 +20,50 @@ permissions:
   contents: read
 
 jobs:
+  # Decides which parts a pull request needs (.github/scripts/classify-changes.py, covered by
+  # server_dotnet/scripts/test_ci_changes.py): documentation-only changes skip everything, changes
+  # under web/ only run the web part, anything else runs everything. Anything unclear, including a
+  # failed diff, runs everything. Other events (manual and weekly runs) always run everything.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.classify.outputs.backend }}
+      web: ${{ steps.classify.outputs.web }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+      - id: classify
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set +e
+          result=""
+          if [ "$EVENT" = "pull_request" ] && [ -n "$BASE" ] && [ -n "$HEAD" ]; then
+            git diff --name-only -z "$BASE...$HEAD" > changed-files.bin
+            if [ $? -eq 0 ]; then
+              result="$(python .github/scripts/classify-changes.py < changed-files.bin)"
+              [ $? -eq 0 ] || result=""
+            fi
+          fi
+          if [ -z "$result" ]; then
+            result=$'backend=true\nweb=true'
+          fi
+          echo "$result"
+          echo "$result" >> "$GITHUB_OUTPUT"
+
   # The non-browser gates of verify-all.ps1 run as parallel jobs: the .NET tests in four shards
   # (tests/test-shards.json; regenerate it with scripts/test-shards.py plan when the shards drift
   # apart), the HTTP contract suite, and the web/script checks. `non-browser-gates` is the single
   # required status check that collects them.
   dotnet-tests:
     name: dotnet-tests (${{ matrix.shard }}/4)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     strategy:
@@ -67,6 +109,8 @@ jobs:
           if-no-files-found: ignore
 
   http-contract:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     services:
@@ -126,6 +170,8 @@ jobs:
           if-no-files-found: ignore
 
   web:
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -167,23 +213,34 @@ jobs:
           if-no-files-found: ignore
 
   non-browser-gates:
-    # The required status check: green only when every part above succeeded. A failed, skipped or
-    # cancelled part fails it, so the gate can never pass by default.
-    needs: [dotnet-tests, http-contract, web]
+    # The required status check: a part the classifier asked for must have succeeded, and a part may be
+    # skipped only when the classifier said it was not needed. A failed or cancelled part, a skipped part
+    # that was needed, or a failed classifier fails it, so the gate can never pass by default.
+    needs: [changes, dotnet-tests, http-contract, web]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every part to succeed
+      - name: Require every needed part to succeed
         env:
           RESULTS: ${{ toJSON(needs) }}
         shell: python
         run: |
           import json, os, sys
           needs = json.loads(os.environ["RESULTS"])
-          for name, item in needs.items():
-              print(name + ": " + item["result"])
-          sys.exit(0 if len(needs) == 3 and all(item["result"] == "success" for item in needs.values()) else 1)
+          if needs.get("changes", {}).get("result") != "success":
+              print("changes: " + str(needs.get("changes", {}).get("result")))
+              sys.exit(1)
+          outputs = needs["changes"]["outputs"]
+          expected = {"dotnet-tests": outputs.get("backend"), "http-contract": outputs.get("backend"), "web": outputs.get("web")}
+          ok = True
+          for name, flag in expected.items():
+              result = needs.get(name, {}).get("result")
+              need = flag != "false"
+              print(name + ": " + str(result) + (" (needed)" if need else " (not needed)"))
+              if result != ("success" if need else "skipped"):
+                  ok = False
+          sys.exit(0 if ok else 1)
 
   deploy-security:
     # Deployment/maintenance scripts target IIS on Windows PowerShell 5.1 (ACLs, Protect-YfDirectory),
@@ -191,6 +248,8 @@ jobs:
     # The full maintenance suite (test-maintenance.py / verify-all -IncludeMaintenance) is not run in CI:
     # it needs mysql.exe/mysqldump.exe plus a MySQL server, and Windows runners cannot host the
     # MySQL service container used by the Linux job.
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
