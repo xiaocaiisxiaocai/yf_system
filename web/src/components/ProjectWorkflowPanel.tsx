@@ -98,7 +98,6 @@ export default function ProjectWorkflowPanel({
       } else {
         // 项目已不允许退回（状态或资料已变），继续停留没有意义。
         returnForm.resetFields()
-        // oxlint-disable-next-line react/set-state-in-effect
         setReturnFileId(null)
       }
     }
@@ -106,11 +105,9 @@ export default function ProjectWorkflowPanel({
     if (reopenFrom && reopenFrom !== project) {
       reopenConflictFrom.current = null
       if (canReopen) {
-        // oxlint-disable-next-line react/set-state-in-effect
         setReopenVersion(project.updatedAt)
       } else {
         reopenForm.resetFields()
-        // oxlint-disable-next-line react/set-state-in-effect
         setReopenVersion(null)
       }
     }

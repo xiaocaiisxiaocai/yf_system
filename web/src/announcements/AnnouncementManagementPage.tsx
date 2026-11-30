@@ -16,6 +16,7 @@ import AnnouncementReadDetails from './AnnouncementReadDetails'
 import AnnouncementOrderDialog from './AnnouncementOrderDialog'
 import AnnouncementRichBody from './AnnouncementRichBody'
 import { managementApi, type ManageDetail, type ManageRow } from './managementApi'
+import { lastPageOf } from '../hooks/useClampPage'
 import './announcementManagement.css'
 
 const AnnouncementEditor = lazy(() => import('./AnnouncementEditor'))
@@ -102,7 +103,7 @@ function ManagementContent() {
     },
     refetchOnWindowFocus: true, gcTime: 0,
   })
-  const lastPage = list.data ? Math.max(1, Math.ceil(list.data.total / pageSize)) : page
+  const lastPage = list.data ? lastPageOf(list.data.total, pageSize) : page
   if (page > lastPage) setPage(lastPage)
   const refresh = () => {
     void client.invalidateQueries({ queryKey: ['announcement-management-list'] })
