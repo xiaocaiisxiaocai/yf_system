@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Alert, Button, Card, Checkbox, Drawer, Empty, Input, InputNumber, Message, Modal, Radio, Select, Space, Spin, Tag,
+  Alert, Button, Card, Checkbox, Drawer, Empty, Input, InputNumber, Message, Modal, Radio, Select, Space, Spin, Tag, Tooltip,
 } from '@arco-design/web-react'
 import {
   IconArrowDown, IconArrowUp, IconCopy, IconDelete, IconDownload, IconEdit, IconPlus, IconSearch, IconSettings, IconUpload,
 } from '@arco-design/web-react/icon'
 import http from '../../api/client'
-import { requestErrorMessage } from '../../api/requestError'
+import { reportRequestError, requestErrorMessage } from '../../api/requestError'
 import type { ApiResponses } from '../../api/types'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import LoadError from '../../components/LoadError'
@@ -243,7 +243,7 @@ export default function OutsourceContactsPage() {
     try {
       await fn()
     } catch (err) {
-      Message.error(requestErrorMessage(err, '操作失败'))
+      reportRequestError(err, '操作失败')
     } finally {
       setSaving(false)
     }
@@ -266,7 +266,7 @@ export default function OutsourceContactsPage() {
       const day = new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }).replaceAll('-', '')
       saveBlob(res.data, `对接联络表_${day}.xlsx`)
     } catch (err) {
-      Message.error(requestErrorMessage(err, '导出失败'))
+      reportRequestError(err, '导出失败')
     } finally {
       setExporting(false)
     }
@@ -280,7 +280,7 @@ export default function OutsourceContactsPage() {
       })
       saveBlob(res.data, '对接联络表导入模板.xlsx')
     } catch (err) {
-      Message.error(requestErrorMessage(err, '下载模板失败'))
+      reportRequestError(err, '下载模板失败')
     }
   }
 
@@ -500,7 +500,7 @@ export default function OutsourceContactsPage() {
       )
       setRefsModal({ person: p, refs: res.data })
     } catch (err) {
-      Message.error(requestErrorMessage(err, '查询引用失败'))
+      reportRequestError(err, '查询引用失败')
     }
   }
 
@@ -522,7 +522,7 @@ export default function OutsourceContactsPage() {
         targetPersonId: candidates[0]?.id,
       })
     } catch (err) {
-      Message.error(requestErrorMessage(err, '加载交接信息失败'))
+      reportRequestError(err, '加载交接信息失败')
     }
   }
 
@@ -622,7 +622,7 @@ export default function OutsourceContactsPage() {
     } catch (err) {
       if (seq !== importPreviewSeq.current) return
       setImportModal((curr) => curr && { ...curr, parsing: false })
-      Message.error(requestErrorMessage(err, '导入预览失败'))
+      reportRequestError(err, '导入预览失败')
     }
   }
 
@@ -971,10 +971,10 @@ export default function OutsourceContactsPage() {
                           <td className="contacts-cell--center">
                             <Space size="mini">
                               <Button size="mini" icon={<IconCopy />} title="在下方复制一行" onClick={() => void handleDuplicateRow(rowObj.id)}>复制</Button>
-                              <Button size="mini" icon={<IconArrowUp />} disabled={rawIndex <= 0} onClick={() => void handleMoveRow(rowObj.id, -1)} />
-                              <Button size="mini" icon={<IconArrowDown />} disabled={rawIndex < 0 || rawIndex >= allRows.length - 1} onClick={() => void handleMoveRow(rowObj.id, 1)} />
+                              <Tooltip content="上移一行"><Button size="mini" aria-label="上移一行" icon={<IconArrowUp />} disabled={rawIndex <= 0} onClick={() => void handleMoveRow(rowObj.id, -1)} /></Tooltip>
+                              <Tooltip content="下移一行"><Button size="mini" aria-label="下移一行" icon={<IconArrowDown />} disabled={rawIndex < 0 || rawIndex >= allRows.length - 1} onClick={() => void handleMoveRow(rowObj.id, 1)} /></Tooltip>
                               <DangerPopconfirm title="确认删除这一行吗？" onOk={() => void handleDeleteRow(rowObj)}>
-                                <Button size="mini" status="danger" icon={<IconDelete />} />
+                                <Tooltip content="删除这一行"><Button size="mini" status="danger" aria-label="删除这一行" icon={<IconDelete />} /></Tooltip>
                               </DangerPopconfirm>
                             </Space>
                           </td>
@@ -1024,7 +1024,7 @@ export default function OutsourceContactsPage() {
           <Space direction="vertical" style={{ width: '100%' }} size="medium">
             {columns.map((col, idx) => (
               <div key={col.id} className="contacts-col-card">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
                   <Space wrap>
                     <strong>{col.title}</strong>
                     <Tag>{DATA_TYPE_LABELS[col.dataType] ?? col.dataType}</Tag>
@@ -1034,8 +1034,8 @@ export default function OutsourceContactsPage() {
                     {!col.vendorVisible && <Tag color="gray">仅内部</Tag>}
                   </Space>
                   <Space size="mini">
-                    <Button size="mini" icon={<IconArrowUp />} disabled={idx === 0} onClick={() => void handleMoveColumn(col.id, -1)} />
-                    <Button size="mini" icon={<IconArrowDown />} disabled={idx === columns.length - 1} onClick={() => void handleMoveColumn(col.id, 1)} />
+                    <Tooltip content="左移一列"><Button size="mini" aria-label={`左移列「${col.title}」`} icon={<IconArrowUp />} disabled={idx === 0} onClick={() => void handleMoveColumn(col.id, -1)} /></Tooltip>
+                    <Tooltip content="右移一列"><Button size="mini" aria-label={`右移列「${col.title}」`} icon={<IconArrowDown />} disabled={idx === columns.length - 1} onClick={() => void handleMoveColumn(col.id, 1)} /></Tooltip>
                     <Button
                       size="mini"
                       icon={<IconEdit />}
@@ -1055,7 +1055,7 @@ export default function OutsourceContactsPage() {
                       编辑
                     </Button>
                     <DangerPopconfirm title={`确认删除列「${col.title}」及其填报内容？`} onOk={() => void handleDeleteColumn(col)}>
-                      <Button size="mini" status="danger" icon={<IconDelete />} />
+                      <Tooltip content="删除这一列"><Button size="mini" status="danger" aria-label={`删除列「${col.title}」`} icon={<IconDelete />} /></Tooltip>
                     </DangerPopconfirm>
                   </Space>
                 </div>
@@ -1188,6 +1188,7 @@ export default function OutsourceContactsPage() {
                       )}
                       {p && (
                         <DangerPopconfirm title={p.status === 'ACTIVE' ? `确认停用「${p.name}」？` : `确认启用「${p.name}」？`}
+                          okButtonProps={p.status === 'ACTIVE' ? undefined : { status: 'default' }}
                           onOk={() => void handleTogglePersonStatus(p)}>
                           <Button size="mini" status={p.status === 'ACTIVE' ? 'warning' : 'success'}>
                             {p.status === 'ACTIVE' ? '停用' : '启用'}
@@ -1511,6 +1512,7 @@ export default function OutsourceContactsPage() {
               <input
                 ref={importFileRef}
                 type="file"
+                aria-label="选择 Excel 文件"
                 accept=".xlsx"
                 style={{ display: 'none' }}
                 onChange={(e) => {

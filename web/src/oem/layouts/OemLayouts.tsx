@@ -15,7 +15,7 @@ import { OemProvider } from '../OemContext'
 import { useInternalOem } from '../useInternalOem'
 import Shell from '../../layouts/SectionShell'
 import WorkOrderLayout, { WorkOrderUnavailable } from '../../layouts/WorkOrderLayout'
-import { workOrderHome, WORK_ORDER_TITLE } from '../../layouts/navigation'
+import { workOrderHome, WORK_ORDER_SHORT_TITLE, WORK_ORDER_TITLE } from '../../layouts/navigation'
 import { confirmUploadLeave } from '../../components/uploadLeave'
 import './OemLayouts.css'
 
@@ -101,7 +101,7 @@ export function PortalLayout() {
   return (
     <QueryClientProvider client={portalQueryClient}>
       <OemProvider value={oemValue}>
-        <Shell title={WORK_ORDER_TITLE} subtitle={account?.companyName} menu={[
+        <Shell title={WORK_ORDER_TITLE} shortTitle={WORK_ORDER_SHORT_TITLE} subtitle={account?.companyName} menu={[
           { path: `${PORTAL_BASE}/outsource`, label: '外发工令', icon: <IconList />, visible: true },
           { path: `${PORTAL_BASE}/contacts`, label: '对接联络表', icon: <IconPhone />, visible: true },
           { path: `${PORTAL_BASE}/transfers`, label: '文件传递单', icon: <IconFile />, visible: true },

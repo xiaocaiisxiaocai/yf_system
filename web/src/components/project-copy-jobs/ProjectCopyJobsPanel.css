@@ -54,7 +54,7 @@
 .project-copy-job-result { margin-top: 8px; }
 .project-copy-jobs-loading { display: flex; justify-content: center; min-height: 80px; padding-top: 24px; }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .project-copy-job-heading { align-items: flex-start; }
   .project-copy-job-heading > div { flex-direction: column; gap: 0; }
 }

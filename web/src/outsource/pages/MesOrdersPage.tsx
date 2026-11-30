@@ -3,7 +3,7 @@ import { Button, Card, Empty, Message, Space, Tag } from '@arco-design/web-react
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconSync } from '@arco-design/web-react/icon'
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
-import http from '../../api/client'
+import http, { type QuietRequestConfig } from '../../api/client'
 import type { ApiResponses } from '../../api/types'
 import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
@@ -99,7 +99,7 @@ export default function MesOrdersPage() {
   const reloadRef = useRef(load)
   useEffect(() => { reloadRef.current = load }, [load])
   const readMirror = useCallback(async () => {
-    const response = await http.get<ApiResponses['GET /outsource/mes-mirror/status']>('/outsource/mes-mirror/status')
+    const response = await http.get<ApiResponses['GET /outsource/mes-mirror/status']>('/outsource/mes-mirror/status', { quietNetworkError: true } as QuietRequestConfig)
     const next = response.data
     if (RUNNING.has(next.phase)) watching.current = true
     else if (watching.current) {
@@ -120,7 +120,8 @@ export default function MesOrdersPage() {
   const syncing = mirror !== null && RUNNING.has(mirror.phase)
   useEffect(() => {
     if (!syncing) return
-    const timer = setInterval(() => { void readMirror().catch(() => undefined) }, POLL_MS)
+    // 标签页在后台时不轮询，断网时也不会每 3 秒弹一次错误。
+    const timer = setInterval(() => { if (!document.hidden) void readMirror().catch(() => undefined) }, POLL_MS)
     return () => clearInterval(timer)
   }, [syncing, readMirror])
   const sync = async () => {

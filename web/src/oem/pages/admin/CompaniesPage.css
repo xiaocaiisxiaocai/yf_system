@@ -9,7 +9,7 @@
   flex-shrink: 0;
 }
 
-@media (min-width: 721px) and (min-height: 481px) {
+@media (min-width: 768px) and (min-height: 481px) {
   .outsource-management-tabs > .arco-tabs-content {
     flex: 1;
     min-height: 0;

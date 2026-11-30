@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Button, Card, Dropdown, Form, Input, InputNumber, Menu, Message, Modal, Spin, Tag, Tree, Typography } from '@arco-design/web-react'
 import { IconDown, IconPlus, IconRight, IconSearch } from '@arco-design/web-react/icon'
 import http from '../../api/client'
+import { isReportedByInterceptor } from '../../api/requestError'
 import { isVersionConflict } from '../../api/versionConflict'
 import { useAuth } from '../../store/auth'
 import './DeptManage.css'
@@ -298,7 +299,7 @@ export default function DeptManage() {
       return true
     } catch (error) {
       if (isVersionConflict(error)) load()
-      Message.error('主管配置保存失败，请重试')
+      if (!isReportedByInterceptor(error)) Message.error('主管配置保存失败，请重试')
       return false
     } finally {
       leaderSaveInFlight.current = false

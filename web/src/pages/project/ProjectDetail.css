@@ -187,7 +187,7 @@
   .project-detail-tabs-card { flex: 0 0 auto; height: 360px; }
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .project-facts-table .arco-descriptions-item-label { width: 88px; min-width: 88px; }
   .project-detail-page { height: calc(100dvh - 76px); gap: 10px; }
   .project-detail-summary-card { max-height: 46%; }

@@ -48,7 +48,7 @@
   font-size: 13px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .dictionary-page {
     --page-table-scroll-y: max(280px, calc(100dvh - 384px));
   }

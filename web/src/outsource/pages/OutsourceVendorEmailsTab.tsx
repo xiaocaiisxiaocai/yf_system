@@ -4,7 +4,7 @@ import type { TableColumnProps } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
 import http from '../../api/client'
 import type { ApiResponses } from '../../api/types'
-import { requestErrorMessage } from '../../api/requestError'
+import { reportRequestError } from '../../api/requestError'
 import { actionSlots } from '../../components/ActionSlots'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import EnterSubmit from '../../components/EnterSubmit'
@@ -118,7 +118,7 @@ export default function OutsourceVendorEmailsTab({ vendors }: { vendors: Vendor[
       ])
       Message.success(`已导出 ${rows.length} 个外协邮箱`)
     } catch (failure) {
-      Message.error(requestErrorMessage(failure, '外协邮箱导出失败'))
+      reportRequestError(failure, '外协邮箱导出失败')
     }
   }
 
@@ -190,7 +190,7 @@ export default function OutsourceVendorEmailsTab({ vendors }: { vendors: Vendor[
           filterOption={(input, option) => String((option as { props?: { children?: unknown } }).props?.children ?? '')
             .toLowerCase().includes(input.trim().toLowerCase())}
           options={activeVendors.map((vendor) => ({ label: vendor.name, value: vendor.id }))} />
-        <Input aria-label="邮箱" placeholder="外协邮箱" style={{ width: 280 }} value={email} maxLength={128} onChange={setEmail} onPressEnter={() => void add()} />
+        <Input aria-label="邮箱" placeholder="外协邮箱" style={{ width: 'min(280px, 100%)' }} value={email} maxLength={128} onChange={setEmail} onPressEnter={() => void add()} />
         <Button type="primary" icon={<IconPlus />} loading={adding} disabled={vendorId === undefined || !email.trim()} onClick={() => void add()}>加入</Button>
       </Space>
       <Space wrap>

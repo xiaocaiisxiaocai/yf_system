@@ -82,7 +82,7 @@
   color: var(--color-text-3);
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .outsource-settings-page {
     --page-table-scroll-y: max(280px, calc(100dvh - 384px));
   }

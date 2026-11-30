@@ -142,6 +142,7 @@ export function MessageImageComposer({ files, onChange, disabled = false }: Mess
       ref={inputRef}
       className="message-image-input"
       type="file"
+      aria-label="选择留言图片"
       accept={MESSAGE_IMAGE_ACCEPT}
       multiple
       disabled={disabled}

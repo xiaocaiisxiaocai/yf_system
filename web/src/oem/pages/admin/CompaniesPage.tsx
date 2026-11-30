@@ -6,7 +6,7 @@ import { DEFAULT_PAGE_SIZE } from '../../../components/tablePagination'
 import ResizableTable from '../../../components/ResizableTable'
 import { IconPlus } from '@arco-design/web-react/icon'
 import { fmtTime } from '../../../api/types'
-import { oemRequestError } from '../../api/requestError'
+import { oemRequestError, reportRequestError } from '../../api/requestError'
 import type { Company, CompanyContact, InternalRecipient, VendorAccount } from '../../api/types'
 import { useCan, useOem } from '../../OemContext'
 import ExcelImportDialog, { type ImportBatchOutcome, type ImportPreviewRow, type PreparedImport } from '../../../components/ExcelImportDialog'
@@ -171,8 +171,8 @@ function InternalRecipientsDrawer({ open, onClose }: InternalRecipientsDrawerPro
     <Drawer width="min(760px, 100vw)" title="可通知人员" visible={open}
       onCancel={onClose} unmountOnExit footer={<Button onClick={onClose}>关闭</Button>}>
       {failed && <Alert type="error" style={{ marginBottom: 12 }} content="可通知人员加载失败，请重试。" action={<Button size="small" loading={loading} onClick={() => void load()}>重试</Button>} />}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
-        <Input.Search allowClear placeholder="姓名、工号或组织" style={{ width: 260 }} value={keyword} onChange={(value) => { setKeyword(value); setPage(1) }} />
+      <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+        <Input.Search allowClear placeholder="姓名、工号或组织" style={{ width: 'min(260px, 100%)' }} value={keyword} onChange={(value) => { setKeyword(value); setPage(1) }} />
         <Button disabled={loading || removedRows.length === 0} onClick={openImport}>重新导入</Button>
       </div>
       <Modal title="重新导入" visible={importOpen} onCancel={() => !importing && setImportOpen(false)} onOk={() => void reimport()}
@@ -203,10 +203,13 @@ function InternalRecipientsDrawer({ open, onClose }: InternalRecipientsDrawerPro
           },
           {
             title: '操作', width: 80, render: (_: unknown, person: InternalRecipient) => (
-              <Button size="mini" type="text" status={person.removed ? undefined : 'danger'} loading={busyId === person.userId}
-                disabled={busyId !== null && busyId !== person.userId} onClick={() => void toggle(person)}>
-                {person.removed ? '恢复' : '移除'}
-              </Button>
+              person.removed
+                ? <Button size="mini" type="text" loading={busyId === person.userId}
+                  disabled={busyId !== null && busyId !== person.userId} onClick={() => void toggle(person)}>恢复</Button>
+                : <DangerPopconfirm title={`确认将「${person.realName}」移出可通知人员？`} okText="确认移除" onOk={() => toggle(person)}>
+                  <Button size="mini" type="text" status="danger" loading={busyId === person.userId}
+                    disabled={busyId !== null && busyId !== person.userId}>移除</Button>
+                </DangerPopconfirm>
             ),
           },
         ]}
@@ -766,7 +769,7 @@ export default function CompaniesPage() {
       ])
       Message.success(`已导出 ${data.length} 个账号；导出文件不含密码`)
     } catch (error) {
-      Message.error(oemRequestError(error, 'ODM/OEMA账号导出失败'))
+      reportRequestError(error, 'ODM/OEMA账号导出失败')
     } finally {
       setAccountExporting(false)
     }
@@ -789,7 +792,7 @@ export default function CompaniesPage() {
       ])
       Message.success(`已导出 ${data.length} 位联络人`)
     } catch (error) {
-      Message.error(oemRequestError(error, 'ODM/OEMA联络人导出失败'))
+      reportRequestError(error, 'ODM/OEMA联络人导出失败')
     } finally {
       setContactExporting(false)
     }
@@ -841,7 +844,7 @@ export default function CompaniesPage() {
       ])
       Message.success(`已导出 ${rows.length} 家厂商`)
     } catch (error) {
-      Message.error(oemRequestError(error, '厂商导出失败，请稍后重试'))
+      reportRequestError(error, '厂商导出失败，请稍后重试')
     } finally {
       setExporting(false)
     }

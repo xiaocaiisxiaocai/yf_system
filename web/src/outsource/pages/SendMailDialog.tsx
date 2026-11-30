@@ -102,7 +102,7 @@ export default function SendMailDialog({ itemIds, onClose, onSent }: {
         确认发送{preview ? ` ${preview.mails.length} 封` : ''}
       </Button>
     </Space>}>
-    {error ? <Alert type="error" content={error} />
+    {error ? <Alert type="error" content={error} action={<Button size="small" onClick={() => itemIds && void load(itemIds)}>重试</Button>} />
       : !preview ? <div className="outsource-mail-loading"><Spin /></div>
         : <div className="outsource-mail-drafts">
           <div className="outsource-mail-summary">外发通知 {notices} 封{withdrawals > 0 ? `，撤回通知 ${withdrawals} 封` : ''}</div>
@@ -162,7 +162,7 @@ function DraftCard({ draft, extra, onChange, disabled }: {
       <div>
         <Space wrap size={8}>
           <Select aria-label={`${draft.vendorName} 另加内部抄送`} placeholder="另加内部人员" showSearch filterOption={false} allowClear
-            disabled={disabled} style={{ width: 220 }} value={undefined} onSearch={(value) => void search(value)}
+            disabled={disabled} style={{ width: 'min(220px, 100%)' }} value={undefined} onSearch={(value) => void search(value)}
             onFocus={() => { if (!options.length) void search('') }}
             onChange={(value: number | undefined) => {
               const user = options.find((option) => option.userId === value)
@@ -178,7 +178,7 @@ function DraftCard({ draft, extra, onChange, disabled }: {
                 disabled: !optionEmail,
               }
             })} />
-          <Input aria-label={`${draft.vendorName} 另加外部抄送`} placeholder="外部邮箱，例如客户" disabled={disabled} style={{ width: 220 }}
+          <Input aria-label={`${draft.vendorName} 另加外部抄送`} placeholder="外部邮箱，例如客户" disabled={disabled} style={{ width: 'min(220px, 100%)' }}
             value={email} status={emailError ? 'error' : undefined} aria-invalid={emailError || undefined}
             onChange={(value) => { setEmail(value); setEmailError(false) }} onPressEnter={addEmail} />
           <Button disabled={disabled || !email.trim()} onClick={addEmail}>加入</Button>

@@ -9,7 +9,7 @@ import { OEM_SETTINGS_PERMISSIONS, OUTSOURCE_MANAGEMENT_PATH, OUTSOURCE_MANAGEME
 import { OUTSOURCE_CONTACTS_PATH, OUTSOURCE_HOME, OUTSOURCE_PERMISSIONS } from '../outsource/outsourceNavigation'
 import { canViewSendQueue, SEND_QUEUE_PATH, useSendQueue, useSendQueuePolling } from '../outsource/sendQueue'
 import { useAuth } from '../store/auth'
-import { WORK_ORDER_TITLE } from './navigation'
+import { WORK_ORDER_SHORT_TITLE, WORK_ORDER_TITLE } from './navigation'
 import SectionShell, { type MenuEntry } from './SectionShell'
 
 export function WorkOrderUnavailable() {
@@ -46,6 +46,6 @@ export default function WorkOrderLayout() {
     { path: '/oem/admin/announcements', label: '公告管理', icon: <IconNotification />, visible: oem && ANNOUNCEMENT_MANAGEMENT_PERMISSIONS.some(has), admin: true },
   ]
   return menu.some((item) => item.visible)
-    ? <SectionShell title={WORK_ORDER_TITLE} menu={menu} line="workOrder" account={<AccountMenu />} />
+    ? <SectionShell title={WORK_ORDER_TITLE} shortTitle={WORK_ORDER_SHORT_TITLE} menu={menu} line="workOrder" account={<AccountMenu />} />
     : <WorkOrderUnavailable />
 }
