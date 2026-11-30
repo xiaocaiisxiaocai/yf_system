@@ -110,7 +110,7 @@
   font-size: 12px;
 }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .outsource-list-page {
     --page-table-scroll-y: max(280px, calc(100dvh - 460px));
   }

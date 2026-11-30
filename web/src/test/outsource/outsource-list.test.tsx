@@ -525,6 +525,7 @@ describe('外发工令页面', () => {
     expect(screen.queryByRole('button', { name: /发送邮件/ })).toBeNull()
     expect(screen.queryByRole('button', { name: '标记完成' })).toBeNull()
     await user.click(screen.getByRole('button', { name: '重新开启 (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确定' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/completion', {
       items: [{ id: 2, expectedUpdatedAt: '2026-11-10T01:02:03.456Z' }], completed: false,
     }))

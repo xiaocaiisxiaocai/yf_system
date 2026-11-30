@@ -130,7 +130,7 @@ export default function BusinessMailLogPanel({ mail, formatTime, onRefresh, onVi
       </Space>
       <Space wrap size={20}><Typography.Text type="secondary">最近成功：{formatTime(data.latestSentAt)}</Typography.Text><Typography.Text type={failure ? 'error' : 'secondary'}>最近失败：{formatTime(data.latestFailedAt)}</Typography.Text></Space>
       {failure && <Alert type="error" className="system-mail-failure" content={`${formatTime(failure.createdAt)} 发送失败：${mailFailureCause(failure)}。${data.queue.pending + data.queue.sending} 封待发送，恢复后自动补发`}
-        action={<Button size="mini" type="primary" status="danger" loading={retrying} onClick={() => void retryNow()}>立即重试</Button>} />}
+        action={<Button size="mini" type="primary" loading={retrying} onClick={() => void retryNow()}>立即重试</Button>} />}
       {visibleScope !== 'oem' && data.missingEmailCount > 0 && <Typography.Text style={{ color: 'var(--app-warning-text)' }}>{data.missingEmailCount} 个启用内部账号未填写邮箱，相关通知不会入队。示例：{data.missingEmailAccounts.map(account => `${account.realName}（${account.employeeNo}）`).join('、')}</Typography.Text>}
       {visibleScope !== 'collaboration' && (data.missingOemContactCompanyCount ?? 0) > 0 && <Space wrap><Typography.Text style={{ color: 'var(--app-warning-text)' }}>{data.missingOemContactCompanyCount} 家启用的 ODM/OEMA 厂商没有启用联络人邮箱，无法接收厂商邮件。</Typography.Text>{auth.hasPerm('oem:company_manage') && <Button size="mini" type="text" onClick={() => navigate('/oem/admin/outsource-settings?tab=companies')}>维护联络人</Button>}</Space>}
       <div className="system-mail-log-toolbar">

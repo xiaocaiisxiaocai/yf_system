@@ -22,7 +22,7 @@ function TabHub({ tabs }: { tabs: HubTab[] }) {
   const active = visible.find((tab) => tab.key === params.get('tab')) ?? visible[0]
   if (!active) return null
   const switcher = visible.length > 1 && (
-    <Radio.Group type="button" value={active.key} onChange={(key: string) => setParams({ tab: key }, { replace: true })}>
+    <Radio.Group className="hub-switcher" type="button" value={active.key} onChange={(key: string) => setParams({ tab: key }, { replace: true })}>
       {visible.map((tab) => <Radio key={tab.key} value={tab.key}>{tab.title}</Radio>)}
     </Radio.Group>
   )

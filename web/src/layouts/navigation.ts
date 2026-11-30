@@ -3,6 +3,7 @@ import { oemHome } from '../oem/oemNavigation'
 import { outsourceHome, OUTSOURCE_CONTACTS_PATH } from '../outsource/outsourceNavigation'
 
 export const WORK_ORDER_TITLE = 'ODM/OEM工令协作'
+export const WORK_ORDER_SHORT_TITLE = '工令协作'
 
 interface NavigationGrants {
   menus: readonly string[]

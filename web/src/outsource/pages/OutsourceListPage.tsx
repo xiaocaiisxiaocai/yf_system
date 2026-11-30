@@ -26,7 +26,7 @@ import { ItemHistoryDrawer, LatestDueCell } from './ItemHistory'
 import SendMailDialog from './SendMailDialog'
 import './OutsourceListPage.css'
 import ResizableTable from '../../components/ResizableTable'
-import { requestErrorMessage } from '../../api/requestError'
+import { reportRequestError, requestErrorMessage } from '../../api/requestError'
 import { saveBlob } from '../../utils/saveBlob'
 import { useSearchParams } from 'react-router-dom'
 import { useSendQueue } from '../sendQueue'
@@ -328,7 +328,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       if (fields.length === 0) { Message.error('无法读取工令栏位，请重试'); return }
       setImportOpen(true)
     } catch (error) {
-      Message.error(requestErrorMessage(error, '无法读取工令栏位，请重试'))
+      reportRequestError(error, '无法读取工令栏位，请重试')
     }
   }
   const prepareImport = async (rows: ExcelImportRow[]) => {
@@ -574,7 +574,9 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       </Space>
       <Space wrap>
         {hasActiveFilters && <Button onClick={resetFilters}>重置筛选</Button>}
-        {canManage && closedSelected > 0 && <Button onClick={() => void setCompletion(false)}>重新开启 ({closedSelected})</Button>}
+        {canManage && closedSelected > 0 && <Popconfirm title={`重新开启所选 ${closedSelected} 条已完成记录？之后会恢复同步、编辑和发送。`} onOk={() => setCompletion(false)}>
+          <Button>重新开启 ({closedSelected})</Button>
+        </Popconfirm>}
         {canSend && openSelected.length > 0 && <Button type="primary" icon={<IconEmail />} onClick={() => setMailing(openSelected)}>发送邮件 ({openSelected.length})</Button>}
         {canSend && skipTargets.length > 0 && <Popconfirm
           title={`将所选 ${skipTargets.length} 条标记为无需通知？不会发送邮件；之后仍可随时发送。`} onOk={skipNotice}>

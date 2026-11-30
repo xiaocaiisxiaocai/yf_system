@@ -4,6 +4,7 @@ import { Avatar, Button, Card, Form, Input, Message, Tag } from '@arco-design/we
 import { IconEmail, IconLock, IconSave } from '@arco-design/web-react/icon'
 import { useNavigate } from 'react-router-dom'
 import http, { withAuthLock } from '../api/client'
+import { reportRequestError } from '../api/requestError'
 import { useAuth, type UserBrief } from '../store/auth'
 import { confirmPasswordRule, passwordRule } from '../utils/password'
 import PasswordInput from '../components/PasswordInput'
@@ -34,8 +35,8 @@ export default function Profile() {
       profileForm.setFieldsValue({ email: response.data.user.email })
       setEmailDraft(response.data.user.email)
       Message.success('个人资料已保存')
-    } catch {
-      /* 拦截器已提示 */
+    } catch (error) {
+      reportRequestError(error, '修改密码失败，请稍后重试')
     } finally {
       submitting.current = false
       setProfileLoading(false)

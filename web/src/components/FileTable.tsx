@@ -284,7 +284,7 @@ export default function FileTable({
       ),
     },
     {
-      title: '方向', dataIndex: 'direction', width: compactNarrow ? 84 : COLUMN_WIDTHS.direction[w], align: 'center' as const,
+      title: '方向', dataIndex: 'direction', width: compactNarrow ? 96 : COLUMN_WIDTHS.direction[w], align: 'center' as const,
       render: (v: string) => {
         const full = v === 'C2S' ? 'SAA → 供应商' : '供应商 → SAA'
         const text = compactNarrow ? (v === 'C2S' ? 'SAA→供' : '供→SAA') : full

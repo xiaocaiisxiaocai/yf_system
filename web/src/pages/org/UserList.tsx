@@ -680,9 +680,9 @@ export default function UserList() {
             <Button size="small" disabled={batchDisabled || optionsLoading || optionsError || activeOrganizations.length === 0} onClick={() => openBatchEdit('departmentId')}>
               {BATCH_EDIT_LABELS.departmentId}
             </Button>
-            <DangerPopconfirm title={`启用所选 ${selectedIds.length} 个账号？`} okText="确认启用" onOk={() => submitBatch({ status: 'ACTIVE' })}>
+            <Popconfirm title={`启用所选 ${selectedIds.length} 个账号？`} okText="确认启用" onOk={() => submitBatch({ status: 'ACTIVE' })}>
               <Button size="small" disabled={batchDisabled}>启用</Button>
-            </DangerPopconfirm>
+            </Popconfirm>
             <DangerPopconfirm title={`停用所选 ${selectedIds.length} 个账号？`} okText="确认停用" onOk={() => submitBatch({ status: 'DISABLED' })}>
               <Button size="small" status="danger" disabled={batchDisabled}>停用</Button>
             </DangerPopconfirm>

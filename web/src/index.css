@@ -129,7 +129,7 @@ html, body, #root {
   .auth-page { padding: 78px 16px 24px; }
   .auth-card { width: 100%; max-width: 430px; padding: 32px 24px; }
 }
-@media (max-height: 620px) {
+@media (max-height: 620px) and (min-width: 901px) {
   .auth-page { align-items: flex-start; justify-content: flex-end; padding: 70px 28px 24px; background-position: center; }
   .auth-page-brand { top: 16px; left: 28px; gap: 10px; transform: none; }
   .auth-page-brand img { width: 68px; height: 30px; }
@@ -139,6 +139,13 @@ html, body, #root {
   .auth-form .arco-input-inner-wrapper,
   .auth-form .arco-btn-size-large { height: 42px; }
   .auth-notice { margin: 0 0 12px; padding: 6px 10px; }
+}
+
+/* 手机软键盘弹出后高度很小：保持水平居中，只把卡片上移并收紧间距。 */
+@media (max-height: 620px) and (max-width: 900px) {
+  .auth-page { align-items: flex-start; padding-top: 64px; padding-bottom: 16px; }
+  .auth-card { padding-top: 24px; padding-bottom: 24px; }
+  .auth-form .arco-form-item { margin-bottom: 12px; }
 }
 
 /* 布局 */
@@ -341,7 +348,7 @@ html, body, #root {
 }
 /* 卡片定高时表体铺满分页上方的剩余空间：Arco 把 scroll.y 写成行内 max-height，
    只按估算值截断会在最后一行和分页之间留下空白。窄屏与矮屏卡片改为自适应高度，仍沿用 scroll.y。 */
-@media (min-width: 721px) and (min-height: 481px) {
+@media (min-width: 768px) and (min-height: 481px) {
   .page-card--table .page-table .arco-table-body { max-height: none !important; }
 }
 /* 可调整列宽的表按像素锁列宽。表格宽度由各列合计决定，不使用 Arco 的 min-width:100%，
@@ -919,13 +926,13 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .audit-cell > small { color: var(--app-text-muted); font-size: 12px; line-height: 18px; }
 .audit-table .arco-typography.audit-summary { display: block; margin: 0; }
 
-@media (max-width: 1500px) {
+@media (max-width: 1640px) {
   .audit-filter-panel { grid-template-columns: minmax(220px, 1fr) 140px minmax(220px, 1fr) 130px; }
   .audit-filter-panel > :nth-child(5) { grid-column: span 2; }
   .audit-filter-panel--compact { grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) minmax(300px, 1.4fr) auto; }
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1240px) {
   .audit-filter-panel,
   .audit-filter-panel--compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .audit-filter-panel > :nth-child(5) { grid-column: auto; }
@@ -1034,7 +1041,7 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .msg-item .arco-space .arco-space { flex-wrap: wrap; }
 .message-read-marker { height: 1px; }
 
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   /* 窄屏保留完整表格横向滚动，避免左右固定列遮住数据列。 */
   .preview-watermark { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); grid-auto-rows: 110px; }
   .preview-watermark > span { font-size: 11px; }
@@ -1108,7 +1115,7 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 }
 
 /* 平板宽度先收起侧栏，避免内容区被挤成过窄的双列。 */
-@media (min-width: 721px) and (max-width: 900px) {
+@media (min-width: 768px) and (max-width: 900px) {
   .layout-sider { display: none; }
   .mobile-menu-trigger { display: inline-flex; align-items: center; justify-content: center; }
   .profile-grid { grid-template-columns: minmax(0, 1fr); }
@@ -1226,7 +1233,7 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .project-activity-append-error { justify-content: center; }
 .project-activity-more { display: flex; justify-content: center; padding: 4px 0 8px; }
 
-@media (max-width: 720px), (max-height: 480px) {
+@media (max-width: 767px), (max-height: 480px) {
   .project-target-notice { margin-top: -2px; }
   .project-activity { height: auto; }
   .project-activity-feed { flex: none; overflow: visible; padding-right: 0; }
@@ -1268,7 +1275,7 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .system-mail-log-detail-item { display: flex; gap: 12px; min-width: 0; }
 .system-mail-log-detail-item > dt { flex: 0 0 auto; color: var(--color-text-3); white-space: nowrap; }
 .system-mail-log-detail-item > dd { flex: 1; min-width: 0; margin: 0; color: var(--color-text-1); overflow-wrap: anywhere; }
-@media (max-width: 720px) { .system-mail-log-detail { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 767px) { .system-mail-log-detail { grid-template-columns: minmax(0, 1fr); } }
 .system-mail-failure { flex-shrink: 0; }
 .system-config-tabs .system-reminder-card > .arco-card-body { display: flex; overflow: hidden; }
 .system-reminder-card .system-notification-settings { flex: 1; min-height: 0; min-width: 0; }
@@ -1309,11 +1316,11 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
   .oem-mail-rules-card.page-card--table,
   .system-page.page-card--table { height: auto; min-height: calc(100dvh - 88px); overflow: visible; }
 }
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .oem-mail-rules-card.page-card--table,
   .system-page.page-card--table { height: auto; min-height: calc(100dvh - 76px); overflow: visible; }
 }
-@media (max-width: 720px), (max-height: 480px) {
+@media (max-width: 767px), (max-height: 480px) {
   .oem-mail-rules-grid { grid-template-columns: minmax(0, 1fr); }
   .system-page > .arco-card-body,
   .oem-mail-rules-card > .arco-card-body { flex: 1 0 auto; }
@@ -1535,7 +1542,10 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 }
 
 /* 手机宽度下 Arco 范围选择器的双日历并排会超出视口：改为上下叠放并限制高度。 */
-@media (max-width: 720px) {
+@media (max-width: 767px) {
   .arco-picker-range-wrapper { flex-direction: column; }
   .arco-picker-range-container { max-width: calc(100vw - 16px); max-height: 70dvh; overflow-y: auto; }
 }
+
+/* 子页切换按钮组项目较多时，手机宽度下横向滚动而不是折行落单。 */
+.hub-switcher { max-width: 100%; overflow-x: auto; white-space: nowrap; }

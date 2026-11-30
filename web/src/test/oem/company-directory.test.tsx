@@ -257,6 +257,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const drawer = document.querySelector<HTMLElement>('.arco-drawer')!
     const leaderRow = (await within(drawer).findByText('赵六（E052）')).closest('tr')!
     await user.click(within(leaderRow).getByRole('button', { name: '移除' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确认移除' }))
     await waitFor(() => expect(setRecipientRemovedFromAll).toHaveBeenCalledWith(52, true))
     expect(await within(drawer).findByText('已移除')).toBeInTheDocument()
     await user.click(within(drawer).getByRole('button', { name: '恢复' }))

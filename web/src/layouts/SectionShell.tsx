@@ -19,8 +19,8 @@ export interface MenuEntry {
  * Shell for work order collaboration and the vendor portal: its own header
  * title and second-level menu. The `oem-shell` class carries the section card styling shared by these areas.
  */
-export default function SectionShell({ title, subtitle, menu, account, line }: {
-  title: string; subtitle?: string; menu: MenuEntry[]; account: ReactNode; line?: BusinessLine
+export default function SectionShell({ title, shortTitle, subtitle, menu, account, line }: {
+  title: string; /** 手机宽度下顶栏显示的简称，避免长标题被截成 `ODM/OE…`。 */ shortTitle?: string; subtitle?: string; menu: MenuEntry[]; account: ReactNode; line?: BusinessLine
 }) {
   const navigate = useNavigate()
   const location = useLocation()
@@ -43,7 +43,7 @@ export default function SectionShell({ title, subtitle, menu, account, line }: {
           icon={<IconMenu />} onClick={() => setMobileMenuOpen(true)} />}
         <div className="layout-logo" title={subtitle ? `${title} · ${subtitle}` : title}>
           <img src="/saa-logo.svg" alt="SAA" />
-          <span className="layout-brand-title">{title}</span>
+          <span className="layout-brand-title">{shortTitle ? <><span className="layout-brand-full">{title}</span><span className="layout-brand-short">{shortTitle}</span></> : title}</span>
           {subtitle && <span className="layout-brand-subtitle">{subtitle}</span>}
         </div>
         <div className="layout-header-account">{account}</div>

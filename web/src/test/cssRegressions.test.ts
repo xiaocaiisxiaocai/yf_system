@@ -75,7 +75,7 @@ describe('shared CSS regression guards (index.css)', () => {
     expect(afterBase).toContain('@media (max-width: 1200px)')
     expect(afterBase).not.toContain('@media (max-width: 1100px)')
     expect(afterBase).toContain('@media (max-height: 480px)')
-    expect(afterBase).toContain('@media (max-width: 720px)')
+    expect(afterBase).toContain('@media (max-width: 767px)')
     expect(afterBase).toContain('min-height: calc(100dvh - 76px);')
     expect(afterBase).toContain('min-height: calc(100dvh - 88px);')
     expect(afterBase).toContain('.system-config-tabs { flex: 1 0 auto; height: auto; }')

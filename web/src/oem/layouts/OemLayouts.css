@@ -28,7 +28,7 @@
 .oem-transfer-meta .arco-descriptions-item-label { width: 112px; min-width: 112px; background: var(--color-fill-1); color: var(--color-text-2); font-size: 13px; white-space: nowrap; }
 .oem-transfer-meta .arco-descriptions-item-value { min-width: 0; color: var(--color-text-1); font-size: 14px; overflow-wrap: anywhere; }
 .oem-transfer-detail .page-table .arco-table-body { max-height: none !important; }
-@media (max-width: 720px), (max-height: 480px) {
+@media (max-width: 767px), (max-height: 480px) {
   .oem-transfer-detail { height: auto; overflow: visible; }
   .oem-transfer-detail > .oem-transfer-files-card { flex: 0 0 auto; min-height: 0; }
 }
