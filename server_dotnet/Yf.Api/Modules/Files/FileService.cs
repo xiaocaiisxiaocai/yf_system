@@ -538,7 +538,7 @@ public sealed class FileService(
                 await pipe.Reader.CompleteAsync(error);
                 // Never let a truncated archive look like a finished download.
                 httpContext.Abort();
-                try { await producer; } catch { }
+                try { await producer; } catch { /* The producer failure is already reported through the pipe; only wait for it to stop. */ }
                 if (error is OperationCanceledException && ct.IsCancellationRequested)
                 {
                     if (watchdog.Verdict != TransferWatchdogVerdict.Healthy)

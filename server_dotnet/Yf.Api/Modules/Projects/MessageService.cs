@@ -871,8 +871,8 @@ internal sealed class MessageService(
     private static void TryDelete(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (IOException) { /* Best-effort cleanup of an orphaned file. */ }
+        catch (UnauthorizedAccessException) { /* Same as above. */ }
     }
 
     private static async Task<MessageImageRow[]> LoadImagesAsync(

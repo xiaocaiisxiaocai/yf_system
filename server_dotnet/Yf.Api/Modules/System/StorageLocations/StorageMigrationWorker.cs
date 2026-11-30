@@ -212,8 +212,8 @@ public sealed class StorageMigrationWorker(
                 }
                 progress.CopiedBytes += length;
             }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
+            catch (FileNotFoundException) { /* The source vanished during the copy; nothing left to migrate. */ }
+            catch (DirectoryNotFoundException) { /* Same as above. */ }
             catch (IOException error)
             {
                 // In use (an active upload chunk) or changed while copying: the next pass retries it.
@@ -494,8 +494,8 @@ public sealed class StorageMigrationWorker(
     private static void TryDelete(string path)
     {
         try { File.Delete(path); }
-        catch (IOException) { }
-        catch (UnauthorizedAccessException) { }
+        catch (IOException) { /* Best-effort delete; a leftover file is retried by the next cycle. */ }
+        catch (UnauthorizedAccessException) { /* Same as above. */ }
     }
 
     private sealed record Migration(string Kind, string Source, string Target);

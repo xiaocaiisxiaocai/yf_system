@@ -74,7 +74,7 @@ internal sealed class RealtimeConnectionRegistry : IDisposable
 
     private static void TryAbort(Action abort)
     {
-        try { abort(); } catch { }
+        try { abort(); } catch { /* The connection may already be gone; aborting is best effort. */ }
     }
 
     private sealed class Entry(RealtimeConnection connection, Action abort) : IDisposable

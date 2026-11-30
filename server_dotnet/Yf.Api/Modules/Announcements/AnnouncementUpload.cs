@@ -141,7 +141,7 @@ internal sealed record AnnouncementUpload(string Key, string Kind, string Name, 
             using var zip = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
             if (zip.GetEntry("[Content_Types].xml")?.Length > 0 && zip.GetEntry(main)?.Length > 0) return;
         }
-        catch (InvalidDataException) { }
+        catch (InvalidDataException) { /* Not a readable ZIP: fall through to the rejection below. */ }
         throw ApiException.BadRequest("Office 文件损坏或内容与扩展名不符");
     }
 }

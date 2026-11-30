@@ -68,7 +68,7 @@ internal sealed class TransferWatchdog : IDisposable
         if (Interlocked.CompareExchange(ref verdict, (int)result, (int)TransferWatchdogVerdict.Healthy) == (int)TransferWatchdogVerdict.Healthy)
         {
             try { cancellation.Cancel(); }
-            catch (ObjectDisposedException) { }
+            catch (ObjectDisposedException) { /* The transfer already finished and released its token source. */ }
         }
         return Verdict;
     }

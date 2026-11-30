@@ -139,8 +139,8 @@ internal static class StoragePathPolicy
                 if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
                     Directory.Delete(directory, recursive: false);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (IOException) { /* Removing the empty directory is best effort. */ }
+            catch (UnauthorizedAccessException) { /* Same as above. */ }
         }
     }
 
@@ -231,8 +231,8 @@ internal static class StorageTree
             {
                 if (!Directory.EnumerateFileSystemEntries(directory).Any()) Directory.Delete(directory);
             }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
+            catch (IOException) { /* Removing the empty directory is best effort. */ }
+            catch (UnauthorizedAccessException) { /* Same as above. */ }
         }
     }
 }

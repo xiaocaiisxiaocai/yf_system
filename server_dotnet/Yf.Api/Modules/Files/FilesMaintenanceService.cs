@@ -27,7 +27,7 @@ public sealed class FilesMaintenanceService(
         if (loop is not null)
         {
             try { await loop.WaitAsync(cancellationToken); }
-            catch (OperationCanceledException) { }
+            catch (OperationCanceledException) { /* The caller stopped waiting; the loop is already cancelled. */ }
         }
     }
 
@@ -532,8 +532,8 @@ public sealed class FilesMaintenanceService(
                 if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
                     throw new InvalidOperationException("留言图片清理路径包含符号链接，拒绝清理");
             }
-            catch (FileNotFoundException) { }
-            catch (DirectoryNotFoundException) { }
+            catch (FileNotFoundException) { /* The path no longer exists, so there is no symbolic link to refuse. */ }
+            catch (DirectoryNotFoundException) { /* Same as above. */ }
         }
         return path;
     }

@@ -155,7 +155,7 @@ internal static partial class EfDatabaseLifecycle
             catch
             {
                 try { MySqlConnection.ClearPool(connection); }
-                catch { }
+                catch { /* Best effort: the connection is being discarded anyway. */ }
             }
         }
     }
