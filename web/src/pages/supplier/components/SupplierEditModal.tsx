@@ -15,7 +15,7 @@ interface SupplierEditModalProps {
 
 export function SupplierEditModal({ editing, editOpen, saving, form, onOk, onCancel }: SupplierEditModalProps) {
   return (
-    <Modal
+    <Modal unmountOnExit
       className="form-dialog"
       title={editing ? '编辑供应商' : '新增供应商'}
       visible={editOpen}

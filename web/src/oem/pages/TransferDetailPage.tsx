@@ -429,6 +429,7 @@ export default function TransferDetailPage() {
   }
   const removeFile = async (file: TransferFile) => {
     await api.removeFile(file.id)
+    Message.success('已移除附件')
     await load()
   }
 

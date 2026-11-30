@@ -272,7 +272,10 @@ export default function OutsourceContactsPage() {
     }
   }
 
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const handleDownloadTemplate = async () => {
+    if (downloadingTemplate) return
+    setDownloadingTemplate(true)
     try {
       const res = await http.get<ApiResponses['GET /outsource/contacts/template']>('/outsource/contacts/template', {
         responseType: 'blob',
@@ -281,6 +284,8 @@ export default function OutsourceContactsPage() {
       saveBlob(res.data, '对接联络表导入模板.xlsx')
     } catch (err) {
       reportRequestError(err, '下载模板失败')
+    } finally {
+      setDownloadingTemplate(false)
     }
   }
 
@@ -405,6 +410,7 @@ export default function OutsourceContactsPage() {
 
   const handleSaveQuickPhone = () => {
     if (!phoneModal) return
+    if (!phoneModal.phone.trim()) { Message.warning('请填写联系电话'); return }
     const { person, phone } = phoneModal
     return runAction(async () => {
       await http.put<ApiResponses['PUT /outsource/contacts/people/{id}']>(`/outsource/contacts/people/${person.id}`, {
@@ -453,6 +459,11 @@ export default function OutsourceContactsPage() {
 
   const handleSavePerson = () => {
     if (!personModal) return
+    const email = personModal.email.trim()
+    if (!personModal.name.trim()) { Message.warning('请填写姓名'); return }
+    if (!personModal.phone.trim()) { Message.warning('请填写联系电话'); return }
+    if (personModal.scopeType === 'VENDOR' && !personModal.vendorId) { Message.warning('请选择归属外包厂商'); return }
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { Message.warning('邮箱格式不正确'); return }
     return runAction(async () => {
       const payload = {
         scopeType: personModal.scopeType,
@@ -569,6 +580,7 @@ export default function OutsourceContactsPage() {
 
   const handleSaveColumn = () => {
     if (!colEditor) return
+    if (!colEditor.title.trim()) { Message.warning('请填写列标题'); return }
     return runAction(async () => {
       if (colEditor.mode === 'CREATE') {
         await http.post<ApiResponses['POST /outsource/contacts/columns']>('/outsource/contacts/columns', {
@@ -867,7 +879,7 @@ export default function OutsourceContactsPage() {
               </Button>
               {canManage && (
                 <>
-                  <Button icon={<IconDownload />} disabled={columns.length === 0} onClick={() => void handleDownloadTemplate()}>下载模板</Button>
+                  <Button icon={<IconDownload />} loading={downloadingTemplate} disabled={columns.length === 0} onClick={() => void handleDownloadTemplate()}>下载模板</Button>
                   <Button
                     icon={<IconUpload />}
                     disabled={columns.length === 0}
@@ -1071,8 +1083,13 @@ export default function OutsourceContactsPage() {
         title={colEditor?.mode === 'CREATE' ? '新增列' : '编辑列'}
         visible={Boolean(colEditor)}
         onOk={() => void handleSaveColumn()}
-        onCancel={() => setColEditor(null)}
+        onCancel={() => { if (!saving) setColEditor(null) }}
         confirmLoading={saving}
+        closable={!saving}
+        maskClosable={!saving}
+        escToExit={!saving}
+        cancelButtonProps={{ disabled: saving }}
+        unmountOnExit
       >
         {colEditor && (
           <Space direction="vertical" style={{ width: '100%' }} size="medium">
@@ -1129,8 +1146,13 @@ export default function OutsourceContactsPage() {
         title={cellModal ? `编辑 · ${cellModal.column.title}` : ''}
         visible={Boolean(cellModal)}
         onOk={() => void handleSaveCell()}
-        onCancel={() => setCellModal(null)}
+        onCancel={() => { if (!saving) setCellModal(null) }}
         confirmLoading={saving}
+        closable={!saving}
+        maskClosable={!saving}
+        escToExit={!saving}
+        cancelButtonProps={{ disabled: saving }}
+        unmountOnExit
       >
         {cellModal && (
           <Space direction="vertical" style={{ width: '100%' }} size="medium">
@@ -1253,8 +1275,13 @@ export default function OutsourceContactsPage() {
         title={visModal && visModal.rowIds.length > 1 ? `批量设置给谁看（共 ${visModal.rowIds.length} 行）` : '设置这一行给谁看'}
         visible={Boolean(visModal)}
         onOk={() => void handleSaveVisibility()}
-        onCancel={() => setVisModal(null)}
+        onCancel={() => { if (!saving) setVisModal(null) }}
         confirmLoading={saving}
+        closable={!saving}
+        maskClosable={!saving}
+        escToExit={!saving}
+        cancelButtonProps={{ disabled: saving }}
+        unmountOnExit
       >
         {visModal && (
           <Space direction="vertical" style={{ width: '100%' }} size="medium">
@@ -1288,8 +1315,13 @@ export default function OutsourceContactsPage() {
         title="修改人员电话（全局联动同步）"
         visible={Boolean(phoneModal)}
         onOk={() => void handleSaveQuickPhone()}
-        onCancel={() => setPhoneModal(null)}
+        onCancel={() => { if (!saving) setPhoneModal(null) }}
         confirmLoading={saving}
+        closable={!saving}
+        maskClosable={!saving}
+        escToExit={!saving}
+        cancelButtonProps={{ disabled: saving }}
+        unmountOnExit
       >
         {phoneModal && (
           <Space direction="vertical" style={{ width: '100%' }} size="medium">
@@ -1315,8 +1347,13 @@ export default function OutsourceContactsPage() {
         title={personModal?.mode === 'CREATE' ? '新建联系人' : '编辑联系人'}
         visible={Boolean(personModal)}
         onOk={() => void handleSavePerson()}
-        onCancel={() => setPersonModal(null)}
+        onCancel={() => { if (!saving) setPersonModal(null) }}
         confirmLoading={saving}
+        closable={!saving}
+        maskClosable={!saving}
+        escToExit={!saving}
+        cancelButtonProps={{ disabled: saving }}
+        unmountOnExit
       >
         {personModal && (
           <Space direction="vertical" style={{ width: '100%' }} size="medium">
@@ -1398,8 +1435,13 @@ export default function OutsourceContactsPage() {
         title={handoverModal ? `一键交接替换 · ${handoverModal.source.name}` : ''}
         visible={Boolean(handoverModal)}
         onOk={() => void handleSaveHandover()}
-        onCancel={() => setHandoverModal(null)}
+        onCancel={() => { if (!saving) setHandoverModal(null) }}
         confirmLoading={saving}
+        closable={!saving}
+        maskClosable={!saving}
+        escToExit={!saving}
+        cancelButtonProps={{ disabled: saving }}
+        unmountOnExit
       >
         {handoverModal && (
           <Space direction="vertical" style={{ width: '100%' }} size="medium">
@@ -1441,6 +1483,7 @@ export default function OutsourceContactsPage() {
         visible={Boolean(refsModal)}
         footer={<Button onClick={() => setRefsModal(null)}>关闭</Button>}
         onCancel={() => setRefsModal(null)}
+        unmountOnExit
       >
         {refsModal && (
           refsModal.refs.length === 0 ? (
@@ -1458,7 +1501,7 @@ export default function OutsourceContactsPage() {
       </Modal>
 
       {/* Excel Import Modal */}
-      <Modal
+      <Modal unmountOnExit
         style={{ width: 1120, maxWidth: 'calc(100vw - 32px)' }}
         title="Excel 导入对接联络表"
         visible={Boolean(importModal)}

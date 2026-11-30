@@ -325,7 +325,7 @@ export default function ProjectWorkflowPanel({
         </Space>
       )}
 
-      <Modal
+      <Modal unmountOnExit
         className="form-dialog"
         title="资料确认 OK"
         visible={approval !== null}
@@ -353,7 +353,7 @@ export default function ProjectWorkflowPanel({
         </Space>
       </Modal>
 
-      <Modal
+      <Modal unmountOnExit
         className="form-dialog"
         title="退回回传资料"
         visible={returnFileId !== null}
@@ -378,7 +378,7 @@ export default function ProjectWorkflowPanel({
         <EnterSubmit /></Form>
       </Modal>
 
-      <Modal
+      <Modal unmountOnExit
         className="form-dialog"
         title="重开项目"
         visible={reopenVersion !== null}

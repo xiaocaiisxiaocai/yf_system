@@ -177,6 +177,7 @@ describe('ODM/OEMA 审批模板', () => {
     renderPage({ flowTemplates: vi.fn().mockResolvedValue([]), createFlowTemplate })
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '新建模板' }))
+    await user.type(screen.getByRole('textbox', { name: '模板名称' }), '新建的模板')
     const ok = screen.getByRole('button', { name: '确定' })
     await act(async () => {
       fireEvent.click(ok)
@@ -245,5 +246,17 @@ describe('ODM/OEMA 审批模板', () => {
     const editButton = screen.getByRole('button', { name: '编辑模板 默认审批' })
     await user.click(editButton)
     expect(await screen.findByRole('dialog')).toHaveTextContent('编辑审批模板：默认审批')
+  })
+})
+
+describe('审批模板编辑器的前端校验', () => {
+  it('模板名称留空时不提交并提示', async () => {
+    const createFlowTemplate = vi.fn()
+    renderPage({ flowTemplates: vi.fn().mockResolvedValue([]), createFlowTemplate })
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole('button', { name: '新建模板' }))
+    await user.click(screen.getByRole('button', { name: '确定' }))
+    expect(await screen.findByText('请填写模板名称')).toBeVisible()
+    expect(createFlowTemplate).not.toHaveBeenCalled()
   })
 })

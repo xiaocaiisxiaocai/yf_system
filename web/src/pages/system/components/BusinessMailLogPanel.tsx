@@ -4,6 +4,7 @@ import { Alert, Button, Card, Empty, Message, Pagination, Select, Space, Spin, T
 import ResizableTable from '../../../components/ResizableTable'
 import { useNavigate } from 'react-router-dom'
 import http from '../../../api/client'
+import { reportRequestError } from '../../../api/requestError'
 import type { ApiResponses } from '../../../api/generated/api-types'
 import { useAuth } from '../../../store/auth'
 import { mailReasonText } from '../../../utils/mailReasons'
@@ -103,7 +104,7 @@ export default function BusinessMailLogPanel({ mail, formatTime, onRefresh, onVi
       const count = Number(response.data.rescheduled ?? 0)
       Message.success(count > 0 ? `已恢复发送，${count} 封邮件正在重新发送` : '已恢复发送，待发送邮件正在重新发送')
       await refresh()
-    } catch { Message.error('恢复发送失败，请重试') }
+    } catch (error) { reportRequestError(error, '恢复发送失败，请重试') }
     finally { setRetrying(false) }
   }
 

@@ -58,8 +58,13 @@ export default function OutsourceFieldsTab() {
   }
   const update = (field: Field, body: Record<string, unknown>) =>
     run(async () => (await http.put<ApiResponses['PUT /outsource/settings/fields/{id}']>(`/outsource/settings/fields/${field.id}`, body)).data)
-  const toggleStatus = (field: Field) => run(async () => (await http.put<ApiResponses['PUT /outsource/settings/fields/{id}/status']>(
-    `/outsource/settings/fields/${field.id}/status`, { status: field.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' })).data)
+  const toggleStatus = async (field: Field) => {
+    const disabling = field.status === 'ACTIVE'
+    const done = await run(async () => (await http.put<ApiResponses['PUT /outsource/settings/fields/{id}/status']>(
+      `/outsource/settings/fields/${field.id}/status`, { status: disabling ? 'DISABLED' : 'ACTIVE' })).data)
+    if (done) Message.success(`已${disabling ? '停用' : '启用'}栏位“${field.label}”`)
+    return done
+  }
   const move = (field: Field, offset: number) => {
     const index = movable.findIndex((item) => item.id === field.id)
     const target = index + offset

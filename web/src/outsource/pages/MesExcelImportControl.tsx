@@ -44,12 +44,15 @@ const invalidColumns: TableColumnProps<InvalidRow>[] = [
   { title: '原因', dataIndex: 'reason', width: 260 },
 ]
 
-async function downloadTemplate() {
+async function downloadTemplate(setBusy: (busy: boolean) => void) {
+  setBusy(true)
   try {
     const buffer = await createMesImportTemplate()
     saveBlob(new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), 'IPMS资料导入模板.xlsx')
   } catch {
     Message.error('下载模板失败')
+  } finally {
+    setBusy(false)
   }
 }
 
@@ -70,6 +73,7 @@ function MesExcelImportDialog({ onClose, onImported }: { onClose: () => void; on
   const [fileName, setFileName] = useState('')
   const [previewError, setPreviewError] = useState('')
   const [parsing, setParsing] = useState(false)
+  const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [draft, setDraft] = useState<{ file: ImportFile; preview: Preview; config: QuietRequestConfig }>()
   const [chosen, setChosen] = useState<Record<string, number>>({})
@@ -173,7 +177,7 @@ function MesExcelImportDialog({ onClose, onImported }: { onClose: () => void; on
     okButtonProps={{ disabled: busy || !canConfirm }} cancelButtonProps={{ disabled: busy }}
     onOk={() => void confirm()} onCancel={() => { if (!reading.current && !writing.current) onClose() }}>
     <Space wrap style={{ marginBottom: 12 }}>
-      <Button size="small" onClick={() => void downloadTemplate()}>下载模板</Button>
+      <Button size="small" loading={downloadingTemplate} onClick={() => void downloadTemplate(setDownloadingTemplate)}>下载模板</Button>
       <Button size="small" loading={parsing} disabled={busy} title={fileName || undefined} onClick={() => inputRef.current?.click()}>
         <span style={{ display: 'inline-block', maxWidth: 240, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', verticalAlign: 'bottom' }}>
           {fileName || '选择 .xlsx 文件'}
