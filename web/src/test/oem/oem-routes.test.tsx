@@ -433,19 +433,19 @@ describe('ODM/OEMA 前端入口与路由', () => {
     await expectListParams({ page: 1, mine: undefined, toMe: undefined })
 
     await user.click(mine)
-    expect(mine).toBeChecked()
+    await waitFor(() => expect(mine).toBeChecked())
     await expectListParams({ page: 1, mine: 'true', toMe: undefined })
     await user.click(await screen.findByLabelText('下一页'))
     await expectListParams({ page: 2, mine: 'true', toMe: undefined })
 
     await user.click(toMe)
-    expect(toMe).toBeChecked()
-    expect(mine).not.toBeChecked()
+    await waitFor(() => expect(toMe).toBeChecked())
+    await waitFor(() => expect(mine).not.toBeChecked())
     await expectListParams({ page: 1, mine: undefined, toMe: 'true' })
 
     await user.click(mine)
-    expect(mine).toBeChecked()
-    expect(toMe).not.toBeChecked()
+    await waitFor(() => expect(mine).toBeChecked())
+    await waitFor(() => expect(toMe).not.toBeChecked())
     await expectListParams({ page: 1, mine: 'true', toMe: undefined })
   })
 

@@ -29,6 +29,7 @@ import ResizableTable from '../../components/ResizableTable'
 import { reportRequestError, requestErrorMessage } from '../../api/requestError'
 import { saveBlob } from '../../utils/saveBlob'
 import { useSearchParams } from 'react-router-dom'
+import { parseOutsourceFilters, serializeOutsourceFilters, type OutsourceFilters } from '../outsourceFiltersUrl'
 import { useSendQueue } from '../sendQueue'
 
 type Item = ApiResponses['GET /outsource/items']['list'][number]
@@ -83,18 +84,7 @@ const DATE_IMPORT_WORKBOOK: ExcelWorkbookSheet[] = [
   { name: '数据', headers: DATE_IMPORT_HEADERS, rows: [['21000001', '2026-11-24', '2026-11-25']] },
 ]
 
-interface Filters {
-  workOrders?: string
-  columnFilters?: Record<string, string>
-  vendorId?: number
-  typeId?: number
-  status?: string
-  sendStatus?: string
-  dateRange?: [string, string]
-  includeClosed: boolean
-  /** Only what waits for a sender (opened from the count on the outsourcing entry). */
-  sendQueue: boolean
-}
+type Filters = OutsourceFilters
 
 function itemHeaderFilter(props: HeaderFilterProps): Pick<TableColumnProps<Item>, 'filteredValue' | 'filterIcon' | 'filterDropdown' | 'filterDropdownProps'> {
   return {
@@ -128,9 +118,24 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const canExport = permissions.has(OUTSOURCE_PERMISSIONS.export)
   const canDateImport = permissions.has(OUTSOURCE_PERMISSIONS.dateImport)
   const [searchParams, setSearchParams] = useSearchParams()
-  const [filters, setFilters] = useState<Filters>(() => ({ includeClosed: false, sendQueue: searchParams.get('sendQueue') === '1' }))
+  // 筛选条件和页码记在网址里（?f=、?page=）：刷新或从详情返回后保持原样。
+  const [filters, setFilters] = useState<Filters>(() => parseOutsourceFilters(searchParams.get('f'), searchParams.get('sendQueue') === '1'))
   const refreshQueue = useSendQueue((state) => state.refresh)
-  const [page, setPage] = useState(1)
+  const urlPage = Number(searchParams.get('page'))
+  const [page, setPage] = useState(() => (Number.isSafeInteger(urlPage) && urlPage > 1 ? urlPage : 1))
+  const urlFilters = searchParams.get('f') ?? ''
+  const urlPageText = searchParams.get('page') ?? ''
+  useEffect(() => {
+    const wanted = serializeOutsourceFilters(filters)
+    const wantedPage = page > 1 ? String(page) : ''
+    if (wanted === urlFilters && wantedPage === urlPageText) return
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (wanted) next.set('f', wanted); else next.delete('f')
+      if (wantedPage) next.set('page', wantedPage); else next.delete('page')
+      return next
+    }, { replace: true })
+  }, [filters, page, urlFilters, urlPageText, setSearchParams])
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [items, setItems] = useState<Item[]>([])
   const [total, setTotal] = useState(0)

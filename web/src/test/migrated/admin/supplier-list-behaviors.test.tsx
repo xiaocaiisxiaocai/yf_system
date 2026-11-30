@@ -173,7 +173,7 @@ describe('供应商与分页列表行为', () => {
       return { data: page() }
     })
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
 
     const importButton = await screen.findByRole('button', { name: '导入 Excel' })
     await waitFor(() => expect(importButton).toBeEnabled())
@@ -261,7 +261,7 @@ describe('供应商与分页列表行为', () => {
       return { data: [] }
     })
     const user = userEvent.setup()
-    let view = render(<UserList />)
+    let view = render(<MemoryRouter><UserList /></MemoryRouter>)
     let row = (await screen.findByText('user-a')).closest('tr')!
     await user.click(within(row).getByRole('button', { name: '重置密码' }))
     await user.type(screen.getByPlaceholderText('5-20 位'), 'Secret#2026')
@@ -305,7 +305,7 @@ describe('供应商与分页列表行为', () => {
     const cases = [
       { api: '/projects', render: () => render(<MemoryRouter><ProjectList /></MemoryRouter>) },
       { api: '/admin/suppliers', render: () => render(<SupplierList />) },
-      { api: '/admin/users', render: () => render(<UserList />) },
+      { api: '/admin/users', render: () => render(<MemoryRouter><UserList /></MemoryRouter>) },
       { api: '/admin/roles', render: () => render(<RoleList />) },
       { api: '/admin/audit-logs', render: () => render(<AuditLog />) },
       { api: '/projects/1/files', render: () => render(<FileTable projectId={1} projectStatus="IN_PROGRESS" />) },
@@ -615,7 +615,7 @@ describe('重复搜索运行时注册用例', () => {
   const cases = [
     { title: 'pages/project/ProjectList.tsx: repeated identical searches finish and reload', api: '/projects', placeholder: '项目名称 / 工令号 / 机型 / 料号', render: () => render(<MemoryRouter><ProjectList /></MemoryRouter>) },
     { title: 'pages/supplier/SupplierList.tsx: repeated identical searches finish and reload', api: '/admin/suppliers', placeholder: '供应商名称', render: () => render(<SupplierList />) },
-    { title: 'pages/org/UserList.tsx: repeated identical searches finish and reload', api: '/admin/users', placeholder: '账号 / 姓名 / 邮箱', render: () => render(<UserList />) },
+    { title: 'pages/org/UserList.tsx: repeated identical searches finish and reload', api: '/admin/users', placeholder: '账号 / 姓名 / 邮箱', render: () => render(<MemoryRouter><UserList /></MemoryRouter>) },
     { title: 'components/FileTable.tsx: repeated identical searches finish and reload', api: '/projects/1/files', placeholder: '文件名', render: () => render(<FileTable projectId={1} projectStatus="IN_PROGRESS" />) },
   ]
 
@@ -666,7 +666,7 @@ describe('重复搜索运行时注册用例', () => {
     })
 
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     await screen.findByText('first-page')
     fireEvent.click(screen.getByLabelText('第 2 页'))
     await waitFor(() => expect(oldSignal).toBeInstanceOf(AbortSignal))
@@ -695,7 +695,7 @@ describe('重复搜索运行时注册用例', () => {
       return { data: [] }
     })
 
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     expect(await screen.findByText('protected-user')).toBeVisible()
     expect(queryClient.getQueriesData({ queryKey: ['admin-users'] }).some(([, data]) => data !== undefined)).toBe(true)
     expect(queryClient.getQueriesData({ queryKey: ['admin-user-options'] }).some(([, data]) => data !== undefined)).toBe(true)
@@ -722,7 +722,7 @@ describe('重复搜索运行时注册用例', () => {
       return { data: [] }
     })
 
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     expect(await screen.findByText('cached-user')).toBeVisible()
     fail = true
     const search = screen.getByPlaceholderText('账号 / 姓名 / 邮箱')

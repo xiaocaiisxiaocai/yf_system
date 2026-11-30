@@ -247,4 +247,22 @@ describe('公告管理端', () => {
     click('确认下架')
     await waitFor(() => expect(withdraw).toHaveBeenCalledWith(14))
   })
+
+  it('草稿只有作者能删除，删除前需要确认；已发布的公告不能删除', async () => {
+    useAuth.setState({ permissions: ['announcement:publish'] })
+    const mineDraft = { ...source, id: 21, status: 'DRAFT', title: '我的草稿', canEdit: true, publishedAt: null }
+    const othersDraft = { ...mineDraft, id: 22, title: '他人草稿', canEdit: false }
+    const published = { ...source, id: 23, status: 'PUBLISHED', title: '在架公告' }
+    vi.spyOn(managementApi, 'list').mockResolvedValue({ list: [mineDraft, othersDraft, published], total: 3, page: 1, pageSize: 100 })
+    const deleteDraft = vi.spyOn(managementApi, 'deleteDraft').mockResolvedValue(undefined)
+    mountPage()
+    const buttons = await screen.findAllByRole('button', { name: '删除' })
+    expect(buttons).toHaveLength(3)
+    expect(buttons[1]).toBeDisabled()
+    expect(buttons[2]).toBeDisabled()
+    fireEvent.click(buttons[0])
+    expect(deleteDraft).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
+    await waitFor(() => expect(deleteDraft).toHaveBeenCalledWith(21))
+  })
 })

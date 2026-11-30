@@ -142,7 +142,7 @@ describe('管理员表单契约', () => {
     profile.unmount()
 
     const user = userEvent.setup()
-    const users = render(<UserList />)
+    const users = render(<MemoryRouter><UserList /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '新增用户' }))
     expect(screen.getByPlaceholderText('5-20 位')).toBeVisible()
     users.unmount()
@@ -194,7 +194,7 @@ describe('管理员表单契约', () => {
       render(<MemoryRouter><ProjectList /></MemoryRouter>),
       render(<RoleList />),
       render(<SupplierList />),
-      render(<UserList />),
+      render(<MemoryRouter><UserList /></MemoryRouter>),
       render(<MemoryRouter><Profile /></MemoryRouter>),
     ]
     expect(await screen.findByPlaceholderText('请输入联系邮箱')).toBeVisible()
@@ -211,7 +211,7 @@ describe('管理员表单契约', () => {
 
   it('internal user form requires an organization', async () => {
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '新增用户' }))
     await user.type(screen.getByPlaceholderText('3-32 位字母、数字、下划线或点'), 'employee_1')
     await user.type(screen.getByPlaceholderText('5-20 位'), 'Strong#2026')
@@ -228,7 +228,7 @@ describe('管理员表单契约', () => {
   it('internal user form allows an empty email and a department-level organization', async () => {
     mocks.post.mockResolvedValue({ data: {} })
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '新增用户' }))
     await user.type(screen.getByPlaceholderText('3-32 位字母、数字、下划线或点'), 'zhuhui.cai')
     await user.type(screen.getByPlaceholderText('5-20 位'), 'Strong#2026')
@@ -255,7 +255,7 @@ describe('管理员表单契约', () => {
       return getFixtures(url)
     })
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
 
     expect((await screen.findByText('仅内网')).closest('.arco-tag')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '编辑' }))
@@ -280,7 +280,7 @@ describe('管理员表单契约', () => {
     })
     mocks.put.mockResolvedValue({ data: { succeeded: [21, 22], failed: [] } })
     const user = userEvent.setup()
-    const { container } = render(<UserList />)
+    const { container } = render(<MemoryRouter><UserList /></MemoryRouter>)
 
     await user.click(await screen.findByRole('checkbox', { name: '选择 batch_first' }))
     expect(screen.getByText('已选 1 项')).toBeVisible()
@@ -310,7 +310,7 @@ describe('管理员表单契约', () => {
       .mockResolvedValueOnce({ data: { succeeded: [21], failed: [{ id: 22, employeeNo: 'batch_second', message: '无操作权限' }] } })
       .mockResolvedValueOnce({ data: { succeeded: [22], failed: [] } })
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
 
     await user.click(await screen.findByRole('checkbox', { name: '选择 batch_first' }))
     await user.click(screen.getByRole('checkbox', { name: '选择 batch_second' }))
@@ -341,14 +341,14 @@ describe('管理员表单契约', () => {
     mocks.get.mockImplementation(async (url: string) =>
       url === '/admin/users' ? { data: page(batchUsers) } : getFixtures(url))
     const user = userEvent.setup()
-    const { rerender } = render(<UserList />)
+    const { rerender } = render(<MemoryRouter><UserList /></MemoryRouter>)
     await user.click(await screen.findByRole('checkbox', { name: '选择 batch_first' }))
     await user.click(screen.getByRole('button', { name: '取消选择' }))
     expect(screen.getByRole('checkbox', { name: '选择 batch_first' })).not.toBeChecked()
     expect(screen.queryByText('已选 1 项')).not.toBeInTheDocument()
 
     mocks.permissions = ['user:view']
-    rerender(<UserList />)
+    rerender(<MemoryRouter><UserList /></MemoryRouter>)
     expect(await screen.findByText('batch_first')).toBeVisible()
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '更换角色' })).not.toBeInTheDocument()
@@ -360,7 +360,7 @@ describe('管理员表单契约', () => {
       url === '/admin/users' ? { data: page(batchUsers) } : getFixtures(url))
     mocks.put.mockResolvedValue({ data: { succeeded: [21, 22], failed: [] } })
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
 
     const selectBoth = async () => {
       await user.click(await screen.findByRole('checkbox', { name: '选择 batch_first' }))
@@ -411,7 +411,7 @@ describe('管理员表单契约', () => {
     const pending = deferred<{ data: Record<string, never> }>()
     mocks.post.mockReturnValue(pending.promise)
     const user = userEvent.setup()
-    render(<UserList />)
+    render(<MemoryRouter><UserList /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '新增用户' }))
     await user.type(screen.getByPlaceholderText('3-32 位字母、数字、下划线或点'), 'employee_1')
     await user.type(screen.getByPlaceholderText('5-20 位'), 'Strong#2026')

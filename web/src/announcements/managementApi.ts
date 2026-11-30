@@ -40,6 +40,9 @@ export const managementApi = {
   async publish(id: number, version: number) {
     await http.post<ApiResponses['POST /announcements/manage/{id}/publish']>(`/announcements/manage/${id}/publish`, undefined, { params: { version } })
   },
+  async deleteDraft(id: number) {
+    await http.delete<ApiResponses['DELETE /announcements/manage/{id}']>(`/announcements/manage/${id}`)
+  },
   async withdraw(id: number) {
     await http.post<ApiResponses['POST /announcements/manage/{id}/withdraw']>(`/announcements/manage/${id}/withdraw`)
   },

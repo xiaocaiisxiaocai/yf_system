@@ -1,5 +1,6 @@
 import { Card, Spin, Tabs } from '@arco-design/web-react'
 import { useNavigate } from 'react-router-dom'
+import { useUrlTab } from '../../hooks/useUrlTab'
 import http from '../../api/client'
 import { fmtTime } from '../../api/types'
 import { renderMailSettingsPanel } from './components/MailSettingsPanel'
@@ -25,12 +26,17 @@ export default function SysConfig({ storageOnly = false }: { storageOnly?: boole
   )
 }
 
+const CONFIG_TABS = ['system', 'smtp', 'mail-rules', 'storage'] as const
+type ConfigTab = (typeof CONFIG_TABS)[number]
+
 function ConfigurationTabs() {
   const navigate = useNavigate()
   const state = useSystemConfig(http)
   const canManageStorage = useAuth().hasPerm('storage:manage')
   const canManageOemNotify = useAuth().hasPerm('oem:notify_manage')
   const [rulesBusiness, setRulesBusiness] = useState<'robot' | 'oem'>('robot')
+  const visibleTabs = useMemo(() => (canManageStorage ? CONFIG_TABS : CONFIG_TABS.filter((key) => key !== 'storage')), [canManageStorage])
+  const [tab, setTab] = useUrlTab(visibleTabs)
   const oemApi = useMemo(() => new OemApi(http), [])
 
   const systemPanel = renderSystemConfigTable({
@@ -80,7 +86,7 @@ function ConfigurationTabs() {
   if (state.loading) return <Spin loading style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: 120 }} />
 
   return (
-    <Tabs key={canManageStorage ? 'with-storage' : 'config'} className="system-config-tabs" defaultActiveTab="system">
+    <Tabs key={canManageStorage ? 'with-storage' : 'config'} className="system-config-tabs" activeTab={tab} onChange={(key) => setTab(key as ConfigTab)}>
       <Tabs.TabPane key="system" title="系统参数">{systemPanel}</Tabs.TabPane>
       <Tabs.TabPane key="smtp" title="SMTP 配置">{smtpPanel}</Tabs.TabPane>
       <Tabs.TabPane key="mail-rules" title="邮件提醒规则">{reminderPanel}</Tabs.TabPane>

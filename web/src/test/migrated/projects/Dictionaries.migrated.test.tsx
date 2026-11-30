@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -54,7 +55,7 @@ describe('Dictionaries migrated behavior', () => {
     const first = deferred<{ data: unknown }>()
     mocks.post.mockImplementationOnce(() => first.promise).mockResolvedValueOnce({ data: {} })
     const user = userEvent.setup()
-    render(<Dictionaries />)
+    render(<MemoryRouter><Dictionaries /></MemoryRouter>)
 
     await waitFor(() => expect(document.querySelector<HTMLButtonElement>('.dictionary-add')).toBeEnabled())
     await user.click(screen.getByText('优先级', { selector: '.arco-tabs-header-title-text' }))
@@ -84,7 +85,7 @@ describe('Dictionaries migrated behavior', () => {
 
   it('robot type is the first, default tab and saves as a ROBOT_TYPE dictionary entry', async () => {
     const user = userEvent.setup()
-    render(<Dictionaries />)
+    render(<MemoryRouter><Dictionaries /></MemoryRouter>)
 
     const tabs = Array.from(document.querySelectorAll('.arco-tabs-header-title-text')).map((tab) => tab.textContent)
     expect(tabs).toEqual(['Robot 类型', 'Robot 料号', '优先级'])
@@ -109,7 +110,7 @@ describe('Dictionaries migrated behavior', () => {
       return successfulGet(url)
     })
     const user = userEvent.setup()
-    render(<Dictionaries />)
+    render(<MemoryRouter><Dictionaries /></MemoryRouter>)
 
     expect(await screen.findByText('基础数据加载失败')).toBeInTheDocument()
     expect(document.querySelector<HTMLButtonElement>('.dictionary-add')).toBeDisabled()
@@ -128,7 +129,7 @@ describe('Dictionaries migrated behavior', () => {
       return successfulGet(url)
     })
     const user = userEvent.setup()
-    render(<Dictionaries />)
+    render(<MemoryRouter><Dictionaries /></MemoryRouter>)
 
     await user.click(screen.getByText('Robot 料号', { selector: '.arco-tabs-header-title-text' }))
     const row = await screen.findByRole('row', { name: /NB80-9\/2\.2/ })
@@ -147,7 +148,7 @@ describe('Dictionaries migrated behavior', () => {
   it('keeps separate column layout storage per dictionary tab so switching tabs never overwrites ROBOT_PART widths', async () => {
     localStorage.clear()
     const user = userEvent.setup()
-    render(<Dictionaries />)
+    render(<MemoryRouter><Dictionaries /></MemoryRouter>)
 
     await waitFor(() => expect(document.querySelector<HTMLButtonElement>('.dictionary-add')).toBeEnabled())
     await user.click(screen.getByText('Robot 料号', { selector: '.arco-tabs-header-title-text' }))
@@ -183,7 +184,7 @@ describe('Dictionaries migrated behavior', () => {
       return successfulGet(url)
     })
     const user = userEvent.setup()
-    render(<Dictionaries />)
+    render(<MemoryRouter><Dictionaries /></MemoryRouter>)
 
     const usedTypeRow = await screen.findByRole('row', { name: /已引用机型/ })
     const unusedTypeRow = screen.getByRole('row', { name: /空闲机型/ })

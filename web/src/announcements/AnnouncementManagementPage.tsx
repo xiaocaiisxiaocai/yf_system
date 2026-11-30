@@ -7,6 +7,7 @@ import { fmtTime } from '../api/types'
 import LoadError from '../components/LoadError'
 import ResizableTable from '../components/ResizableTable'
 import { actionSlots } from '../components/ActionSlots'
+import DangerPopconfirm from '../components/DangerPopconfirm'
 import { DEFAULT_PAGE_SIZE } from '../components/tablePagination'
 import { useAuth } from '../store/auth'
 import { ANNOUNCEMENT_PERMISSIONS } from './announcementPermissions'
@@ -108,13 +109,13 @@ function ManagementContent() {
     void client.invalidateQueries({ queryKey: ['announcement-inbox'] })
   }
   const finish = () => { setPanel(null); refresh() }
-  const changeState = async (row: ManageRow, action: 'withdraw' | 'pin' | 'unpin') => {
+  const changeState = async (row: ManageRow, action: 'withdraw' | 'pin' | 'unpin' | 'deleteDraft') => {
     if (writing.current) return
     writing.current = true
     setBusy(true)
     try {
       await managementApi[action](row.id)
-      Message.success({ withdraw: '公告已下架', pin: '公告已置顶', unpin: '已取消置顶' }[action])
+      Message.success({ withdraw: '公告已下架', pin: '公告已置顶', unpin: '已取消置顶', deleteDraft: '草稿已删除' }[action])
       setPanel(null)
     } catch {
       // The HTTP client shows the service rejection. Refresh actions in case the permissions or state changed.
@@ -158,11 +159,15 @@ function ManagementContent() {
             { title: '状态', dataIndex: 'status', width: 90, render: value => states[value] ?? value },
             { title: '发布时间', dataIndex: 'publishedAt', width: 170, render: fmtTime },
             { title: '置顶状态', dataIndex: 'pinnedAt', width: 95, render: at => at ? <Tag color="orange">已置顶</Tag> : '—' },
-            { title: '操作', key: 'actions', width: 75 * [publish, pin, withdraw, reads].filter(Boolean).length + 24, fixed: 'right',
+            { title: '操作', key: 'actions', width: 75 * [publish, publish, pin, withdraw, reads].filter(Boolean).length + 24, fixed: 'right',
               render: (_, row) => actionSlots([
                 publish && <Button key="edit" size="mini" type="text" disabled={busy || (row.status === 'DRAFT' && !row.canEdit)}
                   onClick={() => setPanel({ mode: row.status === 'DRAFT' ? 'edit' : 'copy', row })}>
                   {row.status === 'DRAFT' ? '编辑' : '复制为草稿'}</Button>,
+                publish && <DangerPopconfirm key="delete" title={`删除草稿《${row.title || '未命名草稿'}》？删除后无法恢复。`} okText="确认删除"
+                  onOk={() => changeState(row, 'deleteDraft')}>
+                  <Button size="mini" type="text" status="danger" disabled={busy || row.status !== 'DRAFT' || !row.canEdit}>删除</Button>
+                </DangerPopconfirm>,
                 pin && <Button key="pin" size="mini" type="text" disabled={busy || !row.canPin}
                   onClick={() => void changeState(row, row.pinnedAt ? 'unpin' : 'pin')}>{row.pinnedAt ? '取消置顶' : '置顶'}</Button>,
                 withdraw && <Button key="withdraw" size="mini" type="text" status="danger" disabled={busy || !row.canWithdraw}

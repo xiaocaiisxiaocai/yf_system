@@ -5,7 +5,7 @@ import { persist } from 'zustand/middleware'
 import { Message } from '@arco-design/web-react'
 import { useEffect } from 'react'
 import {
-  extractBearerToken, isOemPortalPath, REFRESH_TIMEOUT_MS, SessionChangedError, type QuietRequestConfig,
+  extractBearerToken, isOemPortalPath, isSafeLoginReturnPath, REFRESH_TIMEOUT_MS, SessionChangedError, type QuietRequestConfig,
 } from '../../api/client'
 import { withPortalAuthLock } from './portalAuthLock'
 import { isQuietRequestError } from '../../api/quietRequest'
@@ -283,7 +283,11 @@ portalHttp.interceptors.response.use(
     if (status === 401 && isCurrentSession(config) && isOemPortalPath(location.pathname)) {
       usePortalAuth.getState().logout()
       if (location.pathname !== `${PORTAL_BASE}/login`) {
-        location.href = `${PORTAL_BASE}/login`
+        // 带上来源地址，重新登录后回到原来的页面，而不是传递单列表。
+        const origin = `${location.pathname}${location.search}${location.hash}`
+        location.href = isSafeLoginReturnPath(origin) && origin !== `${PORTAL_BASE}/change-password`
+          ? `${PORTAL_BASE}/login?from=${encodeURIComponent(origin)}`
+          : `${PORTAL_BASE}/login`
         return Promise.reject(error)
       }
     }

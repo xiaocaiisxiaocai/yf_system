@@ -2864,6 +2864,7 @@ export interface ApiResponses {
   "GET /announcements/manage/options": AnnouncementOptionsResponse
   "GET /announcements/manage/ordering": AnnouncementOrderResponse
   "PUT /announcements/manage/ordering": EmptyResponse
+  "DELETE /announcements/manage/{id}": EmptyResponse
   "GET /announcements/manage/{id}": AnnouncementManagementDetailResponse
   "PUT /announcements/manage/{id}": AnnouncementManagementDetailResponse
   "POST /announcements/manage/{id}/assets": AnnouncementAssetResponse

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useUrlTab } from '../../hooks/useUrlTab'
 import {
   Button, Card, Descriptions, Empty, Message, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
 } from '@arco-design/web-react'
@@ -25,13 +26,14 @@ type Vendor = ApiResponses['GET /outsource/settings/vendors'][number]
 type CcUser = ApiResponses['GET /outsource/settings/default-cc'][number]
 type CcUserOption = ApiResponses['GET /outsource/settings/cc-user-options'][number]
 type SyncStatus = ApiResponses['GET /outsource/sync-status']
-type TabKey = 'customers' | 'cc' | 'emails' | 'sync' | 'fields'
+const TAB_KEYS = ['customers', 'cc', 'emails', 'sync', 'fields'] as const
+type TabKey = (typeof TAB_KEYS)[number]
 const NOTICE_MODULE = 'OUTSOURCE_NOTICE'
 
 /** Purchasing-maintained reference data of the outsourcing list (外协清单契约 → 设定维护). */
 export default function OutsourceSettingsPage() {
   // The route guard requires outsource:settings, which covers every tab here (field settings included).
-  const [tab, setTab] = useState<TabKey>('customers')
+  const [tab, setTab] = useUrlTab(TAB_KEYS)
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [cc, setCc] = useState<CcUser[]>([])
   const [loading, setLoading] = useState(true)
