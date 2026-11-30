@@ -264,6 +264,7 @@ export default function FileTable({
       align: 'left' as const,
       ellipsis: true,
       render: (v: string, r: FileItem) => (
+        <>
         <Space size={4} className="file-name-cell">
           <span className="table-cell-text" title={v}>{v}</span>
           {r.withdrawn && <Tag className="file-withdrawn-tag" color="orange">已撤回</Tag>}
@@ -281,6 +282,12 @@ export default function FileTable({
             </Tooltip>
           )}
         </Space>
+        {compactMedium && (
+          <div className="file-meta-line">
+            {[compactNarrow ? fmtSize(r.sizeBytes) : null, r.signerName ? `${r.signerName}（${r.uploaderName ?? ''}）` : r.uploaderName, fmtTime(r.createdAt)].filter(Boolean).join(' · ')}
+          </div>
+        )}
+        </>
       ),
     },
     {

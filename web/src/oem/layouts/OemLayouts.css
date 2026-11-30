@@ -10,7 +10,6 @@
 .oem-counterpart--out > .arco-icon { color: rgb(var(--primary-6)); }
 .oem-counterpart--in > .arco-icon { color: rgb(var(--green-6)); }
 
-.oem-shell .oem-account-button { height: auto; padding: 4px 8px; }
 .oem-row-actions .action-slot .arco-btn,
 .oem-transfer-files-card .action-slot .arco-btn { min-width: 0; padding-left: 2px; padding-right: 2px; }
 

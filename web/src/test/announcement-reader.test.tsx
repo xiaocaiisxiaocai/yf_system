@@ -1,7 +1,7 @@
 import { StrictMode } from 'react'
 import axios from 'axios'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -77,7 +77,9 @@ describe('公告读者端', () => {
     mount()
     expect(await screen.findByText('未读 1 条')).toBeVisible()
     expect(screen.getByText('置顶')).toBeVisible()
-    await user.type(screen.getByRole('textbox', { name: '搜索公告标题' }), '包装{Enter}')
+    const search = screen.getByRole('textbox', { name: '搜索公告标题' })
+    await user.type(search, '包装')
+    fireEvent.keyDown(search, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 })
     await user.click(screen.getByRole('checkbox', { name: '只看未读' }))
     await waitFor(() => expect(get).toHaveBeenCalledWith(endpoint, expect.objectContaining({
       params: expect.objectContaining({ keyword: '包装', unreadOnly: true }),
@@ -86,7 +88,7 @@ describe('公告读者端', () => {
     await user.click(await screen.findByRole('link', { name: row.title }))
     expect(await screen.findByText(body)).toBeVisible()
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
-    await user.click(screen.getByRole('link', { name: '返回公告中心' }))
+    await user.click(screen.getByRole('button', { name: '返回公告中心' }))
     expect(await screen.findByText('未读 0 条')).toBeVisible()
     expect(await screen.findByText('暂无未读公告')).toBeVisible()
   })
@@ -128,7 +130,7 @@ describe('公告读者端', () => {
     const user = userEvent.setup()
     mount()
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
-    await user.click(screen.getByRole('link', { name: '返回公告中心' }))
+    await user.click(screen.getByRole('button', { name: '返回公告中心' }))
     expect(await screen.findByText('未读 1 条')).toBeVisible()
     await act(async () => { complete(); await recording })
     expect(await screen.findByText('未读 0 条')).toBeVisible()

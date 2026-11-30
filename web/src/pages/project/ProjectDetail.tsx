@@ -1,8 +1,9 @@
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Badge, Button, Card, Descriptions, Drawer, Empty, Result, Spin, Tabs, Tag, Tooltip, Typography } from '@arco-design/web-react'
+import { Badge, Button, Card, Descriptions, Drawer, Empty, Result, Spin, Tabs, Tag, Typography } from '@arco-design/web-react'
+import DetailBackButton from '../../components/DetailBackButton'
 import ResizableTable from '../../components/ResizableTable'
-import { IconDown, IconLeft, IconUp } from '@arco-design/web-react/icon'
+import { IconDown, IconUp } from '@arco-design/web-react/icon'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import http, { type QuietRequestConfig } from '../../api/client'
 import {
@@ -455,10 +456,7 @@ function ProjectDetailContent({ id }: { id?: string }) {
       <Card className="page-card project-detail-summary-card">
         <div className="detail-heading project-detail-heading">
           <div className="project-detail-title">
-            <Tooltip content="返回项目列表">
-              <Button className="project-detail-back" shape="circle" size="small" icon={<IconLeft />} aria-label="返回项目列表"
-                onClick={() => navigate('/projects')} />
-            </Tooltip>
+            <DetailBackButton className="project-detail-back" label="返回项目列表" onClick={() => navigate('/projects')} />
             <div className="project-detail-title-text">
               <div className="project-detail-name">
                 <h1 title={project.name}>{project.name}</h1>

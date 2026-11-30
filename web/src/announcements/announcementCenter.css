@@ -28,6 +28,6 @@
   overflow-y: auto;
 }
 
-.announcement-detail-title { margin: 12px 0 8px; font-size: 20px; font-weight: 600; line-height: 30px; overflow-wrap: anywhere; }
-h2.announcement-detail-title { margin-top: 0; font-size: 18px; line-height: 28px; }
+.announcement-detail-title { margin: 12px 0 8px; font-size: 18px; font-weight: 600; line-height: 30px; overflow-wrap: anywhere; }
+h2.announcement-detail-title { margin-top: 0; font-size: 16px; line-height: 24px; }
 .announcement-detail-meta { margin-bottom: 16px; color: var(--app-text-muted); font-size: 13px; }

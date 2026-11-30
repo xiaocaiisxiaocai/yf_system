@@ -1,10 +1,10 @@
-import { Avatar, Dropdown, Menu } from '@arco-design/web-react'
-import { IconDown, IconPoweroff, IconUser } from '@arco-design/web-react/icon'
+import { IconPoweroff, IconUser } from '@arco-design/web-react/icon'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from '../store/auth'
 import http, { withAuthLock, type QuietRequestConfig } from '../api/client'
 import type { ApiResponses } from '../api/types'
 import { confirmUploadLeave } from './uploadLeave'
+import AccountDropdown from './AccountDropdown'
 
 /** Internal staff account menu, shared by the collaboration and ODM/OEM headers. */
 export default function AccountMenu() {
@@ -39,34 +39,17 @@ export default function AccountMenu() {
   }
 
   return (
-    <Dropdown
-      trigger="click"
-      droplist={
-        <Menu
-          onClickMenuItem={(k) => {
-            if (k === 'profile') nav('/profile')
-            // 退出会清掉会话，进行中的上传无法继续：先确认，再退出。
-            if (k === 'logout') confirmUploadLeave(doLogout)
-          }}
-        >
-          <Menu.Item key="profile">
-            <IconUser style={{ marginRight: 8 }} />
-            个人资料
-          </Menu.Item>
-          <Menu.Item key="logout">
-            <IconPoweroff style={{ marginRight: 8 }} />
-            退出登录
-          </Menu.Item>
-        </Menu>
-      }
-    >
-      <button className="layout-profile" type="button" aria-label={`账号菜单：${user?.realName || '当前用户'}`}>
-        <Avatar size={30} style={{ background: 'rgb(var(--primary-6))' }}>
-          {user?.realName?.slice(0, 1)}
-        </Avatar>
-        <span title={user?.realName}>{user?.realName}</span>
-        <IconDown />
-      </button>
-    </Dropdown>
+    <AccountDropdown
+      name={user?.realName}
+      items={[
+        { key: 'profile', label: '个人资料', icon: <IconUser /> },
+        { key: 'logout', label: '退出登录', icon: <IconPoweroff /> },
+      ]}
+      onSelect={(key) => {
+        if (key === 'profile') nav('/profile')
+        // 退出会清掉会话，进行中的上传无法继续：先确认，再退出。
+        if (key === 'logout') confirmUploadLeave(doLogout)
+      }}
+    />
   )
 }

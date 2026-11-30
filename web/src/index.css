@@ -483,6 +483,8 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .table-column-picker-item:hover { background: var(--color-fill-2); }
 .table-column-picker-item.is-dragging { opacity: 0.4; }
 .table-column-picker-item.is-drag-over { box-shadow: inset 0 -2px 0 rgb(var(--primary-6)); }
+.table-column-picker-step { display: none; flex: none; }
+@media (pointer: coarse) { .table-column-picker-step { display: inline-flex; } }
 .table-column-picker-item > .arco-checkbox { flex: 1 1 auto; min-width: 0; }
 .table-column-picker-handle { display: inline-flex; flex: 0 0 18px; align-items: center; justify-content: center; height: 24px; padding: 0; border: 0; background: transparent; color: var(--color-text-3); cursor: grab; }
 .table-column-picker-handle.is-static { cursor: default; }
@@ -977,6 +979,12 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
   min-height: 0;
   overflow: hidden;
 }
+/* 预览的加载/报错状态层必须压在水印之上，否则水印会穿透盖住提示文字。 */
+.file-preview-surface .excel-source-status,
+.file-preview-surface .video-preview-status,
+.file-preview-surface .image-preview-status,
+.file-preview-surface .pptx-preview-status { z-index: 6; }
+.file-preview-surface .pdf-preview-status { position: relative; z-index: 6; }
 .file-preview-surface > :not(.preview-watermark) {
   flex: 1;
   min-width: 0;
@@ -1063,7 +1071,7 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
   .responsive-toolbar > .arco-space-item,
   .responsive-toolbar .arco-space-item { min-width: 0; max-width: 100%; margin-right: 0 !important; }
   .responsive-toolbar > .arco-space { width: 100%; }
-  .responsive-toolbar > .arco-space > .arco-space-item:first-child { flex: 1 0 100%; }
+  .responsive-toolbar > .arco-space > .arco-space-item:first-child:has(> .arco-input-search) { flex: 1 0 100%; }
   .responsive-toolbar > .arco-space > .arco-space-item:first-child > .arco-input-search { width: 100% !important; }
   .responsive-toolbar .arco-input-search,
   .responsive-toolbar .arco-select { max-width: 100%; }
@@ -1549,3 +1557,31 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 
 /* 子页切换按钮组项目较多时，手机宽度下横向滚动而不是折行落单。 */
 .hub-switcher { max-width: 100%; overflow-x: auto; white-space: nowrap; }
+
+/* 手机宽度：图片预览工具栏单行紧凑显示，放不下时横向滚动。 */
+@media (max-width: 767px) {
+  .image-preview-toolbar { flex-wrap: nowrap; gap: 4px; overflow-x: auto; }
+  .image-preview-toolbar > .arco-btn { flex: none; padding: 0 8px; }
+}
+
+/* 手机宽度：表格按内容高度，不再被拉伸到整屏，少量数据时分页紧跟在最后一行之后，不在中间留出大片空白。 */
+@media (max-width: 767px) {
+  .page-table,
+  .page-table > .arco-spin,
+  .page-table > .arco-spin > .arco-spin-children,
+  .page-table .arco-table-container,
+  .page-table .arco-table-content-scroll,
+  .page-table .arco-table-content-inner,
+  .page-table .arco-table-body { flex: 0 1 auto; }
+}
+
+.file-meta-line { margin-top: 2px; overflow: hidden; color: var(--app-text-muted); font-size: 12px; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 手机宽度的筛选区：搜索框 + 「筛选」按钮常驻，其余筛选项展开后才显示。 */
+.mobile-filters { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.mobile-filters-bar { display: flex; gap: 8px; align-items: center; }
+.mobile-filters-bar > .arco-input-wrapper, .mobile-filters-bar > .arco-input-group-wrapper { flex: 1 1 0; min-width: 0; width: auto !important; }
+.mobile-filters-bar > .arco-btn { flex: none; }
+.mobile-filters-body { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+.detail-card-title { display: inline; margin: 0; font-size: 18px; font-weight: 600; line-height: 28px; overflow-wrap: anywhere; }

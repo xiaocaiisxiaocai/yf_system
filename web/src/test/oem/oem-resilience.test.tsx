@@ -315,7 +315,7 @@ describe('ODM/OEMA 厂商门户登录页跳转', () => {
     const endUpload = retainActiveUpload()
     try {
       renderPortal('/oem-portal/transfers')
-      await user.click(screen.getByRole('button', { name: 'OEM31' }))
+      await user.click(screen.getByRole('button', { name: '账号菜单：OEM31' }))
       fireEvent.click((await screen.findAllByText('退出登录')).at(-1)!.closest('.arco-dropdown-menu-item')!)
       expect(await screen.findByText('文件仍在上传')).toBeInTheDocument()
       await user.click(screen.getByRole('button', { name: '继续上传' }))

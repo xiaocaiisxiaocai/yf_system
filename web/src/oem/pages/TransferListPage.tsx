@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, Message, Modal, Radio, Select, Space, Spin, Table, Tabs, Tooltip, TreeSelect, Typography } from '@arco-design/web-react'
 import { IconDownload, IconEye, IconSearch, IconUpload } from '@arco-design/web-react/icon'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import ResponsiveFilters from '../../components/ResponsiveFilters'
 import { fmtSize, fmtTime } from '../../api/types'
 import { oemRequestError } from '../api/requestError'
 import type { DepartmentNode, TransferFile, TransferSummary } from '../api/types'
@@ -630,16 +631,7 @@ export default function TransferListPage() {
         {can.createTransfer && <Button type="primary" icon={<IconUpload />} onClick={() => setCreating(true)}>发送文件</Button>}
       </div>
       <div className="page-toolbar responsive-toolbar">
-        <Space wrap>
-          {realm === 'internal' && (
-            <Radio.Group type="button" value={direction} onChange={(value) => { setDirection(value); setPage(1) }}>
-              <Radio value="">全部</Radio>
-              <Radio value="INTERNAL_TO_OEM">SAA发出</Radio>
-              <Radio value="OEM_TO_INTERNAL">ODM/OEMA 发来</Radio>
-            </Radio.Group>
-          )}
-          <Select allowClear placeholder="状态" style={{ width: 140 }} value={status} options={LIFECYCLE_OPTIONS}
-            onChange={(value) => { setStatus(value); setPage(1) }} />
+        <ResponsiveFilters active={hasActiveFilters} primary={(
           <Input.Search
             allowClear
             placeholder={realm === 'internal' ? '搜索文件或厂商' : '搜索传递记录'}
@@ -649,6 +641,16 @@ export default function TransferListPage() {
             onSearch={(value) => { setSearchText(value); setKeyword(value); setPage(1) }}
             onClear={() => { setSearchText(''); setKeyword(''); setPage(1) }}
           />
+        )}>
+          {realm === 'internal' && (
+            <Radio.Group type="button" value={direction} onChange={(value) => { setDirection(value); setPage(1) }}>
+              <Radio value="">全部</Radio>
+              <Radio value="INTERNAL_TO_OEM">SAA发出</Radio>
+              <Radio value="OEM_TO_INTERNAL">ODM/OEMA 发来</Radio>
+            </Radio.Group>
+          )}
+          <Select allowClear placeholder="状态" style={{ width: 140 }} value={status} options={LIFECYCLE_OPTIONS}
+            onChange={(value) => { setStatus(value); setPage(1) }} />
           {realm === 'internal' && <TreeSelect
             allowClear showSearch aria-label="发送人组织" placeholder="发送人组织" style={{ width: 190 }}
             treeData={departmentOptions} loading={departments.isFetching}
@@ -674,7 +676,7 @@ export default function TransferListPage() {
           {hasActiveFilters && (
             <Button onClick={resetFilters}>重置筛选</Button>
           )}
-        </Space>
+        </ResponsiveFilters>
         <Space wrap>
           <Button icon={<IconDownload />} disabled={selectedIds.length === 0} loading={batching} onClick={() => void downloadSelected()}>
             批量下载{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}

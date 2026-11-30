@@ -15,6 +15,7 @@ import { useAuth } from '../../store/auth'
 import { type PageResp, type ProjectSummary, MATERIAL_REVIEW, PROJECT_STATUS, fmtTime } from '../../api/types'
 import { useCollaboration } from '../../store/collaboration'
 import type { ApiResponses } from '../../api/types'
+import ResponsiveFilters from '../../components/ResponsiveFilters'
 import LoadError from '../../components/LoadError'
 import OverdueTag from '../../components/OverdueTag'
 import ProjectFormModal from './ProjectFormModal'
@@ -285,8 +286,9 @@ export default function ProjectList() {
         {['IN_PROGRESS', 'COMPLETED', 'TERMINATED'].map((key) => <Tabs.TabPane key={key} title={PROJECT_STATUS[key]?.text ?? key} />)}
       </Tabs>
       <div className="page-toolbar responsive-toolbar">
-        <Space wrap>
+        <ResponsiveFilters active={hasActiveFilters} primary={(
           <Input.Search allowClear placeholder="项目名称 / 工令号 / 机型 / 料号" style={{ width: 280 }} value={searchText} onChange={setSearchText} onSearch={(value) => applyQuery({ q: value.trim(), page: 1 })} onClear={() => { setSearchText(''); applyQuery({ q: undefined, page: 1 }) }} />
+        )}>
           {isInternal && <Select allowClear showSearch placeholder="Robot 厂商" style={{ width: 180 }} value={supplierId} loading={supplierOptionsLoading} disabled={supplierOptionsError} onChange={(value) => applyQuery({ supplier: value as number | undefined, page: 1 })}>{suppliers.map((supplier) => <Select.Option key={supplier.id} value={supplier.id}>{supplier.name}</Select.Option>)}</Select>}
           {showOwnerFilter && <Select allowClear showSearch placeholder="负责人" style={{ width: 160 }} value={responsibleUserId} filterOption={(input, option) => String((option as { props?: { children?: unknown } })?.props?.children ?? '').toLowerCase().includes(input.trim().toLowerCase())} onChange={(value) => applyQuery({ owner: value as number | undefined, page: 1 })}>{filterOptions.responsibleUsers.map((owner) => <Select.Option key={owner.id} value={owner.id}>{`${owner.realName}（${owner.employeeNo}）`}</Select.Option>)}</Select>}
           {showSectionFilter && <Select allowClear showSearch placeholder="课别" style={{ width: 160 }} value={sectionId} onChange={(value) => applyQuery({ section: value as number | undefined, page: 1 })}>{filterOptions.sections.map((section) => <Select.Option key={section.id} value={section.id}>{section.name}</Select.Option>)}</Select>}
@@ -296,7 +298,7 @@ export default function ProjectList() {
           {isInternal && <Checkbox checked={mine} onChange={(checked) => applyQuery({ mine: checked ? 1 : undefined, page: 1 })}>只看我负责的</Checkbox>}
           <Checkbox checked={overdue} onChange={(checked) => applyQuery({ overdue: checked ? 1 : undefined, page: 1 })}>仅看逾期</Checkbox>
           {hasActiveFilters && <Button onClick={resetFilters}>重置筛选</Button>}
-        </Space>
+        </ResponsiveFilters>
         <Space>
           {supplierOptionsError && <Button onClick={loadSupplierOptions}>重试加载供应商</Button>}
           {isInternal && hasPerm('project:create') && <Button type="primary" icon={<IconPlus />} onClick={openCreate}>新建项目</Button>}
