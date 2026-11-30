@@ -122,6 +122,9 @@ export default function FileTable({
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [loadError, setLoadError] = useState(false)
   const [uploadOpen, setUploadOpen] = useState(false)
+  // 定位目标变化时回到第一页；表格本身不能随目标重挂载，否则正在进行的上传会被卸载中断。
+  const [seenTargetId, setSeenTargetId] = useState(targetId)
+  if (seenTargetId !== targetId) { setSeenTargetId(targetId); setPage(1) }
   const [preview, setPreview] = useState<FileItem | null>(null)
   const [selected, setSelected] = useState<number[]>([])
   const [batchDownloading, setBatchDownloading] = useState(false)

@@ -6,6 +6,8 @@ import { internalAudience } from './managementLabels'
 import RichAnnouncementEditor from './RichAnnouncementEditor'
 import AnnouncementRichBody from './AnnouncementRichBody'
 import AnnouncementAttachmentsEditor, { type AttachmentEntry } from './AnnouncementAttachmentsEditor'
+import { confirmUploadLeave } from '../components/uploadLeave'
+import { hasActiveUpload } from '../components/uploadActivity'
 import { announcementUploads, validateAnnouncementFile, type AnnouncementAsset, type UploadKind } from './announcementUpload'
 import { loadAnnouncementAsset } from './announcementAssetContent'
 import { newClientUuid } from '../utils/clientUuid'
@@ -160,6 +162,11 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
   }
   const cancel = () => {
     if (lock.current) return
+    // 编辑器关闭会中止仍在上传的图片和附件，进行中时先二次确认。
+    if (hasActiveUpload()) { confirmUploadLeave(cancelNow); return }
+    cancelNow()
+  }
+  const cancelNow = () => {
     if (creating.current) {
       lock.current = true
       setSaving(true)

@@ -5,6 +5,7 @@ import { createSessionQueryScope, queryClient } from '../api/queryClient'
 import { useAuth } from '../store/auth'
 import { newClientUuid } from '../utils/clientUuid'
 import { fmtTime } from '../api/types'
+import { retainActiveUpload } from './uploadActivity'
 import { MessageImageComposer, MessageImages, pasteMessageImages } from './MessageImages'
 import { ReceiptBody } from './MessageReceipts'
 import { MessageComposer } from './message-panel/MessageComposer'
@@ -80,6 +81,9 @@ export default function MessagePanel({
   const [content, setContent] = useState('')
   const [images, setImages] = useState<File[]>([])
   const [sending, setSending] = useState(false)
+  // 带图片的留言发送中登记为进行中上传，离开页面前会二次确认。
+  const sendingImages = sending && images.length > 0
+  useEffect(() => (sendingImages ? retainActiveUpload() : undefined), [sendingImages])
   const [selectedReceiptId, setSelectedReceiptId] = useState<number | null>(null)
   const listRef = useRef<HTMLDivElement>(null)
   const locatedScope = useRef('')
