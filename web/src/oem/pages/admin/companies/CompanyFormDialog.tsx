@@ -1,0 +1,61 @@
+import { useRef, useState } from 'react'
+import { Form, Input, Message, Modal } from '@arco-design/web-react'
+import EnterSubmit from '../../../../components/EnterSubmit'
+import type { Company } from '../../../api/types'
+import { useOem } from '../../../OemContext'
+
+/** 新增（company 为空）或编辑厂商。 */
+export default function CompanyFormDialog({ company, onClose, onSaved }: {
+  company: Company | null
+  onClose: () => void
+  /** 保存成功后由页面刷新列表；新建时带回新厂商 id 以便选中。 */
+  onSaved: (createdId?: number) => Promise<void>
+}) {
+  const { api } = useOem()
+  const [form] = Form.useForm()
+  const [saving, setSaving] = useState(false)
+  const saveInFlight = useRef(false)
+
+  const save = async () => {
+    if (saveInFlight.current) return
+    saveInFlight.current = true
+    try {
+      const values = await form.validate().catch(() => null)
+      if (!values) return
+      setSaving(true)
+      let createdId: number | undefined
+      if (company) {
+        await api.updateCompany(company.id, values)
+      } else {
+        createdId = (await api.createCompany(values))?.id
+      }
+      Message.success('已保存')
+      onClose()
+      await onSaved(createdId)
+    } finally {
+      saveInFlight.current = false
+      setSaving(false)
+    }
+  }
+
+  return (
+    <Modal
+      title={company ? '编辑厂商' : '新增厂商'}
+      visible
+      confirmLoading={saving}
+      closable={!saving}
+      maskClosable={!saving}
+      escToExit={!saving}
+      cancelButtonProps={{ disabled: saving }}
+      onCancel={() => { if (!saving) onClose() }}
+      onOk={save}
+      unmountOnExit
+    >
+      <Form onSubmit={() => void save()} form={form} layout="vertical" initialValues={company ? { name: company.name, remark: company.remark } : undefined}>
+        <Form.Item field="name" label="厂商名称" rules={[{ required: true, message: '请输入厂商名称' }, { maxLength: 128, message: '厂商名称最多 128 个字符' }]}><Input autoFocus /></Form.Item>
+        <Form.Item field="remark" label="备注"><Input.TextArea maxLength={512} /></Form.Item>
+        <EnterSubmit />
+      </Form>
+    </Modal>
+  )
+}
