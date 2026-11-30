@@ -144,7 +144,9 @@ def _exercise_path(base, path, headers, total_size, check, label, other=None):
                for status, payload, response_headers in completed):
         statuses = sorted(status for status, _, _ in completed)
         raise AssertionError(f"{label}: completed Range responses differ (statuses {statuses})")
-    _expect_short_range(base, path, headers, total_size)
+    # The batch above just completed; its stream slots are released a moment after the responses end, so the next
+    # request can still meet a transient 429. Wait it out like the other post-release checks (other statuses fail).
+    _wait_for_short_range(base, path, headers, total_size)
     check(f"{label} preserves legal Range and releases completed responses", True)
 
 
