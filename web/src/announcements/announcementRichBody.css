@@ -19,7 +19,7 @@
 .announcement-inline-image, .announcement-inline-image .announcement-zoom-image { width: 100%; }
 .announcement-inline-image img { display: block; width: 100%; height: auto; }
 .announcement-zoom-image { display: block; max-width: 100%; padding: 0; border: 0; background: transparent; cursor: zoom-in; }
-.announcement-thumbnail { width: 72px; height: 52px; overflow: hidden; border-radius: 4px; background: var(--color-fill-2); font-size: 12px; }
+.announcement-thumbnail { width: 72px; height: 52px; overflow: hidden; border-radius: var(--radius-sm); background: var(--color-fill-2); font-size: 12px; }
 .announcement-thumbnail img { width: 100%; height: 100%; object-fit: contain; }
 .announcement-inline-image > [role=status] { display: inline-block; padding: 8px; color: var(--color-text-3); }
 .announcement-rich-body .announcement-attachments { list-style: none; padding: 0; }

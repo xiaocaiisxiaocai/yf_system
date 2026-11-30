@@ -33,7 +33,7 @@
   margin-top: 8px;
   padding: 8px 10px;
   border: 1px solid rgb(var(--primary-2));
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: rgb(var(--primary-1));
 }
 .project-copy-reference-bar > div {
@@ -87,7 +87,7 @@
 .project-copy-restricted {
   padding: 10px 12px;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   background: var(--color-fill-1);
   color: var(--color-text-2);
   font-size: 13px;
@@ -98,7 +98,7 @@
   margin-top: 12px;
   border-color: rgb(var(--orange-2));
   background: rgb(var(--orange-1));
-  color: var(--app-warning-text, #b54708);
+  color: var(--app-warning-text, var(--app-warning-text));
 }
 .project-copy-history-section { margin-top: 20px; }
 .project-copy-history-section h2 {
@@ -112,8 +112,8 @@
   min-width: 0;
   padding: 12px 14px;
   border: 1px solid var(--color-border-2);
-  border-radius: 6px;
-  background: #fff;
+  border-radius: var(--radius-md);
+  background: var(--app-white);
 }
 .project-copy-record-heading {
   display: flex;
@@ -171,7 +171,7 @@
   min-width: auto;
   height: 22px;
   padding: 0 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: rgb(var(--primary-1));
   color: rgb(var(--primary-6));
   font-size: 12px;

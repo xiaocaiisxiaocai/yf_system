@@ -75,7 +75,7 @@
 }
 
 .mes-mirror-panel__ok {
-  color: var(--app-success-text, #007a21);
+  color: var(--app-success-text, var(--app-success-text));
 }
 
 .outsource-settings-page .outsource-muted {

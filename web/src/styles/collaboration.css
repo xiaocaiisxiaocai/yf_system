@@ -16,7 +16,7 @@
   gap: 8px;
 }
 
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .layout-shell:not(.oem-shell) .layout-header .layout-logo > span { display: none; }
 }
 
@@ -105,7 +105,7 @@
   position: relative;
   padding: 12px 16px;
   border-bottom: 1px solid var(--app-border);
-  background: #fff;
+  background: var(--app-white);
 }
 
 .collaboration-notification.is-unread {

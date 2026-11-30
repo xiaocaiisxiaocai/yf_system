@@ -164,7 +164,7 @@ export default function MesOrdersPage() {
   const shown = orders.slice(0, grown.source === orders ? grown.count : FIRST_ROWS)
 
   // 平板及更窄时 4 个左固定列会占掉大半个表格宽度，只剩一条缝隙可横向滚动，所以不再固定。
-  const narrow = useMediaQuery('(max-width: 1024px)')
+  const narrow = useMediaQuery('(max-width: 1023px)')
   const columns: TableColumnProps<Order>[] = [
     { title: '序号', key: 'seq', width: 90, fixed: narrow ? undefined : 'left', render: (_, __, index) => (page - 1) * pageSize + index + 1 },
     ...MES_FIXED_COLUMNS.map((column) => leaf(column, MES_PINNED_PROPS.includes(column.prop) && !narrow ? 'left' : undefined)),

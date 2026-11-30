@@ -45,7 +45,7 @@ describe('shared CSS regression guards (index.css)', () => {
   })
 
   it('R-08: dark mobile nav drawer styles the real .drawer-close-button hover state', () => {
-    expect(css).toMatch(/\.mobile-nav-drawer\s+\.drawer-close-button:hover\s*\{[^}]*background:\s*rgb\(255 255 255 \/ 12%\);[^}]*color:\s*#fff;/)
+    expect(css).toMatch(/\.mobile-nav-drawer\s+\.drawer-close-button:hover\s*\{[^}]*background:\s*rgb\(255 255 255 \/ 12%\);[^}]*color:\s*var\(--app-white\);/)
     expect(css).not.toContain('.arco-drawer-close-icon.arco-icon-hover')
   })
 
@@ -65,14 +65,14 @@ describe('shared CSS regression guards (index.css)', () => {
     expect(block).toContain('scroll-behavior: auto !important;')
   })
 
-  it('R-01 & R-02: releases SysConfig & OemMailRules flex clipping after base rules without breaking desktop >= 1201px', () => {
+  it('R-01 & R-02: releases SysConfig & OemMailRules flex clipping after base rules without breaking desktop >= 1280px', () => {
     const systemBaseIndex = css.indexOf('.system-page.page-card--table { height: calc(100dvh - 88px); min-height: 0; overflow: hidden; }')
     const oemBaseIndex = css.indexOf('.oem-mail-rules-card.page-card--table { height: calc(100dvh - 88px); min-height: 0; overflow: hidden; }')
     expect(systemBaseIndex).toBeGreaterThan(-1)
     expect(oemBaseIndex).toBeGreaterThan(-1)
 
     const afterBase = css.slice(Math.max(systemBaseIndex, oemBaseIndex))
-    expect(afterBase).toContain('@media (max-width: 1200px)')
+    expect(afterBase).toContain('@media (max-width: 1279px)')
     expect(afterBase).not.toContain('@media (max-width: 1100px)')
     expect(afterBase).toContain('@media (max-height: 480px)')
     expect(afterBase).toContain('@media (max-width: 767px)')

@@ -1,6 +1,6 @@
 import React from 'react'
 import ReactDOM from 'react-dom/client'
-import { BrowserRouter } from 'react-router-dom'
+import { createBrowserRouter, RouterProvider } from 'react-router-dom'
 import { ConfigProvider } from '@arco-design/web-react'
 import { IconClose } from '@arco-design/web-react/icon'
 import './styles/arco-components'
@@ -12,6 +12,9 @@ import { TABLE_PAGINATION } from './components/tablePagination'
 import { focusReturnProps, installFocusReturn } from './utils/focusReturn'
 
 installFocusReturn()
+
+// 数据路由：useBlocker 才能拦住浏览器的后退/前进（上传中离开确认）。整个应用仍由 App 内部的 <Routes> 分发。
+const router = createBrowserRouter([{ path: '*', element: <QueryClientProvider client={queryClient}><App /></QueryClientProvider> }])
 const unbindQuerySession = bindQuerySessionLifecycle()
 if (import.meta.hot) import.meta.hot.dispose(unbindQuerySession)
 
@@ -40,11 +43,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
         },
       },
     }}>
-      <BrowserRouter>
-        <QueryClientProvider client={queryClient}>
-          <App />
-        </QueryClientProvider>
-      </BrowserRouter>
+      <RouterProvider router={router} />
     </ConfigProvider>
   </React.StrictMode>
 )

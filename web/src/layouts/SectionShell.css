@@ -3,7 +3,7 @@
 .oem-shell .layout-logo > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .oem-shell .layout-brand-title { flex: 0 1 auto; }
 .oem-shell .layout-brand-short { display: none; }
-@media (max-width: 480px) { .oem-shell .layout-brand-short { display: inline; } }
+@media (max-width: 767px) { .oem-shell .layout-brand-short { display: inline; } }
 .oem-shell .layout-brand-subtitle {
   flex: 0 1 auto;
   padding-left: 10px;
@@ -16,7 +16,7 @@
 .oem-shell .layout-header-account > .arco-space { min-width: 0; max-width: 100%; }
 .oem-shell .layout-header-account .arco-space-item:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-@media (max-width: 480px) {
+@media (max-width: 767px) {
   .oem-shell .layout-brand-full { display: none; }
   .oem-shell .layout-brand-subtitle { display: none; }
   .oem-shell .layout-header-account { max-width: 60%; }

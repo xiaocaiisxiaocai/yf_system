@@ -89,7 +89,7 @@
 }
 
 .outsource-due-changed {
-  color: var(--app-warning-text, #b54708);
+  color: var(--app-warning-text, var(--app-warning-text));
   font-weight: 600;
   text-decoration: underline dotted;
   cursor: help;
@@ -120,7 +120,7 @@
   }
 }
 
-@media (max-width: 1280px) {
+@media (max-width: 1279px) {
   /* 窄屏与 1280px 笔记本让左侧列随表格滚动，给其余栏位留出可读空间。 */
   .outsource-table .arco-table-col-fixed-left {
     position: static;

@@ -12,12 +12,12 @@ let confirmed = false
  * （上传器卸载时会中止本次传输）。确认对话框打开期间的重复请求被忽略。proceed 同步执行期间再触发的
  * 离开（例如退出登录后的 navigate）视为已确认，不重复询问。
  */
-export function confirmUploadLeave(proceed: () => void) {
+export function confirmUploadLeave(proceed: () => void, cancel?: () => void) {
   if (confirmed || !hasActiveUpload()) {
     proceed()
     return
   }
-  if (confirming) return
+  if (confirming) { cancel?.(); return }
   confirming = true
   Modal.confirm({
     title: UPLOAD_ROUTE_LEAVE_TITLE,
@@ -34,7 +34,7 @@ export function confirmUploadLeave(proceed: () => void) {
         confirmed = false
       }
     },
-    onCancel: () => { confirming = false },
+    onCancel: () => { confirming = false; cancel?.() },
     afterClose: () => { confirming = false },
   })
 }
