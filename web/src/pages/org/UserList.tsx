@@ -1,6 +1,7 @@
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useUrlNumber, useUrlOptional, useUrlString } from '../../hooks/useUrlStates'
+import { useClampPage } from '../../hooks/useClampPage'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Button, Card, Empty, Input, Message, Result, Select, Space, TreeSelect, Typography } from '@arco-design/web-react'
 import ResizableTable from '../../components/ResizableTable'
@@ -114,13 +115,7 @@ export default function UserList() {
     queryClient.removeQueries({ queryKey: optionsQueryKey })
   }, [authorizationError, optionsQueryKey, usersQueryKey])
 
-  useEffect(() => {
-    const next = usersQuery.data
-    if (!next) return
-    const lastPage = Math.max(1, Math.ceil(next.total / (next.pageSize || pageSize)))
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server can shrink the last page between requests
-    if (page > lastPage) setPage(lastPage)
-  }, [page, pageSize, setPage, usersQuery.data])
+  useClampPage(page, pageSize, setPage, usersQuery.data)
 
   const invalidateUsers = () => queryClient.invalidateQueries({ queryKey: usersQueryKey })
   const batch = useBatchEdit({

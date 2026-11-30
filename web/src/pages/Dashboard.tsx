@@ -10,6 +10,7 @@ import { MATERIAL_REVIEW, type MaterialReviewStatus, fmtTime } from '../api/type
 import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '../store/auth'
 import { useCollaboration } from '../store/collaboration'
+import { useClampPage } from '../hooks/useClampPage'
 import '../styles/dashboard-collaboration.css'
 import type { ApiResponses } from '../api/types'
 
@@ -168,21 +169,8 @@ export default function Dashboard() {
   }, [dashboardAuthorizationError, dashboardQueryKey])
 
 
-  useEffect(() => {
-    const next = pendingQuery.data
-    if (!next) return
-    const lastPage = Math.max(1, Math.ceil(next.total / (next.pageSize || pendingPageSize)))
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server can shrink the last page between requests
-    if (pendingPage > lastPage) setPendingPage(lastPage)
-  }, [pendingPage, pendingPageSize, pendingQuery.data])
-
-  useEffect(() => {
-    const next = messageQuery.data
-    if (!next) return
-    const lastPage = Math.max(1, Math.ceil(next.total / (next.pageSize || messagePageSize)))
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the server can shrink the last page between requests
-    if (messagePage > lastPage) setMessagePage(lastPage)
-  }, [messagePage, messagePageSize, messageQuery.data])
+  useClampPage(pendingPage, pendingPageSize, setPendingPage, pendingQuery.data)
+  useClampPage(messagePage, messagePageSize, setMessagePage, messageQuery.data)
 
   useEffect(() => {
     if (!hasDashboard) return
