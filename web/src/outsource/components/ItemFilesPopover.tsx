@@ -15,7 +15,7 @@ type FilesLoad = { status: 'loading' } | { status: 'error'; message: string } | 
 const directions: Record<string, string> = { INTERNAL_TO_OEM: '发给厂商', OEM_TO_INTERNAL: '厂商发来' }
 const states: Record<string, { label: string; color: string }> = {
   AVAILABLE: { label: '可用', color: 'green' },
-  PROCESSING: { label: '处理中', color: 'orange' },
+  PROCESSING: { label: '处理中', color: 'arcoblue' },
   PURGED: { label: '已清除', color: 'gray' },
 }
 
