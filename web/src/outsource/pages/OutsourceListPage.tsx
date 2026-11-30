@@ -713,7 +713,7 @@ function EditDialog({ item, vendors, types, fields, onClose, onSaved }: {
         <Select aria-label="外发厂商" disabled={!item || (can('type') && selectedTypeId === undefined)}
           options={item ? vendorOptions(vendors, types, item, can('type') ? selectedTypeId : item.typeId ?? undefined) : []} />
       </Form.Item>}
-      {can('status') && <Form.Item field="status" label="状态" rules={[{ required: true }]}><Select options={STATUS_OPTIONS} /></Form.Item>}
+      {can('status') && <Form.Item field="status" label="状态" rules={[{ required: true, message: '请选择状态' }]}><Select options={STATUS_OPTIONS} /></Form.Item>}
       {can('remark') && <Form.Item field="remark" label="备注" rules={[{ maxLength: 500, message: '备注最多 500 个字符' }]}>
         <Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={500} />
       </Form.Item>}

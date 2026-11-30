@@ -177,7 +177,7 @@ function FieldDialog({ field, roles, users, saving, onClose, onSave }: {
         <Form.Item field="label" label="栏位名称" rules={[{ required: true, message: '请填写栏位名称' }, { maxLength: 32, message: '最多 32 个字符' }]}>
           <Input autoFocus maxLength={32} />
         </Form.Item>
-        <Form.Item field="dataType" label="类型" rules={[{ required: true }]}
+        <Form.Item field="dataType" label="类型" rules={[{ required: true, message: '请选择类型' }]}
           extra={field?.inUse ? '已有填写内容，不能更改类型' : undefined}>
           <Select disabled={field?.inUse} options={Object.entries(FIELD_TYPE_LABEL).map(([value, label]) => ({ label, value }))} />
         </Form.Item>

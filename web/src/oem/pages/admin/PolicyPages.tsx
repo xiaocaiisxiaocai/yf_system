@@ -109,14 +109,14 @@ export function RetentionPage() {
       {error && <Alert type="error" content={error} action={<Button size="small" onClick={() => void load()} disabled={saving}>重新加载</Button>} style={{ marginBottom: 16 }} />}
       <Spin loading={loading} style={{ display: 'block' }}>
         <Form form={form} layout="vertical" disabled={loading || saving} style={{ maxWidth: 560 }}>
-          <Form.Item field="mode" label="删除方式" rules={[{ required: true }]}><Select options={MODES} /></Form.Item>
+          <Form.Item field="mode" label="删除方式" rules={[{ required: true, message: '请选择删除方式' }]}><Select options={MODES} /></Form.Item>
           {(mode === 'AFTER_RELEASE' || mode === 'FIRST_RECEIPT_OR_DEADLINE') && (
-            <Form.Item field="releaseTtlMinutes" label="发布后最长保留（分钟）" rules={[{ required: true }]}>
+            <Form.Item field="releaseTtlMinutes" label="发布后最长保留（分钟）" rules={[{ required: true, message: '请输入发布后最长保留时间' }]}>
               <InputNumber style={{ width: '100%' }} min={1} max={5256000} precision={0} />
             </Form.Item>
           )}
           {(mode === 'AFTER_FIRST_RECEIPT' || mode === 'FIRST_RECEIPT_OR_DEADLINE') && (
-            <Form.Item field="receiptGraceMinutes" label="首次下载后保留（分钟）" rules={[{ required: true }]}>
+            <Form.Item field="receiptGraceMinutes" label="首次下载后保留（分钟）" rules={[{ required: true, message: '请输入首次下载后保留时间' }]}>
               <InputNumber style={{ width: '100%' }} min={1} max={5256000} precision={0} />
             </Form.Item>
           )}

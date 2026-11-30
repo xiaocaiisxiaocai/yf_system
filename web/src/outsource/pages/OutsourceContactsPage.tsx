@@ -953,7 +953,13 @@ export default function OutsourceContactsPage() {
                                 centered ? 'contacts-cell--center' : '',
                                 canManage ? 'contacts-cell--editable' : '',
                               ].filter(Boolean).join(' ')}
+                              tabIndex={canManage ? 0 : undefined}
                               onClick={canManage ? () => openCellEdit(visualCol.col, rowIds) : undefined}
+                              onKeyDown={canManage ? (event) => {
+                                if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+                                event.preventDefault()
+                                openCellEdit(visualCol.col, rowIds)
+                              } : undefined}
                             >
                               {renderCellBody(visualCol.col, visualCol.kind, rowObj)}
                             </td>
@@ -1452,9 +1458,20 @@ export default function OutsourceContactsPage() {
         style={{ width: 1120, maxWidth: 'calc(100vw - 32px)' }}
         title="Excel 导入对接联络表"
         visible={Boolean(importModal)}
-        onOk={() => void handleConfirmImport()}
-        okText="确认导入"
+        onOk={() => {
+          const overwrite = importModal?.mode !== 'APPEND' ? importModal?.preview : undefined
+          if (!overwrite) { void handleConfirmImport(); return }
+          Modal.confirm({
+            title: importModal?.mode === 'REPLACE_ALL' ? '确认整表覆盖？' : '确认按分组覆盖？',
+            content: `将覆盖 ${overwrite.replaceCount} 条现有记录，导入后无法恢复。`,
+            okText: '确认覆盖',
+            okButtonProps: { status: 'danger' },
+            onOk: () => handleConfirmImport(),
+          })
+        }}
+        okText={importModal?.mode !== 'APPEND' ? '覆盖并导入' : '确认导入'}
         okButtonProps={{
+          status: importModal?.mode !== 'APPEND' ? 'danger' : undefined,
           disabled: !importModal?.preview
             || importModal.parsing
             || importModal.preview.invalid > 0

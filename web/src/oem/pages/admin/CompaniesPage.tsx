@@ -317,8 +317,8 @@ function ContactsPanel({ company, refreshVersion, onChanged }: ContactsPanelProp
           closable={!saving} maskClosable={!saving} escToExit={!saving} cancelButtonProps={{ disabled: saving }}
           onCancel={() => { if (!saving) setAdding(false) }} onOk={() => void createContact()} unmountOnExit>
           <Form form={form} layout="vertical" onSubmit={() => void createContact()}>
-            <Form.Item field="name" label="姓名" rules={[{ required: true }, { maxLength: 64 }]}><Input autoFocus /></Form.Item>
-            <Form.Item field="email" label="邮箱" rules={[{ required: true, message: '请输入邮箱' }, { type: 'email' }]}><Input /></Form.Item>
+            <Form.Item field="name" label="姓名" rules={[{ required: true, message: '请输入姓名' }, { maxLength: 64, message: '姓名最多 64 个字符' }]}><Input autoFocus /></Form.Item>
+            <Form.Item field="email" label="邮箱" rules={[{ required: true, message: '请输入邮箱' }, { type: 'email', message: '邮箱格式不正确' }]}><Input /></Form.Item>
             <Form.Item field="sortNo" label="排序"><InputNumber style={{ width: '100%' }} min={0} max={9999} precision={0} placeholder="0" /></Form.Item>
             <EnterSubmit />
           </Form>
@@ -543,7 +543,7 @@ function AccountsPanel({ company, refreshVersion, onAccountCreated, onAccountSta
           unmountOnExit
         >
           <Form onSubmit={() => void save()} form={form} layout="vertical">
-            <Form.Item field="employeeNo" label="账号" extra="不区分大小写，所有 ODM/OEMA 厂商之间不可重名" rules={[{ required: true }, { match: ACCOUNT_NAME_PATTERN, message: ACCOUNT_NAME_MESSAGE }]}>
+            <Form.Item field="employeeNo" label="账号" extra="不区分大小写，所有 ODM/OEMA 厂商之间不可重名" rules={[{ required: true, message: '请输入账号' }, { match: ACCOUNT_NAME_PATTERN, message: ACCOUNT_NAME_MESSAGE }]}>
               <Input autoFocus placeholder={ACCOUNT_NAME_PLACEHOLDER} />
             </Form.Item>
             <Form.Item field="password" label="初始密码" extra="首次登录需改密" rules={[{ required: true, message: '请输入初始密码' }, passwordRule]}><PasswordInput placeholder="5-20 位" /></Form.Item>
@@ -1179,7 +1179,7 @@ export default function CompaniesPage() {
         unmountOnExit
       >
         <Form onSubmit={() => void save()} form={form} layout="vertical">
-          <Form.Item field="name" label="厂商名称" rules={[{ required: true, message: '请输入厂商名称' }, { maxLength: 128 }]}><Input autoFocus /></Form.Item>
+          <Form.Item field="name" label="厂商名称" rules={[{ required: true, message: '请输入厂商名称' }, { maxLength: 128, message: '厂商名称最多 128 个字符' }]}><Input autoFocus /></Form.Item>
           <Form.Item field="remark" label="备注"><Input.TextArea maxLength={512} /></Form.Item>
         <EnterSubmit /></Form>
       </Modal>
