@@ -267,7 +267,7 @@ jobs:
         working-directory: server_dotnet
         run: |
           dotnet build Yf.Api/Yf.Api.csproj --nologo
-          dotnet build TestHost/Yf.Api.TestHost.csproj --nologo --no-restore
+          dotnet build TestHost/Yf.Api.TestHost.csproj --nologo
       - name: Create a trusted localhost certificate for the SMTP capture
         # The mail-notifications step needs a localhost certificate the API already trusts. This runner is
         # ephemeral, so adding a throwaway certificate to its system store changes nothing outside the job.
