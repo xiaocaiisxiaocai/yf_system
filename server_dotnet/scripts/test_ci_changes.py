@@ -66,13 +66,13 @@ class WorkflowWiringTests(unittest.TestCase):
         self.workflow = WORKFLOW.read_text(encoding="utf-8")
 
     def test_every_part_waits_for_the_classifier_and_the_gate_knows_what_to_expect(self):
-        for job in ("dotnet-tests", "http-contract", "web", "deploy-security"):
+        for job in ("dotnet-tests", "http-contract", "dotnet-dependency-scan", "web-check", "web-tests", "deploy-security"):
             block = re.search(rf"^  {re.escape(job)}:\n(.*?)(?=^  \S|\Z)", self.workflow, re.M | re.S)
             self.assertIsNotNone(block, job)
             self.assertIn("needs: changes", block.group(1), job)
             self.assertRegex(block.group(1), r"if: needs\.changes\.outputs\.(backend|web) == 'true'", job)
         gate = re.search(r"^  non-browser-gates:\n(.*?)(?=^  \S|\Z)", self.workflow, re.M | re.S).group(1)
-        self.assertIn("needs: [changes, dotnet-tests, http-contract, web]", gate)
+        self.assertIn("needs: [changes, dotnet-tests, http-contract, dotnet-dependency-scan, web-check, web-tests]", gate)
         # A skipped part passes only when the classifier said it was not needed; a needed part must succeed.
         self.assertIn('"skipped"', gate)
         self.assertIn("always()", gate)
