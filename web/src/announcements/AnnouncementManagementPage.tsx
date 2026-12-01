@@ -20,15 +20,15 @@ import { lastPageOf } from '../hooks/useClampPage'
 import './announcementManagement.css'
 
 const AnnouncementEditor = lazy(() => import('./AnnouncementEditor'))
-const states: Record<string, string> = { DRAFT: '草稿', PUBLISHED: '已发布', WITHDRAWN: '已下架' }
-type DetailPanel = { mode: 'new' } | { mode: 'preview' | 'edit' | 'copy'; row: ManageRow }
+const states: Record<string, string> = { PUBLISHED: '已发布', WITHDRAWN: '已下架' }
+type DetailPanel = { mode: 'new' } | { mode: 'preview' | 'copy'; row: ManageRow }
 type Panel = DetailPanel | { mode: 'reads' | 'withdraw'; row: ManageRow } | { mode: 'ordering' }
 
 function ManagementPreview({ detail, onClose }: { detail: ManageDetail; onClose: () => void }) {
   const external = detail.externalScope === 'ALL' ? '全部 ODM/OEMA 公司'
     : detail.externalScope === 'SELECTED' ? detail.companies.map(item => item.name).join('、') || '未选公司' : '未选择'
   return <Modal className="announcement-dialog" visible title="管理预览" footer={null} onCancel={onClose} style={{ width: 'min(720px, 96vw)' }}>
-    <h3 className="announcement-title">{detail.title || '未命名草稿'}</h3>
+    <h3 className="announcement-title">{detail.title}</h3>
     <dl className="announcement-metadata">
       <dt>状态</dt><dd>{states[detail.status]}{detail.pinnedAt ? ' · 已置顶' : ''}</dd>
       <dt>发布部门</dt><dd>{detail.departmentName || '未确定'}</dd>
@@ -110,13 +110,13 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
     void client.invalidateQueries({ queryKey: ['announcement-inbox'] })
   }
   const finish = () => { setPanel(null); refresh() }
-  const changeState = async (row: ManageRow, action: 'withdraw' | 'pin' | 'unpin' | 'deleteDraft') => {
+  const changeState = async (row: ManageRow, action: 'withdraw' | 'pin' | 'unpin' | 'remove') => {
     if (writing.current) return
     writing.current = true
     setBusy(true)
     try {
       await managementApi[action](row.id)
-      Message.success({ withdraw: '公告已下架', pin: '公告已置顶', unpin: '已取消置顶', deleteDraft: '草稿已删除' }[action])
+      Message.success({ withdraw: '公告已下架', pin: '公告已置顶', unpin: '已取消置顶', remove: '公告已删除' }[action])
       setPanel(null)
     } catch {
       // The HTTP client shows the service rejection. Refresh actions in case the permissions or state changed.
@@ -154,20 +154,19 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
           scroll={{ x: 1000, y: 'var(--page-table-scroll-y)' }}
           columns={[
             { title: '标题', key: 'title', width: 230, render: (_, row) =>
-              <button type="button" className="table-link announcement-title-link" onClick={() => setPanel({ mode: 'preview', row })}>{row.title || '未命名草稿'}</button> },
+              <button type="button" className="table-link announcement-title-link" onClick={() => setPanel({ mode: 'preview', row })}>{row.title}</button> },
             { title: '发布部门', dataIndex: 'departmentName', width: 120 },
             { title: '发布人', dataIndex: 'publisherName', width: 100, render: name => name || '—' },
             { title: '状态', dataIndex: 'status', width: 90, render: value => states[value] ?? value },
             { title: '发布时间', dataIndex: 'publishedAt', width: 170, render: fmtTime },
             { title: '置顶状态', dataIndex: 'pinnedAt', width: 95, render: at => at ? <Tag color="orange">已置顶</Tag> : '—' },
-            { title: '操作', key: 'actions', width: 75 * [publish, publish, pin, withdraw, reads].filter(Boolean).length + 24, fixed: 'right',
+            { title: '操作', key: 'actions', width: 75 * [publish, withdraw, pin, withdraw, reads].filter(Boolean).length + 24, fixed: 'right',
               render: (_, row) => actionSlots([
-                publish && <Button key="edit" size="mini" type="text" disabled={busy || (row.status === 'DRAFT' && !row.canEdit)}
-                  onClick={() => setPanel({ mode: row.status === 'DRAFT' ? 'edit' : 'copy', row })}>
-                  {row.status === 'DRAFT' ? '编辑' : '复制为草稿'}</Button>,
-                publish && <DangerPopconfirm key="delete" title={`删除草稿《${row.title || '未命名草稿'}》？删除后无法恢复。`} okText="确认删除"
-                  onOk={() => changeState(row, 'deleteDraft')}>
-                  <Button size="mini" type="text" status="danger" disabled={busy || row.status !== 'DRAFT' || !row.canEdit}>删除</Button>
+                publish && <Button key="copy" size="mini" type="text" disabled={busy}
+                  onClick={() => setPanel({ mode: 'copy', row })}>复制</Button>,
+                withdraw && <DangerPopconfirm key="delete" title={`删除公告《${row.title}》？阅读明细会一并删除，无法恢复。`} okText="确认删除"
+                  onOk={() => changeState(row, 'remove')}>
+                  <Button size="mini" type="text" status="danger" disabled={busy || !row.canDelete}>删除</Button>
                 </DangerPopconfirm>,
                 pin && <Button key="pin" size="mini" type="text" disabled={busy || !row.canPin}
                   onClick={() => void changeState(row, row.pinnedAt ? 'unpin' : 'pin')}>{row.pinnedAt ? '取消置顶' : '置顶'}</Button>,
@@ -186,7 +185,7 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
     </Modal>}
     {pin && panel?.mode === 'ordering' && <AnnouncementOrderDialog onClose={() => setPanel(null)} onSaved={finish} />}
     {panel?.mode === 'reads' && <AnnouncementReadDetails row={panel.row} onClose={() => setPanel(null)} />}
-    {panel && (panel.mode === 'preview' || panel.mode === 'edit' || panel.mode === 'copy' || panel.mode === 'new') &&
+    {panel && (panel.mode === 'preview' || panel.mode === 'copy' || panel.mode === 'new') &&
       <DetailDialog panel={panel} onClose={() => setPanel(null)} onSaved={finish} />}
   </Card>
 }

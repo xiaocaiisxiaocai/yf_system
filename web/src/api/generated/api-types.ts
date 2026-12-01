@@ -67,6 +67,7 @@ export interface AnnouncementManagementDetailResponse {
   canWithdraw: boolean
   canPin: boolean
   canReadDetails: boolean
+  canDelete: boolean
   body: string
   documentJson: string | null
   assets: Array<AnnouncementAssetResponse>
@@ -95,6 +96,7 @@ export interface AnnouncementManagementRow {
   canWithdraw: boolean
   canPin: boolean
   canReadDetails: boolean
+  canDelete: boolean
 }
 
 export interface AnnouncementOption {

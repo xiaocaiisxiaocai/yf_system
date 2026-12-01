@@ -73,6 +73,7 @@ export const ACTIONS: Record<string, ActionMeta> = {
   ANNOUNCEMENT_ORDER: action('调整公告顺序', 'ANNOUNCEMENT', '公告', 'purple'),
   ANNOUNCEMENT_WITHDRAW: action('下架公告', 'ANNOUNCEMENT', '公告', 'red'),
   ANNOUNCEMENT_DRAFT_DELETE: action('删除公告草稿', 'ANNOUNCEMENT', '公告', 'red'),
+  ANNOUNCEMENT_DELETE: action('删除公告', 'ANNOUNCEMENT', '公告', 'red'),
   LOGIN: action('登录成功', 'AUTH', '认证安全', 'green'),
   LOGIN_FAILED: action('登录失败', 'AUTH', '认证安全', 'red'),
   LOGIN_LOCKED: action('账号锁定', 'AUTH', '认证安全', 'red'),
