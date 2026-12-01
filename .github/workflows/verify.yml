@@ -58,7 +58,7 @@ jobs:
 
   # The non-browser gates of verify-all.ps1 run as parallel jobs: the .NET tests in four shards
   # (tests/test-shards.json; regenerate it with scripts/test-shards.py plan when the shards drift
-  # apart), the HTTP contract suite, and the web/script checks. `non-browser-gates` is the single
+  # apart), the HTTP contract suite, and the web/script checks. `required-gates` is the single
   # required status check that collects them.
   dotnet-tests:
     name: dotnet-tests (${{ matrix.shard }}/10)
@@ -265,7 +265,7 @@ jobs:
     # image's installed Chrome, and a harness-owned loopback SMTP capture (nothing is ever relayed). The steps
     # are split into five parallel shards; each one first runs the mandatory auth, fixtures and users steps and
     # then its own group (keep the dependencies listed in test-browser.py inside one shard). Its result is
-    # required through `non-browser-gates` (the gate keeps its name because it is the registered required check).
+    # required through `required-gates`.
     name: browser-e2e (${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true'
@@ -361,7 +361,7 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  non-browser-gates:
+  required-gates:
     # The required status check: a part the classifier asked for must have succeeded, and a part may be
     # skipped only when the classifier said it was not needed. A failed or cancelled part, a skipped part
     # that was needed, or a failed classifier fails it, so the gate can never pass by default.

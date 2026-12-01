@@ -71,7 +71,7 @@ class WorkflowWiringTests(unittest.TestCase):
             self.assertIsNotNone(block, job)
             self.assertIn("needs: changes", block.group(1), job)
             self.assertRegex(block.group(1), r"if: needs\.changes\.outputs\.(backend|web) == 'true'", job)
-        gate = re.search(r"^  non-browser-gates:\n(.*?)(?=^  \S|\Z)", self.workflow, re.M | re.S).group(1)
+        gate = re.search(r"^  required-gates:\n(.*?)(?=^  \S|\Z)", self.workflow, re.M | re.S).group(1)
         self.assertIn("needs: [changes, dotnet-tests, http-contract, dotnet-dependency-scan, web-check, web-tests, browser-e2e]", gate)
         # The browser shards run whenever the backend or web part does, and the gate requires them then.
         self.assertIn('"browser-e2e": "true" if "true" in (outputs.get("backend"), outputs.get("web")) else "false"', gate)
