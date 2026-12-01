@@ -107,6 +107,7 @@
   "GET /api/v1/oem/outsource-items/export",
   "GET /api/v1/oem/outsource-items/{}/files",
   "GET /api/v1/oem/retention-templates",
+  "GET /api/v1/oem/send-options",
   "GET /api/v1/oem/sendable-items",
   "GET /api/v1/oem/transfer-recipient-choices",
   "GET /api/v1/oem/transfers",

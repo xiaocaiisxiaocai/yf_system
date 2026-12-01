@@ -70,6 +70,41 @@ public sealed class OemTransferOutsourceLinkTests
         await world.Vendor.PostAsync(Transfers, new { oemCompanyId = world.CompanyId + 1000 }, ct).Status(HttpStatusCode.BadRequest);
     }
 
+    private static async Task SetFallbackAsync(OutboundWorld world, string key, bool allowed, CancellationToken ct) =>
+        await world.Admin.PutAsync("/api/v1/oem/file-policies",
+            new { items = new[] { new { key, value = allowed ? "true" : "false" } } }, ct).Ok();
+
+    [Fact(Timeout = 180_000)]
+    public async Task FallbackSwitchesAreSeparatePerSideAndEnforcedOnCreate()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        const string internalKey = "oem.transfer.allow_internal_without_work_order";
+        const string vendorKey = "oem.transfer.allow_vendor_without_work_order";
+
+        // Both sides may fall back during the transition period (default on).
+        Assert.True((await world.Sender.GetAsync("/api/v1/oem/send-options", ct).Ok())["allowSendWithoutWorkOrder"]!.GetValue<bool>());
+        Assert.True((await world.Vendor.GetAsync("/api/v1/oem/send-options", ct).Ok())["allowSendWithoutWorkOrder"]!.GetValue<bool>());
+
+        // Switching the company side off leaves the vendor side alone.
+        await SetFallbackAsync(world, internalKey, false, ct);
+        Assert.False((await world.Sender.GetAsync("/api/v1/oem/send-options", ct).Ok())["allowSendWithoutWorkOrder"]!.GetValue<bool>());
+        Assert.True((await world.Vendor.GetAsync("/api/v1/oem/send-options", ct).Ok())["allowSendWithoutWorkOrder"]!.GetValue<bool>());
+        var refused = await world.Sender.PostAsync(Transfers, new { oemCompanyId = world.CompanyId }, ct).Status(HttpStatusCode.BadRequest);
+        Assert.Contains("已不支持不选工令发送", refused.Json!["message"]!.GetValue<string>());
+        await world.Vendor.PostAsync(Transfers, new { }, ct).Ok();
+        // With a work order nothing changes.
+        await world.Sender.PostAsync(Transfers, new { outsourceItemId = world.OutsourceItemId }, ct).Ok();
+
+        // Now the other way round.
+        await SetFallbackAsync(world, internalKey, true, ct);
+        await SetFallbackAsync(world, vendorKey, false, ct);
+        await world.Sender.PostAsync(Transfers, new { oemCompanyId = world.CompanyId }, ct).Ok();
+        await world.Vendor.PostAsync(Transfers, new { }, ct).Status(HttpStatusCode.BadRequest);
+        Assert.False((await world.Vendor.GetAsync("/api/v1/oem/send-options", ct).Ok())["allowSendWithoutWorkOrder"]!.GetValue<bool>());
+    }
+
     [Fact(Timeout = 180_000)]
     public async Task InternalCreateRejectsCompletedItem()
     {

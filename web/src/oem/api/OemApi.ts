@@ -119,6 +119,8 @@ export class OemApi {
 
   // Uploads
   /** The extensions this side may upload; checked in the browser so an unsupported file never creates a draft. */
+  /** What this side may do when it starts a send (whether the work order can be skipped when the search finds none). */
+  sendOptions = () => this.get<'GET /oem/send-options', Api.OemSendOptionsResponse>('/oem/send-options')
   uploadRules = () => this.get<'GET /oem/upload-rules', { allowedExtensions: string[] }>('/oem/upload-rules')
   initUpload = (transferId: number, body: UploadInitRequest, signal?: AbortSignal) =>
     this.post<'POST /oem/transfers/{id}/uploads/init', UploadInit>(

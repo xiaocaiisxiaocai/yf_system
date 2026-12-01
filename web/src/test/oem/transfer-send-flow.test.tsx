@@ -65,6 +65,7 @@ function createApi(overrides: Partial<OemApi> = {}): OemApi {
     listTransfers: vi.fn().mockResolvedValue({ list: [], total: 0, page: 1, pageSize: 20 }),
     companyOptions: vi.fn().mockResolvedValue([{ id: 9, name: '甲厂', canReceive: true, unavailableReason: null }]),
     sendableItems: vi.fn().mockResolvedValue([workOrder]),
+    sendOptions: vi.fn().mockResolvedValue({ allowSendWithoutWorkOrder: true }),
     createTransfer: vi.fn().mockResolvedValue(detail(41)),
     initUpload: vi.fn().mockImplementation((_id: number, body: { fileName: string }) => Promise.resolve({
       sessionId: body.fileName,
@@ -198,7 +199,7 @@ describe('ODM/OEMA 一键发送文件', () => {
     const dialog = await openSendDialog(user)
     await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '图纸.pdf'))
     await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'NO-SUCH-WO')
-    expect(await within(dialog).findByText(/可直接选择厂商发送/)).toBeVisible()
+    await user.click(await within(dialog).findByRole('button', { name: '改为选择厂商发送' }))
     const submit = within(dialog).getByRole('button', { name: '提交审批' })
     expect(submit).toBeDisabled()
 
@@ -210,6 +211,40 @@ describe('ODM/OEMA 一键发送文件', () => {
     await waitFor(() => expect(screen.getByLabelText('当前路径')).toHaveTextContent('/oem/transfers/41'))
     expect(api.createTransfer).toHaveBeenCalledWith({ oemCompanyId: 9 })
     expect(api.send).toHaveBeenCalledWith(41, 4)
+  })
+
+  it('过渡期开关关闭后工令搜不到也没有回退按钮，不能不选工令发送', async () => {
+    const user = userEvent.setup()
+    const api = createApi({
+      sendableItems: vi.fn().mockResolvedValue([]),
+      sendOptions: vi.fn().mockResolvedValue({ allowSendWithoutWorkOrder: false }),
+    })
+    renderList(api)
+    const dialog = await openSendDialog(user)
+    await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '图纸.pdf'))
+    await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'NO-SUCH-WO')
+    expect(await within(dialog).findByText(/外发工令里没有这个工令/)).toBeVisible()
+    await waitFor(() => expect(api.sendOptions).toHaveBeenCalled())
+    expect(within(dialog).queryByRole('button', { name: '改为选择厂商发送' })).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('选择厂商')).not.toBeInTheDocument()
+    expect(within(dialog).getByRole('button', { name: '提交审批' })).toBeDisabled()
+  })
+
+  it('改了工令号就退出回退模式，需要重新点按钮', async () => {
+    const user = userEvent.setup()
+    const api = createApi({ sendableItems: vi.fn().mockResolvedValue([]) })
+    renderList(api)
+    const dialog = await openSendDialog(user)
+    const input = within(dialog).getByRole('textbox', { name: '工令' })
+    await user.type(input, 'NO-SUCH-WO')
+    await user.click(await within(dialog).findByRole('button', { name: '改为选择厂商发送' }))
+    expect((await within(dialog).findAllByText('选择厂商')).length).toBeGreaterThan(0)
+    await user.type(input, '1')
+    await within(dialog).findByRole('button', { name: '改为选择厂商发送' })
+    expect(within(dialog).queryByText('选择厂商')).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '改为选择厂商发送' }))
+    await user.click(await within(dialog).findByRole('button', { name: '返回选择工令' }))
+    expect(within(dialog).queryByText('选择厂商')).not.toBeInTheDocument()
   })
 
   it('找到工令时不出现厂商选择，仍按工令创建', async () => {
@@ -232,6 +267,7 @@ describe('ODM/OEMA 一键发送文件', () => {
     const dialog = await screen.findByRole('dialog')
     await within(dialog).findByText('通知公司人员')
     await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'NO-SUCH-WO')
+    await user.click(await within(dialog).findByRole('button', { name: '不选工令，直接发送' }))
     expect(await within(dialog).findByText(/将直接发送给公司/)).toBeVisible()
     expect(within(dialog).queryByText('目标 ODM/OEMA 厂商')).not.toBeInTheDocument()
     await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '回传.pdf'))

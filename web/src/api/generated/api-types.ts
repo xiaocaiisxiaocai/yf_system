@@ -1177,6 +1177,10 @@ export interface OemRoutingScopeResponse {
   kind: string
 }
 
+export interface OemSendOptionsResponse {
+  allowSendWithoutWorkOrder: boolean
+}
+
 export interface OemSendableItemResponse {
   id: number
   workOrderNo: string
@@ -2978,6 +2982,7 @@ export interface ApiResponses {
   "GET /oem/retention-templates": Array<OemRetentionTemplateResponse>
   "POST /oem/retention-templates": OemRetentionTemplateResponse
   "PUT /oem/retention-templates/{id}": OemRetentionTemplateResponse
+  "GET /oem/send-options": OemSendOptionsResponse
   "GET /oem/sendable-items": Array<OemSendableItemResponse>
   "GET /oem/transfer-recipient-choices": Array<OemRecipientChoiceResponse>
   "GET /oem/transfers": OemPageResponseOfOemTransferSummaryResponse

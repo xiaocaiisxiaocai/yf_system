@@ -76,6 +76,10 @@ public sealed class OemTransferService(
         else
         {
             // No work order found for this send: fall back to naming the vendor directly (a vendor always sends to its own company).
+            // A transition-period switch per side (file policy settings) decides whether this is still allowed.
+            var settings = await OemSettings.LoadAsync(uow.Db, ct);
+            if (!settings.AllowSendWithoutWorkOrder(vendorCompanyId.HasValue))
+                throw ApiException.BadRequest(vendorCompanyId.HasValue ? "已不支持不选工令发送，请选择外发工令" : "已不支持不选工令发送，请选择外协清单中的工令");
             if (vendorCompanyId is ulong ownCompany)
             {
                 if (request.OemCompanyId is ulong requested && requested != ownCompany) throw ApiException.BadRequest("只能向本厂商创建传递单");

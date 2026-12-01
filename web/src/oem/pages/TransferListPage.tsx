@@ -64,9 +64,20 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   const [lookupWorkOrderNo, setLookupWorkOrderNo] = useState('')
   useEffect(() => () => window.clearTimeout(workOrderTimer.current), [])
 
+  const [fallbackMode, setFallbackMode] = useState(false)
+  const sendOptions = useQuery({
+    queryKey: ['oem', ...queryScope, 'send-options'],
+    queryFn: () => api.sendOptions(),
+    enabled: visible,
+    retry: false,
+  })
+  // Transition-period switch (file policy settings, one per side): the button is only offered while it is on.
+  const fallbackAllowed = sendOptions.data?.allowSendWithoutWorkOrder === true
+
   const scheduleWorkOrderLookup = (value: string) => {
     window.clearTimeout(workOrderTimer.current)
     setLookupWorkOrderNo('')
+    setFallbackMode(false)
     const next = value.trim()
     if (next) workOrderTimer.current = window.setTimeout(() => setLookupWorkOrderNo(next), 300)
   }
@@ -88,7 +99,8 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   // The work order list has nothing for this number: send without one. The company side then names the vendor
   // (as before work orders were required); a vendor always sends to its own company.
   const noWorkOrderFound = workOrderNo !== '' && !workOrdersLoading && sendableItems.isSuccess && workOrders.length === 0
-  const pickVendor = noWorkOrderFound && realm === 'internal'
+  const fallbackActive = noWorkOrderFound && fallbackAllowed && fallbackMode
+  const pickVendor = fallbackActive && realm === 'internal'
   const companyOptions = useQuery({
     queryKey: ['oem', ...queryScope, 'company-options'],
     queryFn: () => api.companyOptions(),
@@ -99,7 +111,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   const companies = companyOptions.data ?? []
   const chosenCompanyId = Form.useWatch('oemCompanyId', form)
   const chosenCompany = pickVendor ? companies.find((company) => company.id === chosenCompanyId) : undefined
-  const canUseVendor = noWorkOrderFound && (realm === 'oem' || Boolean(chosenCompany?.canReceive))
+  const canUseVendor = fallbackActive && (realm === 'oem' || Boolean(chosenCompany?.canReceive))
   const canChooseTarget = Boolean(canUseWorkOrder) || canUseVendor
   const customer = matchedWorkOrder?.customer?.trim()
   const destination = realm === 'internal' ? [matchedWorkOrder?.vendorName, customer].filter(Boolean).join(' · ') : customer
@@ -262,9 +274,20 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
                   action={<Button size="small" onClick={() => void sendableItems.refetch()}>重试</Button>} />
               )}
               {!workOrdersLoading && sendableItems.isSuccess && workOrders.length === 0 && (
-                <span role="status">
-                  外发工令里没有这个工令，或该工令已完成{realm === 'internal' ? '，可直接选择厂商发送' : '，将直接发送给公司'}
-                </span>
+                <div role="status" style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                  <span>外发工令里没有这个工令，或该工令已完成</span>
+                  {fallbackAllowed && !fallbackMode && (
+                    <Button size="mini" onClick={() => setFallbackMode(true)}>
+                      {realm === 'internal' ? '改为选择厂商发送' : '不选工令，直接发送'}
+                    </Button>
+                  )}
+                  {fallbackActive && (
+                    <>
+                      <span>{realm === 'internal' ? '将按所选厂商发送，不关联工令' : '将直接发送给公司，不关联工令'}</span>
+                      <Button size="mini" type="text" onClick={() => setFallbackMode(false)}>返回选择工令</Button>
+                    </>
+                  )}
+                </div>
               )}
               {workOrders.length > 0 && !matchedWorkOrder && (
                 <Space wrap>

@@ -7311,6 +7311,35 @@
         }
       }
     },
+    "/api/v1/oem/send-options": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OemSendOptionsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/oem/transfers": {
       "get": {
         "tags": [
@@ -17240,6 +17269,18 @@
           },
           "kind": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OemSendOptionsResponse": {
+        "required": [
+          "allowSendWithoutWorkOrder"
+        ],
+        "type": "object",
+        "properties": {
+          "allowSendWithoutWorkOrder": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

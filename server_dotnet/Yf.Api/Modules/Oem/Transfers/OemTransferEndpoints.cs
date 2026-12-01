@@ -12,6 +12,8 @@ internal static class OemTransferEndpoints
         oem.MapGet("/sendable-items", (string? workOrderNo, HttpContext c, OemTransferReader r, CancellationToken ct) =>
             r.SendableItemsAsync(OemActorAccessor.Get(c), workOrderNo, ct))
             .Produces<IReadOnlyList<OemSendableItemResponse>>();
+        oem.MapGet("/send-options", (HttpContext c, OemTransferReader r, CancellationToken ct) => r.SendOptionsAsync(OemActorAccessor.Get(c), ct))
+            .Produces<OemSendOptionsResponse>();
         oem.MapGet("/transfers", (HttpContext c, OemTransferReader r, CancellationToken ct) => r.ListAsync(OemActorAccessor.Get(c), c.Request, ct))
             .Produces<OemPageResponse<OemTransferSummaryResponse>>();
         oem.MapPost("/transfers", (TransferCreate body, HttpContext c, OemTransferService s, CancellationToken ct) =>

@@ -62,6 +62,14 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
             reference.CustomerShown(row.Customer), row.VendorName, row.Reason)).ToArray();
     }
 
+    public async Task<OemSendOptionsResponse> SendOptionsAsync(OemActor actor, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
+        var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
+        var settings = await OemSettings.LoadAsync(uow.Db, ct);
+        return new OemSendOptionsResponse(settings.AllowSendWithoutWorkOrder(current is OemAccountActor));
+    }
+
     public async Task<OemPageResponse<OemTransferSummaryResponse>> ListAsync(OemActor actor, HttpRequest request, CancellationToken ct)
     {
         var (page, size, offset) = QueryValues.Page(request);
