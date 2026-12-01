@@ -423,6 +423,65 @@ async function openReleasedFile(page, url, fileName) {
       await page.screenshot({ path: OUT + '/oem-sender-submitted.png', fullPage: true });
     });
 
+    // The fallback button (and the server) only exist while the per-side transition switch is on and the work order
+    // search found nothing; a transfer sent that way has no work order and can be withdrawn before anyone approves.
+    const noWorkOrder = 'NOWO-' + marker;
+    let withdrawnId;
+    await record('工令搜不到时才出现回退按钮：改选厂商发送，传递单没有工令', async () => {
+      const page = sender.page;
+      await page.goto(s.base + '/oem/transfers');
+      await page.getByRole('button', { name: '发送文件', exact: true }).click();
+      const modal = visibleModal(page);
+      await modal.getByText('发送文件', { exact: true }).first().waitFor();
+      assert.equal(await modal.getByRole('button', { name: '改为选择厂商发送', exact: true }).count(), 0, 'no fallback button before searching');
+      await modal.getByRole('textbox', { name: '工令', exact: true }).fill(noWorkOrder);
+      await modal.getByText(/外发工令里没有这个工令/).waitFor();
+      await modal.getByLabel('选择文件', { exact: true }).setInputFiles(outbound);
+      await modal.getByText(outboundName, { exact: true }).waitFor();
+      assert.equal(await modal.getByRole('button', { name: '提交审批', exact: true }).isDisabled(), true, 'cannot submit before choosing a vendor');
+      await modal.getByRole('button', { name: '改为选择厂商发送', exact: true }).click();
+      await modal.getByPlaceholder('选择厂商', { exact: true }).click();
+      await page.locator('.arco-select-popup:visible .arco-select-option').filter({ hasText: companyName }).first().click();
+      await page.screenshot({ path: OUT + '/oem-fallback-dialog.png', fullPage: true });
+      const sent = await action(page, '/send', 'POST',
+        () => modal.getByRole('button', { name: '提交审批', exact: true }).click());
+      assert.equal(sent.summary.lifecycleStatus, 'SEALED');
+      assert.ok(sent.summary.outsourceItemId == null, 'no work order is bound');
+      assert.equal(sent.summary.companyId, f.oem.companyId);
+      withdrawnId = sent.summary.id;
+      await page.waitForURL(s.base + '/oem/transfers/' + withdrawnId);
+    });
+    await record('发送人在无人审批前撤回传递单，撤回后按钮消失且审批人没有待办', async () => {
+      const page = sender.page;
+      await page.getByRole('button', { name: '撤回', exact: true }).waitFor();
+      await page.screenshot({ path: OUT + '/oem-withdraw-button.png', fullPage: true });
+      await page.getByRole('button', { name: '撤回', exact: true }).click();
+      const cancelled = await action(page, '/withdraw', 'POST',
+        () => page.getByRole('button', { name: '确定', exact: true }).click());
+      assert.equal(cancelled.summary.lifecycleStatus, 'CANCELLED');
+      assert.equal(cancelled.closedReason, '发送人撤回');
+      assert.equal(cancelled.capabilities.canWithdraw, false);
+      await page.getByRole('button', { name: '撤回', exact: true }).waitFor({ state: 'detached' });
+      await page.screenshot({ path: OUT + '/oem-withdrawn.png', fullPage: true });
+    });
+    await record('过渡期开关关闭后，工令搜不到也没有回退按钮', async () => {
+      const page = sender.page;
+      const key = 'oem.transfer.allow_internal_without_work_order';
+      await json(sender.context, adminToken, 'PUT', '/oem/file-policies', { items: [{ key, value: 'false' }] });
+      try {
+        await page.goto(s.base + '/oem/transfers');
+        await page.getByRole('button', { name: '发送文件', exact: true }).click();
+        const modal = visibleModal(page);
+        await modal.getByRole('textbox', { name: '工令', exact: true }).fill(noWorkOrder);
+        await modal.getByText(/外发工令里没有这个工令/).waitFor();
+        assert.equal(await modal.getByRole('button', { name: '改为选择厂商发送', exact: true }).count(), 0);
+        await page.screenshot({ path: OUT + '/oem-fallback-off.png', fullPage: true });
+        await modal.getByRole('button', { name: '取消', exact: true }).click();
+      } finally {
+        await json(sender.context, adminToken, 'PUT', '/oem/file-policies', { items: [{ key, value: 'true' }] });
+      }
+    });
+
     const leader = await newPage('oem-leader');
     await record('课别主管在分页待审批列表看到校验完成的传递单并审批通过', async () => {
       await internalFirstLogin(leader.page, users.leader);
@@ -735,6 +794,64 @@ async function openReleasedFile(page, url, fileName) {
         assert(sessions.every(item => item.status === 200 || item.status === 201), JSON.stringify(sessions));
       } finally {
         page.off('response', onResponse);
+      }
+    });
+    // Vendor side of the transition-period fallback: the button only shows after the work order search found nothing,
+    // the send then goes to the vendor's own company without a work order (recipients and signature stay required).
+    await record('ODM/OEMA 厂商工令搜不到时才出现回退按钮：不选工令直接发给本公司，仍须选通知人员并签名', async () => {
+      const page = portal.page;
+      // The mail-notifications step counts the release mails of the earlier inbound scenarios, so this extra send runs
+      // with the release reminder off (restored right after) and queues no mail.
+      const releaseKey = 'oem.notify.event.transfer_released';
+      await json(portal.context, adminToken, 'PUT', '/oem/notify-policies', { items: [{ key: releaseKey, value: 'false' }] });
+      try {
+      await page.goto(s.base + '/oem-portal/transfers');
+      await page.getByRole('button', { name: '发送文件', exact: true }).click();
+      const modal = visibleModal(page);
+      await modal.getByText('发送文件', { exact: true }).first().waitFor();
+      assert.equal(await modal.getByRole('button', { name: '不选工令，直接发送', exact: true }).count(), 0, 'no fallback button before searching');
+      await modal.getByRole('textbox', { name: '工令', exact: true }).fill(noWorkOrder);
+      await modal.getByText(/外发工令里没有这个工令/).waitFor();
+      await modal.getByRole('button', { name: '不选工令，直接发送', exact: true }).click();
+      await modal.getByText('将直接发送给公司，不关联工令', { exact: true }).waitFor();
+      assert.equal(await modal.getByText('选择厂商', { exact: true }).count(), 0, 'a vendor never picks a vendor');
+      await modal.getByLabel('选择文件', { exact: true }).setInputFiles(inbound);
+      await modal.getByText(inboundName, { exact: true }).waitFor();
+      await modal.getByLabel('签名', { exact: true }).fill('浏览器厂商签名');
+      await modal.getByLabel('通知公司人员', { exact: true }).click();
+      const options = page.getByRole('option');
+      await options.first().waitFor();
+      await options.filter({ hasText: users.sender.realName }).first().click();
+      await page.keyboard.press('Escape');
+      await page.screenshot({ path: OUT + '/oem-vendor-fallback-dialog.png', fullPage: true });
+      const sent = await action(page, '/send', 'POST',
+        () => modal.getByRole('button', { name: '发送文件', exact: true }).click());
+      assert.equal(sent.summary.direction, 'OEM_TO_INTERNAL');
+      assert.ok(sent.summary.outsourceItemId == null, 'no work order is bound');
+      assert.equal(sent.summary.companyId, f.oem.companyId);
+      await page.waitForURL('**/oem-portal/transfers/' + sent.summary.id);
+      // The release (and so its mail decision) happens when the TestHost job loop promotes the file: wait for it
+      // before the reminder is switched back on.
+      await page.locator('.oem-transfer-detail').getByText('已发送', { exact: true }).waitFor({ timeout: 90000 });
+      } finally {
+        await json(portal.context, adminToken, 'PUT', '/oem/notify-policies', { items: [{ key: releaseKey, value: 'true' }] });
+      }
+    });
+    await record('ODM/OEMA 回传的过渡期开关关闭后，厂商工令搜不到也没有回退按钮（公司侧开关不受影响）', async () => {
+      const page = portal.page;
+      const vendorKey = 'oem.transfer.allow_vendor_without_work_order';
+      await json(portal.context, adminToken, 'PUT', '/oem/file-policies', { items: [{ key: vendorKey, value: 'false' }] });
+      try {
+        await page.goto(s.base + '/oem-portal/transfers');
+        await page.getByRole('button', { name: '发送文件', exact: true }).click();
+        const modal = visibleModal(page);
+        await modal.getByRole('textbox', { name: '工令', exact: true }).fill(noWorkOrder);
+        await modal.getByText(/外发工令里没有这个工令/).waitFor();
+        assert.equal(await modal.getByRole('button', { name: '不选工令，直接发送', exact: true }).count(), 0);
+        await page.screenshot({ path: OUT + '/oem-vendor-fallback-off.png', fullPage: true });
+        await modal.getByRole('button', { name: '取消', exact: true }).click();
+      } finally {
+        await json(portal.context, adminToken, 'PUT', '/oem/file-policies', { items: [{ key: vendorKey, value: 'true' }] });
       }
     });
   } catch (error) {
