@@ -62,7 +62,7 @@ def serial_classes() -> set[str]:
     return found
 
 
-def plan(trx_files: list[Path], shards: int, threads: int) -> dict:
+def plan(trx_files: list[Path], shards: int, threads: float) -> dict:
     if shards < 2:
         raise SystemExit("--shards must be at least 2")
     durations: dict[str, float] = {}
@@ -70,20 +70,33 @@ def plan(trx_files: list[Path], shards: int, threads: int) -> dict:
         for name, seconds in class_durations(trx).items():
             durations[name] = durations.get(name, 0.0) + seconds
     serial = serial_classes()
-    # A parallel class shares the thread pool, so it costs about 1/threads of its time;
-    # a serial class costs its full time. A shard also lasts at least as long as its slowest class.
-    weighted = sorted(((seconds if name in serial else seconds / threads, seconds, name)
-                       for name, seconds in durations.items()), reverse=True)
-    bins = [{"classes": [], "load": 0.0, "longest": 0.0} for _ in range(shards)]
-    for weight, seconds, name in weighted:
-        target = min(bins, key=lambda item: max(item["load"] + weight, item["longest"], seconds))
+    # xUnit runs the parallel classes first, sharing the thread pool, and the classes of a
+    # DisableParallelization collection afterwards, one at a time. So a shard lasts about its serial seconds plus
+    # the larger of its slowest parallel class and its parallel seconds spread over the effective threads
+    # (measured on the 4-core CI runners: about 4.5 of the 6 configured threads).
+    def estimate(item, extra_parallel=0.0, extra_longest=0.0, extra_serial=0.0):
+        return (item["serial"] + extra_serial
+                + max(item["longest"], extra_longest, (item["parallel"] + extra_parallel) / threads))
+
+    ordered = sorted(durations.items(), key=lambda pair: pair[1], reverse=True)
+    bins = [{"classes": [], "parallel": 0.0, "serial": 0.0, "longest": 0.0} for _ in range(shards)]
+    for name, seconds in ordered:
+        is_serial = name in serial
+        target = min(bins, key=lambda item: estimate(
+            item,
+            0.0 if is_serial else seconds,
+            0.0 if is_serial else seconds,
+            seconds if is_serial else 0.0))
         target["classes"].append(name)
-        target["load"] += weight
-        target["longest"] = max(target["longest"], seconds)
+        if is_serial:
+            target["serial"] += seconds
+        else:
+            target["parallel"] += seconds
+            target["longest"] = max(target["longest"], seconds)
     return {
         "shards": shards,
         "generatedFrom": sorted(trx.name for trx in trx_files),
-        "estimatedSeconds": [round(max(item["load"], item["longest"])) for item in bins],
+        "estimatedSeconds": [round(estimate(item)) for item in bins],
         "classes": [sorted(item["classes"]) for item in bins],
     }
 
@@ -117,7 +130,8 @@ def main() -> int:
     planner.add_argument("--trx", type=Path, nargs="+", required=True,
                          help="one TRX of a full run, or the TRX of every shard of a sharded run")
     planner.add_argument("--shards", type=int, required=True)
-    planner.add_argument("--threads", type=int, default=6, help="maxParallelThreads in tests/xunit.runner.json")
+    planner.add_argument("--threads", type=float, default=4.5,
+                         help="effective parallelism of a CI runner (tests/xunit.runner.json allows 6 threads)")
     selector = commands.add_parser("filter", help="print the dotnet test --filter expression of one shard")
     selector.add_argument("--shard", type=int, required=True)
     selector.add_argument("--shards", type=int, required=True)
