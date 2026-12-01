@@ -29,17 +29,12 @@ function TabHub({ tabs }: { tabs: HubTab[] }) {
   return <HubSwitcherContext.Provider value={switcher || null}>{active.render()}</HubSwitcherContext.Provider>
 }
 
+/** The approval inbox and the file transfer settings share one menu entry; each tab keeps its own permission. */
 export function ApprovalsHub() {
   const can = useCan()
   return <TabHub tabs={[
     { key: 'inbox', title: '待我审批', visible: can.approve, render: () => <ApprovalInboxPage /> },
     { key: 'blocked', title: '审批异常', visible: can.recover, render: () => <BlockedRecoveryPage /> },
-  ]} />
-}
-
-export function SettingsHub() {
-  const can = useCan()
-  return <TabHub tabs={[
     { key: 'flow', title: '审批模板', visible: can.manageFlows, render: () => <FlowTemplatesPage /> },
     { key: 'retention', title: '删除策略', visible: can.manageRetention, render: () => <RetentionPage /> },
     { key: 'file', title: '文件与下载', visible: can.manageFilePolicy, render: () => <Card key="file" className="page-card page-card--table" title={<h1 className="visually-hidden">文件与下载策略</h1>}><HubToolbar /><div className="oem-settings-scroll"><SettingsForm group="file" /></div></Card> },

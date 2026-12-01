@@ -229,7 +229,7 @@ describe('ODM/OEMA 前端入口与路由', () => {
     expect(await screen.findByRole('status', { name: '当前地址' })).toHaveTextContent(/^\/$/)
   })
 
-  it('旧的审批模板地址跳到合并后的设置页并选中对应标签', async () => {
+  it('旧的审批模板地址跳到审批页并选中对应标签', async () => {
     setInternalSession(['oem:flow_template_manage', 'oem:retention_template_manage'])
     vi.spyOn(http, 'get').mockResolvedValue({ data: [] } as never)
     const client = createAppQueryClient()
@@ -242,7 +242,7 @@ describe('ODM/OEMA 前端入口与路由', () => {
     expect(await screen.findByRole('radio', { name: '审批模板' })).toBeChecked()
     expect(screen.getByRole('radio', { name: '删除策略' })).not.toBeChecked()
     expect(screen.queryByRole('radio', { name: '邮件提醒' })).not.toBeInTheDocument()
-    expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent('/oem/admin/settings')
+    expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent('/oem/approvals')
   })
 
   it('审批页按权限分别显示待我审批和审批异常标签', async () => {

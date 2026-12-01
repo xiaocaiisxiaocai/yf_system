@@ -8,7 +8,7 @@ import { OemProvider } from '../../oem/OemContext'
 import type { OemApi } from '../../oem/api/OemApi'
 import type { SettingItem, TransferDetail } from '../../oem/api/types'
 import TransferDetailPage from '../../oem/pages/TransferDetailPage'
-import { SettingsHub } from '../../oem/pages/OemHubs'
+import { ApprovalsHub } from '../../oem/pages/OemHubs'
 
 function renderWithOem(element: React.ReactNode, api: Partial<OemApi>, permissions: string[] = []) {
   return render(
@@ -80,7 +80,7 @@ describe('ODM/OEMA 文件校验界面', () => {
       updateSettings: vi.fn(),
     }
 
-    renderWithOem(<MemoryRouter><SettingsHub /></MemoryRouter>, api, ['oem:file_policy_manage'])
+    renderWithOem(<MemoryRouter><ApprovalsHub /></MemoryRouter>, api, ['oem:file_policy_manage'])
 
     expect(await screen.findByLabelText('文件校验错误最大重试次数')).toHaveValue('5')
     expect(screen.getByText('按需设置文件类型、上传容量及下载限制。')).toBeInTheDocument()
@@ -109,7 +109,7 @@ describe('ODM/OEMA 文件校验界面', () => {
       updateSettings,
     }
 
-    renderWithOem(<MemoryRouter><SettingsHub /></MemoryRouter>, api, ['oem:file_policy_manage'])
+    renderWithOem(<MemoryRouter><ApprovalsHub /></MemoryRouter>, api, ['oem:file_policy_manage'])
 
     const input = await screen.findByLabelText('ODM/OEMA 单文件大小上限（MB）')
     expect(input).toHaveValue('2048')
@@ -163,7 +163,7 @@ describe('ODM/OEMA 文件校验界面', () => {
       },
     ]
     const updateSettings = vi.fn().mockResolvedValue(undefined)
-    renderWithOem(<MemoryRouter><SettingsHub /></MemoryRouter>, {
+    renderWithOem(<MemoryRouter><ApprovalsHub /></MemoryRouter>, {
       settings: vi.fn().mockResolvedValue(settings),
       updateSettings,
     }, ['oem:file_policy_manage'])
@@ -238,7 +238,7 @@ describe('ODM/OEMA 文件校验界面', () => {
       },
     ]
     const updateSettings = vi.fn().mockResolvedValue(undefined)
-    renderWithOem(<MemoryRouter><SettingsHub /></MemoryRouter>, {
+    renderWithOem(<MemoryRouter><ApprovalsHub /></MemoryRouter>, {
       settings: vi.fn().mockResolvedValue(settings),
       updateSettings,
     }, ['oem:file_policy_manage'])
