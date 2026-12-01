@@ -264,8 +264,8 @@ jobs:
     # artifacts: the built web app plus the TestHost, one isolated schema in the MySQL service, the runner
     # image's installed Chrome, and a harness-owned loopback SMTP capture (nothing is ever relayed). The steps
     # are split into five parallel shards; each one first runs the mandatory auth, fixtures and users steps and
-    # then its own group (keep the dependencies listed in test-browser.py inside one shard). It stays outside
-    # `non-browser-gates` on purpose, so it reports without being a required check until it has proven stable.
+    # then its own group (keep the dependencies listed in test-browser.py inside one shard). Its result is
+    # required through `non-browser-gates` (the gate keeps its name because it is the registered required check).
     name: browser-e2e (${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true'
@@ -365,7 +365,7 @@ jobs:
     # The required status check: a part the classifier asked for must have succeeded, and a part may be
     # skipped only when the classifier said it was not needed. A failed or cancelled part, a skipped part
     # that was needed, or a failed classifier fails it, so the gate can never pass by default.
-    needs: [changes, dotnet-tests, http-contract, dotnet-dependency-scan, web-check, web-tests]
+    needs: [changes, dotnet-tests, http-contract, dotnet-dependency-scan, web-check, web-tests, browser-e2e]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -383,7 +383,8 @@ jobs:
           outputs = needs["changes"]["outputs"]
           expected = {"dotnet-tests": outputs.get("backend"), "http-contract": outputs.get("backend"),
                       "dotnet-dependency-scan": outputs.get("backend"),
-                      "web-check": outputs.get("web"), "web-tests": outputs.get("web")}
+                      "web-check": outputs.get("web"), "web-tests": outputs.get("web"),
+                      "browser-e2e": "true" if "true" in (outputs.get("backend"), outputs.get("web")) else "false"}
           ok = True
           for name, flag in expected.items():
               result = needs.get(name, {}).get("result")
