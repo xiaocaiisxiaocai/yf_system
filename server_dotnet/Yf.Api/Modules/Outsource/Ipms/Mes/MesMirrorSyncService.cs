@@ -715,6 +715,14 @@ public sealed partial class MesMirrorSyncService(
                 total = daily.Total >= 0 ? daily.Total : null; startedAt = daily.StartedAt;
             }
         }
+        if (phase == Idle)
+        {
+            // A run records its outcome (FinishAsync) before it clears itself from memory, so "idle" means any run that
+            // just ended has already persisted its state. The state read above may predate that write; read it again so
+            // the answer never combines an idle phase with a last-success time from before the run finished.
+            state = await context.MesMirrorState.AsNoTracking().SingleAsync(x => x.Id == 1, ct);
+            mirrorCount = await context.MesWorkOrders.CountAsync(ct);
+        }
         var preview = phase == AwaitingConfirm
             ? (await context.MesWorkOrdersStaging.AsNoTracking().OrderBy(x => x.Seq).ThenBy(x => x.WorkOrderNo).Take(PreviewRows)
                 .Select(x => new MesMirrorPreviewRow(x.WorkOrderNo, x.CustomerName, x.DeviceModels)).ToArrayAsync(ct))
