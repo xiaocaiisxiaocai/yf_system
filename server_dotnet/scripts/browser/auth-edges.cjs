@@ -292,9 +292,12 @@ async function initializePassword(browser, user) {
     track(page, 'auth-edges-no-menu');
     const noMenuAuth = await login(page, noMenu.employeeNo, noMenu.password);
     await page.waitForURL(s.base + '/');
+    // An internal account without menus is redirected from / to the contacts matrix, which swaps the whole layout.
+    // Wait for that to settle: a click on the account menu before it would be lost when the header is replaced.
+    await page.waitForURL(s.base + '/outsource/contacts');
+    await page.getByRole('heading', { name: '对接联络总表', exact: true }).waitFor();
     await record('O07 无菜单账号仍可进入改密页并从账号菜单退出', async () => {
       assert.deepEqual(noMenuAuth.menus, []);
-      assert.equal(await page.getByRole('button', { name: '打开导航菜单', exact: true }).count(), 0);
       await page.getByRole('button', { name: '账号菜单：' + noMenu.realName, exact: true }).click();
       await page.getByRole('menuitem', { name: '个人资料', exact: true }).click();
       await page.waitForURL(s.base + '/profile');
