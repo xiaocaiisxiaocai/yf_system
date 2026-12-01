@@ -11,11 +11,12 @@ import EnterSubmit from '../../components/EnterSubmit'
 import ExcelImportDialog, { type ImportBatchOutcome, type ImportPreviewRow, type ImportRowOutcome, type PreparedImport } from '../../components/ExcelImportDialog'
 import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
-import { TABLE_PAGINATION } from '../../components/tablePagination'
+import { DEFAULT_PAGE_SIZE, TABLE_PAGINATION } from '../../components/tablePagination'
 import { downloadExcelWorkbook, type ExcelImportRow, type ExcelWorkbookSheet } from '../../utils/excelWorkbook'
 
 type Vendor = ApiResponses['GET /outsource/settings/vendors'][number]
 type VendorEmail = ApiResponses['GET /outsource/settings/vendor-emails'][number]
+type SpannedEmail = VendorEmail & { vendorSpan: number }
 interface ImportPayload { rowNumber: number; vendorName: string; email: string }
 
 const ACTIVE = 'ACTIVE'
@@ -42,6 +43,8 @@ export default function OutsourceVendorEmailsTab({ vendors }: { vendors: Vendor[
   const [editing, setEditing] = useState<VendorEmail | null>(null)
   const [saving, setSaving] = useState(false)
   const [importOpen, setImportOpen] = useState(false)
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [form] = Form.useForm()
   const sequence = useRef(0)
 
@@ -64,6 +67,21 @@ export default function OutsourceVendorEmailsTab({ vendors }: { vendors: Vendor[
     return () => { active = false; sequence.current += 1 }
   }, [load])
 
+  // One vendor's addresses sit together so the vendor cell can span them. The span is stored on each row (the table
+  // may keep the first column closures) and counted inside one page, so a vendor split by a page boundary still
+  // shows its name at the top of the next page.
+  const spanned = useMemo<SpannedEmail[]>(() => {
+    const byVendor = new Map<number, VendorEmail[]>()
+    for (const row of rows) byVendor.set(row.vendorId, [...(byVendor.get(row.vendorId) ?? []), row])
+    const ordered = [...byVendor.values()].flat()
+    return ordered.map((row, index) => {
+      if (index % pageSize !== 0 && ordered[index - 1].vendorId === row.vendorId) return { ...row, vendorSpan: 0 }
+      let end = index + 1
+      while (end < ordered.length && end % pageSize !== 0 && ordered[end].vendorId === row.vendorId) end += 1
+      return { ...row, vendorSpan: end - index }
+    })
+  }, [rows, pageSize])
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(spanned.length / pageSize)))
   const activeVendors = useMemo(() => vendors.filter((vendor) => vendor.status === ACTIVE), [vendors])
   const disabledIds = useMemo(() => new Set(vendors.filter((vendor) => vendor.status !== ACTIVE).map((vendor) => vendor.id)), [vendors])
   const withoutEmail = useMemo(() => {
@@ -162,13 +180,17 @@ export default function OutsourceVendorEmailsTab({ vendors }: { vendors: Vendor[
     return { ...data, rows: data.rows.map((row) => ({ ...row, status: row.status as ImportRowOutcome['status'] })) }
   }
 
-  const columns: TableColumnProps<VendorEmail>[] = [
+  const columns: TableColumnProps<SpannedEmail>[] = [
     {
       title: '厂商', dataIndex: 'vendorName', width: 260, align: 'left', ellipsis: true,
-      render: (_: unknown, row: VendorEmail) => <Space size={4}>
-        <span>{row.vendorName}</span>
-        {disabledIds.has(row.vendorId) && <Tag size="small">已停用</Tag>}
-      </Space>,
+      // Arco merges cells through the render result's props, not onCell.
+      render: (_: unknown, row: SpannedEmail) => ({
+        children: <Space size={4}>
+          <span>{row.vendorName}</span>
+          {disabledIds.has(row.vendorId) && <Tag size="small">已停用</Tag>}
+        </Space>,
+        props: { rowSpan: row.vendorSpan, style: { verticalAlign: 'middle' } },
+      }),
     },
     { title: '邮箱', dataIndex: 'email', width: 360, align: 'left', ellipsis: true },
     {
@@ -199,8 +221,8 @@ export default function OutsourceVendorEmailsTab({ vendors }: { vendors: Vendor[
       </Space>
     </div>
     {error ? <LoadError message="外协邮箱加载失败" onRetry={load} />
-      : <ResizableTable<VendorEmail> tableId="outsource-vendor-emails" className="page-table" rowKey="id" loading={loading} data={rows}
-        pagination={{ ...TABLE_PAGINATION }} noDataElement={loading ? <span /> : <Empty description="暂无外协邮箱" />}
+      : <ResizableTable<SpannedEmail> tableId="outsource-vendor-emails" className="page-table" rowKey="id" loading={loading} data={spanned}
+        pagination={{ ...TABLE_PAGINATION, current: currentPage, pageSize, onChange: (next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size) } }} noDataElement={loading ? <span /> : <Empty description="暂无外协邮箱" />}
         scroll={{ x: 740, y: 'var(--page-table-scroll-y)' }} columns={columns} />}
     <Modal className="form-dialog" title={editing ? `编辑外协邮箱 · ${editing.vendorName}` : '编辑外协邮箱'} visible={editing !== null}
       onOk={() => void saveEdit()} onCancel={() => { if (!saving) setEditing(null) }} confirmLoading={saving} closable={!saving} maskClosable={!saving}

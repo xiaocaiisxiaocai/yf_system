@@ -58,8 +58,13 @@ describe('外发工令设定 → 外协邮箱', () => {
     expect(tabs.indexOf('外协邮箱')).toBe(tabs.indexOf('默认抄送') + 1)
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
     expect(headers.slice(0, 2)).toEqual(['厂商', '邮箱'])
-    const row = screen.getByText('b@vendor.test').closest('tr')!
-    expect(within(row).getAllByRole('cell')[0]).toHaveTextContent('鼎亚')
+    const first = screen.getByText('a@vendor.test').closest('tr')!
+    const second = screen.getByText('b@vendor.test').closest('tr')!
+    // 同一厂商的邮箱合并成一个厂商单元格，只在第一行出现。
+    expect(within(first).getAllByRole('cell')[0]).toHaveTextContent('鼎亚')
+    expect(within(first).getAllByRole('cell')[0]).toHaveAttribute('rowspan', '2')
+    expect(within(second).getAllByRole('cell')[0]).toHaveTextContent('b@vendor.test')
+    expect(screen.getAllByText('鼎亚', { selector: 'td *' })).toHaveLength(1)
     // 元控 has no address yet; 鼎亚 has two and 停用厂 is disabled, so neither is listed.
     const warning = screen.getByText(/还没有外协邮箱/)
     expect(warning).toHaveTextContent('元控')
