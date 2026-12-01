@@ -423,6 +423,65 @@ async function openReleasedFile(page, url, fileName) {
       await page.screenshot({ path: OUT + '/oem-sender-submitted.png', fullPage: true });
     });
 
+    // The fallback button (and the server) only exist while the per-side transition switch is on and the work order
+    // search found nothing; a transfer sent that way has no work order and can be withdrawn before anyone approves.
+    const noWorkOrder = 'NOWO-' + marker;
+    let withdrawnId;
+    await record('工令搜不到时才出现回退按钮：改选厂商发送，传递单没有工令', async () => {
+      const page = sender.page;
+      await page.goto(s.base + '/oem/transfers');
+      await page.getByRole('button', { name: '发送文件', exact: true }).click();
+      const modal = visibleModal(page);
+      await modal.getByText('发送文件', { exact: true }).first().waitFor();
+      assert.equal(await modal.getByRole('button', { name: '改为选择厂商发送', exact: true }).count(), 0, 'no fallback button before searching');
+      await modal.getByRole('textbox', { name: '工令', exact: true }).fill(noWorkOrder);
+      await modal.getByText(/外发工令里没有这个工令/).waitFor();
+      await modal.getByLabel('选择文件', { exact: true }).setInputFiles(outbound);
+      await modal.getByText(outboundName, { exact: true }).waitFor();
+      assert.equal(await modal.getByRole('button', { name: '提交审批', exact: true }).isDisabled(), true, 'cannot submit before choosing a vendor');
+      await modal.getByRole('button', { name: '改为选择厂商发送', exact: true }).click();
+      await modal.getByPlaceholder('选择厂商', { exact: true }).click();
+      await page.locator('.arco-select-popup:visible .arco-select-option').filter({ hasText: companyName }).first().click();
+      await page.screenshot({ path: OUT + '/oem-fallback-dialog.png', fullPage: true });
+      const sent = await action(page, '/send', 'POST',
+        () => modal.getByRole('button', { name: '提交审批', exact: true }).click());
+      assert.equal(sent.summary.lifecycleStatus, 'SEALED');
+      assert.ok(sent.summary.outsourceItemId == null, 'no work order is bound');
+      assert.equal(sent.summary.companyId, f.oem.companyId);
+      withdrawnId = sent.summary.id;
+      await page.waitForURL(s.base + '/oem/transfers/' + withdrawnId);
+    });
+    await record('发送人在无人审批前撤回传递单，撤回后按钮消失且审批人没有待办', async () => {
+      const page = sender.page;
+      await page.getByRole('button', { name: '撤回', exact: true }).waitFor();
+      await page.screenshot({ path: OUT + '/oem-withdraw-button.png', fullPage: true });
+      await page.getByRole('button', { name: '撤回', exact: true }).click();
+      const cancelled = await action(page, '/withdraw', 'POST',
+        () => page.getByRole('button', { name: '确定', exact: true }).click());
+      assert.equal(cancelled.summary.lifecycleStatus, 'CANCELLED');
+      assert.equal(cancelled.closedReason, '发送人撤回');
+      assert.equal(cancelled.capabilities.canWithdraw, false);
+      await page.getByRole('button', { name: '撤回', exact: true }).waitFor({ state: 'detached' });
+      await page.screenshot({ path: OUT + '/oem-withdrawn.png', fullPage: true });
+    });
+    await record('过渡期开关关闭后，工令搜不到也没有回退按钮', async () => {
+      const page = sender.page;
+      const key = 'oem.transfer.allow_internal_without_work_order';
+      await json(sender.context, adminToken, 'PUT', '/oem/file-policies', { items: [{ key, value: 'false' }] });
+      try {
+        await page.goto(s.base + '/oem/transfers');
+        await page.getByRole('button', { name: '发送文件', exact: true }).click();
+        const modal = visibleModal(page);
+        await modal.getByRole('textbox', { name: '工令', exact: true }).fill(noWorkOrder);
+        await modal.getByText(/外发工令里没有这个工令/).waitFor();
+        assert.equal(await modal.getByRole('button', { name: '改为选择厂商发送', exact: true }).count(), 0);
+        await page.screenshot({ path: OUT + '/oem-fallback-off.png', fullPage: true });
+        await modal.getByRole('button', { name: '取消', exact: true }).click();
+      } finally {
+        await json(sender.context, adminToken, 'PUT', '/oem/file-policies', { items: [{ key, value: 'true' }] });
+      }
+    });
+
     const leader = await newPage('oem-leader');
     await record('课别主管在分页待审批列表看到校验完成的传递单并审批通过', async () => {
       await internalFirstLogin(leader.page, users.leader);
