@@ -17,7 +17,7 @@ const source: ManageDetail = {
   status: 'WITHDRAWN', internalScope: 'OWN', externalScope: 'SELECTED', departments: [], companies: [{ id: 8, name: '甲公司' }],
   publisherId: 1, publisherName: '甲员工', publishedAt: '2026-11-26T09:00:00Z', updatedAt: '2026-11-26T15:00:00Z',
   pinnedAt: null, withdrawnAt: '2026-11-26T15:00:00Z', withdrawnByName: '甲员工',
-  canEdit: false, canPublish: false, canWithdraw: false, canPin: false, canReadDetails: true,
+  canEdit: false, canPublish: false, canWithdraw: false, canPin: false, canReadDetails: true, canDelete: false,
 }
 const click = (button: string) => fireEvent.click(screen.getByRole('button', { name: button }))
 const radio = (label: string) => screen.getByRole('radio', { name: label })
