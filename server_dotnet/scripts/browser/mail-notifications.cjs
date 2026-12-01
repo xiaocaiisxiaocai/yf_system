@@ -134,6 +134,10 @@ const captured = async () => {
 
     await record('提醒规则 Tab 分别保存 Robot 与 ODM/OEMA 开关并保持两边设置隔离', async () => {
       await page.getByRole('tab', { name: '邮件提醒规则', exact: true }).click();
+      // Wait for the save request itself. The success toast of an earlier identical save can still be on screen (it
+      // lingers for seconds), so waiting for the toast text can return before this save reaches the server.
+      const saveAndWait = (path, button) => action(page, path, 'PUT',
+        () => page.getByRole('button', { name: button, exact: true }).click());
       const switchTo = async (label, value) => {
         const toggle = page.getByRole('switch', { name: label, exact: true });
         await toggle.waitFor();
@@ -143,8 +147,7 @@ const captured = async () => {
       await page.locator('.system-reminder-card .arco-radio-button').filter({ hasText: 'Robot 仿真协作' })
         .evaluate(element => element.click());
       await switchTo('开始项目邮件提醒', robotProjectStart);
-      await page.getByRole('button', { name: '保存邮件提醒', exact: true }).click();
-      await page.getByText('邮件提醒设置已保存', { exact: true }).waitFor();
+      await saveAndWait('/admin/system/configs', '保存邮件提醒');
       const robotSaved = await readConfigs();
       assert.equal(robotSaved['notify.event.project_started'], String(robotProjectStart));
       assert.equal(robotSaved['oem.notify.enabled'], originalConfigs['oem.notify.enabled']);
@@ -157,8 +160,7 @@ const captured = async () => {
       const oemToggle = page.getByRole('switch', { name: '文件送达提醒', exact: true });
       const target = oemStart.value !== 'true';
       if ((await oemToggle.getAttribute('aria-checked')) !== String(target)) await oemToggle.click();
-      await page.getByRole('button', { name: '保存 ODM/OEMA 邮件提醒', exact: true }).click();
-      await page.getByText('ODM/OEMA 邮件提醒规则已保存', { exact: true }).waitFor();
+      await saveAndWait('/oem/notify-policies', '保存 ODM/OEMA 邮件提醒');
       const oemSaved = await read('GET', '/oem/notify-policies');
       assert.equal(oemSaved.find(item => item.key === oemStart.key).value, String(target));
       const brief = rows => JSON.stringify(rows.map(item => [item.key, item.value]));
@@ -170,14 +172,12 @@ const captured = async () => {
       await page.locator('.system-reminder-card .arco-radio-button').filter({ hasText: 'Robot 仿真协作' })
         .evaluate(element => element.click());
       await switchTo('开始项目邮件提醒', originalRobot.events.projectStarted);
-      await page.getByRole('button', { name: '保存邮件提醒', exact: true }).click();
-      await page.getByText('邮件提醒设置已保存', { exact: true }).waitFor();
+      await saveAndWait('/admin/system/configs', '保存邮件提醒');
       await page.locator('.system-reminder-card .arco-radio-button').filter({ hasText: 'ODM/OEMA' })
         .evaluate(element => element.click());
       const restoreOem = page.getByRole('switch', { name: '文件送达提醒', exact: true });
       if ((await restoreOem.getAttribute('aria-checked')) !== String(oemStart.value === 'true')) await restoreOem.click();
-      await page.getByRole('button', { name: '保存 ODM/OEMA 邮件提醒', exact: true }).click();
-      await page.getByText('ODM/OEMA 邮件提醒规则已保存', { exact: true }).waitFor();
+      await saveAndWait('/oem/notify-policies', '保存 ODM/OEMA 邮件提醒');
       const restoredOem = await read('GET', '/oem/notify-policies');
       assert.equal(brief(restoredOem), brief(originalOem), 'OEM settings are restored after the isolation check');
       assert.deepEqual(restoredOem, originalOem);
