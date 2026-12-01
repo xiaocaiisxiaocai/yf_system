@@ -27,6 +27,8 @@ internal static class OemTransferEndpoints
         }).Produces<EmptyResponse>();
         oem.MapPost("/transfers/{id:long}/send", (ulong id, TransferSendRequest body, HttpContext c, OemTransferService s, CancellationToken ct) =>
             s.SendAsync(OemActorAccessor.Get(c), id, body.Version, ct, body.RecipientUserIds, body.SignerName)).Produces<OemTransferDetailResponse>();
+        oem.MapPost("/transfers/{id:long}/withdraw", (ulong id, TransferVersionRequest body, HttpContext c, OemTransferService s, CancellationToken ct) =>
+            s.WithdrawAsync(OemActorAccessor.Get(c), id, body.Version, ct)).Produces<OemTransferDetailResponse>();
         oem.MapPost("/transfers/{id:long}/cancel", (ulong id, CancelTransferRequest body, HttpContext c, OemApprovalService s, CancellationToken ct) =>
             s.CancelAsync(OemActorAccessor.Get(c), id, body, ct)).Produces<OemTransferDetailResponse>();
 

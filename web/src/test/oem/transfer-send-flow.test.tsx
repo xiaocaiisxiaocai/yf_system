@@ -52,7 +52,7 @@ function detail(id: number, lifecycleStatus: TransferDetail['summary']['lifecycl
     expiresAt: null,
     closedReason: null,
     closedAt: null,
-    capabilities: { canEdit: lifecycleStatus === 'DRAFT', canSend: lifecycleStatus === 'DRAFT', canDelete: lifecycleStatus === 'DRAFT', canReadContent: true, contentPurpose: 'SENDER' },
+    capabilities: { canEdit: lifecycleStatus === 'DRAFT', canSend: lifecycleStatus === 'DRAFT', canDelete: lifecycleStatus === 'DRAFT', canReadContent: true, canWithdraw: false, contentPurpose: 'SENDER' },
     files: [],
     approval: null,
   }
@@ -186,9 +186,62 @@ describe('ODM/OEMA 一键发送文件', () => {
     const dialog = await openSendDialog(user)
     await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '图纸.pdf'))
     await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'NO-SUCH-WO')
-    expect(await within(dialog).findByText('外发工令里没有这个工令，或该工令已完成')).toBeVisible()
+    expect(await within(dialog).findByText(/外发工令里没有这个工令，或该工令已完成/)).toBeVisible()
     expect(within(dialog).getByRole('button', { name: '提交审批' })).toBeDisabled()
     expect(api.createTransfer).not.toHaveBeenCalled()
+  })
+
+  it('工令搜不到时回退为选择厂商发送：选了厂商才能提交，并按厂商创建传递单', async () => {
+    const user = userEvent.setup()
+    const api = createApi({ sendableItems: vi.fn().mockResolvedValue([]) })
+    renderList(api)
+    const dialog = await openSendDialog(user)
+    await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '图纸.pdf'))
+    await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'NO-SUCH-WO')
+    expect(await within(dialog).findByText(/可直接选择厂商发送/)).toBeVisible()
+    const submit = within(dialog).getByRole('button', { name: '提交审批' })
+    expect(submit).toBeDisabled()
+
+    await user.click((await within(dialog).findAllByText('选择厂商'))[0])
+    fireEvent.click((await screen.findAllByText('甲厂')).at(-1)!)
+    await waitFor(() => expect(submit).toBeEnabled())
+    await user.click(submit)
+
+    await waitFor(() => expect(screen.getByLabelText('当前路径')).toHaveTextContent('/oem/transfers/41'))
+    expect(api.createTransfer).toHaveBeenCalledWith({ oemCompanyId: 9 })
+    expect(api.send).toHaveBeenCalledWith(41, 4)
+  })
+
+  it('找到工令时不出现厂商选择，仍按工令创建', async () => {
+    const user = userEvent.setup()
+    const api = createApi()
+    renderList(api)
+    const dialog = await openInternalDialog(user)
+    expect(within(dialog).queryByText('目标 ODM/OEMA 厂商')).not.toBeInTheDocument()
+    expect(within(dialog).queryByText('选择厂商')).not.toBeInTheDocument()
+  })
+
+  it('厂商门户工令搜不到时直接发给本公司，不带工令也不选厂商', async () => {
+    const user = userEvent.setup()
+    const api = createApi({
+      sendableItems: vi.fn().mockResolvedValue([]),
+      transferRecipientChoices: vi.fn().mockResolvedValue([{ userId: 51, realName: '王五' }]),
+    } as Partial<OemApi>)
+    renderList(api, 'oem')
+    await user.click(await screen.findByRole('button', { name: '发送文件' }))
+    const dialog = await screen.findByRole('dialog')
+    await within(dialog).findByText('通知公司人员')
+    await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'NO-SUCH-WO')
+    expect(await within(dialog).findByText(/将直接发送给公司/)).toBeVisible()
+    expect(within(dialog).queryByText('目标 ODM/OEMA 厂商')).not.toBeInTheDocument()
+    await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '回传.pdf'))
+    await user.click(within(dialog).getByRole('combobox', { name: '通知公司人员' }))
+    fireEvent.click((await screen.findAllByText('王五')).at(-1)!)
+    await user.type(within(dialog).getByLabelText('签名'), '张三')
+    await user.click(within(dialog).getByRole('button', { name: '发送文件' }))
+    await waitFor(() => expect(api.send).toHaveBeenCalledWith(41, 4, [51], '张三'))
+    expect(api.createTransfer).toHaveBeenCalledWith({})
+    expect(api.companyOptions).not.toHaveBeenCalled()
   })
 
   it('partial input offers clickable suggestions', async () => {
@@ -274,10 +327,10 @@ describe('ODM/OEMA 一键发送文件', () => {
     expect(within(dialog).getByText('正在查询工令…')).toBeVisible()
     await waitFor(() => expect(sendableItems).toHaveBeenCalledTimes(1))
     await user.type(input, '0')
-    expect(await within(dialog).findByText('外发工令里没有这个工令，或该工令已完成')).toBeVisible()
+    expect(await within(dialog).findByText(/外发工令里没有这个工令，或该工令已完成/)).toBeVisible()
     await act(async () => resolveFirst([workOrder]))
     expect(within(dialog).queryByText(/发送给：/)).not.toBeInTheDocument()
-    expect(within(dialog).getByText('外发工令里没有这个工令，或该工令已完成')).toBeVisible()
+    expect(within(dialog).getByText(/外发工令里没有这个工令，或该工令已完成/)).toBeVisible()
   })
 
   it('returning to the previous work order still waits for the full debounce', async () => {

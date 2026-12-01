@@ -112,6 +112,9 @@ export class OemApi {
     this.get<'GET /oem/transfer-recipient-choices', RecipientChoice[]>('/oem/transfer-recipient-choices')
   cancel = (id: number, reason: string, version: number) =>
     this.post<'POST /oem/transfers/{id}/cancel', TransferDetail>(`/oem/transfers/${id}/cancel`, { reason, version } satisfies Api.CancelTransferRequest)
+  /** The internal sender takes back a transfer that no approver has approved yet. */
+  withdraw = (id: number, version: number) =>
+    this.post<'POST /oem/transfers/{id}/withdraw', TransferDetail>(`/oem/transfers/${id}/withdraw`, { version } satisfies Api.TransferVersionRequest)
   removeFile = (fileId: number) => this.delete<'DELETE /oem/files/{id}'>(`/oem/files/${fileId}`)
 
   // Uploads

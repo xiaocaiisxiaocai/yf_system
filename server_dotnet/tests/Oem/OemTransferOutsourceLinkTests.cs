@@ -33,15 +33,41 @@ public sealed class OemTransferOutsourceLinkTests
     }
 
     [Fact(Timeout = 180_000)]
-    public async Task InternalCreateRequiresItem()
+    public async Task InternalCreateWithoutItemFallsBackToTheChosenVendor()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
         var world = await OutboundWorldAsync(host, ct);
 
-        var response = await world.Sender.PostAsync(Transfers, new { oemCompanyId = world.CompanyId }, ct)
-            .Status(HttpStatusCode.BadRequest);
-        Assert.Equal("请选择外协清单中的工令", response.Json!["message"]!.GetValue<string>());
+        var detail = await world.Sender.PostAsync(Transfers, new { oemCompanyId = world.CompanyId }, ct).Ok();
+        Assert.Equal(world.CompanyId, detail["summary"]!.Id("companyId"));
+        Assert.Null(detail["summary"]!["outsourceItemId"]);
+        Assert.Null(detail["summary"]!["workOrderNo"]);
+        Assert.Equal("INTERNAL_TO_OEM", detail["summary"]!["direction"]!.GetValue<string>());
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task InternalCreateWithoutItemRequiresTheVendor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+
+        var response = await world.Sender.PostAsync(Transfers, new { }, ct).Status(HttpStatusCode.BadRequest);
+        Assert.Equal("请选择目标 ODM/OEMA 厂商", response.Json!["message"]!.GetValue<string>());
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task VendorCreateWithoutItemUsesItsOwnCompanyOnly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+
+        var detail = await world.Vendor.PostAsync(Transfers, new { }, ct).Ok();
+        Assert.Equal(world.CompanyId, detail["summary"]!.Id("companyId"));
+        Assert.Equal("OEM_TO_INTERNAL", detail["summary"]!["direction"]!.GetValue<string>());
+        await world.Vendor.PostAsync(Transfers, new { oemCompanyId = world.CompanyId + 1000 }, ct).Status(HttpStatusCode.BadRequest);
     }
 
     [Fact(Timeout = 180_000)]

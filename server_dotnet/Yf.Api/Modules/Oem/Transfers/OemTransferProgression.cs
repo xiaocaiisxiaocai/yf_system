@@ -153,7 +153,7 @@ public sealed class OemTransferProgression(OemApprovalEngine engine, OemAuditWri
 
     /// <summary>Ends a SEALED transfer without release and schedules its files for cleanup.</summary>
     internal async Task CloseAsync(OemUnitOfWork uow, OemTransfer transfer, string lifecycle, string reason, OemActor? actor,
-        string purgeReason, CancellationToken ct)
+        string purgeReason, CancellationToken ct, string? auditAction = null, bool notifySender = true)
     {
         TransferStateMachine.Ensure(transfer.LifecycleStatus, lifecycle);
         transfer.LifecycleStatus = lifecycle;
@@ -171,13 +171,14 @@ public sealed class OemTransferProgression(OemApprovalEngine engine, OemAuditWri
         }
         var settings = await OemSettings.LoadAsync(uow.Db, ct);
         await SchedulePurgeAsync(uow, transfer.Id, uow.Now.Add(settings.BlockedRetention), purgeReason, ct);
-        await audit.WriteAsync(uow, actor, lifecycle switch
+        await audit.WriteAsync(uow, actor, auditAction ?? lifecycle switch
         {
             TransferLifecycle.Blocked => "OEM_TRANSFER_BLOCK",
             TransferLifecycle.Rejected => "OEM_TRANSFER_REJECT",
             _ => "OEM_TRANSFER_CANCEL",
         }, "oem_transfer", transfer.Id, new { targetName = transfer.Title, reason }, ct);
-        uow.Raise(new TransferClosedEvent(transfer.Id, lifecycle, reason));
+        // A sender who withdrew the transfer themselves is not mailed that it was closed.
+        if (notifySender) uow.Raise(new TransferClosedEvent(transfer.Id, lifecycle, reason));
     }
 
     /// <summary>Brings every stored file of the transfer forward to <paramref name="due"/> (never later than an existing deadline).</summary>

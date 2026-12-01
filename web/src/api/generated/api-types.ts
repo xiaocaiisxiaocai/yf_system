@@ -1221,6 +1221,7 @@ export interface OemTransferCapabilitiesResponse {
   canDelete: boolean
   canReadContent: boolean
   contentPurpose: string
+  canWithdraw: boolean
 }
 
 export interface OemTransferDetailResponse {
@@ -2694,6 +2695,10 @@ export interface TransferUpdate {
   version?: number | null
 }
 
+export interface TransferVersionRequest {
+  version?: number | null
+}
+
 export interface UpdateProfileRequest {
   email: string
 }
@@ -2983,6 +2988,7 @@ export interface ApiResponses {
   "POST /oem/transfers/{id}/cancel": OemTransferDetailResponse
   "POST /oem/transfers/{id}/send": OemTransferDetailResponse
   "POST /oem/transfers/{id}/uploads/init": OemUploadSessionInitResponse
+  "POST /oem/transfers/{id}/withdraw": OemTransferDetailResponse
   "GET /oem/upload-rules": OemUploadRulesResponse
   "DELETE /oem/uploads/{sessionId}": EmptyResponse
   "GET /oem/uploads/{sessionId}": OemUploadSessionResponse

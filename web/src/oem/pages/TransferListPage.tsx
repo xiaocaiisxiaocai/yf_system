@@ -47,7 +47,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   const { api, realm, base, queryScope } = useOem()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [form] = Form.useForm<{ workOrderNo?: string; recipientUserIds?: number[]; signerName?: string }>()
+  const [form] = Form.useForm<{ workOrderNo?: string; oemCompanyId?: number; recipientUserIds?: number[]; signerName?: string }>()
   const uploader = useRef<OemUploaderHandle>(null)
   const submitLocked = useRef(false)
   const [saving, setSaving] = useState(false)
@@ -85,6 +85,22 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   const normalizedWorkOrderNo = workOrderNo.toLowerCase()
   const matchedWorkOrder = workOrders.find((item) => item.workOrderNo.toLowerCase() === normalizedWorkOrderNo)
   const canUseWorkOrder = matchedWorkOrder && !matchedWorkOrder.disabledReason
+  // The work order list has nothing for this number: send without one. The company side then names the vendor
+  // (as before work orders were required); a vendor always sends to its own company.
+  const noWorkOrderFound = workOrderNo !== '' && !workOrdersLoading && sendableItems.isSuccess && workOrders.length === 0
+  const pickVendor = noWorkOrderFound && realm === 'internal'
+  const companyOptions = useQuery({
+    queryKey: ['oem', ...queryScope, 'company-options'],
+    queryFn: () => api.companyOptions(),
+    enabled: visible && pickVendor,
+    gcTime: 0,
+    retry: false,
+  })
+  const companies = companyOptions.data ?? []
+  const chosenCompanyId = Form.useWatch('oemCompanyId', form)
+  const chosenCompany = pickVendor ? companies.find((company) => company.id === chosenCompanyId) : undefined
+  const canUseVendor = noWorkOrderFound && (realm === 'oem' || Boolean(chosenCompany?.canReceive))
+  const canChooseTarget = Boolean(canUseWorkOrder) || canUseVendor
   const customer = matchedWorkOrder?.customer?.trim()
   const destination = realm === 'internal' ? [matchedWorkOrder?.vendorName, customer].filter(Boolean).join(' · ') : customer
 
@@ -107,7 +123,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   }
 
   const submit = async () => {
-    if (submitLocked.current || createOutcomeUnknown || !canUseWorkOrder || recipientsUnavailable) return
+    if (submitLocked.current || createOutcomeUnknown || !canChooseTarget || recipientsUnavailable) return
     submitLocked.current = true
     setSaving(true)
     setSubmitError(null)
@@ -141,7 +157,9 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
       if (!activeDraftId) {
         let created
         try {
-          created = await api.createTransfer({ outsourceItemId: matchedWorkOrder.id })
+          created = await api.createTransfer(canUseWorkOrder && matchedWorkOrder
+            ? { outsourceItemId: matchedWorkOrder.id }
+            : realm === 'internal' ? { oemCompanyId: chosenCompanyId } : {})
         } catch (error) {
           const status = (error as { response?: { status?: number } })?.response?.status
           // A transport/5xx failure may have happened after the non-idempotent create committed.
@@ -228,7 +246,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
       maskClosable={!busy}
       escToExit={!busy}
       cancelButtonProps={{ disabled: busy }}
-      okButtonProps={{ disabled: fileCount === 0 || createOutcomeUnknown || !canUseWorkOrder || recipientsUnavailable }}
+      okButtonProps={{ disabled: fileCount === 0 || createOutcomeUnknown || !canChooseTarget || recipientsUnavailable }}
       unmountOnExit
     >
       <Form onSubmit={() => void submit()} form={form} layout="vertical">
@@ -244,7 +262,9 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
                   action={<Button size="small" onClick={() => void sendableItems.refetch()}>重试</Button>} />
               )}
               {!workOrdersLoading && sendableItems.isSuccess && workOrders.length === 0 && (
-                <span role="status">外发工令里没有这个工令，或该工令已完成</span>
+                <span role="status">
+                  外发工令里没有这个工令，或该工令已完成{realm === 'internal' ? '，可直接选择厂商发送' : '，将直接发送给公司'}
+                </span>
               )}
               {workOrders.length > 0 && !matchedWorkOrder && (
                 <Space wrap>
@@ -272,6 +292,26 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
             onChange={scheduleWorkOrderLookup}
           />
         </Form.Item>
+        {pickVendor && (
+          <Form.Item field="oemCompanyId" label="目标 ODM/OEMA 厂商" rules={[{ required: true, message: '请选择厂商' }]}>
+            <Select
+              showSearch
+              loading={companyOptions.isPending}
+              disabled={busy || draftId !== null || companyOptions.isPending || companyOptions.isError}
+              placeholder="选择厂商"
+              options={companies.map((company) => ({
+                value: company.id,
+                label: company.canReceive ? company.name : `${company.name}（${company.unavailableReason || '没有可接收的账号'}）`,
+                disabled: !company.canReceive,
+              }))}
+              filterOption={(input, option) => String(option?.props?.children ?? '').includes(input)}
+            />
+          </Form.Item>
+        )}
+        {pickVendor && companyOptions.isError && (
+          <Alert type="error" style={{ marginBottom: 12 }} content="目标 ODM/OEMA 厂商加载失败"
+            action={<Button size="small" onClick={() => void companyOptions.refetch()}>重试</Button>} />
+        )}
         {realm === 'oem' && recipientChoices.isPending && (
           <div role="status" style={{ marginBottom: 12 }}><Spin size={14} /> 正在加载可通知人员…</div>
         )}

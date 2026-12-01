@@ -195,7 +195,8 @@ public sealed record OemTransferCapabilitiesResponse(
     bool CanSend,
     bool CanDelete,
     bool CanReadContent,
-    string ContentPurpose);
+    string ContentPurpose,
+    bool CanWithdraw = false);
 
 public sealed record OemTransferFileResponse(
     ulong Id,

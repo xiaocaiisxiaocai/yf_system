@@ -198,6 +198,7 @@
   "POST /api/v1/oem/transfers/{}/cancel",
   "POST /api/v1/oem/transfers/{}/send",
   "POST /api/v1/oem/transfers/{}/uploads/init",
+  "POST /api/v1/oem/transfers/{}/withdraw",
   "POST /api/v1/oem/uploads/{}/merge",
   "POST /api/v1/outsource/items/batch-delete",
   "POST /api/v1/outsource/items/export",

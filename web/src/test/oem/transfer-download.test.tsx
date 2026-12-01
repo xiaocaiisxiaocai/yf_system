@@ -40,7 +40,7 @@ function detail(): TransferDetail {
     expiresAt: null,
     closedReason: null,
     closedAt: null,
-    capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, contentPurpose: 'DOWNLOAD' },
+    capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, canWithdraw: false, contentPurpose: 'DOWNLOAD' },
     files: [{
       id: 301,
       originalName: '图纸.zip',

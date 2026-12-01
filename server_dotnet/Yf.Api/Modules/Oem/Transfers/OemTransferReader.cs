@@ -272,7 +272,13 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                 CanSend: capabilities.SendDraft,
                 CanDelete: capabilities.DeleteDraft,
                 CanReadContent: capabilities.CanReadContent,
-                ContentPurpose: capabilities.ContentAccess.ToString().ToUpperInvariant()),
+                ContentPurpose: capabilities.ContentAccess.ToString().ToUpperInvariant(),
+                // Only the internal sender, and only while the flow is open and no node has been approved.
+                CanWithdraw: current is InternalOemActor && transfer.InternalSenderUserId == current.Id
+                    && transfer.Direction == TransferDirections.InternalToOem
+                    && transfer.LifecycleStatus == TransferLifecycle.Sealed
+                    && approval is { } flow && FlowInstanceStatuses.IsOpen(flow.Status)
+                    && flow.Nodes.All(node => node.Status != FlowNodeStatuses.Approved)),
             files.Select(file =>
             {
                 latestJobs.TryGetValue(file.Id, out var job);
