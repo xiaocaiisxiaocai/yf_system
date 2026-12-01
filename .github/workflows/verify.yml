@@ -263,10 +263,10 @@ jobs:
     # The browser end-to-end suite (server_dotnet/scripts/test-browser.py, all 25 steps) against real build
     # artifacts: the built web app plus the TestHost, one isolated schema in the MySQL service, the runner
     # image's installed Chrome, and a harness-owned loopback SMTP capture (nothing is ever relayed). The steps
-    # are split into three parallel shards; each one first runs the mandatory auth, fixtures and users steps and
+    # are split into five parallel shards; each one first runs the mandatory auth, fixtures and users steps and
     # then its own group (keep the dependencies listed in test-browser.py inside one shard). It stays outside
     # `non-browser-gates` on purpose, so it reports without being a required check until it has proven stable.
-    name: browser-e2e (${{ matrix.shard }}/3)
+    name: browser-e2e (${{ matrix.shard }}/5)
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -276,11 +276,15 @@ jobs:
       matrix:
         include:
           - shard: 1
-            steps: management business final layout access file-edges
+            steps: business final layout access
           - shard: 2
-            steps: accounts supplier-excel internal-excel dictionaries preview-extras project-edges auth-edges config-member-edges message-edges file-controls
+            steps: accounts supplier-excel internal-excel dictionaries preview-extras auth-edges
           - shard: 3
-            steps: system smtp-settings oem mail-notifications business-controls collaboration
+            steps: system smtp-settings oem mail-notifications config-member-edges
+          - shard: 4
+            steps: business-controls collaboration file-edges
+          - shard: 5
+            steps: management project-edges file-controls message-edges
     env:
       YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
       DOTNET_NOLOGO: "1"
