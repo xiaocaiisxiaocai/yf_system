@@ -53,7 +53,8 @@ def _new_download_actor(admin, conn):
     })
     with conn.cursor() as cursor:
         cursor.execute("UPDATE users SET must_change_password=0 WHERE id=%s", (user["id"],))
-    actor = type(admin)(admin.base)
+    # A second loopback source address keeps these logins off the budget the rest of the suite shares.
+    actor = type(admin)(admin.base, source_ip="127.0.0.2")
     actor.login(employee, password)
     return actor, user, employee, password
 
