@@ -39,7 +39,6 @@ const OemApprovals = lazy(() => import('./oem/pages/OemHubs').then((m) => ({ def
 const AnnouncementCenter = lazy(() => import('./announcements/AnnouncementCenter'))
 const AnnouncementDetail = lazy(() => import('./announcements/AnnouncementDetail'))
 const OutsourceManagement = lazy(() => import('./oem/pages/admin/OutsourceManagementPage'))
-const OemSettings = lazy(() => import('./oem/pages/OemHubs').then((m) => ({ default: m.SettingsHub })))
 const OemAudit = lazy(() => import('./oem/pages/admin/PolicyPages').then((m) => ({ default: m.AuditPage })))
 const OutsourceLayout = lazy(() => import('./outsource/OutsourceLayout'))
 const OutsourceLanding = lazy(() => import('./outsource/OutsourceLayout').then((m) => ({ default: m.OutsourceLanding })))
@@ -168,13 +167,12 @@ export default function App() {
             <Route path="announcements/:id" element={<AnnouncementDetail />} />
             <Route path="transfers" element={<Guard anyPermission={['oem:transfer_view', 'oem:transfer_create']}><OemTransferList /></Guard>} />
             <Route path="transfers/:id" element={<Guard anyPermission={['oem:transfer_view', 'oem:transfer_create', 'oem:flow_approve', 'oem:approval_recover']}><OemTransferDetail /></Guard>} />
-            <Route path="approvals" element={<Guard anyPermission={['oem:flow_approve', 'oem:approval_recover']}><OemApprovals /></Guard>} />
+            <Route path="approvals" element={<Guard anyPermission={['oem:flow_approve', 'oem:approval_recover', ...OEM_SETTINGS_PERMISSIONS]}><OemApprovals /></Guard>} />
             <Route path="recovery" element={<Navigate to="/oem/approvals?tab=blocked" replace />} />
             <Route path="admin/companies" element={<Navigate to={`${OUTSOURCE_MANAGEMENT_PATH}?tab=companies`} replace />} />
             <Route path={OUTSOURCE_MANAGEMENT_PATH} element={<Guard anyPermission={OUTSOURCE_MANAGEMENT_PERMISSIONS}><OutsourceManagement /></Guard>} />
-            <Route path="admin/flow-templates" element={<Navigate to="/oem/admin/settings?tab=flow" replace />} />
-            <Route path="admin/retention" element={<Navigate to="/oem/admin/settings?tab=retention" replace />} />
-            <Route path="admin/settings" element={<Guard anyPermission={OEM_SETTINGS_PERMISSIONS}><OemSettings /></Guard>} />
+            <Route path="admin/flow-templates" element={<Navigate to="/oem/approvals?tab=flow" replace />} />
+            <Route path="admin/retention" element={<Navigate to="/oem/approvals?tab=retention" replace />} />
             <Route path="admin/audit" element={<Guard permission="oem:audit_view"><OemAudit /></Guard>} />
           </Route>
           <Route path="/oem-portal/login" element={<PortalLogin />} />

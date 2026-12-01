@@ -636,7 +636,7 @@ async function openReleasedFile(page, url, fileName) {
       const rule = page.getByRole('switch', { name: '文件送达提醒', exact: true });
       const saveRules = page.getByRole('button', { name: '保存 ODM/OEMA 邮件提醒', exact: true });
       const setRule = async (on, screenshot) => {
-        await page.goto(s.base + '/oem/admin/settings?tab=notify');
+        await page.goto(s.base + '/oem/approvals?tab=notify');
         await rule.waitFor();
         const previous = (await rule.getAttribute('aria-checked')) === 'true';
         if (previous !== on) {
