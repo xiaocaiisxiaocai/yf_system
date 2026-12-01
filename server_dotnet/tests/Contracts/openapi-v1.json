@@ -7311,6 +7311,35 @@
         }
       }
     },
+    "/api/v1/oem/send-options": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OemSendOptionsResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/oem/transfers": {
       "get": {
         "tags": [
@@ -7524,6 +7553,56 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/TransferSendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OemTransferDetailResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oem/transfers/{id}/withdraw": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransferVersionRequest"
               }
             }
           },
@@ -17194,6 +17273,18 @@
         },
         "additionalProperties": false
       },
+      "OemSendOptionsResponse": {
+        "required": [
+          "allowSendWithoutWorkOrder"
+        ],
+        "type": "object",
+        "properties": {
+          "allowSendWithoutWorkOrder": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "OemSendableItemResponse": {
         "required": [
           "customer",
@@ -17342,6 +17433,7 @@
           "canEdit",
           "canReadContent",
           "canSend",
+          "canWithdraw",
           "contentPurpose"
         ],
         "type": "object",
@@ -17360,6 +17452,9 @@
           },
           "contentPurpose": {
             "type": "string"
+          },
+          "canWithdraw": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -23585,6 +23680,20 @@
             "type": "string",
             "nullable": true
           },
+          "version": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "TransferVersionRequest": {
+        "required": [
+          "version"
+        ],
+        "type": "object",
+        "properties": {
           "version": {
             "type": "integer",
             "format": "int64",

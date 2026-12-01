@@ -293,7 +293,7 @@ describe('ODM/OEMA 文件校验界面', () => {
       expiresAt: null,
       closedReason: null,
       closedAt: null,
-      capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, contentPurpose: 'REVIEW' },
+      capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, canWithdraw: false, contentPurpose: 'REVIEW' },
       files: [{
         id: 301,
         originalName: '图纸.zip',

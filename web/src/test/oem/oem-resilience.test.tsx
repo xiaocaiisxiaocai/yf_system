@@ -181,7 +181,7 @@ describe('ODM/OEMA 传递单详情加载失败', () => {
       description: null,
       retention: { templateId: 1, templateName: '默认', mode: 'KEEP', releaseTtlMinutes: null, receiptGraceMinutes: null, summary: '永久保留' },
       manifestSha256: null, expiresAt: null, closedReason: null, closedAt: null,
-      capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, contentPurpose: 'SENDER' },
+      capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, canWithdraw: false, contentPurpose: 'SENDER' },
       files: [], approval: null,
     }
     const transfer = vi.fn()

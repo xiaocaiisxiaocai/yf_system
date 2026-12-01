@@ -195,7 +195,8 @@ public sealed record OemTransferCapabilitiesResponse(
     bool CanSend,
     bool CanDelete,
     bool CanReadContent,
-    string ContentPurpose);
+    string ContentPurpose,
+    bool CanWithdraw = false);
 
 public sealed record OemTransferFileResponse(
     ulong Id,
@@ -257,6 +258,9 @@ public sealed record OemTransferDetailResponse(
 
 /// <summary>The file extensions the signed-in side may upload (company: outbound list, vendor: inbound list), lower-case without a dot.</summary>
 public sealed record OemUploadRulesResponse(IReadOnlyList<string> AllowedExtensions);
+
+/// <summary>What the signed-in side may do when it starts a send: whether the work order can be skipped when the search finds none.</summary>
+public sealed record OemSendOptionsResponse(bool AllowSendWithoutWorkOrder);
 
 public sealed record OemUploadSessionInitResponse(
     string SessionId,

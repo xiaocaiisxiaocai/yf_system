@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -42,7 +42,7 @@ function detail(): TransferDetail {
     expiresAt: null,
     closedReason: null,
     closedAt: null,
-    capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, contentPurpose: 'NONE' },
+    capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, canWithdraw: false, contentPurpose: 'NONE' },
     files: [],
     approval: {
       instanceId: 5,
@@ -123,6 +123,50 @@ describe('ODM/OEMA 终止传递', () => {
   })
 })
 
+describe('ODM/OEMA 撤回传递', () => {
+  const withdrawable = () => ({
+    ...detail(),
+    summary: { ...detail().summary, approvalStatus: 'PENDING', approvalBlockedReason: null },
+    capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: true, canWithdraw: true, contentPurpose: 'SENDER' as const },
+  }) as TransferDetail
+
+  it('发送人在无人审批前可撤回：确认后按当前版本提交并显示已撤回', async () => {
+    const withdraw = vi.fn().mockResolvedValue({
+      ...withdrawable(),
+      summary: { ...withdrawable().summary, lifecycleStatus: 'CANCELLED' },
+      capabilities: { ...withdrawable().capabilities, canWithdraw: false },
+      closedReason: '发送人撤回',
+    })
+    renderDetail({ transfer: vi.fn().mockResolvedValue(withdrawable()), withdraw })
+
+    fireEvent.click(await screen.findByRole('button', { name: '撤回' }))
+    expect(withdraw).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: '确定' }))
+    await waitFor(() => expect(withdraw).toHaveBeenCalledWith(88, 4))
+    expect(await screen.findByText('已撤回')).toBeInTheDocument()
+    await waitFor(() => expect(screen.queryByRole('button', { name: '撤回' })).not.toBeInTheDocument())
+  })
+
+  it('不可撤回时没有撤回按钮', async () => {
+    renderDetail({ transfer: vi.fn().mockResolvedValue(detail()) })
+    await screen.findByRole('button', { name: '终止传递' })
+    expect(screen.queryByRole('button', { name: '撤回' })).not.toBeInTheDocument()
+  })
+
+  it('撤回时状态已变化：刷新为最新状态并提示，不报错中断', async () => {
+    const conflict = Object.assign(new Error('conflict'), { response: { status: 409, data: { code: 40903 } } })
+    const latest = { ...detail(), summary: { ...detail().summary, lifecycleStatus: 'RELEASED' } } as TransferDetail
+    const transfer = vi.fn().mockResolvedValueOnce(withdrawable()).mockResolvedValue(latest)
+    const withdraw = vi.fn().mockRejectedValue(conflict)
+    renderDetail({ transfer, withdraw })
+
+    fireEvent.click(await screen.findByRole('button', { name: '撤回' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确定' }))
+    await waitFor(() => expect(withdraw).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '撤回' })).not.toBeInTheDocument())
+  })
+})
+
 describe('ODM/OEMA 审批进度', () => {
   it('审批进度放在附件表的最后一列，下方没有审批流程卡片，也没有改派入口', async () => {
     const base = detail()
@@ -153,7 +197,7 @@ describe('ODM/OEMA 审批进度', () => {
     const draftDetail: TransferDetail = {
       ...base,
       summary: { ...base.summary, lifecycleStatus: 'DRAFT', approvalStatus: null },
-      capabilities: { canEdit: true, canSend: true, canDelete: true, canReadContent: true, contentPurpose: 'SENDER' },
+      capabilities: { canEdit: true, canSend: true, canDelete: true, canReadContent: true, canWithdraw: false, contentPurpose: 'SENDER' },
       approval: null,
       files: [{
         id: 1, originalName: '图纸.step', ext: 'step', sizeBytes: 1024, sha256: 'a'.repeat(64),
@@ -182,7 +226,7 @@ describe('ODM/OEMA 厂商门户草稿可通知人员恢复', () => {
     const portalDraft: TransferDetail = {
       ...base,
       summary: { ...base.summary, direction: 'OEM_TO_INTERNAL', lifecycleStatus: 'DRAFT', approvalStatus: null },
-      capabilities: { canEdit: true, canSend: true, canDelete: true, canReadContent: true, contentPurpose: 'SENDER' },
+      capabilities: { canEdit: true, canSend: true, canDelete: true, canReadContent: true, canWithdraw: false, contentPurpose: 'SENDER' },
       approval: null,
       files: [{
         id: 1, originalName: '回传.pdf', ext: 'pdf', sizeBytes: 1024, sha256: 'a'.repeat(64),

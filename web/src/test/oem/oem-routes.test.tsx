@@ -57,7 +57,7 @@ const blockedDetail = {
   expiresAt: null,
   closedReason: null,
   closedAt: null,
-  capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: false, contentPurpose: 'NONE' as const },
+  capabilities: { canEdit: false, canSend: false, canDelete: false, canReadContent: false, canWithdraw: false, contentPurpose: 'NONE' as const },
   files: [],
   approval: {
     instanceId: 5,

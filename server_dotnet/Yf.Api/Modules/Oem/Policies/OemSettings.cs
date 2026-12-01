@@ -73,6 +73,8 @@ public static class OemSettingCatalog
     public const string ValidationMaxRetries = "oem.validation.max_retries";
     public const string BlockedRetentionHours = "oem.validation.blocked_retention_hours";
     public const string DraftTtlHours = "oem.transfer.draft_ttl_hours";
+    public const string AllowInternalSendWithoutWorkOrder = "oem.transfer.allow_internal_without_work_order";
+    public const string AllowVendorSendWithoutWorkOrder = "oem.transfer.allow_vendor_without_work_order";
     public const string MaxRangesPerSession = "oem.download.max_ranges_per_session";
     public const string MaxParallelPerSession = "oem.download.max_parallel_per_session";
     public const string MaxRequestsPerMinute = "oem.download.max_requests_per_minute";
@@ -104,6 +106,8 @@ public static class OemSettingCatalog
         new(ValidationMaxRetries, OemSettingKind.Integer, OemSettingGroup.File, "文件校验错误最大重试次数", "5", 0, 50),
         new(BlockedRetentionHours, OemSettingKind.Integer, OemSettingGroup.File, "校验失败文件隔离保留时间（小时）", "72", 1, 24 * 90),
         new(DraftTtlHours, OemSettingKind.Integer, OemSettingGroup.File, "未发送草稿保留期限（小时）", "720", 1, 24 * 365),
+        new(AllowInternalSendWithoutWorkOrder, OemSettingKind.Boolean, OemSettingGroup.File, "公司发送：工令搜不到时允许改选厂商发送（过渡期）", "true"),
+        new(AllowVendorSendWithoutWorkOrder, OemSettingKind.Boolean, OemSettingGroup.File, "ODM/OEMA 回传：工令搜不到时允许不选工令发送（过渡期）", "true"),
         new(MaxRangesPerSession, OemSettingKind.Integer, OemSettingGroup.File, "单个下载会话区间数上限", "256", 1, 100_000),
         new(MaxParallelPerSession, OemSettingKind.Integer, OemSettingGroup.File, "单个下载会话并行请求上限", "8", 1, 64),
         new(MaxRequestsPerMinute, OemSettingKind.Integer, OemSettingGroup.File, "每账号每分钟下载请求上限", "600", 1, 100_000),
@@ -177,6 +181,9 @@ public sealed class OemSettings(IReadOnlyDictionary<string, string?> values)
     public TimeSpan IdleTimeout => TimeSpan.FromSeconds(Long(OemSettingCatalog.IdleTimeoutSeconds));
     public TimeSpan MaxRequestDuration => TimeSpan.FromMinutes(Long(OemSettingCatalog.MaxDurationMinutes));
     public TimeSpan PurgeDrain => TimeSpan.FromMinutes(Long(OemSettingCatalog.PurgeDrainMinutes));
+    public bool AllowSendWithoutWorkOrder(bool vendor) => Bool(vendor
+        ? OemSettingCatalog.AllowVendorSendWithoutWorkOrder
+        : OemSettingCatalog.AllowInternalSendWithoutWorkOrder);
     public bool ReconcileRequired => !string.IsNullOrWhiteSpace(Raw(OemSettingCatalog.ReconcileRequired));
 
     public IReadOnlySet<string> AllowedExtensions(string direction) => Extensions(direction == Transfers.TransferDirections.InternalToOem

@@ -280,9 +280,11 @@ export default function TransferDetailPage() {
   const uploader = useRef<OemUploaderHandle>(null)
   const sendLocked = useRef(false)
   const cancelLocked = useRef(false)
+  const withdrawLocked = useRef(false)
   const [uploadBusy, setUploadBusy] = useState(false)
   const [sending, setSending] = useState(false)
   const [cancelling, setCancelling] = useState(false)
+  const [withdrawing, setWithdrawing] = useState(false)
   const [previewing, setPreviewing] = useState<TransferFile | null>(null)
   const [filesToolbar, setFilesToolbar] = useState<HTMLElement | null>(null)
   const [notifyUserIds, setNotifyUserIds] = useState<number[]>([])
@@ -424,6 +426,25 @@ export default function TransferDetailPage() {
       setCancelling(false)
     }
   }
+  const withdraw = async () => {
+    if (withdrawLocked.current) return
+    withdrawLocked.current = true
+    setWithdrawing(true)
+    try {
+      const next = await api.withdraw(id, summary.version)
+      Message.success('已撤回')
+      setDetail(next)
+    } catch (error) {
+      // The approval may have moved on (approved, rejected, released) or the version is stale: show the current state.
+      const latest = await api.transfer(id).catch(() => null)
+      if (latest) setDetail(latest)
+      if (!isVersionConflict(error)) throw error
+      Message.warning('传递单状态已变化，请确认后再操作')
+    } finally {
+      withdrawLocked.current = false
+      setWithdrawing(false)
+    }
+  }
   const download = (file: TransferFile) => downloadOemFile(api, file.id)
   const preview = (file: TransferFile) => {
     // PDF, images, Excel, PPTX and Word (.docx) open in-page with the viewer watermark; other formats are download-only.
@@ -482,6 +503,11 @@ export default function TransferDetailPage() {
             {caps.canDelete && (
               <DangerPopconfirm title="删除草稿后附件将被清理，确定删除？" onOk={remove}>
                 <Button status="danger">删除草稿</Button>
+              </DangerPopconfirm>
+            )}
+            {caps.canWithdraw && (
+              <DangerPopconfirm title="撤回后传递单将终止，附件将被清理，确定撤回？" onOk={() => withdraw().catch(() => undefined)}>
+                <Button status="danger" loading={withdrawing}>撤回</Button>
               </DangerPopconfirm>
             )}
             {can.recover && summary.lifecycleStatus === 'SEALED' && <Button status="danger" loading={cancelling} onClick={() => void cancel()}>终止传递</Button>}

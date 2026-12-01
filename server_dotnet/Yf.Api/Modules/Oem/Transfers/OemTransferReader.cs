@@ -62,6 +62,14 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
             reference.CustomerShown(row.Customer), row.VendorName, row.Reason)).ToArray();
     }
 
+    public async Task<OemSendOptionsResponse> SendOptionsAsync(OemActor actor, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
+        var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
+        var settings = await OemSettings.LoadAsync(uow.Db, ct);
+        return new OemSendOptionsResponse(settings.AllowSendWithoutWorkOrder(current is OemAccountActor));
+    }
+
     public async Task<OemPageResponse<OemTransferSummaryResponse>> ListAsync(OemActor actor, HttpRequest request, CancellationToken ct)
     {
         var (page, size, offset) = QueryValues.Page(request);
@@ -272,7 +280,13 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                 CanSend: capabilities.SendDraft,
                 CanDelete: capabilities.DeleteDraft,
                 CanReadContent: capabilities.CanReadContent,
-                ContentPurpose: capabilities.ContentAccess.ToString().ToUpperInvariant()),
+                ContentPurpose: capabilities.ContentAccess.ToString().ToUpperInvariant(),
+                // Only the internal sender, and only while the flow is open and no node has been approved.
+                CanWithdraw: current is InternalOemActor && transfer.InternalSenderUserId == current.Id
+                    && transfer.Direction == TransferDirections.InternalToOem
+                    && transfer.LifecycleStatus == TransferLifecycle.Sealed
+                    && approval is { } flow && FlowInstanceStatuses.IsOpen(flow.Status)
+                    && flow.Nodes.All(node => node.Status != FlowNodeStatuses.Approved)),
             files.Select(file =>
             {
                 latestJobs.TryGetValue(file.Id, out var job);

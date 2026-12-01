@@ -112,10 +112,15 @@ export class OemApi {
     this.get<'GET /oem/transfer-recipient-choices', RecipientChoice[]>('/oem/transfer-recipient-choices')
   cancel = (id: number, reason: string, version: number) =>
     this.post<'POST /oem/transfers/{id}/cancel', TransferDetail>(`/oem/transfers/${id}/cancel`, { reason, version } satisfies Api.CancelTransferRequest)
+  /** The internal sender takes back a transfer that no approver has approved yet. */
+  withdraw = (id: number, version: number) =>
+    this.post<'POST /oem/transfers/{id}/withdraw', TransferDetail>(`/oem/transfers/${id}/withdraw`, { version } satisfies Api.TransferVersionRequest)
   removeFile = (fileId: number) => this.delete<'DELETE /oem/files/{id}'>(`/oem/files/${fileId}`)
 
   // Uploads
   /** The extensions this side may upload; checked in the browser so an unsupported file never creates a draft. */
+  /** What this side may do when it starts a send (whether the work order can be skipped when the search finds none). */
+  sendOptions = () => this.get<'GET /oem/send-options', Api.OemSendOptionsResponse>('/oem/send-options')
   uploadRules = () => this.get<'GET /oem/upload-rules', { allowedExtensions: string[] }>('/oem/upload-rules')
   initUpload = (transferId: number, body: UploadInitRequest, signal?: AbortSignal) =>
     this.post<'POST /oem/transfers/{id}/uploads/init', UploadInit>(

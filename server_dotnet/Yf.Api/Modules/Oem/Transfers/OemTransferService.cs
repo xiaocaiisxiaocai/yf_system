@@ -54,21 +54,44 @@ public sealed class OemTransferService(
         await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
         var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
         if (current is InternalOemActor) await OemAuthorizer.RequireAsync(uow, current, OemPermissions.TransferCreate, ct);
-        var outsourceItemId = request.OutsourceItemId ?? throw ApiException.BadRequest("请选择外协清单中的工令");
+        var outsourceItemId = request.OutsourceItemId;
         var vendorCompanyId = (current as OemAccountActor)?.CompanyId;
-        // Keep the work order open and assigned to the same vendor through draft creation.
-        var items = uow.Db.OutsourceItems
-            .FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={outsourceItemId} LOCK IN SHARE MODE")
-            .AsNoTracking();
-        if (vendorCompanyId is ulong vendorId) items = items.Where(item => item.VendorId == vendorId);
-        var item = await items.Select(item => new { item.VendorId, item.WorkOrderNo, item.ClosedAt }).SingleOrDefaultAsync(ct)
-            ?? throw ApiException.BadRequest("所选工令不存在或不可选");
-        if (item.ClosedAt is not null) throw ApiException.BadRequest("所选工令已完成，不能创建传递单");
+        ulong companyId;
+        string? workOrderNo = null;
+        if (outsourceItemId is ulong itemId)
+        {
+            // Keep the work order open and assigned to the same vendor through draft creation.
+            var items = uow.Db.OutsourceItems
+                .FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={itemId} LOCK IN SHARE MODE")
+                .AsNoTracking();
+            if (vendorCompanyId is ulong vendorId) items = items.Where(item => item.VendorId == vendorId);
+            var item = await items.Select(item => new { item.VendorId, item.WorkOrderNo, item.ClosedAt }).SingleOrDefaultAsync(ct)
+                ?? throw ApiException.BadRequest("所选工令不存在或不可选");
+            if (item.ClosedAt is not null) throw ApiException.BadRequest("所选工令已完成，不能创建传递单");
+            companyId = item.VendorId;
+            workOrderNo = item.WorkOrderNo;
+            if (request.OemCompanyId is ulong requested && requested != companyId)
+                throw ApiException.BadRequest(vendorCompanyId.HasValue ? "只能向本厂商创建传递单" : "目标厂商与所选工令的厂商不一致");
+        }
+        else
+        {
+            // No work order found for this send: fall back to naming the vendor directly (a vendor always sends to its own company).
+            // A transition-period switch per side (file policy settings) decides whether this is still allowed.
+            var settings = await OemSettings.LoadAsync(uow.Db, ct);
+            if (!settings.AllowSendWithoutWorkOrder(vendorCompanyId.HasValue))
+                throw ApiException.BadRequest(vendorCompanyId.HasValue ? "已不支持不选工令发送，请选择外发工令" : "已不支持不选工令发送，请选择外协清单中的工令");
+            if (vendorCompanyId is ulong ownCompany)
+            {
+                if (request.OemCompanyId is ulong requested && requested != ownCompany) throw ApiException.BadRequest("只能向本厂商创建传递单");
+                companyId = ownCompany;
+            }
+            else
+            {
+                companyId = request.OemCompanyId ?? throw ApiException.BadRequest("请选择目标 ODM/OEMA 厂商");
+            }
+        }
 
         string direction;
-        var companyId = item.VendorId;
-        if (request.OemCompanyId is ulong requested && requested != companyId)
-            throw ApiException.BadRequest(vendorCompanyId.HasValue ? "只能向本厂商创建传递单" : "目标厂商与所选工令的厂商不一致");
         if (current is OemAccountActor)
         {
             direction = TransferDirections.OemToInternal;
@@ -96,7 +119,7 @@ public sealed class OemTransferService(
         uow.Db.OemTransfers.Add(transfer);
         await uow.Db.SaveChangesAsync(ct);
         await audit.WriteAsync(uow, current, "OEM_TRANSFER_CREATE", "oem_transfer", transfer.Id,
-            new { targetName = title, direction, companyId, outsourceItemId, workOrderNo = item.WorkOrderNo }, ct);
+            new { targetName = title, direction, companyId, outsourceItemId, workOrderNo }, ct);
         await dispatcher.CommitAsync(uow, ct);
         return await reader.DetailAsync(current, transfer.Id, ct);
     }
@@ -240,6 +263,37 @@ public sealed class OemTransferService(
             skippedNodes = plan?.Plan.Nodes.Where(node => node.Skipped).Select(node => new { node.Name, node.SkipReason }),
         }, ct);
         await progression.AdvanceAsync(uow, id, current, ct);
+        await dispatcher.CommitAsync(uow, ct);
+        return await reader.DetailAsync(current, id, ct);
+    }
+
+    internal const string WithdrawReason = "发送人撤回";
+
+    /// <summary>
+    /// The internal sender takes back a transfer that is still waiting for its first approval: the flow is closed and the files
+    /// are scheduled for cleanup like any cancelled transfer. Once any approval node has been approved, or the transfer is no
+    /// longer in approval (released, rejected, blocked), it can no longer be withdrawn.
+    /// </summary>
+    public async Task<OemTransferDetailResponse> WithdrawAsync(OemActor actor, ulong id, ulong? expectedVersion, CancellationToken ct)
+    {
+        var version = OemValidation.ExpectedVersion(expectedVersion);
+        await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
+        var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
+        if (current is not InternalOemActor) throw ApiException.Forbidden();
+        await OemAuthorizer.RequireAsync(uow, current, OemPermissions.TransferCreate, ct);
+        var transfer = await OemTransferProgression.LockTransferAsync(uow, id, ct);
+        if (transfer.Direction != TransferDirections.InternalToOem || transfer.InternalSenderUserId != current.Id)
+            throw ApiException.NotFound();
+        OemValidation.MatchVersion(transfer.ConcurrencyVersion, version);
+        if (transfer.LifecycleStatus != TransferLifecycle.Sealed)
+            throw ApiException.Conflict("只有审批中的传递单可以撤回");
+        var instance = await OemApprovalEngine.LockInstanceByTransferAsync(uow, id, ct);
+        if (instance is null || !FlowInstanceStatuses.IsOpen(instance.Status))
+            throw ApiException.Conflict("传递单已不在审批中，不能撤回");
+        if (await uow.Db.OemFlowInstanceNodes.AnyAsync(node => node.InstanceId == instance.Id && node.Status == FlowNodeStatuses.Approved, ct))
+            throw ApiException.Conflict("已有审批人通过，不能撤回");
+        await progression.CloseAsync(uow, transfer, TransferLifecycle.Cancelled, WithdrawReason, current, PurgeReasons.Cancelled, ct,
+            auditAction: "OEM_TRANSFER_WITHDRAW", notifySender: false);
         await dispatcher.CommitAsync(uow, ct);
         return await reader.DetailAsync(current, id, ct);
     }
