@@ -161,6 +161,9 @@ const captured = async () => {
       await page.getByText('ODM/OEMA 邮件提醒规则已保存', { exact: true }).waitFor();
       const oemSaved = await read('GET', '/oem/notify-policies');
       assert.equal(oemSaved.find(item => item.key === oemStart.key).value, String(target));
+      const brief = rows => JSON.stringify(rows.map(item => [item.key, item.value]));
+      assert.equal(brief(oemSaved.filter(item => item.key !== oemStart.key)), brief(originalOem.filter(item => item.key !== oemStart.key)),
+        'saving one OEM rule must not change any other OEM setting');
       assert.equal((await readConfigs())['notify.event.project_started'], String(robotProjectStart),
         'OEM rule save cannot rewrite Robot policy');
 
@@ -175,7 +178,9 @@ const captured = async () => {
       if ((await restoreOem.getAttribute('aria-checked')) !== String(oemStart.value === 'true')) await restoreOem.click();
       await page.getByRole('button', { name: '保存 ODM/OEMA 邮件提醒', exact: true }).click();
       await page.getByText('ODM/OEMA 邮件提醒规则已保存', { exact: true }).waitFor();
-      assert.deepEqual(await read('GET', '/oem/notify-policies'), originalOem);
+      const restoredOem = await read('GET', '/oem/notify-policies');
+      assert.equal(brief(restoredOem), brief(originalOem), 'OEM settings are restored after the isolation check');
+      assert.deepEqual(restoredOem, originalOem);
     });
 
     await record('Robot 与 ODM/OEMA 独立查询邮件队列和日志，系统审计能筛到测试邮件', async () => {
