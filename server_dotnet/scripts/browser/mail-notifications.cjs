@@ -283,7 +283,11 @@ const captured = async () => {
         headers: { 'X-Test-Key': s.smtpCapture.token },
       })).json();
       let finalRows = await readOutbox();
-      for (let cycle = 0; finalRows.some(item => item.status === 'PENDING') && cycle < 10; cycle += 1) {
+      // One drain takes at most one worker batch (10 rows). When earlier steps left a backlog in the same outbox (the
+      // full 25-step order does), a fixed 10 cycles cannot reach it, so size the bound from what is actually queued.
+      const drainBatch = 10;
+      const maxCycles = Math.ceil(finalRows.filter(item => item.status === 'PENDING').length / drainBatch) + 10;
+      for (let cycle = 0; finalRows.some(item => item.status === 'PENDING') && cycle < maxCycles; cycle += 1) {
         await capture(context, 'accept');
         const retryDrain = await fetch(s.base + '/__test/mail/drain?advance=true', {
           method: 'POST', headers: { 'X-Test-Key': s.smtpCapture.token },
