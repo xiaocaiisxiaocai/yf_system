@@ -61,15 +61,15 @@ jobs:
   # apart), the HTTP contract suite, and the web/script checks. `non-browser-gates` is the single
   # required status check that collects them.
   dotnet-tests:
-    name: dotnet-tests (${{ matrix.shard }}/4)
+    name: dotnet-tests (${{ matrix.shard }}/10)
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     services:
       mysql:
         image: mysql:8.4
@@ -86,6 +86,9 @@ jobs:
       YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      # Analyzer and code-style diagnostics (CA/IDE warnings, none of them build errors) add about a third to every
+      # build and do not change test results. Compiler diagnostics, including the nullable errors, still run.
+      RunAnalyzers: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -98,7 +101,7 @@ jobs:
           python-version: "3.11"
       - name: Run .NET test shard
         shell: pwsh
-        run: ./server_dotnet/scripts/verify-all.ps1 -Part dotnet -TestShard ${{ matrix.shard }}/4
+        run: ./server_dotnet/scripts/verify-all.ps1 -Part dotnet -TestShard ${{ matrix.shard }}/10
       - name: Upload verification report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -129,6 +132,7 @@ jobs:
       YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      RunAnalyzers: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -144,6 +148,38 @@ jobs:
       - name: Run HTTP contract suite
         shell: pwsh
         run: ./server_dotnet/scripts/verify-all.ps1 -Part http
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-http
+          path: .artifacts/tests/verify-all/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  dotnet-dependency-scan:
+    # Split from http-contract so its restore-and-scan does not lengthen the slowest job.
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: server_dotnet/global.json
+          cache: true
+          cache-dependency-path: server_dotnet/**/packages.lock.json
+      - name: Restore packages
+        # `dotnet list package` reads the restore assets, so restore the three projects first (locked, as verify-all does).
+        working-directory: server_dotnet
+        run: |
+          for project in Yf.Api/Yf.Api.csproj TestHost/Yf.Api.TestHost.csproj tests/Yf.Api.Tests.csproj; do
+            dotnet restore "$project" --locked-mode
+          done
       - name: Scan .NET dependencies
         # `dotnet list package --vulnerable` exits 0 even when it reports vulnerabilities,
         # so fail explicitly on its report marker (and on any command failure).
@@ -160,16 +196,10 @@ jobs:
             fi
           done
           exit "$status"
-      - name: Upload verification report
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: verify-http
-          path: .artifacts/tests/verify-all/
-          retention-days: 14
-          if-no-files-found: ignore
 
-  web:
+  web-check:
+    # Everything in the web part except the unit tests: script self-tests, lint, precompression test,
+    # production build and the dependency audit. The unit tests run in parallel shards in `web-tests`.
     needs: changes
     if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -197,7 +227,7 @@ jobs:
         run: python -m pip install pymysql==1.1.2
       - name: Run web and script checks
         shell: pwsh
-        run: ./server_dotnet/scripts/verify-all.ps1 -Part web
+        run: ./server_dotnet/scripts/verify-all.ps1 -Part web-check
       - name: Audit web and build dependencies
         working-directory: web
         # Allowlisted advisories live in scripts/audit-allowlist.json with a reason and a review date;
@@ -207,7 +237,36 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: verify-web
+          name: verify-web-check
+          path: .artifacts/tests/verify-all/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  web-tests:
+    name: web-tests (${{ matrix.shard }}/3)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Run web unit test shard
+        shell: pwsh
+        run: ./server_dotnet/scripts/verify-all.ps1 -Part web-test -TestShard ${{ matrix.shard }}/3
+      - name: Upload verification report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: verify-web-tests-${{ matrix.shard }}
           path: .artifacts/tests/verify-all/
           retention-days: 14
           if-no-files-found: ignore
@@ -215,12 +274,25 @@ jobs:
   browser-e2e:
     # The browser end-to-end suite (server_dotnet/scripts/test-browser.py, all 25 steps) against real build
     # artifacts: the built web app plus the TestHost, one isolated schema in the MySQL service, the runner
-    # image's installed Chrome, and a harness-owned loopback SMTP capture (nothing is ever relayed). It stays
-    # outside `non-browser-gates` on purpose, so it reports without being a required check until it has proven stable.
+    # image's installed Chrome, and a harness-owned loopback SMTP capture (nothing is ever relayed). The steps
+    # are split into three parallel shards; each one first runs the mandatory auth, fixtures and users steps and
+    # then its own group (keep the dependencies listed in test-browser.py inside one shard). It stays outside
+    # `non-browser-gates` on purpose, so it reports without being a required check until it has proven stable.
+    name: browser-e2e (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.backend == 'true' || needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            steps: management business final layout access file-edges
+          - shard: 2
+            steps: accounts supplier-excel internal-excel dictionaries preview-extras project-edges auth-edges config-member-edges message-edges file-controls
+          - shard: 3
+            steps: system smtp-settings oem mail-notifications business-controls collaboration
     services:
       mysql:
         image: mysql:8.4
@@ -237,6 +309,7 @@ jobs:
       YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
       DOTNET_NOLOGO: "1"
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      RunAnalyzers: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
@@ -259,15 +332,17 @@ jobs:
           python -m pip install pymysql==1.1.2 cryptography==50.0.2
           npm install --prefix "$RUNNER_TEMP/playwright" --no-save --no-audit --no-fund playwright@1.57.0
           npm ci --prefix web
-      - name: Build the web app
-        run: npm run build --prefix web
-      - name: Build the API and TestHost
-        # Run from server_dotnet so global.json selects the pinned SDK; from the repository root the runner's
-        # newer preinstalled SDK is used and the TestHost fails to build.
-        working-directory: server_dotnet
+      - name: Build the web app, API and TestHost
+        # The web build and the .NET builds are independent, so they run side by side. The .NET builds run from
+        # server_dotnet so global.json selects the pinned SDK (from the repository root the runner's newer
+        # preinstalled SDK is used and the TestHost fails to build).
         run: |
-          dotnet build Yf.Api/Yf.Api.csproj --nologo
-          dotnet build TestHost/Yf.Api.TestHost.csproj --nologo
+          npm run build --prefix web > "$RUNNER_TEMP/web-build.log" 2>&1 &
+          web_pid=$!
+          status=0
+          (cd server_dotnet && dotnet build Yf.Api/Yf.Api.csproj --nologo && dotnet build TestHost/Yf.Api.TestHost.csproj --nologo) || status=$?
+          wait "$web_pid" || { cat "$RUNNER_TEMP/web-build.log"; status=1; }
+          exit "$status"
       - name: Create a trusted localhost certificate for the SMTP capture
         # The mail-notifications step needs a localhost certificate the API already trusts. This runner is
         # ephemeral, so adding a throwaway certificate to its system store changes nothing outside the job.
@@ -288,12 +363,12 @@ jobs:
         env:
           YF_PLAYWRIGHT_RUNNER: ${{ github.workspace }}/server_dotnet/scripts/browser/ci-runner.cjs
           YF_PLAYWRIGHT_MODULES: ${{ runner.temp }}/playwright/node_modules
-        run: python scripts/test-browser.py --output ../.artifacts/tests/browser/ci --continue-on-failure
+        run: python scripts/test-browser.py --output ../.artifacts/tests/browser/ci --continue-on-failure --steps auth fixtures users ${{ matrix.steps }}
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: browser-e2e
+          name: browser-e2e-${{ matrix.shard }}
           path: |
             .artifacts/tests/browser/ci/
             !.artifacts/tests/browser/ci/**/*.private.json
@@ -304,7 +379,7 @@ jobs:
     # The required status check: a part the classifier asked for must have succeeded, and a part may be
     # skipped only when the classifier said it was not needed. A failed or cancelled part, a skipped part
     # that was needed, or a failed classifier fails it, so the gate can never pass by default.
-    needs: [changes, dotnet-tests, http-contract, web]
+    needs: [changes, dotnet-tests, http-contract, dotnet-dependency-scan, web-check, web-tests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -320,7 +395,9 @@ jobs:
               print("changes: " + str(needs.get("changes", {}).get("result")))
               sys.exit(1)
           outputs = needs["changes"]["outputs"]
-          expected = {"dotnet-tests": outputs.get("backend"), "http-contract": outputs.get("backend"), "web": outputs.get("web")}
+          expected = {"dotnet-tests": outputs.get("backend"), "http-contract": outputs.get("backend"),
+                      "dotnet-dependency-scan": outputs.get("backend"),
+                      "web-check": outputs.get("web"), "web-tests": outputs.get("web")}
           ok = True
           for name, flag in expected.items():
               result = needs.get(name, {}).get("result")

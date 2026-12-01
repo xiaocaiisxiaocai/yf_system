@@ -19,7 +19,8 @@
 
     CI runs the gates as parallel jobs: -Part dotnet (optionally one
     -TestShard i/n of the .NET tests, see scripts/test-shards.py), -Part http
-    and -Part web. Steps outside the selected part are reported as skipped and
+    and -Part web, which CI splits into -Part web-check (script self-tests,
+    lint, build) and -Part web-test -TestShard i/n (one shard of the unit tests). Steps outside the selected part are reported as skipped and
     do not count against full coverage; the default -Part all runs everything.
 #>
 [CmdletBinding()]
@@ -29,16 +30,20 @@ param(
     [switch]$AllowSkips,
     [switch]$SelfTestNpmCiPreflight,
     [string]$OutputRoot,
-    [ValidateSet('all', 'dotnet', 'http', 'web')][string]$Part = 'all',
-    # i/n: run only shard i of n of the .NET tests (requires -Part dotnet).
+    [ValidateSet('all', 'dotnet', 'http', 'web', 'web-check', 'web-test')][string]$Part = 'all',
+    # i/n: run only shard i of n of the .NET tests (-Part dotnet) or of the web unit tests (-Part web-test).
     [ValidatePattern('^[1-9][0-9]*/[1-9][0-9]*$')][string]$TestShard
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module Microsoft.PowerShell.Utility -ErrorAction Stop
 
-if ($TestShard -and $Part -ne 'dotnet') {
-    Write-Error '-TestShard requires -Part dotnet.'
+if ($TestShard -and $Part -notin @('dotnet', 'web-test')) {
+    Write-Error '-TestShard requires -Part dotnet or -Part web-test.'
+    exit 1
+}
+if ($Part -eq 'web-test' -and -not $TestShard) {
+    Write-Error '-Part web-test requires -TestShard i/n.'
     exit 1
 }
 
@@ -778,7 +783,7 @@ try {
         }
     }
 
-    if (Test-Part @('web')) {
+    if (Test-Part @('web', 'web-check')) {
         $scriptSelfTests = @(
             'test_script_safety',
             'test_publish_defaults',
@@ -791,20 +796,30 @@ try {
         )
         $step = Invoke-VerificationStep -Name 'python-script-self-tests' -FilePath 'python' -Arguments (@('-m', 'unittest') + $scriptSelfTests) -WorkingDirectory $scriptDirectory
         Assert-Passed $step
+    }
 
+    if (Test-Part @('web', 'web-check', 'web-test')) {
         $npmCommand = if ($IsWindows -or $PSVersionTable.PSEdition -eq 'Desktop') { 'npm.cmd' } else { 'npm' }
         $step = Invoke-NpmCiNativeBindingPreflight -NodeModulesRoot (Join-Path $webRoot 'node_modules')
         Assert-Passed $step
         $step = Invoke-VerificationStep -Name 'npm-ci' -FilePath $npmCommand -Arguments @('ci') -WorkingDirectory $webRoot
         Assert-Passed $step
-        $step = Invoke-VerificationStep -Name 'npm-lint' -FilePath $npmCommand -Arguments @('run', 'lint') -WorkingDirectory $webRoot
-        Assert-Passed $step
-        $step = Invoke-VerificationStep -Name 'npm-test' -FilePath $npmCommand -Arguments @('test') -WorkingDirectory $webRoot
-        Assert-Passed $step
-        $step = Invoke-VerificationStep -Name 'npm-test-precompression' -FilePath $npmCommand -Arguments @('run', 'test:precompression') -WorkingDirectory $webRoot
-        Assert-Passed $step
-        $step = Invoke-VerificationStep -Name 'npm-build' -FilePath $npmCommand -Arguments @('run', 'build') -WorkingDirectory $webRoot
-        Assert-Passed $step
+        if (Test-Part @('web', 'web-check')) {
+            $step = Invoke-VerificationStep -Name 'npm-lint' -FilePath $npmCommand -Arguments @('run', 'lint') -WorkingDirectory $webRoot
+            Assert-Passed $step
+        }
+        if (Test-Part @('web', 'web-test')) {
+            $webTestArguments = @('test')
+            if ($TestShard) { $webTestArguments += @('--', '--shard', $TestShard) }
+            $step = Invoke-VerificationStep -Name 'npm-test' -FilePath $npmCommand -Arguments $webTestArguments -WorkingDirectory $webRoot
+            Assert-Passed $step
+        }
+        if (Test-Part @('web', 'web-check')) {
+            $step = Invoke-VerificationStep -Name 'npm-test-precompression' -FilePath $npmCommand -Arguments @('run', 'test:precompression') -WorkingDirectory $webRoot
+            Assert-Passed $step
+            $step = Invoke-VerificationStep -Name 'npm-build' -FilePath $npmCommand -Arguments @('run', 'build') -WorkingDirectory $webRoot
+            Assert-Passed $step
+        }
     }
 
     if ($Part -ne 'all') {
@@ -847,6 +862,8 @@ try {
         'dotnet' { @('database-configuration', 'dotnet-test') }
         'http' { @('database-configuration', 'http-isolated', 'http-audit-contracts') }
         'web' { @('python-script-self-tests', 'npm-test') }
+        'web-check' { @('python-script-self-tests', 'npm-build') }
+        'web-test' { @('npm-test') }
         default { @('database-configuration', 'http-isolated', 'http-audit-contracts') }
     }
     $coverageSkips = @($skipped | Where-Object { $_.name -in $coverageRequiredSteps })
