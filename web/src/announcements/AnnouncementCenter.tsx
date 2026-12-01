@@ -1,19 +1,24 @@
-import { useState } from 'react'
-import { Button, Card, Checkbox, Empty, Input, Modal, Space, Tag } from '@arco-design/web-react'
+import { lazy, Suspense, useState } from 'react'
+import { Button, Card, Checkbox, Empty, Input, Modal, Radio, Space, Spin, Tag } from '@arco-design/web-react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fmtTime } from '../api/types'
 import LoadError from '../components/LoadError'
 import ResizableTable from '../components/ResizableTable'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from '../components/tablePagination'
+import { useAuth } from '../store/auth'
 import { useOem } from '../oem/OemContext'
+import { ANNOUNCEMENT_MANAGEMENT_PERMISSIONS } from './announcementPermissions'
 import { listAnnouncements, type AnnouncementInbox } from './announcementReaderApi'
 import { OpenAnnouncement } from './AnnouncementDetail'
 import AnnouncementAssetImage from './AnnouncementAssetImage'
 import './announcementCenter.css'
 
+const AnnouncementManagementPage = lazy(() => import('./AnnouncementManagementPage'))
+
 export default function AnnouncementCenter() {
   const { api, realm, base, queryScope } = useOem()
+  const grants = useAuth(state => state.permissions)
   const location = useLocation()
   const [search, setSearch] = useSearchParams()
   const keyword = search.get('keyword') ?? ''
@@ -22,12 +27,14 @@ export default function AnnouncementCenter() {
   const page = Number.isSafeInteger(pageParam) && pageParam > 0 ? pageParam : 1
   const sizeParam = Number(search.get('pageSize'))
   const pageSize = PAGE_SIZE_OPTIONS.includes(sizeParam) ? sizeParam : DEFAULT_PAGE_SIZE
+  const canManage = realm === 'internal' && ANNOUNCEMENT_MANAGEMENT_PERMISSIONS.some(code => grants.includes(code))
+  const managing = canManage && search.get('view') === 'manage'
   const [input, setInput] = useState(keyword)
   const [openId, setOpenId] = useState<number | null>(null)
   const inbox = useQuery({
     queryKey: ['announcement-inbox', ...queryScope, keyword, unreadOnly, page, pageSize],
     queryFn: ({ signal }) => listAnnouncements(api.http, realm, { keyword, unreadOnly, page, pageSize }, signal),
-    gcTime: 0, refetchOnWindowFocus: true,
+    gcTime: 0, refetchOnWindowFocus: true, enabled: !managing,
   })
   function update(values: Record<string, string>) {
     const next = new URLSearchParams(search)
@@ -37,10 +44,19 @@ export default function AnnouncementCenter() {
     }
     setSearch(next, { replace: true })
   }
+  const switchView = (view: string | number | boolean) => setSearch(view === 'manage' ? { view: 'manage' } : {}, { replace: true })
+  const heading = <div className="page-heading"><h1>公告中心</h1>
+    {canManage && <Radio.Group type="button" aria-label="公告视图" value={managing ? 'manage' : 'read'} onChange={switchView}>
+      <Radio value="read">公告</Radio><Radio value="manage">管理</Radio>
+    </Radio.Group>}
+  </div>
   const searchTitle = () => update({ keyword: input.trim(), page: '' })
   const data = inbox.data
+  if (managing) return <Suspense fallback={<Card className="page-card"><Spin /></Card>}>
+    <AnnouncementManagementPage heading={heading} />
+  </Suspense>
   return <Card className="page-card page-card--table">
-    <div className="page-heading"><h1>公告中心</h1></div>
+    {heading}
     <div className="page-toolbar responsive-toolbar">
       <Space wrap>
         <Input.Search allowClear aria-label="搜索公告标题" placeholder="搜索公告标题" style={{ width: 260 }}

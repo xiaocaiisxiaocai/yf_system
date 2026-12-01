@@ -1,4 +1,4 @@
-import { lazy, Suspense, useRef, useState } from 'react'
+import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
 import { Button, Card, Empty, Input, Message, Modal, Select, Space, Spin, Tag, Typography } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -71,7 +71,7 @@ function DetailDialog({ panel, onClose, onSaved }: { panel: DetailPanel; onClose
   return loading
 }
 
-function ManagementContent() {
+function ManagementContent({ heading }: { heading: ReactNode }) {
   const scope = useSessionQueryScope()
   const grants = useAuth(state => state.permissions)
   const publish = grants.includes(ANNOUNCEMENT_PERMISSIONS.publish)
@@ -130,12 +130,12 @@ function ManagementContent() {
   if (list.data === null || (list.isError && !list.data)) {
     if (panel) setPanel(null)
     return <Card className="page-card page-card--table announcement-management">
-      <div className="page-heading"><h1>公告管理</h1></div>
+      {heading}
       <LoadError message="公告管理列表加载失败" onRetry={() => void list.refetch()} />
     </Card>
   }
   return <Card className="page-card page-card--table announcement-management">
-    <div className="page-heading"><h1>公告管理</h1></div>
+    {heading}
     <div className="page-toolbar responsive-toolbar"><Space wrap>
       <Input.Search aria-label="搜索公告标题" allowClear value={searchInput} placeholder="搜索公告标题" style={{ width: 260 }}
         onChange={value => { setSearchInput(value); if (!value) { setKeyword(''); setPage(1) } }} onSearch={search} />
@@ -191,7 +191,7 @@ function ManagementContent() {
   </Card>
 }
 
-export default function AnnouncementManagementPage() {
+export default function AnnouncementManagementPage({ heading = <div className="page-heading"><h1>公告管理</h1></div> }: { heading?: ReactNode }) {
   const scope = useSessionQueryScope()
-  return <ManagementContent key={JSON.stringify(scope)} />
+  return <ManagementContent key={JSON.stringify(scope)} heading={heading} />
 }
