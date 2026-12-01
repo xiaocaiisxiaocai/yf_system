@@ -66,6 +66,8 @@ if TEST_HOST_SETTING:
 else:
     TEST_HOST = ROOT / f"server_dotnet/TestHost/bin/{CONFIGURATION}/net8.0/Yf.Api.TestHost.dll"
 checks = []
+check_seconds = []
+last_check_at = time.monotonic()
 FILES_ONLY = sys.argv[1:] == ["--files-only"]
 if sys.argv[1:] and not FILES_ONLY:
     raise SystemExit("Usage: test-isolated.py [--files-only]")
@@ -94,6 +96,10 @@ if not PUBLISHED:
 def check(name, condition):
     if not condition:
         raise AssertionError(name)
+    global last_check_at
+    now = time.monotonic()
+    check_seconds.append(round(now - last_check_at, 2))
+    last_check_at = now
     checks.append(name)
     print("PASS " + name, flush=True)
 
@@ -101,7 +107,7 @@ def check(name, condition):
 class LoginRequestBudget:
     """Process-local rolling budget shared by every HTTP fixture client."""
 
-    def __init__(self, ip_limit=50, account_limit=8, window_seconds=60.0,
+    def __init__(self, ip_limit=50, account_limit=9, window_seconds=60.0,
                  clock=time.monotonic, sleep=time.sleep):
         self.ip_limit = ip_limit
         self.account_limit = account_limit
@@ -719,11 +725,11 @@ try:
             process = None
         print(f"PASS {len(checks)} checks; no production data or email used", flush=True)
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(json.dumps({"passed": len(checks), "checks": checks, "businessDatabaseTouched": False, "smtpUsed": False, "productionEntrySmoke": True, "httpSuiteHost": "loopback-only host using the same API factory and assembly"}, ensure_ascii=False, indent=2), encoding="utf-8")
+        report.write_text(json.dumps({"passed": len(checks), "checks": checks, "checkSeconds": check_seconds, "businessDatabaseTouched": False, "smtpUsed": False, "productionEntrySmoke": True, "httpSuiteHost": "loopback-only host using the same API factory and assembly"}, ensure_ascii=False, indent=2), encoding="utf-8")
 except FileContractsComplete:
     print(f"PASS {len(checks)} focused file checks; no production data or email used", flush=True)
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(json.dumps({"passed": len(checks), "checks": checks, "businessDatabaseTouched": False, "smtpUsed": False, "productionEntrySmoke": True, "httpSuiteHost": "loopback-only host using the same API factory and assembly"}, ensure_ascii=False, indent=2), encoding="utf-8")
+    report.write_text(json.dumps({"passed": len(checks), "checks": checks, "checkSeconds": check_seconds, "businessDatabaseTouched": False, "smtpUsed": False, "productionEntrySmoke": True, "httpSuiteHost": "loopback-only host using the same API factory and assembly"}, ensure_ascii=False, indent=2), encoding="utf-8")
 finally:
     if process is not None:
         process.terminate()
