@@ -291,6 +291,9 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       RunAnalyzers: "false"
     steps:
+      - name: Temporary failure to check required-gates
+        if: matrix.shard == 5
+        run: exit 1
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - uses: ./.github/actions/mysql
         with:
