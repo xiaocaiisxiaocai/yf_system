@@ -800,6 +800,11 @@ async function openReleasedFile(page, url, fileName) {
     // the send then goes to the vendor's own company without a work order (recipients and signature stay required).
     await record('ODM/OEMA 厂商工令搜不到时才出现回退按钮：不选工令直接发给本公司，仍须选通知人员并签名', async () => {
       const page = portal.page;
+      // The mail-notifications step counts the release mails of the earlier inbound scenarios, so this extra send runs
+      // with the release reminder off (restored right after) and queues no mail.
+      const releaseKey = 'oem.notify.event.transfer_released';
+      await json(portal.context, adminToken, 'PUT', '/oem/notify-policies', { items: [{ key: releaseKey, value: 'false' }] });
+      try {
       await page.goto(s.base + '/oem-portal/transfers');
       await page.getByRole('button', { name: '发送文件', exact: true }).click();
       const modal = visibleModal(page);
@@ -825,6 +830,12 @@ async function openReleasedFile(page, url, fileName) {
       assert.ok(sent.summary.outsourceItemId == null, 'no work order is bound');
       assert.equal(sent.summary.companyId, f.oem.companyId);
       await page.waitForURL('**/oem-portal/transfers/' + sent.summary.id);
+      // The release (and so its mail decision) happens when the TestHost job loop promotes the file: wait for it
+      // before the reminder is switched back on.
+      await page.locator('.oem-transfer-detail').getByText('已发送', { exact: true }).waitFor({ timeout: 90000 });
+      } finally {
+        await json(portal.context, adminToken, 'PUT', '/oem/notify-policies', { items: [{ key: releaseKey, value: 'true' }] });
+      }
     });
     await record('ODM/OEMA 回传的过渡期开关关闭后，厂商工令搜不到也没有回退按钮（公司侧开关不受影响）', async () => {
       const page = portal.page;
