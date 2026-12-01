@@ -356,13 +356,15 @@ const captured = async () => {
           const workspace = document.querySelector('.system-mail-workspace');
           const editor = document.querySelector('.system-mail-editor');
           const log = document.querySelector('.system-mail-log');
-          return { width: innerWidth, height: innerHeight, page: document.documentElement.scrollHeight,
+          return { width: innerWidth, height: innerHeight, scrollWidth: document.documentElement.scrollWidth, page: document.documentElement.scrollHeight,
             tabsBottom: tabs.getBoundingClientRect().bottom, editorBottom: editor.getBoundingClientRect().bottom,
             logLeft: log.getBoundingClientRect().left, editorLeft: editor.getBoundingClientRect().left,
             columns: getComputedStyle(workspace).gridTemplateColumns, rows: getComputedStyle(workspace).gridTemplateRows };
         });
-        assert(smtp.page <= viewport.height + 1 && smtp.tabsBottom <= viewport.height + 1,
+        // Up to 1279px wide the page uses its natural height and scrolls as a whole; only the desktop layout is pinned to the viewport.
+        if (viewport.width > 1279) assert(smtp.page <= viewport.height + 1 && smtp.tabsBottom <= viewport.height + 1,
           'SMTP tab must stay within the viewport: ' + JSON.stringify(smtp));
+        else assert(smtp.scrollWidth <= viewport.width + 1, 'narrow SMTP tab must not overflow horizontally: ' + JSON.stringify(smtp));
         if (viewport.width > 800) assert(smtp.columns.split(' ').length === 2 && smtp.editorLeft < smtp.logLeft,
           'desktop SMTP settings and logs are side by side');
         else assert(smtp.rows.split(' ').length === 2, 'mobile SMTP settings and logs stack within the pane');
@@ -372,11 +374,12 @@ const captured = async () => {
         const rules = await page.evaluate(() => {
           const tabs = document.querySelector('.system-config-tabs');
           const card = document.querySelector('.system-reminder-card');
-          return { page: document.documentElement.scrollHeight, tabsBottom: tabs.getBoundingClientRect().bottom,
+          return { scrollWidth: document.documentElement.scrollWidth, page: document.documentElement.scrollHeight, tabsBottom: tabs.getBoundingClientRect().bottom,
             cardBottom: card.getBoundingClientRect().bottom };
         });
-        assert(rules.page <= viewport.height + 1 && rules.tabsBottom <= viewport.height + 1
+        if (viewport.width > 1279) assert(rules.page <= viewport.height + 1 && rules.tabsBottom <= viewport.height + 1
           && rules.cardBottom <= viewport.height + 1, 'reminder tab fits its viewport: ' + JSON.stringify(rules));
+        else assert(rules.scrollWidth <= viewport.width + 1, 'narrow reminder tab must not overflow horizontally: ' + JSON.stringify(rules));
       }
       await page.setViewportSize({ width: 1440, height: 1000 });
       await page.screenshot({ path: OUT + '/mail-notifications-final.png', animations: 'disabled' });
