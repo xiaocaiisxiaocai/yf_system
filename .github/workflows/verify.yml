@@ -259,11 +259,15 @@ jobs:
           python -m pip install pymysql==1.1.2 cryptography==50.0.2
           npm install --prefix "$RUNNER_TEMP/playwright" --no-save --no-audit --no-fund playwright@1.57.0
           npm ci --prefix web
-      - name: Build the web app, API and TestHost
+      - name: Build the web app
+        run: npm run build --prefix web
+      - name: Build the API and TestHost
+        # Run from server_dotnet so global.json selects the pinned SDK; from the repository root the runner's
+        # newer preinstalled SDK is used and the TestHost fails to build.
+        working-directory: server_dotnet
         run: |
-          npm run build --prefix web
-          dotnet build server_dotnet/Yf.Api/Yf.Api.csproj --nologo
-          dotnet build server_dotnet/TestHost/Yf.Api.TestHost.csproj --nologo
+          dotnet build Yf.Api/Yf.Api.csproj --nologo
+          dotnet build TestHost/Yf.Api.TestHost.csproj --nologo --no-restore
       - name: Create a trusted localhost certificate for the SMTP capture
         # The mail-notifications step needs a localhost certificate the API already trusts. This runner is
         # ephemeral, so adding a throwaway certificate to its system store changes nothing outside the job.
