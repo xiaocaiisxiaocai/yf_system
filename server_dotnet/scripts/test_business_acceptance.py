@@ -25,7 +25,7 @@ def _flatten_departments(nodes):
 
 
 def _activate_user(admin_client, Client, check, employee_no, initial_password, user_id, label):
-    actor = Client(admin_client.base)
+    actor = Client(admin_client.base, source_ip="127.0.0.3")
     first = actor.login(employee_no, initial_password)
     actor.call("GET", "/api/v1/projects", expected=403)
     changed_password = _password()

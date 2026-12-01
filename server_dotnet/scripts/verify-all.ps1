@@ -671,22 +671,36 @@ try {
         $restoreArguments = @('--locked-mode', '--verbosity', 'minimal')
         $buildArguments = @('--configuration', 'Debug', '--no-restore', '--verbosity', 'minimal')
 
-        $step = Invoke-VerificationStep -Name 'dotnet-tool-restore' -FilePath 'dotnet' -Arguments @('tool', 'restore') -WorkingDirectory $serverRoot
-        Assert-Passed $step
+        # The test project and the EF tool are only needed by the .NET test part; the HTTP part runs the built API and TestHost.
+        $needsTestProject = Test-Part @('dotnet')
+        if ($needsTestProject) {
+            $step = Invoke-VerificationStep -Name 'dotnet-tool-restore' -FilePath 'dotnet' -Arguments @('tool', 'restore') -WorkingDirectory $serverRoot
+            Assert-Passed $step
+        } else {
+            [void](Add-SkippedResult -Name 'dotnet-tool-restore' -Reason ('-Part ' + $Part + ' does not use the EF tool.'))
+        }
 
         $step = Invoke-VerificationStep -Name 'restore-api' -FilePath 'dotnet' -Arguments (@('restore', $apiProject) + $restoreArguments) -WorkingDirectory $serverRoot
         Assert-Passed $step
         $step = Invoke-VerificationStep -Name 'restore-testhost' -FilePath 'dotnet' -Arguments (@('restore', $testHostProject) + $restoreArguments) -WorkingDirectory $serverRoot
         Assert-Passed $step
-        $step = Invoke-VerificationStep -Name 'restore-tests' -FilePath 'dotnet' -Arguments (@('restore', $testsProject) + $restoreArguments) -WorkingDirectory $serverRoot
-        Assert-Passed $step
+        if ($needsTestProject) {
+            $step = Invoke-VerificationStep -Name 'restore-tests' -FilePath 'dotnet' -Arguments (@('restore', $testsProject) + $restoreArguments) -WorkingDirectory $serverRoot
+            Assert-Passed $step
+        } else {
+            [void](Add-SkippedResult -Name 'restore-tests' -Reason ('-Part ' + $Part + ' does not build the test project.'))
+        }
 
         $step = Invoke-VerificationStep -Name 'build-api' -FilePath 'dotnet' -Arguments (@('build', $apiProject) + $buildArguments) -WorkingDirectory $serverRoot
         Assert-Passed $step
         $step = Invoke-VerificationStep -Name 'build-testhost' -FilePath 'dotnet' -Arguments (@('build', $testHostProject) + $buildArguments) -WorkingDirectory $serverRoot
         Assert-Passed $step
-        $step = Invoke-VerificationStep -Name 'build-tests' -FilePath 'dotnet' -Arguments (@('build', $testsProject) + $buildArguments) -WorkingDirectory $serverRoot
-        Assert-Passed $step
+        if ($needsTestProject) {
+            $step = Invoke-VerificationStep -Name 'build-tests' -FilePath 'dotnet' -Arguments (@('build', $testsProject) + $buildArguments) -WorkingDirectory $serverRoot
+            Assert-Passed $step
+        } else {
+            [void](Add-SkippedResult -Name 'build-tests' -Reason ('-Part ' + $Part + ' does not build the test project.'))
+        }
 
     }
 

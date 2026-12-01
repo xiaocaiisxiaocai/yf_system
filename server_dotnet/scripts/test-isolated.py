@@ -6,6 +6,7 @@ Connection credentials stay in process memory; only test names/results are print
 import hashlib
 import contextlib
 from collections import defaultdict, deque
+import http.client
 import http.cookiejar
 import io
 import json
@@ -117,6 +118,8 @@ class LoginRequestBudget:
         self.lock = threading.Lock()
         self.by_base = defaultdict(deque)
         self.by_account = defaultdict(deque)
+        self.slept_seconds = 0.0
+        self.sleeps = []
 
     def wait(self, base, employee_no):
         account_key = (base, employee_no.strip().casefold())
@@ -141,6 +144,8 @@ class LoginRequestBudget:
                     return
                 delay = max(delays)
             self.sleep(max(delay, 0.001))
+            self.slept_seconds += max(delay, 0.001)
+            self.sleeps.append((len(checks), round(delay, 1)))
 
     def record_without_waiting(self, base, employee_no):
         """Track an intentional 429 probe without delaying the probe itself."""
@@ -210,16 +215,32 @@ def verify_login_request_budget():
           and login_pacing_mode("GET", "/api/v1/auth/login", {"employeeNo": "a"}, 200) == (None, None))
 
 
+class _SourceBoundHandler(urllib.request.HTTPHandler):
+    """Sends the requests from a chosen loopback source address (127.0.0.0/8 is all local)."""
+
+    def __init__(self, source_ip):
+        super().__init__()
+        self.source_ip = source_ip
+
+    def http_open(self, req):
+        source_ip = self.source_ip
+        return self.do_open(
+            lambda host, **kwargs: http.client.HTTPConnection(host, source_address=(source_ip, 0), **kwargs), req)
+
+
 class Client:
-    def __init__(self, base):
+    def __init__(self, base, source_ip=None):
         self.base = base
+        # The server limits logins per source address, so fixtures that log many accounts in quickly can use a
+        # second loopback source address instead of sleeping on the shared 127.0.0.1 budget.
+        self.pacing_key = base if source_ip is None else base + "|" + source_ip
         self.cookies = http.cookiejar.CookieJar()
         # Test targets are always loopback. Never let host proxy settings route
         # readiness or contract traffic away from the owned child process.
-        self.opener = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}),
-            urllib.request.HTTPCookieProcessor(self.cookies),
-        )
+        handlers = [urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(self.cookies)]
+        if source_ip is not None:
+            handlers.append(_SourceBoundHandler(source_ip))
+        self.opener = urllib.request.build_opener(*handlers)
         self.token = None
         # Accounts created through this client get a project range of ALL (see call()).
         self.widen_new_users = True
@@ -227,9 +248,9 @@ class Client:
     def call(self, method, path, body=None, expected=200, headers=None, raw=False):
         pacing_mode, login_account = login_pacing_mode(method, path, body, expected)
         if pacing_mode == "record":
-            LOGIN_REQUEST_BUDGET.record_without_waiting(self.base, login_account)
+            LOGIN_REQUEST_BUDGET.record_without_waiting(self.pacing_key, login_account)
         elif pacing_mode == "wait":
-            LOGIN_REQUEST_BUDGET.wait(self.base, login_account)
+            LOGIN_REQUEST_BUDGET.wait(self.pacing_key, login_account)
         # 供应商留言和上传必须带自由填写的签名（内部账号会忽略该字段）；夹具默认补上，
         # 只有显式期望 400 的用例（验证缺签名被拒）保持原样。
         if (isinstance(body, dict) and method == "POST" and expected != 400 and "signerName" not in body
@@ -725,11 +746,11 @@ try:
             process = None
         print(f"PASS {len(checks)} checks; no production data or email used", flush=True)
         report.parent.mkdir(parents=True, exist_ok=True)
-        report.write_text(json.dumps({"passed": len(checks), "checks": checks, "checkSeconds": check_seconds, "businessDatabaseTouched": False, "smtpUsed": False, "productionEntrySmoke": True, "httpSuiteHost": "loopback-only host using the same API factory and assembly"}, ensure_ascii=False, indent=2), encoding="utf-8")
+        report.write_text(json.dumps({"passed": len(checks), "checks": checks, "checkSeconds": check_seconds, "loginPacingSeconds": round(LOGIN_REQUEST_BUDGET.slept_seconds, 1), "loginPacingSleeps": LOGIN_REQUEST_BUDGET.sleeps, "businessDatabaseTouched": False, "smtpUsed": False, "productionEntrySmoke": True, "httpSuiteHost": "loopback-only host using the same API factory and assembly"}, ensure_ascii=False, indent=2), encoding="utf-8")
 except FileContractsComplete:
     print(f"PASS {len(checks)} focused file checks; no production data or email used", flush=True)
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(json.dumps({"passed": len(checks), "checks": checks, "checkSeconds": check_seconds, "businessDatabaseTouched": False, "smtpUsed": False, "productionEntrySmoke": True, "httpSuiteHost": "loopback-only host using the same API factory and assembly"}, ensure_ascii=False, indent=2), encoding="utf-8")
+    report.write_text(json.dumps({"passed": len(checks), "checks": checks, "checkSeconds": check_seconds, "loginPacingSeconds": round(LOGIN_REQUEST_BUDGET.slept_seconds, 1), "loginPacingSleeps": LOGIN_REQUEST_BUDGET.sleeps, "businessDatabaseTouched": False, "smtpUsed": False, "productionEntrySmoke": True, "httpSuiteHost": "loopback-only host using the same API factory and assembly"}, ensure_ascii=False, indent=2), encoding="utf-8")
 finally:
     if process is not None:
         process.terminate()
