@@ -70,18 +70,6 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: root
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
     env:
       YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
       DOTNET_NOLOGO: "1"
@@ -91,6 +79,9 @@ jobs:
       RunAnalyzers: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/mysql
+        with:
+          mode: start
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: server_dotnet/global.json
@@ -99,6 +90,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - uses: ./.github/actions/mysql
+        with:
+          mode: wait
       - name: Run .NET test shard
         shell: pwsh
         run: ./server_dotnet/scripts/verify-all.ps1 -Part dotnet -TestShard ${{ matrix.shard }}/10
@@ -116,18 +110,6 @@ jobs:
     if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: root
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
     env:
       YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
       DOTNET_NOLOGO: "1"
@@ -135,6 +117,9 @@ jobs:
       RunAnalyzers: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/mysql
+        with:
+          mode: start
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: server_dotnet/global.json
@@ -143,6 +128,9 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.11"
+      - uses: ./.github/actions/mysql
+        with:
+          mode: wait
       - name: Install HTTP test dependency
         run: python -m pip install pymysql==1.1.2
       - name: Run HTTP contract suite
@@ -293,18 +281,6 @@ jobs:
             steps: accounts supplier-excel internal-excel dictionaries preview-extras project-edges auth-edges config-member-edges message-edges file-controls
           - shard: 3
             steps: system smtp-settings oem mail-notifications business-controls collaboration
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_ROOT_PASSWORD: root
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -proot"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=20
     env:
       YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
       DOTNET_NOLOGO: "1"
@@ -312,6 +288,9 @@ jobs:
       RunAnalyzers: "false"
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: ./.github/actions/mysql
+        with:
+          mode: start
       - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           global-json-file: server_dotnet/global.json
@@ -358,6 +337,9 @@ jobs:
           sudo update-ca-certificates
           echo "YF_BROWSER_SMTP_PFX=$RUNNER_TEMP/smtp.pfx" >> "$GITHUB_ENV"
           echo "YF_BROWSER_SMTP_PFX_PASSWORD=$pfx_password" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/mysql
+        with:
+          mode: wait
       - name: Run the browser suite
         working-directory: server_dotnet
         env:

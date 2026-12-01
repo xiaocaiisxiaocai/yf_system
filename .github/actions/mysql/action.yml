@@ -1,0 +1,36 @@
+name: MySQL for tests
+description: >-
+  Starts a throwaway MySQL 8.4 on 127.0.0.1:3306 (root password "root") tuned for the test suites, or waits until it
+  accepts connections. Start it right after checkout and wait right before the first step that needs the database, so the
+  image pull and server start overlap with the toolchain setup and the build instead of delaying the job.
+  The data directory lives in memory and durability is switched off: the data is disposable and the suites are DDL heavy.
+inputs:
+  mode:
+    description: start or wait
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Start MySQL
+      if: inputs.mode == 'start'
+      shell: bash
+      run: |
+        docker run -d --name yf-mysql -p 127.0.0.1:3306:3306 -e MYSQL_ROOT_PASSWORD=root \
+          --tmpfs /var/lib/mysql:rw,size=3g mysql:8.4 \
+          --skip-log-bin --skip-name-resolve --performance-schema=OFF --max-connections=500 \
+          --innodb-flush-log-at-trx-commit=0 --innodb-doublewrite=OFF --innodb-flush-method=fsync \
+          --innodb-buffer-pool-size=1G
+    - name: Wait for MySQL
+      if: inputs.mode == 'wait'
+      shell: bash
+      run: |
+        for attempt in $(seq 1 90); do
+          if docker exec yf-mysql mysqladmin ping -h 127.0.0.1 -uroot -proot --silent >/dev/null 2>&1; then
+            echo "MySQL is ready after ${attempt}s"
+            exit 0
+          fi
+          sleep 1
+        done
+        docker logs yf-mysql | tail -50
+        echo "::error::MySQL did not become ready"
+        exit 1
