@@ -9,7 +9,7 @@ namespace Yf.Api.Modules.Announcements;
 public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDbContext> dbFactory, AuditService audit)
 {
     private sealed record ManagementAccess(ulong ActorId, bool Publish, bool Withdraw, bool Pin, bool Reads,
-        DataScopeResolution Scope)
+        DataScopeResolution Scope, bool IsAdmin)
     {
         public bool InScope(Announcement a) =>
             Scope.IsAll || (Scope.IsOrg && a.DepartmentId is ulong departmentId && Scope.OrgIds.Contains(departmentId))
@@ -40,7 +40,8 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         var reads = codes.Contains("announcement:reads");
         if (!publish && !withdraw && !pin && !reads) throw ApiException.Forbidden();
         var scope = await DataScopeService.ResolveAsync(uow.Db, current.Id, DataScopeDomains.Announcement, ct);
-        return new(current.Id, publish, withdraw, pin, reads, scope);
+        var admin = await AccessService.IsSystemAdminAsync(uow.Connection, uow.Transaction, current.Id, ct);
+        return new(current.Id, publish, withdraw, pin, reads, scope, admin);
     }
 
     private static async Task<AnnouncementOptionsResponse> LoadOptionsAsync(YfDbContext db, ulong actorId, CancellationToken ct)
@@ -206,22 +207,33 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
     }
 
     /// <summary>
-    /// Deletes a draft. Only its author can, drafts are the only deletable state (published rows keep their read
-    /// history and are withdrawn instead). Links, scopes and reads go with the row; asset files that no
-    /// announcement links to any more are swept by the hourly orphan cleanup.
+    /// Deletes an announcement that is no longer in circulation: the author's unpublished staging row, or a withdrawn
+    /// announcement (by its publisher or a system administrator). A published one must be withdrawn first. Links,
+    /// scopes and reads go with the row, so the read history is gone; asset files that no announcement links to any
+    /// more are swept by the hourly orphan cleanup.
     /// </summary>
-    public async Task<EmptyResponse> DeleteDraftAsync(CurrentUser actor, ulong id, ulong? version, CancellationToken ct)
+    public async Task<EmptyResponse> DeleteAsync(CurrentUser actor, ulong id, ulong? version, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
         var access = await AuthorizeAsync(uow, actor, ct);
-        if (!access.Publish) throw ApiException.Forbidden();
         var row = await LockedAsync(uow, id, ct);
-        if (row.CreatedBy != actor.Id) throw ApiException.Forbidden();
-        if (row.Status != "DRAFT") throw ApiException.Conflict("仅草稿可删除，已发布的公告请下架");
-        if (version.HasValue && version != row.Version) throw ApiException.VersionConflict("草稿已变更，请刷新后再删除");
+        string action;
+        if (row.Status == "DRAFT")
+        {
+            if (!access.Publish || row.CreatedBy != actor.Id) throw ApiException.Forbidden();
+            action = "ANNOUNCEMENT_DRAFT_DELETE";
+        }
+        else if (row.Status == "WITHDRAWN")
+        {
+            if (!access.Withdraw || !(row.PublisherId == actor.Id || (access.IsAdmin && access.InScope(row))))
+                throw ApiException.Forbidden("只有公告发布人或系统管理员可以删除");
+            action = "ANNOUNCEMENT_DELETE";
+        }
+        else throw ApiException.Conflict("已发布的公告请先下架，再删除");
+        if (version.HasValue && version != row.Version) throw ApiException.VersionConflict("公告已变更，请刷新后再删除");
         uow.Db.Announcements.Remove(row);
         await uow.Db.SaveChangesAsync(ct);
-        await audit.WriteAsync(uow.Connection, uow.Transaction, actor.Id, "ANNOUNCEMENT_DRAFT_DELETE", "announcement", id,
+        await audit.WriteAsync(uow.Connection, uow.Transaction, actor.Id, action, "announcement", id,
             new { targetName = row.Title, department = row.DepartmentName }, null, ct);
         await uow.CommitAsync(ct);
         return EmptyResponse.Instance;

@@ -106,9 +106,9 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     setError(reason)
     if (!reason) setPreview(true)
   }
-  const save = async (publish: boolean) => {
+  const publish = async () => {
     if (lock.current) return
-    const reason = publish ? validation() : ''
+    const reason = validation()
     if (reason) { setError(reason); return }
     lock.current = true
     setSaving(true)
@@ -140,21 +140,17 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
         saved.current = detail
         savedPayload.current = serialized
       }
-      if (publish && (detail.departmentId !== issuerId || detail.departmentName !== issuer)) {
+      if ((detail.departmentId !== issuerId || detail.departmentName !== issuer)) {
         setIssuerId(detail.departmentId)
         setIssuer(detail.departmentName)
         setError('发布部门已变化，请重新核对署名和内部范围后确认发布')
         return
       }
-      if (publish) await managementApi.publish(detail.id, detail.version)
-      if (!publish && unfinishedFiles) {
-        Message.success('已保存草稿，未完成的文件可继续上传或移除')
-        return
-      }
-      Message.success(publish ? '公告已发布' : '草稿已保存')
+      await managementApi.publish(detail.id, detail.version)
+      Message.success('公告已发布')
       onSaved()
     } catch (e) {
-      setError(requestErrorMessage(e, publish ? '发布失败，请核对草稿后重试' : '保存失败，请重试'))
+      setError(requestErrorMessage(e, '发布失败，请核对后重试'))
     } finally {
       lock.current = false
       setSaving(false)
@@ -166,22 +162,21 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     if (hasActiveUpload()) { confirmUploadLeave(cancelNow); return }
     cancelNow()
   }
+  // The draft row only stages uploads. Leaving without publishing drops it; if the delete fails the hourly cleanup does.
   const cancelNow = () => {
-    if (creating.current) {
-      lock.current = true
-      setSaving(true)
-      void creating.current.then(onSaved, onClose)
-    } else if (saved.current && (copy || !source)) onSaved()
-    else onClose()
+    const staged = creating.current ?? (saved.current ? Promise.resolve(saved.current) : null)
+    if (!staged) { onClose(); return }
+    lock.current = true
+    setSaving(true)
+    void staged.then(row => managementApi.remove(row.id)).catch(() => undefined).finally(onClose)
   }
-  const title = preview ? '发布前预览' : copy ? '复制为新公告' : source ? '编辑公告草稿' : '新建公告'
+  const title = preview ? '发布前预览' : copy ? '复制为新公告' : '新建公告'
   return <Modal className="announcement-dialog" title={title} visible onCancel={cancel} style={{ width: 'min(720px, 96vw)' }}
     maskClosable={false} escToExit={!saving} closable={!saving}
     footer={preview
       ? <Space><Button disabled={saving} onClick={() => { setPreview(false); setError('') }}>返回编辑</Button>
-        <Button type="primary" loading={saving} onClick={() => void save(true)}>确认发布</Button></Space>
+        <Button type="primary" loading={saving} onClick={() => void publish()}>确认发布</Button></Space>
       : <Space><Button disabled={saving} onClick={cancel}>取消</Button>
-        <Button disabled={saving} onClick={() => void save(false)}>保存草稿</Button>
         <Button type="primary" disabled={saving} onClick={showPreview}>预览发布</Button></Space>}>
     {error && <div role="alert" className="announcement-form-error"><Alert type="error" content={error} /></div>}
     {preview ? <>
@@ -197,7 +192,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
         assets={[...images, ...readyAttachments]} />
     </> : null}
     <div hidden={preview}><Form layout="vertical" disabled={saving}>
-      <Form.Item label="发布部门"><span>{issuer || '未确定部门，可先保存草稿'}</span></Form.Item>
+      <Form.Item label="发布部门"><span>{issuer || '未确定部门，请先设置账号所属部门'}</span></Form.Item>
       <Form.Item label="公告标题" required><Input aria-label="公告标题" maxLength={200} value={values.title} onChange={title => change({ title })} /></Form.Item>
       <Form.Item label="公告正文">
         <RichAnnouncementEditor documentJson={values.documentJson} legacyBody={values.body} disabled={saving}

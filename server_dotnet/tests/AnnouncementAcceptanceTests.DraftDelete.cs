@@ -24,4 +24,31 @@ public sealed partial class AnnouncementAcceptanceTests
         await w.Author.DeleteAsync($"{Manage}/{published}", Ct).Status(HttpStatusCode.Conflict);
         await Visible(w.Vendor, External, published, "Published stays");
     }
+
+    [Fact]
+    public async Task WithdrawnAnnouncementsAreDeletedByTheirPublisherOrAnAdministratorAndDraftsStayOutOfTheList()
+    {
+        await w.EnsureAsync(Ct);
+        var mine = await Publish(w.Author, "Withdrawn mine", companies: [w.Company]);
+        var staged = await w.Author.PostAsync(Manage, Draft("Hidden staging draft", "OWN", "SELECTED", companies: [w.Company]), Ct).Ok();
+        // The unpublished staging row is not listed and not offered as a status filter; published rows must be withdrawn first.
+        var list = await w.Author.GetAsync($"{Manage}?keyword={Uri.EscapeDataString("Hidden staging")}", Ct).Ok();
+        Assert.Empty(list["list"]!.AsArray());
+        await w.Author.GetAsync($"{Manage}?status=DRAFT", Ct).Status(HttpStatusCode.BadRequest);
+        await w.Author.DeleteAsync($"{Manage}/{mine}", Ct).Status(HttpStatusCode.Conflict);
+
+        await w.Author.PostAsync($"{Manage}/{mine}/withdraw", null, Ct).Ok();
+        var row = (await w.Author.GetAsync($"{Manage}?keyword={Uri.EscapeDataString("Withdrawn mine")}", Ct).Ok())["list"]!.AsArray().Single()!;
+        Assert.True(row["canDelete"]!.GetValue<bool>());
+        await Denied(w.Peer.DeleteAsync($"{Manage}/{mine}", Ct));
+        await w.Author.DeleteAsync($"{Manage}/{mine}", Ct).Ok();
+        await w.Author.GetAsync($"{Manage}/{mine}", Ct).Status(HttpStatusCode.NotFound);
+
+        var others = await Publish(w.Author, "Withdrawn for admin", companies: [w.Company]);
+        await w.Author.PostAsync($"{Manage}/{others}/withdraw", null, Ct).Ok();
+        await Denied(w.Peer.DeleteAsync($"{Manage}/{others}", Ct));
+        await w.Admin.DeleteAsync($"{Manage}/{others}", Ct).Ok();
+        await w.Author.GetAsync($"{Manage}/{others}", Ct).Status(HttpStatusCode.NotFound);
+        await w.Author.DeleteAsync($"{Manage}/{staged.Id()}", Ct).Ok();
+    }
 }

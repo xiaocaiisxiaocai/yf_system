@@ -12694,6 +12694,7 @@
         "required": [
           "assets",
           "body",
+          "canDelete",
           "canEdit",
           "canPin",
           "canPublish",
@@ -12780,6 +12781,9 @@
           "canReadDetails": {
             "type": "boolean"
           },
+          "canDelete": {
+            "type": "boolean"
+          },
           "body": {
             "type": "string"
           },
@@ -12826,6 +12830,7 @@
       },
       "AnnouncementManagementRow": {
         "required": [
+          "canDelete",
           "canEdit",
           "canPin",
           "canPublish",
@@ -12903,6 +12908,9 @@
             "type": "boolean"
           },
           "canReadDetails": {
+            "type": "boolean"
+          },
+          "canDelete": {
             "type": "boolean"
           }
         },

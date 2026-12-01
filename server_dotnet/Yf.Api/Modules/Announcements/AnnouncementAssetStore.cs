@@ -73,6 +73,10 @@ internal sealed class AnnouncementAssetStore(IDbContextFactory<YfDbContext> fact
         var cutoff = DateTime.UtcNow.AddDays(-7);
         await db.AnnouncementAssetLinks.Where(l => l.SortOrder == null && l.CreatedAt < cutoff)
             .ExecuteDeleteAsync(ct);
+        // A draft is only the editor's staging row. One left behind by a closed tab or a crash is dropped after three
+        // days; its links go with it and the sweep below then removes the files.
+        var staleDraft = DateTime.UtcNow.AddDays(-3);
+        await db.Announcements.Where(a => a.Status == "DRAFT" && a.UpdatedAt < staleDraft).ExecuteDeleteAsync(ct);
         // A recent row without a link may be an upload in progress. Bound each sweep and leave failed IO for retry.
         var grace = DateTime.UtcNow.AddHours(-1);
         var orphans = await db.AnnouncementAssets.Where(a => a.CreatedAt < grace &&

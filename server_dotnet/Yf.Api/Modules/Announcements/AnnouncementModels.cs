@@ -32,6 +32,7 @@ public record AnnouncementManagementRow
     public bool CanWithdraw { get; init; }
     public bool CanPin { get; init; }
     public bool CanReadDetails { get; init; }
+    public bool CanDelete { get; init; }
 }
 
 public sealed record AnnouncementManagementDetailResponse : AnnouncementManagementRow

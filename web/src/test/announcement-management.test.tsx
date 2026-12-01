@@ -17,7 +17,7 @@ const source: ManageDetail = {
   status: 'WITHDRAWN', internalScope: 'OWN', externalScope: 'SELECTED', departments: [], companies: [{ id: 8, name: '甲公司' }],
   publisherId: 1, publisherName: '甲员工', publishedAt: '2026-11-26T09:00:00Z', updatedAt: '2026-11-26T15:00:00Z',
   pinnedAt: null, withdrawnAt: '2026-11-26T15:00:00Z', withdrawnByName: '甲员工',
-  canEdit: false, canPublish: false, canWithdraw: false, canPin: false, canReadDetails: true,
+  canEdit: false, canPublish: false, canWithdraw: false, canPin: false, canReadDetails: true, canDelete: false,
 }
 const click = (button: string) => fireEvent.click(screen.getByRole('button', { name: button }))
 const radio = (label: string) => screen.getByRole('radio', { name: label })
@@ -41,7 +41,7 @@ describe('公告管理端', () => {
     vi.spyOn(managementApi, 'detail').mockResolvedValue(source)
     const client = createAppQueryClient()
     const view = mountPage(client)
-    const copy = await screen.findByRole('button', { name: '复制为草稿' })
+    const copy = await screen.findByRole('button', { name: '复制' })
     await act(async () => { void client.refetchQueries({ queryKey: ['announcement-management-list'] }) })
     expect(list).toHaveBeenCalledTimes(2)
     expect(view.container.querySelector('.arco-spin-loading-layer')).not.toBeInTheDocument()
@@ -53,7 +53,7 @@ describe('公告管理端', () => {
     click('取消')
     click('重试')
     await waitFor(() => expect(screen.queryByText('刷新失败，当前显示上次加载的公告。')).not.toBeInTheDocument())
-    expect(screen.getByRole('button', { name: '复制为草稿' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '复制' })).toBeVisible()
   })
 
   it.each([401, 403])('后台返回 %s 后移除缓存公告、操作和弹窗，断网重试不能恢复它们', async status => {
@@ -65,17 +65,17 @@ describe('公告管理端', () => {
     vi.spyOn(managementApi, 'detail').mockResolvedValue(source)
     const client = createAppQueryClient()
     mountPage(client)
-    fireEvent.click(await screen.findByRole('button', { name: '复制为草稿' }))
+    fireEvent.click(await screen.findByRole('button', { name: '复制' }))
     expect(await screen.findByText('复制为新公告')).toBeVisible()
     await act(async () => { await client.refetchQueries({ queryKey: ['announcement-management-list'] }) })
     expect(await screen.findByText('公告管理列表加载失败')).toBeVisible()
-    for (const name of ['新建公告', '保存草稿', '发货要求']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    for (const name of ['新建公告', '预览发布', '发货要求']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     click('重试')
     await waitFor(() => {
       expect(list).toHaveBeenCalledTimes(3)
       expect(client.isFetching({ queryKey: ['announcement-management-list'] })).toBe(0)
     })
-    expect(screen.queryByRole('button', { name: '复制为草稿' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
   })
 
   it('新公告默认本部门，外部必选，发布前预览列出无账号厂商，发布重试复用已保存草稿', async () => {
@@ -111,24 +111,26 @@ describe('公告管理端', () => {
     expect(publish.mock.calls).toEqual([[21, 1], [21, 1]])
   })
 
-  it('复制归档公告生成新草稿，保留原正文与指定公司并使用当前部门署名', async () => {
-    const create = vi.spyOn(managementApi, 'create').mockResolvedValue({ ...source, id: 22, status: 'DRAFT' })
+  it('复制归档公告后直接预览发布，保留原正文与指定公司并使用当前部门署名', async () => {
+    const create = vi.spyOn(managementApi, 'create').mockResolvedValue({ ...source, id: 22, status: 'DRAFT', departmentId: 7, departmentName: '采购部' })
+    const publish = vi.spyOn(managementApi, 'publish').mockResolvedValue(undefined)
     const update = vi.spyOn(managementApi, 'update')
     const saved = vi.fn()
     render(<AnnouncementEditor copy source={source} options={{ ...options, departmentId: 7, departmentName: '采购部' }} onClose={vi.fn()} onSaved={saved} />)
     expect(screen.getByText('采购部')).toBeVisible()
     expect(radio('指定 ODM/OEMA 公司')).toBeChecked()
-    click('保存草稿')
+    click('预览发布')
+    click('确认发布')
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(1))
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ title: source.title, body: source.body, companyIds: [8] }))
+    expect(publish).toHaveBeenCalledWith(22, source.version)
     expect(update).not.toHaveBeenCalled()
   })
 
-  it('仅附件草稿可移序，单个上传失败可先存草稿再重试，重新发布复用同一草稿', async () => {
+  it('仅附件草稿可移序，单个上传失败可重试，发布复用同一暂存草稿', async () => {
     const draft = { ...source, id: 21, version: 1, body: '', status: 'DRAFT' }
     const create = vi.spyOn(managementApi, 'create').mockResolvedValue(draft)
-    const update = vi.spyOn(managementApi, 'update').mockResolvedValueOnce({ ...draft, version: 2 })
-      .mockResolvedValueOnce({ ...draft, version: 3 })
+    const update = vi.spyOn(managementApi, 'update').mockResolvedValue({ ...draft, version: 2 })
     const publish = vi.spyOn(managementApi, 'publish').mockResolvedValue(undefined)
     const fileMeta = (id: number, name: string) => ({ id, kind: 'ATTACHMENT', fileName: name, sizeBytes: 9, contentType: 'application/pdf' })
     const send = vi.spyOn(announcementUploads, 'send').mockResolvedValueOnce(fileMeta(31, '装箱单.pdf'))
@@ -144,9 +146,6 @@ describe('公告管理端', () => {
     expect(create).toHaveBeenCalledTimes(1)
     click('预览发布')
     expect(screen.getByText('请先完成上传，或移除未完成的文件')).toBeVisible()
-    click('保存草稿')
-    await waitFor(() => expect(update).toHaveBeenCalledWith(21, expect.objectContaining({ attachmentIds: [31] })))
-    expect(finish).not.toHaveBeenCalled()
     click('重试')
     await waitFor(() => expect(screen.queryByText('连接中断')).not.toBeInTheDocument())
     expect(send).toHaveBeenCalledTimes(3)
@@ -158,12 +157,13 @@ describe('公告管理端', () => {
     expect(first).toBeVisible()
     click('确认发布')
     await waitFor(() => expect(finish).toHaveBeenCalledTimes(1))
-    expect(update).toHaveBeenLastCalledWith(21, expect.objectContaining({ version: 2, attachmentIds: [32, 31] }))
-    expect(publish).toHaveBeenCalledWith(21, 3)
+    expect(update).toHaveBeenCalledOnce()
+    expect(update).toHaveBeenCalledWith(21, expect.objectContaining({ version: 1, attachmentIds: [32, 31] }))
+    expect(publish).toHaveBeenCalledWith(21, 2)
     expect(create).toHaveBeenCalledTimes(1)
   })
 
-  it('复制草稿创建结果丢失时复用创建编号并保存后来修改的标题及附件顺序', async () => {
+  it('复制发布时创建结果丢失会复用创建编号并带上后来修改的标题及附件顺序', async () => {
     const doc = JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: '装箱要求' }] }] })
     const original = { ...source, documentJson: doc, assets: [
       { id: 46, kind: 'ATTACHMENT', fileName: '装箱要求.pdf', sizeBytes: 1024, contentType: 'application/pdf' },
@@ -171,12 +171,16 @@ describe('公告管理端', () => {
     const savedCopy = { ...original, id: 22, status: 'DRAFT', version: 1 }
     const create = vi.spyOn(managementApi, 'create').mockRejectedValueOnce(new Error('响应丢失')).mockResolvedValueOnce(savedCopy)
     const update = vi.spyOn(managementApi, 'update').mockResolvedValue({ ...savedCopy, title: '修订要求', version: 2 })
+    vi.spyOn(managementApi, 'publish').mockResolvedValue(undefined)
     const finish = vi.fn()
     render(<AnnouncementEditor source={original} copy options={options} onClose={vi.fn()} onSaved={finish} />)
-    click('保存草稿')
+    click('预览发布')
+    click('确认发布')
     expect(await screen.findByText('响应丢失')).toBeVisible()
+    click('返回编辑')
     fireEvent.change(screen.getByRole('textbox', { name: '公告标题' }), { target: { value: '修订要求' } })
-    click('保存草稿')
+    click('预览发布')
+    click('确认发布')
     await waitFor(() => expect(finish).toHaveBeenCalledTimes(1))
     expect(create.mock.calls[0][0].createKey).toBeTruthy()
     expect(create.mock.calls[1][0]).toMatchObject({ createKey: create.mock.calls[0][0].createKey,
@@ -184,7 +188,7 @@ describe('公告管理端', () => {
     expect(update).toHaveBeenCalledWith(22, expect.objectContaining({ version: 1, title: '修订要求', attachmentIds: [46] }))
   })
 
-  it.each([true, false])('已有草稿保存回执丢失后核对所写内容，匹配=%s', async matches => {
+  it.each([true, false])('暂存草稿的保存回执丢失后核对所写内容，匹配=%s', async matches => {
     const linked = (href: string) => JSON.stringify({ type: 'doc', content: [{ type: 'paragraph', content: [
       { type: 'text', text: '图纸', marks: [{ type: 'link', attrs: { href } }] },
     ] }] })
@@ -192,16 +196,20 @@ describe('公告管理端', () => {
     const next = { ...initial, version: initial.version + 1, title: '第一次修改',
       documentJson: linked(matches ? 'https://example.com/' : 'https://example.com/different-drawing') }
     const read = vi.spyOn(managementApi, 'detail').mockResolvedValue(next)
+    vi.spyOn(managementApi, 'publish').mockResolvedValue(undefined)
     const update = vi.spyOn(managementApi, 'update').mockRejectedValueOnce(new Error('读取回执超时'))
       .mockResolvedValueOnce({ ...next, title: '第二次修改', version: next.version + 1 })
     const finish = vi.fn()
     render(<AnnouncementEditor source={initial} copy={false} options={options} onClose={vi.fn()} onSaved={finish} />)
     const title = screen.getByRole('textbox', { name: '公告标题' })
     fireEvent.change(title, { target: { value: '第一次修改' } })
-    click('保存草稿')
+    click('预览发布')
+    click('确认发布')
     expect(await screen.findByText('读取回执超时')).toBeVisible()
+    click('返回编辑')
     fireEvent.change(title, { target: { value: '第二次修改' } })
-    click('保存草稿')
+    click('预览发布')
+    click('确认发布')
     await waitFor(() => expect(read).toHaveBeenCalledTimes(1))
     if (matches) {
       await waitFor(() => expect(finish).toHaveBeenCalledOnce())
@@ -248,21 +256,42 @@ describe('公告管理端', () => {
     await waitFor(() => expect(withdraw).toHaveBeenCalledWith(14))
   })
 
-  it('草稿只有作者能删除，删除前需要确认；已发布的公告不能删除', async () => {
-    useAuth.setState({ permissions: ['announcement:publish'] })
-    const mineDraft = { ...source, id: 21, status: 'DRAFT', title: '我的草稿', canEdit: true, publishedAt: null }
-    const othersDraft = { ...mineDraft, id: 22, title: '他人草稿', canEdit: false }
-    const published = { ...source, id: 23, status: 'PUBLISHED', title: '在架公告' }
-    vi.spyOn(managementApi, 'list').mockResolvedValue({ list: [mineDraft, othersDraft, published], total: 3, page: 1, pageSize: 100 })
-    const deleteDraft = vi.spyOn(managementApi, 'deleteDraft').mockResolvedValue(undefined)
+  it('已下架公告只有发布人或管理员能删除，删除前需要确认；在架公告不能删除', async () => {
+    useAuth.setState({ permissions: ['announcement:withdraw'] })
+    const mine = { ...source, id: 21, status: 'WITHDRAWN', title: '我的下架公告', canDelete: true }
+    const others = { ...mine, id: 22, title: '他人下架公告', canDelete: false }
+    const published = { ...source, id: 23, status: 'PUBLISHED', title: '在架公告', canDelete: false }
+    vi.spyOn(managementApi, 'list').mockResolvedValue({ list: [mine, others, published], total: 3, page: 1, pageSize: 100 })
+    const remove = vi.spyOn(managementApi, 'remove').mockResolvedValue(undefined)
     mountPage()
     const buttons = await screen.findAllByRole('button', { name: '删除' })
     expect(buttons).toHaveLength(3)
     expect(buttons[1]).toBeDisabled()
     expect(buttons[2]).toBeDisabled()
     fireEvent.click(buttons[0])
-    expect(deleteDraft).not.toHaveBeenCalled()
+    expect(remove).not.toHaveBeenCalled()
     fireEvent.click(await screen.findByRole('button', { name: '确认删除' }))
-    await waitFor(() => expect(deleteDraft).toHaveBeenCalledWith(21))
+    await waitFor(() => expect(remove).toHaveBeenCalledWith(21))
+  })
+
+  it('关闭未发布的编辑器会删除已建的暂存草稿', async () => {
+    vi.spyOn(managementApi, 'create').mockResolvedValue({ ...source, id: 21, version: 1, status: 'DRAFT' })
+    vi.spyOn(managementApi, 'publish').mockRejectedValue(new Error('暂时无法发布'))
+    const remove = vi.spyOn(managementApi, 'remove').mockResolvedValue(undefined)
+    const close = vi.fn()
+    render(<AnnouncementEditor copy={false} options={options} onClose={close} onSaved={vi.fn()} />)
+    fireEvent.change(screen.getByRole('textbox', { name: '公告标题' }), { target: { value: '收货要求' } })
+    const user = userEvent.setup()
+    const textbox = await screen.findByRole('textbox', { name: '公告正文' })
+    act(() => textbox.focus())
+    await user.paste('请留存记录')
+    fireEvent.click(radio('全部 ODM/OEMA 公司'))
+    click('预览发布')
+    click('确认发布')
+    expect(await screen.findByText('暂时无法发布')).toBeVisible()
+    click('返回编辑')
+    click('取消')
+    await waitFor(() => expect(close).toHaveBeenCalledOnce())
+    expect(remove).toHaveBeenCalledWith(21)
   })
 })

@@ -29,7 +29,7 @@ public static class AnnouncementModule
         management.MapPut("/{id:long}", (ulong id, AnnouncementDraftRequest r, HttpContext c, AnnouncementManagementService s, CancellationToken ct) =>
             s.SaveAsync(AccessService.GetCurrent(c), id, r, ct));
         management.MapDelete("/{id:long}", (ulong id, ulong? version, HttpContext c, AnnouncementManagementService s, CancellationToken ct) =>
-            s.DeleteDraftAsync(AccessService.GetCurrent(c), id, version, ct));
+            s.DeleteAsync(AccessService.GetCurrent(c), id, version, ct));
         management.MapPost("/{id:long}/publish", (ulong id, ulong? version, HttpContext c, AnnouncementManagementService s, CancellationToken ct) =>
             s.PublishAsync(AccessService.GetCurrent(c), id, version, ct));
         management.MapPost("/{id:long}/withdraw", (ulong id, HttpContext c, AnnouncementManagementService s, CancellationToken ct) =>

@@ -13,10 +13,11 @@ public sealed partial class AnnouncementManagementService
         var (number, size, offset) = AnnouncementPaging.Get(page, pageSize);
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         var access = await AuthorizeAsync(uow, actor, ct);
-        var query = access.Visible(uow.Db).AsNoTracking();
+        // An unpublished draft is only the editor's staging row for uploads; it never appears in the list.
+        var query = access.Visible(uow.Db).AsNoTracking().Where(a => a.Status != "DRAFT");
         if (!string.IsNullOrWhiteSpace(status))
         {
-            if (status is not ("DRAFT" or "PUBLISHED" or "WITHDRAWN"))
+            if (status is not ("PUBLISHED" or "WITHDRAWN"))
                 throw ApiException.BadRequest("公告状态无效");
             query = query.Where(a => a.Status == status);
         }
@@ -86,6 +87,7 @@ public sealed partial class AnnouncementManagementService
             CanWithdraw = a.Status == "PUBLISHED" && access.Withdraw && a.PublisherId == access.ActorId,
             CanPin = a.Status == "PUBLISHED" && access.Pin && inScope,
             CanReadDetails = a.Status != "DRAFT" && access.Reads && inScope,
+            CanDelete = a.Status == "WITHDRAWN" && access.Withdraw && (a.PublisherId == access.ActorId || (access.IsAdmin && inScope)),
         };
     }
 
