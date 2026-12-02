@@ -26,7 +26,7 @@ describe('ContactSheetPanel', () => {
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage={false} />)
     expect(await screen.findByText('串接说明')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '新增项目' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '导出' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '导出联络表' })).toBeInTheDocument()
   })
 
   it('managers reorder rows through the order endpoint', async () => {

@@ -71,7 +71,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
           <Typography.Text type="secondary">共 {rows.length} 个项目</Typography.Text>
         </div>
         <Space size={8} wrap>
-          <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出</Button>
+          <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出联络表</Button>
           {canManage && <>
             <Button size="small" onClick={() => setDialog('people')}>人员与部门</Button>
             <Button size="small" onClick={() => setDialog('copy')}>从其他厂商复制</Button>
