@@ -6,111 +6,67 @@ using Yf.Api.Modules.Oem.Common;
 namespace Yf.Api.Modules.Outsource;
 
 /// <summary>
-/// Read-only unified contact matrix for the ODM/OEM vendor portal (/api/v1/oem/contacts).
-/// Strictly filtered by the authenticated vendor company; strips internal columns, disabled people,
-/// internal user IDs, employee numbers, and other vendors' IDs.
+/// Read-only contact sheet for the ODM/OEM vendor portal (/api/v1/oem/contacts): only the signed-in vendor's own sheet,
+/// active people only, no internal user ids, employee numbers or internal notes.
 /// </summary>
 public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext> dbFactory)
 {
-    public async Task<OemContactMatrixResponse> GetAsync(OemActor actor, CancellationToken ct)
+    public async Task<OemContactSheetResponse> GetAsync(OemActor actor, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         var account = await RequireVendorAsync(uow, actor, ct);
-        return await LoadVendorMatrixAsync(uow.Db, account.CompanyId, ct);
+        return await LoadAsync(uow.Db, account.CompanyId, ct);
     }
 
     public async Task<OutsourceExport> ExportAsync(OemActor actor, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         var account = await RequireVendorAsync(uow, actor, ct);
-        var matrix = await LoadVendorMatrixAsync(uow.Db, account.CompanyId, ct);
-        if (matrix.Columns.Length == 0)
-            throw ApiException.BadRequest("当前没有可导出的对接联络列");
-        var bytes = OutsourceContactGrid.BuildVendorWorkbook(matrix.Columns, matrix.Rows);
+        var sheet = await LoadAsync(uow.Db, account.CompanyId, ct);
+        var lines = sheet.Rows.Select(r => new OutsourceSheetExport.Line(
+            r.Project, "", r.GroupChat, r.Remark,
+            ToExport(r.InternalWindow), ToExport(r.InternalManager), ToExport(r.VendorWindow), ToExport(r.VendorManager))).ToArray();
+        var bytes = OutsourceSheetExport.Build(sheet.VendorName, sheet.HandoffText, lines, includeInternalNote: false);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");
         return new(bytes, $"对接联络表_{today}.xlsx");
     }
+
+    private static OutsourceSheetExport.Person[] ToExport(OemSheetPersonResponse[] people) =>
+        people.Select(p => new OutsourceSheetExport.Person(p.Name, p.Phone, p.Email, p.Wechat)).ToArray();
 
     private static async Task<OemAccountActor> RequireVendorAsync(OemUnitOfWork uow, OemActor actor, CancellationToken ct) =>
         await OemAuthorizer.RecheckAsync(uow, actor, ct) as OemAccountActor
             ?? throw ApiException.Forbidden("对接联络表请在外协模块中查看");
 
-    private static async Task<OemContactMatrixResponse> LoadVendorMatrixAsync(
-        YfDbContext db, ulong companyId, CancellationToken ct)
+    private static async Task<OemContactSheetResponse> LoadAsync(YfDbContext db, ulong companyId, CancellationToken ct)
     {
-        // The audience, columns and contents below must all come from the same read view.
+        // Name, text, rows and people must come from one read view.
         await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
-        var columns = await db.OutsourceContactColumns.AsNoTracking()
-            .Where(c => c.Status == AccountStatuses.Active && c.VendorVisible)
-            .OrderBy(c => c.SortNo).ThenBy(c => c.Id)
-            .Select(c => new OemContactColumnResponse(
-                c.Id, c.ColKey, c.Title, c.DataType, c.PersonDisplay, c.PhoneTitle,
-                c.AutoMerge, c.IsGroupColumn, c.SortNo, c.WidthHint))
-            .ToArrayAsync(ct);
-
-        if (columns.Length == 0) return new([], []);
-
-        var allowedRowIds = await db.OutsourceContactRowVendors.AsNoTracking()
-            .Where(rv => rv.VendorId == companyId)
-            .Select(rv => rv.RowId)
-            .Distinct()
-            .ToArrayAsync(ct);
-
-        var rows = await db.OutsourceContactRows.AsNoTracking()
-            .Where(r => r.Visibility == ContactRowVisibilities.AllVendors
-                || (r.Visibility == ContactRowVisibilities.SpecificVendors && allowedRowIds.Contains(r.Id)))
-            .OrderBy(r => r.SortNo).ThenBy(r => r.Id)
-            .ToArrayAsync(ct);
-
-        if (rows.Length == 0) return new(columns, []);
+        var vendorName = await db.OemCompanies.AsNoTracking().Where(c => c.Id == companyId).Select(c => c.Name).SingleAsync(ct);
+        var handoff = await db.OutsourceVendorContactSheets.AsNoTracking()
+            .Where(s => s.VendorId == companyId).Select(s => s.HandoffText).SingleOrDefaultAsync(ct) ?? "";
+        var rows = await db.OutsourceVendorContactRows.AsNoTracking()
+            .Where(r => r.VendorId == companyId).OrderBy(r => r.SortNo).ThenBy(r => r.Id).ToArrayAsync(ct);
+        if (rows.Length == 0) return new(vendorName, handoff, []);
 
         var rowIds = rows.Select(r => r.Id).ToArray();
-        var colKeyById = columns.ToDictionary(c => c.Id, c => c.ColKey);
-        var visibleColIds = colKeyById.Keys.ToArray();
+        var links = await (
+            from link in db.OutsourceVendorContactRowPeople.AsNoTracking()
+            where rowIds.Contains(link.RowId)
+            join p in db.OutsourceContactPeople.AsNoTracking() on link.PersonId equals p.Id
+            where p.Status == AccountStatuses.Active
+                && (p.ScopeType == ContactPersonScopes.Internal
+                    || (p.ScopeType == ContactPersonScopes.Vendor && p.VendorId == companyId))
+            orderby link.SortNo, p.Id
+            select new { link.RowId, link.Slot, Person = new OemSheetPersonResponse(p.Kind, p.Name, p.Phone, p.Email, p.Wechat) }
+        ).ToArrayAsync(ct);
 
-        var rowValues = await db.OutsourceContactRowValues.AsNoTracking()
-            .Where(rv => rowIds.Contains(rv.RowId) && visibleColIds.Contains(rv.ColumnId))
-            .ToArrayAsync(ct);
+        OemSheetPersonResponse[] Slot(ulong rowId, string slot) =>
+            links.Where(x => x.RowId == rowId && x.Slot == slot).Select(x => x.Person).ToArray();
 
-        var rowPeople = await db.OutsourceContactRowPeople.AsNoTracking()
-            .Where(rp => rowIds.Contains(rp.RowId) && visibleColIds.Contains(rp.ColumnId))
-            .Join(
-                db.OutsourceContactPeople.AsNoTracking().Where(p => p.Status == AccountStatuses.Active
-                    && (p.ScopeType == ContactPersonScopes.Internal
-                        || (p.ScopeType == ContactPersonScopes.Vendor && p.VendorId == companyId))),
-                rp => rp.PersonId,
-                p => p.Id,
-                (rp, p) => new { rp, p })
-            .OrderBy(x => x.rp.SortNo).ThenBy(x => x.rp.Id)
-            .ToArrayAsync(ct);
-
-        var valueLookup = rowValues.GroupBy(x => x.RowId).ToDictionary(
-            g => g.Key,
-            g => (IReadOnlyDictionary<string, string>)g.ToDictionary(x => colKeyById[x.ColumnId], x => x.TextValue, StringComparer.Ordinal));
-
-        var peopleLookup = rowPeople.GroupBy(x => x.rp.RowId).ToDictionary(
-            g => g.Key,
-            g => (IReadOnlyDictionary<string, OemContactCellPersonResponse[]>)g
-                .GroupBy(x => colKeyById[x.rp.ColumnId], StringComparer.Ordinal)
-                .ToDictionary(
-                    cg => cg.Key,
-                    cg => cg.Select(x => new OemContactCellPersonResponse(
-                        x.p.Id,
-                        x.rp.PrefixLabel,
-                        x.p.Name,
-                        x.p.Phone,
-                        x.p.Email)).ToArray(),
-                    StringComparer.Ordinal));
-
-        var emptyValues = new Dictionary<string, string>(StringComparer.Ordinal);
-        var emptyPeople = new Dictionary<string, OemContactCellPersonResponse[]>(StringComparer.Ordinal);
-
-        var rowResponses = rows.Select(r => new OemContactRowResponse(
-            r.Id,
-            r.SortNo,
-            valueLookup.GetValueOrDefault(r.Id) ?? emptyValues,
-            peopleLookup.GetValueOrDefault(r.Id) ?? emptyPeople)).ToArray();
-
-        return new(columns, rowResponses);
+        return new(vendorName, handoff, rows.Select(r => new OemSheetRowResponse(
+            r.Id, r.Project, r.GroupChat, r.Remark,
+            Slot(r.Id, ContactSlots.InternalWindow), Slot(r.Id, ContactSlots.InternalManager),
+            Slot(r.Id, ContactSlots.VendorWindow), Slot(r.Id, ContactSlots.VendorManager))).ToArray());
     }
 }

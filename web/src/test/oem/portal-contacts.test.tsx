@@ -7,34 +7,21 @@ import { OemProvider } from '../../oem/OemContext'
 import PortalContactsPage from '../../oem/pages/PortalContactsPage'
 import * as downloads from '../../utils/saveBlob'
 
-const portalColumns = [
-  { id: 1, colKey: 'grp', title: '归属端', dataType: 'TEXT', personDisplay: 'COMBINED', phoneTitle: null, autoMerge: true, isGroupColumn: true, sortNo: 10, widthHint: 16 },
-  { id: 2, colKey: 'unit', title: '对应课别', dataType: 'TEXT', personDisplay: 'COMBINED', phoneTitle: null, autoMerge: true, isGroupColumn: false, sortNo: 20, widthHint: 18 },
-  { id: 3, colKey: 'mgr', title: '对应主管', dataType: 'PERSON', personDisplay: 'SPLIT', phoneTitle: '主管电话', autoMerge: true, isGroupColumn: false, sortNo: 30, widthHint: 16 },
-]
+const person = (name: string, phone: string, extra: Record<string, unknown> = {}) => ({ kind: 'PERSON', name, phone, email: null, wechat: null, ...extra })
 
-const portalRows = [
-  {
-    id: 1, sortNo: 10,
-    values: { grp: '研发端', unit: '机构一课' },
-    people: { mgr: [{ personId: 10, prefixLabel: null, name: '主管甲', phone: '13800000001', email: null }] },
-  },
-  {
-    id: 2, sortNo: 20,
-    values: { grp: '研发端', unit: '电控工令' },
-    people: { mgr: [{ personId: 11, prefixLabel: null, name: '主管乙', phone: '13800000002', email: null }] },
-  },
-  {
-    id: 3, sortNo: 30,
-    values: { grp: '采购端', unit: '外协采购' },
-    people: { mgr: [{ personId: 12, prefixLabel: null, name: '采购丙', phone: '13800000003', email: null }] },
-  },
-]
+const sheet = {
+  vendorName: '甲厂商',
+  handoffText: '1.先对图\n2.再试做',
+  rows: [
+    { id: 1, project: '电控', groupChat: 'A群', remark: '厂商备注', internalWindow: [person('窗口甲', '13800000001', { wechat: 'wx_a' })], internalManager: [{ ...person('电控课', ''), kind: 'DEPARTMENT' }], vendorWindow: [person('厂商窗口', '13900000001')], vendorManager: [] },
+    { id: 2, project: '机构', groupChat: '', remark: '', internalWindow: [], internalManager: [], vendorWindow: [], vendorManager: [] },
+  ],
+}
 
 describe('PortalContactsPage', () => {
-  it('renders merged read-only table, group filter, search, and exports vendor workbook', async () => {
+  it('shows the vendor sheet read-only with the shared 串接工作 cell and exports it', async () => {
     const user = userEvent.setup()
-    const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue({ columns: portalColumns, rows: portalRows })
+    const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue(sheet)
     const blob = new Blob(['xlsx'])
     const contactMatrixExport = vi.fn<OemApi['contactMatrixExport']>().mockResolvedValue(blob)
     const save = vi.spyOn(downloads, 'saveBlob').mockImplementation(() => undefined)
@@ -50,17 +37,14 @@ describe('PortalContactsPage', () => {
       </MemoryRouter>,
     )
 
-    const rdCell = await screen.findByText('研发端', { selector: 'td span' })
-    expect(rdCell.closest('td')).toHaveAttribute('rowspan', '2')
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['归属端', '对应课别', '对应主管', '主管电话'])
-    expect(screen.queryByRole('button', { name: /新增|编辑|删除|管理列|给谁看/ })).not.toBeInTheDocument()
+    const handoff = await screen.findByText(/1\.先对图/)
+    expect(handoff.closest('td')).toHaveAttribute('rowspan', '2')
+    expect(screen.getByText('电话：13800000001')).toBeInTheDocument()
+    expect(screen.getByText('微信：wx_a')).toBeInTheDocument()
+    expect(screen.getByText('部门/岗位')).toBeInTheDocument()
+    expect(screen.getByText('甲厂商窗口')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /新增|编辑|删除|复制/ })).not.toBeInTheDocument()
 
-    // Filter by group pill 采购端
-    await user.click(screen.getByText('采购端', { selector: 'span.arco-radio-button-inner' }))
-    expect(screen.queryByText('机构一课')).not.toBeInTheDocument()
-    expect(screen.getByText('外协采购')).toBeInTheDocument()
-
-    // Export Excel
     await user.click(screen.getByRole('button', { name: '导出 Excel' }))
     expect(contactMatrixExport).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(save).toHaveBeenCalledWith(blob, expect.stringMatching(/^对接联络表_\d{8}\.xlsx$/)))

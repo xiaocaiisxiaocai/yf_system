@@ -27,7 +27,6 @@ internal static class OutsourcePermissions
     /// <summary>Manages unified contact matrix rows, visibility, people master, and Excel imports.</summary>
     internal const string ContactManage = "outsource:contact_manage";
     /// <summary>Configures dynamic columns of the unified contact matrix.</summary>
-    internal const string ContactSettings = "outsource:contact_settings";
 }
 
 internal static class OutsourceDefaultCcModules

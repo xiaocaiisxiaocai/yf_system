@@ -9,50 +9,24 @@ internal static class ContactPersonScopes
     internal static bool IsValid(string? value) => value is Internal or Vendor;
 }
 
-internal static class ContactColumnTypes
+internal static class ContactPersonKinds
 {
-    internal const string Text = "TEXT";
-    internal const string Multiline = "MULTILINE";
     internal const string Person = "PERSON";
-    internal static bool IsValid(string? value) => value is Text or Multiline or Person;
+    /// <summary>A department or role without a fixed contact: it can be referenced like a person, the phone is optional.</summary>
+    internal const string Department = "DEPARTMENT";
+    internal static bool IsValid(string? value) => value is Person or Department;
 }
 
-internal static class ContactPersonDisplays
+/// <summary>The four people slots of a contact row: 内部 窗口/主管, 厂商 窗口/主管.</summary>
+internal static class ContactSlots
 {
-    internal const string Combined = "COMBINED";
-    internal const string Split = "SPLIT";
-    internal static bool IsValid(string? value) => value is Combined or Split;
+    internal const string InternalWindow = "INTERNAL_WINDOW";
+    internal const string InternalManager = "INTERNAL_MANAGER";
+    internal const string VendorWindow = "VENDOR_WINDOW";
+    internal const string VendorManager = "VENDOR_MANAGER";
+    internal static readonly string[] All = [InternalWindow, InternalManager, VendorWindow, VendorManager];
+    internal static bool IsVendorSide(string slot) => slot is VendorWindow or VendorManager;
 }
-
-internal static class ContactRowVisibilities
-{
-    internal const string InternalOnly = "INTERNAL_ONLY";
-    internal const string AllVendors = "ALL_VENDORS";
-    internal const string SpecificVendors = "SPECIFIC_VENDORS";
-    internal static bool IsValid(string? value) => value is InternalOnly or AllVendors or SpecificVendors;
-}
-
-internal static class ContactImportModes
-{
-    internal const string Append = "APPEND";
-    internal const string ReplaceAll = "REPLACE_ALL";
-    internal const string ReplaceGroups = "REPLACE_GROUPS";
-    internal static bool IsValid(string? value) => value is Append or ReplaceAll or ReplaceGroups;
-}
-
-public sealed record OutsourceContactColumnResponse(
-    ulong Id,
-    string ColKey,
-    string Title,
-    string DataType,
-    string PersonDisplay,
-    string? PhoneTitle,
-    bool AutoMerge,
-    bool VendorVisible,
-    bool IsGroupColumn,
-    int SortNo,
-    double WidthHint,
-    string Status);
 
 public sealed record OutsourceContactPersonResponse(
     ulong Id,
@@ -62,128 +36,83 @@ public sealed record OutsourceContactPersonResponse(
     ulong? UserId,
     string? UserEmployeeNo,
     string? UserRealName,
+    string Kind,
     string Name,
     string Phone,
     string? Email,
+    string? Wechat,
     string? TitleHint,
     string Status,
-    DateTime UpdatedAt);
-
-public sealed record OutsourceContactCellPersonResponse(
-    ulong PersonId,
-    string? PrefixLabel,
-    string Name,
-    string Phone,
-    string? Email,
-    string ScopeType,
-    ulong? VendorId,
-    string? VendorName,
-    string Status);
-
-public sealed record OutsourceContactRowResponse(
-    ulong Id,
-    int SortNo,
-    string Visibility,
-    uint Version,
-    ulong[] VendorIds,
-    IReadOnlyDictionary<string, string> Values,
-    IReadOnlyDictionary<string, OutsourceContactCellPersonResponse[]> People,
     DateTime UpdatedAt);
 
 public sealed record OutsourceContactVendorOption(ulong Id, string Name, string Status);
 
 public sealed record OutsourceContactUserOption(ulong Id, string EmployeeNo, string RealName, string? Email);
 
-public sealed record OutsourceContactMatrixResponse(
-    OutsourceContactColumnResponse[] Columns,
-    OutsourceContactRowResponse[] Rows,
-    OutsourceContactVendorOption[] Vendors,
-    bool CanManage,
-    bool CanConfigureColumns);
-
 public sealed record OutsourceContactPeopleResponse(
     OutsourceContactPersonResponse[] People,
     OutsourceContactVendorOption[] Vendors);
 
+/// <summary>Where a person is used: which vendor's sheet, which project row and which slot.</summary>
 public sealed record OutsourceContactPersonReferenceResponse(
     ulong RowId,
-    int RowIndex,
-    string? GroupValue,
-    ulong ColumnId,
-    string ColumnTitle,
-    string? PrefixLabel);
+    ulong VendorId,
+    string VendorName,
+    string Project,
+    string Slot);
 
-public sealed record OemContactColumnResponse(
-    ulong Id,
-    string ColKey,
-    string Title,
-    string DataType,
-    string PersonDisplay,
-    string? PhoneTitle,
-    bool AutoMerge,
-    bool IsGroupColumn,
-    int SortNo,
-    double WidthHint);
-
-public sealed record OemContactCellPersonResponse(
+public sealed record OutsourceSheetPersonResponse(
     ulong PersonId,
-    string? PrefixLabel,
+    string Kind,
     string Name,
     string Phone,
-    string? Email);
+    string? Email,
+    string? Wechat,
+    string ScopeType,
+    string Status);
 
-public sealed record OemContactRowResponse(
+public sealed record OutsourceSheetRowResponse(
     ulong Id,
     int SortNo,
-    IReadOnlyDictionary<string, string> Values,
-    IReadOnlyDictionary<string, OemContactCellPersonResponse[]> People);
+    string Project,
+    string InternalNote,
+    string GroupChat,
+    string Remark,
+    uint Version,
+    OutsourceSheetPersonResponse[] InternalWindow,
+    OutsourceSheetPersonResponse[] InternalManager,
+    OutsourceSheetPersonResponse[] VendorWindow,
+    OutsourceSheetPersonResponse[] VendorManager);
 
-public sealed record OemContactMatrixResponse(
-    OemContactColumnResponse[] Columns,
-    OemContactRowResponse[] Rows);
+public sealed record OutsourceVendorSheetResponse(
+    ulong VendorId,
+    string VendorName,
+    string HandoffText,
+    uint HandoffVersion,
+    OutsourceSheetRowResponse[] Rows,
+    bool CanManage);
 
-public sealed record OutsourceContactColumnCreate(
-    string? Title,
-    string? DataType,
-    string? PersonDisplay = null,
-    string? PhoneTitle = null,
-    bool AutoMerge = false,
-    bool VendorVisible = true,
-    bool IsGroupColumn = false,
-    double? WidthHint = null);
+public sealed record OutsourceSheetRowUpsert(
+    string? Project,
+    string? InternalNote = null,
+    string? GroupChat = null,
+    string? Remark = null,
+    ulong[]? InternalWindow = null,
+    ulong[]? InternalManager = null,
+    ulong[]? VendorWindow = null,
+    ulong[]? VendorManager = null,
+    uint? ExpectedVersion = null);
 
-public sealed record OutsourceContactColumnUpdate(
-    string? Title = null,
-    string? DataType = null,
-    string? PersonDisplay = null,
-    string? PhoneTitle = null,
-    bool? AutoMerge = null,
-    bool? VendorVisible = null,
-    bool? IsGroupColumn = null,
-    double? WidthHint = null);
+public sealed record OutsourceSheetHandoffUpdate(string? HandoffText, uint? ExpectedVersion = null);
 
-public sealed record OutsourceContactColumnOrderRequest(ulong[]? ColumnIds);
+public sealed record OutsourceSheetRowOrderRequest(ulong[]? RowIds);
 
-public sealed record OutsourceContactRowCreate(ulong? InsertAfterRowId = null);
-
-public sealed record OutsourceContactRowDeleteRequest(uint ExpectedVersion);
-
-public sealed record OutsourceContactRowOrderRequest(ulong[]? RowIds);
-
-public sealed record OutsourceContactRowVersion(ulong RowId, uint ExpectedVersion);
-
-public sealed record OutsourceContactCellPersonInput(ulong PersonId, string? PrefixLabel = null);
-
-public sealed record OutsourceContactCellsUpdateRequest(
-    ulong ColumnId,
-    OutsourceContactRowVersion[]? Rows,
-    string? TextValue = null,
-    OutsourceContactCellPersonInput[]? People = null);
-
-public sealed record OutsourceContactVisibilityUpdateRequest(
-    OutsourceContactRowVersion[]? Rows,
-    string? Visibility,
-    ulong[]? VendorIds = null);
+/// <summary>Copy another vendor's sheet: its rows (internal side only; vendor-side people and remark are specific to a vendor) and/or its 串接工作 text.</summary>
+public sealed record OutsourceSheetCopyRequest(
+    ulong SourceVendorId,
+    bool IncludeRows = true,
+    bool IncludeHandoff = true,
+    bool ReplaceRows = false);
 
 public sealed record OutsourceContactPersonUpsert(
     string? ScopeType,
@@ -192,7 +121,9 @@ public sealed record OutsourceContactPersonUpsert(
     string? Name = null,
     string? Phone = null,
     string? Email = null,
-    string? TitleHint = null);
+    string? TitleHint = null,
+    string? Kind = null,
+    string? Wechat = null);
 
 public sealed record OutsourceContactHandoverRequest(
     ulong TargetPersonId,
@@ -200,69 +131,18 @@ public sealed record OutsourceContactHandoverRequest(
 
 public sealed record OutsourceContactHandoverResponse(int ReplacedCount);
 
-public sealed record OutsourceContactImportCellInput(
-    string ColKey,
-    string? TextValue = null,
-    string? PhonePairText = null);
+/// <summary>The vendor portal view: the vendor's own sheet only; no internal ids or employee numbers.</summary>
+public sealed record OemSheetPersonResponse(
+    string Kind, string Name, string Phone, string? Email, string? Wechat);
 
-public sealed record OutsourceContactImportRowInput(
-    int RowNumber,
-    string? VisibilityText = null,
-    OutsourceContactImportCellInput[]? Cells = null);
+public sealed record OemSheetRowResponse(
+    ulong Id,
+    string Project,
+    string GroupChat,
+    string Remark,
+    OemSheetPersonResponse[] InternalWindow,
+    OemSheetPersonResponse[] InternalManager,
+    OemSheetPersonResponse[] VendorWindow,
+    OemSheetPersonResponse[] VendorManager);
 
-public sealed record OutsourceContactImportPersonOverride(
-    string MatchKey,
-    ulong? VendorId);
-
-public sealed record OutsourceContactImportPreviewRequest(
-    string? Mode,
-    OutsourceContactImportRowInput[]? Rows,
-    OutsourceContactImportPersonOverride[]? PersonOverrides = null);
-
-public sealed record OutsourceContactImportPersonPlan(
-    string MatchKey,
-    string Name,
-    string Phone,
-    string ScopeType,
-    ulong? VendorId,
-    string? VendorName,
-    string Action,
-    string? ExistingPhone,
-    ulong? ExistingPersonId,
-    bool CanMarkVendor,
-    ulong? SuggestedVendorId,
-    string? SuggestedVendorName);
-
-public sealed record OutsourceContactImportPreviewRow(
-    int RowNumber,
-    string Status,
-    string? Message,
-    string Visibility,
-    string[] VendorNames,
-    string? GroupValue,
-    int ResolvedPeopleCount);
-
-public sealed record OutsourceContactImportPreviewResponse(
-    string Mode,
-    int Ready,
-    int Skipped,
-    int Invalid,
-    OutsourceContactImportPreviewRow[] Rows,
-    OutsourceContactImportPersonPlan[] PeoplePlans,
-    int PhoneChangeCount,
-    int ReplaceCount,
-    string PreviewVersion);
-
-public sealed record OutsourceContactImportRequest(
-    string? Mode,
-    OutsourceContactImportRowInput[]? Rows,
-    OutsourceContactImportPersonOverride[]? PersonOverrides = null,
-    bool ConfirmPhoneUpdates = false,
-    string? PreviewVersion = null);
-
-public sealed record OutsourceContactImportResponse(
-    int Inserted,
-    int Replaced,
-    int CreatedPeople,
-    int UpdatedPhones,
-    int Skipped);
+public sealed record OemContactSheetResponse(string VendorName, string HandoffText, OemSheetRowResponse[] Rows);

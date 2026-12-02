@@ -20,6 +20,7 @@ import StatusTag from '../../../components/StatusTag'
 import AccountsPanel from './companies/AccountsPanel'
 import CompanyFormDialog from './companies/CompanyFormDialog'
 import ContactsPanel from './companies/ContactsPanel'
+import ContactSheetPanel from '../../../outsource/contactSheet/ContactSheetPanel'
 import InternalRecipientsDrawer from './companies/InternalRecipientsDrawer'
 import VendorListPanel from './companies/VendorListPanel'
 import {
@@ -93,6 +94,9 @@ export default function CompaniesPage() {
   useClampPage(page, pageSize, setPage, listLoading || listError ? undefined : { total, pageSize })
 
   // 有外协邮箱的厂商：外发工令邮件只寄到这些邮箱；没有设定权限的账号看不到，也就不提示。
+  const permissions = useAuth((state) => state.permissions)
+  const canViewSheet = permissions.includes(OUTSOURCE_PERMISSIONS.view) || permissions.includes(OUTSOURCE_PERMISSIONS.contactManage)
+  const canManageSheet = permissions.includes(OUTSOURCE_PERMISSIONS.contactManage)
   const canSeeMailboxes = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.settings))
   const [mailboxVendors, setMailboxVendors] = useState<ReadonlySet<number> | null>(null)
   useEffect(() => {
@@ -324,6 +328,15 @@ export default function CompaniesPage() {
                   company={selectedCompany}
                   refreshVersion={contactsRefreshVersion}
                   onChanged={() => void load().catch(() => undefined)}
+                />
+              )}
+
+              {canViewSheet && (
+                <ContactSheetPanel
+                  key={`sheet-${selectedCompany.id}-${canManageSheet}`}
+                  vendorId={selectedCompany.id}
+                  vendorName={selectedCompany.name}
+                  canManage={canManageSheet}
                 />
               )}
             </>

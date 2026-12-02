@@ -29,8 +29,8 @@ function renderShell(path = '/') {
           <Route path="/profile" element={<h1>个人资料页面</h1>} />
         </Route>
         <Route path="/oem/records" element={<><AppRail active="workOrder" /><h1>OEM 审计页面</h1></>} />
+        <Route path="/oem/announcements" element={<><AppRail active="workOrder" /><h1>公告页面</h1></>} />
         <Route path="/outsource/items" element={<><AppRail active="workOrder" /><h1>外发工令页面</h1></>} />
-        <Route path="/outsource/contacts" element={<><AppRail active="workOrder" /><h1>对接联络表页面</h1></>} />
         <Route path="/org/depts" element={<h1>组织架构页面</h1>} />
       </Routes>
       <CurrentLocation />
@@ -48,13 +48,6 @@ describe('按可用功能决定模块导航与首页', () => {
 
   afterEach(() => { vi.restoreAllMocks() })
 
-  it('没有外发授权的内部员工从首页进入对接联络表', async () => {
-    renderShell()
-    expect(await screen.findByRole('heading', { name: '对接联络表页面' })).toBeVisible()
-    expect(screen.getByLabelText('当前地址')).toHaveTextContent('/outsource/contacts')
-    expect(screen.queryByRole('navigation', { name: '业务切换' })).not.toBeInTheDocument()
-  })
-
   it.each([[], ['outsource'], ['outsource:send'], ['outsource:export', 'outsource:import', 'outsource:delete', 'outsource:date_import']].map(permissions => ({ permissions })))(
     '没有查看权时拦截清单直链且不请求数据 $permissions', async ({ permissions }) => {
       useAuth.setState({ menus: ['outsource'], permissions })
@@ -62,7 +55,7 @@ describe('按可用功能决定模块导航与首页', () => {
       render(<MemoryRouter initialEntries={['/outsource/items?sendQueue=1']}><App /></MemoryRouter>)
       expect(await screen.findByText('无操作权限')).toBeVisible()
       expect(screen.queryByRole('menuitem', { name: '外发工令' })).not.toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: '对接联络表' })).toBeVisible()
+      expect(screen.getByRole('menuitem', { name: '公告中心' })).toBeVisible()
       expect(get).not.toHaveBeenCalled()
     })
 
@@ -109,7 +102,7 @@ describe('按可用功能决定模块导航与首页', () => {
   it('侧栏不会显示只分配菜单、没有操作权限的管理功能', async () => {
     useAuth.setState({ menus: ['org:user', 'system:config'], permissions: ['org:user', 'system:config'] })
     renderShell()
-    expect(await screen.findByRole('heading', { name: '对接联络表页面' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '公告页面' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: '用户管理' })).not.toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: '系统参数' })).not.toBeInTheDocument()
   })
@@ -118,7 +111,7 @@ describe('按可用功能决定模块导航与首页', () => {
     useAuth.setState({ menus: ['dashboard'], permissions: ['dashboard'] })
     const get = vi.spyOn(http, 'get')
     renderShell()
-    expect(await screen.findByRole('heading', { name: '对接联络表页面' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: '公告页面' })).toBeInTheDocument()
     expect(get).not.toHaveBeenCalled()
   })
 

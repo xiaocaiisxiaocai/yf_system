@@ -1252,112 +1252,6 @@ namespace Yf.Api.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
 
-            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactColumn", b =>
-                {
-                    b.Property<ulong>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("id");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
-
-                    b.Property<bool>("AutoMerge")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("tinyint(1)")
-                        .HasDefaultValue(false)
-                        .HasColumnName("auto_merge");
-
-                    b.Property<string>("ColKey")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)")
-                        .HasColumnName("col_key");
-
-                    b.Property<DateTime>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("datetime(3)")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
-
-                    b.Property<string>("DataType")
-                        .IsRequired()
-                        .HasMaxLength(16)
-                        .HasColumnType("varchar(16)")
-                        .HasColumnName("data_type");
-
-                    b.Property<bool>("IsGroupColumn")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("tinyint(1)")
-                        .HasDefaultValue(false)
-                        .HasColumnName("is_group_column");
-
-                    b.Property<string>("PersonDisplay")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(16)
-                        .HasColumnType("varchar(16)")
-                        .HasDefaultValue("COMBINED")
-                        .HasColumnName("person_display");
-
-                    b.Property<string>("PhoneTitle")
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)")
-                        .HasColumnName("phone_title");
-
-                    b.Property<int>("SortNo")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int")
-                        .HasDefaultValue(0)
-                        .HasColumnName("sort_no");
-
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(16)
-                        .HasColumnType("varchar(16)")
-                        .HasDefaultValue("ACTIVE")
-                        .HasColumnName("status");
-
-                    b.Property<string>("Title")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("varchar(64)")
-                        .HasColumnName("title");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("datetime(3)")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlComputedColumn(b.Property<DateTime>("UpdatedAt"));
-
-                    b.Property<bool>("VendorVisible")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("tinyint(1)")
-                        .HasDefaultValue(true)
-                        .HasColumnName("vendor_visible");
-
-                    b.Property<double>("WidthHint")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("double")
-                        .HasDefaultValue(18.0)
-                        .HasColumnName("width_hint");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ColKey")
-                        .IsUnique()
-                        .HasDatabaseName("uk_occ_col_key");
-
-                    b.HasIndex("SortNo", "Id")
-                        .HasDatabaseName("idx_occ_sort");
-
-                    b.ToTable("outsource_contact_columns", (string)null);
-
-                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
-                });
-
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactPerson", b =>
                 {
                     b.Property<ulong>("Id")
@@ -1377,6 +1271,14 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("varchar(128)")
                         .HasColumnName("email");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)")
+                        .HasDefaultValue("PERSON")
+                        .HasColumnName("kind");
 
                     b.Property<string>("Name")
                         .IsRequired()
@@ -1429,6 +1331,11 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("bigint unsigned")
                         .HasColumnName("vendor_id");
 
+                    b.Property<string>("Wechat")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("wechat");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Phone")
@@ -1444,165 +1351,6 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasDatabaseName("idx_ocp_scope_vendor_status");
 
                     b.ToTable("outsource_contact_people", (string)null);
-
-                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
-                });
-
-            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactRow", b =>
-                {
-                    b.Property<ulong>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("id");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
-
-                    b.Property<DateTime>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("datetime(3)")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
-
-                    b.Property<ulong?>("CreatedBy")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("created_by");
-
-                    b.Property<int>("SortNo")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int")
-                        .HasDefaultValue(0)
-                        .HasColumnName("sort_no");
-
-                    b.Property<DateTime>("UpdatedAt")
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("datetime(3)")
-                        .HasColumnName("updated_at")
-                        .HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlComputedColumn(b.Property<DateTime>("UpdatedAt"));
-
-                    b.Property<ulong?>("UpdatedBy")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("updated_by");
-
-                    b.Property<uint>("Version")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int unsigned")
-                        .HasDefaultValue(1u)
-                        .HasColumnName("version");
-
-                    b.Property<string>("Visibility")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasMaxLength(24)
-                        .HasColumnType("varchar(24)")
-                        .HasDefaultValue("INTERNAL_ONLY")
-                        .HasColumnName("visibility");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Visibility")
-                        .HasDatabaseName("idx_ocr_visibility");
-
-                    b.HasIndex("SortNo", "Id")
-                        .HasDatabaseName("idx_ocr_sort");
-
-                    b.ToTable("outsource_contact_rows", (string)null);
-
-                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
-                });
-
-            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactRowPerson", b =>
-                {
-                    b.Property<ulong>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("id");
-
-                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
-
-                    b.Property<ulong>("ColumnId")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("column_id");
-
-                    b.Property<ulong>("PersonId")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("person_id");
-
-                    b.Property<string>("PrefixLabel")
-                        .HasMaxLength(32)
-                        .HasColumnType("varchar(32)")
-                        .HasColumnName("prefix_label");
-
-                    b.Property<ulong>("RowId")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("row_id");
-
-                    b.Property<int>("SortNo")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int")
-                        .HasDefaultValue(0)
-                        .HasColumnName("sort_no");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ColumnId")
-                        .HasDatabaseName("idx_ocrp_column");
-
-                    b.HasIndex("PersonId")
-                        .HasDatabaseName("idx_ocrp_person");
-
-                    b.HasIndex("RowId", "ColumnId", "PersonId")
-                        .IsUnique()
-                        .HasDatabaseName("uk_ocrp_row_col_person");
-
-                    b.ToTable("outsource_contact_row_people", (string)null);
-
-                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
-                });
-
-            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactRowValue", b =>
-                {
-                    b.Property<ulong>("RowId")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("row_id");
-
-                    b.Property<ulong>("ColumnId")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("column_id");
-
-                    b.Property<string>("TextValue")
-                        .IsRequired()
-                        .HasMaxLength(2000)
-                        .HasColumnType("varchar(2000)")
-                        .HasColumnName("text_value");
-
-                    b.HasKey("RowId", "ColumnId");
-
-                    b.HasIndex("ColumnId")
-                        .HasDatabaseName("idx_ocrval_column");
-
-                    b.ToTable("outsource_contact_row_values", (string)null);
-
-                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
-                });
-
-            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactRowVendor", b =>
-                {
-                    b.Property<ulong>("RowId")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("row_id");
-
-                    b.Property<ulong>("VendorId")
-                        .HasColumnType("bigint unsigned")
-                        .HasColumnName("vendor_id");
-
-                    b.HasKey("RowId", "VendorId");
-
-                    b.HasIndex("VendorId")
-                        .HasDatabaseName("idx_ocrv_vendor");
-
-                    b.ToTable("outsource_contact_row_vendors", (string)null);
 
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
@@ -2506,6 +2254,150 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasDatabaseName("idx_outsource_type_vendors_vendor");
 
                     b.ToTable("outsource_type_vendors", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceVendorContactRow", b =>
+                {
+                    b.Property<ulong>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
+
+                    b.Property<string>("GroupChat")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("varchar(200)")
+                        .HasColumnName("group_chat");
+
+                    b.Property<string>("InternalNote")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("internal_note");
+
+                    b.Property<string>("Project")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("project");
+
+                    b.Property<string>("Remark")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("remark");
+
+                    b.Property<int>("SortNo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_no");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlComputedColumn(b.Property<DateTime>("UpdatedAt"));
+
+                    b.Property<ulong?>("UpdatedBy")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("updated_by");
+
+                    b.Property<ulong>("VendorId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("vendor_id");
+
+                    b.Property<uint>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int unsigned")
+                        .HasDefaultValue(1u)
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VendorId", "SortNo", "Id")
+                        .HasDatabaseName("idx_ovcr_vendor_sort");
+
+                    b.ToTable("outsource_vendor_contact_rows", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceVendorContactRowPerson", b =>
+                {
+                    b.Property<ulong>("RowId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("row_id");
+
+                    b.Property<string>("Slot")
+                        .HasMaxLength(24)
+                        .HasColumnType("varchar(24)")
+                        .HasColumnName("slot");
+
+                    b.Property<ulong>("PersonId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("person_id");
+
+                    b.Property<int>("SortNo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_no");
+
+                    b.HasKey("RowId", "Slot", "PersonId");
+
+                    b.HasIndex("PersonId")
+                        .HasDatabaseName("idx_ovcrp_person");
+
+                    b.ToTable("outsource_vendor_contact_row_people", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceVendorContactSheet", b =>
+                {
+                    b.Property<ulong>("VendorId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("vendor_id");
+
+                    b.Property<string>("HandoffText")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("handoff_text");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("updated_at")
+                        .HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlComputedColumn(b.Property<DateTime>("UpdatedAt"));
+
+                    b.Property<ulong?>("UpdatedBy")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("updated_by");
+
+                    b.Property<uint>("Version")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int unsigned")
+                        .HasDefaultValue(1u)
+                        .HasColumnName("version");
+
+                    b.HasKey("VendorId");
+
+                    b.ToTable("outsource_vendor_contact_sheets", (string)null);
 
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
@@ -5864,64 +5756,6 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_ocp_vendor");
                 });
 
-            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactRowPerson", b =>
-                {
-                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceContactColumn", null)
-                        .WithMany()
-                        .HasForeignKey("ColumnId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_ocrp_column");
-
-                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceContactPerson", null)
-                        .WithMany()
-                        .HasForeignKey("PersonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_ocrp_person");
-
-                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceContactRow", null)
-                        .WithMany()
-                        .HasForeignKey("RowId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_ocrp_row");
-                });
-
-            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactRowValue", b =>
-                {
-                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceContactColumn", null)
-                        .WithMany()
-                        .HasForeignKey("ColumnId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_ocrval_column");
-
-                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceContactRow", null)
-                        .WithMany()
-                        .HasForeignKey("RowId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_ocrval_row");
-                });
-
-            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactRowVendor", b =>
-                {
-                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceContactRow", null)
-                        .WithMany()
-                        .HasForeignKey("RowId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("fk_ocrv_row");
-
-                    b.HasOne("Yf.Api.Modules.Oem.Data.OemCompany", null)
-                        .WithMany()
-                        .HasForeignKey("VendorId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired()
-                        .HasConstraintName("fk_ocrv_vendor");
-                });
-
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceDefaultCc", b =>
                 {
                     b.HasOne("Yf.Api.Infrastructure.Entities.User", null)
@@ -6065,6 +5899,43 @@ namespace Yf.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("fk_outsource_type_vendors_vendor");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceVendorContactRow", b =>
+                {
+                    b.HasOne("Yf.Api.Modules.Oem.Data.OemCompany", null)
+                        .WithMany()
+                        .HasForeignKey("VendorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ovcr_vendor");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceVendorContactRowPerson", b =>
+                {
+                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceContactPerson", null)
+                        .WithMany()
+                        .HasForeignKey("PersonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ovcrp_person");
+
+                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceVendorContactRow", null)
+                        .WithMany()
+                        .HasForeignKey("RowId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_ovcrp_row");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceVendorContactSheet", b =>
+                {
+                    b.HasOne("Yf.Api.Modules.Oem.Data.OemCompany", null)
+                        .WithMany()
+                        .HasForeignKey("VendorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_ovcs_vendor");
                 });
 
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceVendorEmail", b =>

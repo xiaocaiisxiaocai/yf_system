@@ -155,13 +155,6 @@ describe('ODM/OEMA 前端入口与路由', () => {
     expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent(/^\/$/)
   })
 
-  it('没有外发或 OEM 权限的内部员工通过工令协作入口进入对接联络表', async () => {
-    const user = userEvent.setup()
-    render(<MemoryRouter><AppRail active="collaboration" /><CurrentLocation /></MemoryRouter>)
-    await user.click(screen.getByRole('button', { name: 'ODM/OEM工令协作' }))
-    expect(screen.getByLabelText('当前地址')).toHaveTextContent('/outsource/contacts')
-  })
-
   it('厂商账号没有内部工令协作入口', () => {
     useAuth.setState({ user: { ...internalUser, userType: 'SUPPLIER', supplierId: 2 } })
     render(<MemoryRouter><AppRail active="collaboration" /></MemoryRouter>)
