@@ -11,6 +11,7 @@ import { useHubSwitcher } from '../hubSwitcherContext'
 import { useLatestRequest, useLoadEffect } from '../../useLoadEffect'
 import StatusTag from '../../../components/StatusTag'
 import EnterSubmit from '../../../components/EnterSubmit'
+import { confirmDiscard } from '../../../hooks/useDiscardGuard'
 
 const SOURCES = [
   { value: 'DIRECT_LEADER', label: '上级主管' },
@@ -91,6 +92,10 @@ function TemplateEditor({ template, onClose, onSaved }: { template: FlowTemplate
   const savingRef = useRef(false)
   const [formError, setFormError] = useState('')
   const [departmentsFailed, setDepartmentsFailed] = useState(false)
+  // 打开时的内容；和现在不同就算有未保存的修改。
+  const snapshot = (): string => JSON.stringify([name, isDefault, active, scopes, nodes.map(({ key: _key, ...node }) => node)])
+  const [initial] = useState(snapshot)
+  const closeEditor = () => confirmDiscard(snapshot() !== initial, onClose)
 
   const loadDepartments = useCallback(() => {
     setDepartmentsFailed(false)
@@ -156,7 +161,7 @@ function TemplateEditor({ template, onClose, onSaved }: { template: FlowTemplate
   return (
     <Modal title={existing ? `编辑审批模板：${existing.name}` : '新建审批模板'} visible style={{ width: 860 }}
       confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving} unmountOnExit
-      cancelButtonProps={{ disabled: saving }} onCancel={() => { if (!saving) onClose() }} onOk={save}>
+      cancelButtonProps={{ disabled: saving }} onCancel={() => { if (!saving) closeEditor() }} onOk={save}>
       <Space direction="vertical" style={{ width: '100%' }} size={12}>
         {formError && <div role="alert"><Alert type="error" content={formError} /></div>}
         {departmentsFailed && <Alert type="error" content="组织列表加载失败，无法选择适用组织。"

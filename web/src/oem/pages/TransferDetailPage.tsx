@@ -10,6 +10,7 @@ import DangerPopconfirm from '../../components/DangerPopconfirm'
 import DetailBackButton from '../../components/DetailBackButton'
 import { IconDownload, IconEye } from '@arco-design/web-react/icon'
 import { useNavigate, useParams } from 'react-router-dom'
+import { useGoBack } from '../../hooks/useGoBack'
 import { downloadOemFile } from '../components/downloadOemFile'
 import RecipientChoiceSelect from '../components/RecipientChoiceSelect'
 import { useRecipientChoices } from '../components/useRecipientChoices'
@@ -62,7 +63,8 @@ function promptText(title: string, placeholder: string, initial = ''): Promise<s
  * the last column of the attachment table; approvers are not reassigned from here.
  */
 function ApprovalPanel({ detail, onChanged, toolbarHost }: { detail: TransferDetail; onChanged: (next: TransferDetail) => void; toolbarHost: HTMLElement | null }) {
-  const { api, userId } = useOem()
+  const { api, userId, base } = useOem()
+  const navigate = useNavigate()
   const approval = detail.approval as ApprovalInfo
   const [deciding, setDeciding] = useState<'approve' | 'reject' | null>(null)
   const decidingRef = useRef(false)
@@ -96,6 +98,8 @@ function ApprovalPanel({ detail, onChanged, toolbarHost }: { detail: TransferDet
       throw error
     }
     Message.success('已审批通过')
+    // 处理完回到待我审批，接着处理下一条。
+    navigate(`${base}/approvals?tab=inbox`)
     return true
   })
   const reject = (task: ApprovalTask) => decide('reject', async () => {
@@ -108,6 +112,7 @@ function ApprovalPanel({ detail, onChanged, toolbarHost }: { detail: TransferDet
       try {
         onChanged(await api.reject(task.id, version, text))
         Message.success('已驳回')
+        navigate(`${base}/approvals?tab=inbox`)
         return true
       } catch (error) {
         if (!isVersionConflict(error)) throw error
@@ -291,6 +296,8 @@ export default function TransferDetailPage() {
   const [signerName, setSignerName] = useState('')
   const recipientChoices = useRecipientChoices()
   const recoveryScoped = realm === 'internal' && can.recover && !permissions.has('oem:transfer_view')
+  // 从哪里进来就回哪里；直接打开地址时，处置账号没有传递单查看权限，兜底回审批异常。
+  const goBack = useGoBack(recoveryScoped ? `${base}/approvals?tab=blocked` : `${base}/transfers`)
   const detailKey = ['oem', ...queryScope, 'transfer', id] as const
   const detailQuery = useQuery({
     queryKey: detailKey,
@@ -459,7 +466,7 @@ export default function TransferDetailPage() {
   return (
     <div className="oem-transfer-detail">
       <Card
-        title={<Space wrap><DetailBackButton label="返回传递单列表" onClick={() => navigate(`${base}/transfers`)} /><h1 className="detail-card-title">{summary.title}</h1>
+        title={<Space wrap><DetailBackButton label="返回上一页" onClick={goBack} /><h1 className="detail-card-title">{summary.title}</h1>
           <Counterpart direction={summary.direction} companyName={summary.companyName} recipientNames={summary.recipientNames}
             senderName={summary.sender.realm === 'internal' ? summary.sender.realName : undefined} realm={realm} />
           <LifecycleTag value={summary.lifecycleStatus} />

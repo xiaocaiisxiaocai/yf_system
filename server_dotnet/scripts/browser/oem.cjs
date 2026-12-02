@@ -477,6 +477,7 @@ async function openReleasedFile(page, url, fileName) {
         assert.equal(await modal.getByRole('button', { name: '改为选择厂商发送', exact: true }).count(), 0);
         await page.screenshot({ path: OUT + '/oem-fallback-off.png', fullPage: true });
         await modal.getByRole('button', { name: '取消', exact: true }).click();
+        await page.getByRole('button', { name: '放弃并关闭', exact: true }).click();
       } finally {
         await json(sender.context, adminToken, 'PUT', '/oem/file-policies', { items: [{ key, value: 'true' }] });
       }
@@ -850,6 +851,7 @@ async function openReleasedFile(page, url, fileName) {
         assert.equal(await modal.getByRole('button', { name: '不选工令，直接发送', exact: true }).count(), 0);
         await page.screenshot({ path: OUT + '/oem-vendor-fallback-off.png', fullPage: true });
         await modal.getByRole('button', { name: '取消', exact: true }).click();
+        await page.getByRole('button', { name: '放弃并关闭', exact: true }).click();
       } finally {
         await json(portal.context, adminToken, 'PUT', '/oem/file-policies', { items: [{ key: vendorKey, value: 'true' }] });
       }

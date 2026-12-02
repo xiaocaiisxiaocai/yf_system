@@ -24,6 +24,8 @@ import { ColumnResizeProvider } from '../../components/columnResize'
 import { type ColumnLayoutSpec } from '../../components/tableColumnLayout'
 import { useAdjustableColumns } from '../../components/useAdjustableColumns'
 import EnterSubmit from '../../components/EnterSubmit'
+import { confirmDiscard } from '../../hooks/useDiscardGuard'
+import { useClampPage } from '../../hooks/useClampPage'
 import ResizableTable from '../../components/ResizableTable'
 import { SmartRangePicker } from '../../components/SmartDatePicker'
 import { DEFAULT_PAGE_SIZE, TABLE_PAGINATION } from '../../components/tablePagination'
@@ -241,8 +243,11 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
 
   const close = () => {
     if (saving) return
-    void queryClient.invalidateQueries({ queryKey: ['oem', ...queryScope, 'transfers'] })
-    onClose()
+    // 已选了文件或填了内容，关闭前先确认，免得误点遮罩就全部重来。
+    confirmDiscard(fileCount > 0 || form.getTouchedFields().length > 0, () => {
+      void queryClient.invalidateQueries({ queryKey: ['oem', ...queryScope, 'transfers'] })
+      onClose()
+    })
   }
 
   const actionText = realm === 'internal' ? '提交审批' : '发送文件'
@@ -535,6 +540,8 @@ export default function TransferListPage() {
     return [...tree, { key: String(departmentId), value: String(departmentId), title: `组织 #${departmentId}（已不存在）`, children: [] }]
   }, [departments.data, departmentId])
   const rows: TransferSummary[] = transfers.data?.list ?? []
+  // 删除、筛选后总页数变少时退回最后一页，避免停在空白页上。
+  useClampPage(page, pageSize, setPage, transfers.isSuccess ? transfers.data : undefined)
   // 选项只含启用的厂商；地址指定已停用厂商时，从列表补上厂商名。
   const companyFilterOptions = useMemo(() => {
     const options = companyOptions.data ?? []
