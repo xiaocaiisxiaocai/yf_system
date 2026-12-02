@@ -122,6 +122,17 @@
   margin: 0;
 }
 
+.oem-vendor-item-flags {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+}
+
+.oem-vendor-item-flags > .arco-tag {
+  margin: 0;
+}
+
 .supplier-list-item-name,
 .oem-vendor-item-name {
   min-width: 0;
