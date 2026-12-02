@@ -140,7 +140,7 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
       };
       page.on('request', countDashboard);
       await page.goto(s.base + '/');
-      await page.waitForURL(s.base + '/outsource/contacts');
+      await page.waitForURL(s.base + '/oem/announcements');
       await page.getByRole('heading', { name: '对接联络总表', exact: true }).waitFor();
       assert.equal(dashboardRequests, 0, 'no dashboard API without dashboard menu');
       await page.getByRole('button', { name: '账号菜单：' + noMenu.realName, exact: true }).click();
@@ -238,7 +238,7 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
       await search.press('Enter');
       await denied;
       await refreshedProfile;
-      await page.waitForURL(s.base + '/outsource/contacts');
+      await page.waitForURL(s.base + '/oem/announcements');
       await page.getByRole('heading', { name: '对接联络总表', exact: true }).waitFor();
       assert.equal(await page.getByRole('menuitem', { name: '用户管理', exact: true }).count(), 0);
       assert.equal(await page.getByRole('heading', { name: '用户管理', exact: true }).count(), 0);

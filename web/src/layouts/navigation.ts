@@ -1,6 +1,6 @@
 import { OEM_UI_ENABLED } from '../features'
 import { oemHome } from '../oem/oemNavigation'
-import { outsourceHome, OUTSOURCE_CONTACTS_PATH } from '../outsource/outsourceNavigation'
+import { outsourceHome } from '../outsource/outsourceNavigation'
 
 export const WORK_ORDER_TITLE = 'ODM/OEM工令协作'
 export const WORK_ORDER_SHORT_TITLE = '工令协作'
@@ -59,7 +59,9 @@ export function collaborationPages(grants: NavigationGrants) {
 
 export function workOrderHome({ permissions, user }: Pick<NavigationGrants, 'permissions' | 'user'>) {
   if (user?.userType !== 'INTERNAL') return null
-  return (OEM_UI_ENABLED && oemHome(permissions)) || outsourceHome(permissions) || OUTSOURCE_CONTACTS_PATH
+  return (OEM_UI_ENABLED && oemHome(permissions)) || outsourceHome(permissions)
+    // 没有任何外发或 OEM 授权的内部员工仍可进入工令协作区查看公告。
+    || (OEM_UI_ENABLED ? '/oem/announcements' : null)
 }
 
 export function businessHomes(grants: NavigationGrants) {

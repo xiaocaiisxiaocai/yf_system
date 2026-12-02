@@ -11,15 +11,12 @@ export const OUTSOURCE_PERMISSIONS = {
   settings: 'outsource:settings',
   /** Imports BOM时间 and 发图 from Excel; the list never edits these two columns. */
   dateImport: 'outsource:date_import',
-  /** Manages unified contact matrix rows, visibility, people master, and Excel imports. */
+  /** Manages per-vendor contact sheets (外协管理设定 → 厂商与账号) and the people master. */
   contactManage: 'outsource:contact_manage',
-  /** Configures dynamic columns of the unified contact matrix. */
-  contactSettings: 'outsource:contact_settings',
 } as const
 
 export const OEM_RECORDS_PATH = '/oem/records'
 export const OUTSOURCE_HOME = '/outsource/items'
-export const OUTSOURCE_CONTACTS_PATH = '/outsource/contacts'
 
 export function outsourceHome(permissions: readonly string[]) {
   if (permissions.includes(OUTSOURCE_PERMISSIONS.view)) return OUTSOURCE_HOME

@@ -117,7 +117,7 @@ public static class OemModule
             return Results.File(export.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", export.FileName);
         });
         secured.MapGet("/contacts", (HttpContext c, Outsource.OutsourceContactVendorService s, CancellationToken ct) =>
-            s.GetAsync(OemActorAccessor.Get(c), ct)).Produces<Outsource.OemContactMatrixResponse>();
+            s.GetAsync(OemActorAccessor.Get(c), ct)).Produces<Outsource.OemContactSheetResponse>();
         secured.MapGet("/contacts/export", async (HttpContext c, Outsource.OutsourceContactVendorService s, CancellationToken ct) =>
         {
             var export = await s.ExportAsync(OemActorAccessor.Get(c), ct);

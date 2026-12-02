@@ -13,6 +13,9 @@ public sealed class OutsourceContactPerson
     public string Name { get; set; } = null!;
     public string Phone { get; set; } = null!;
     public string? Email { get; set; }
+    public string? Wechat { get; set; }
+    /// <summary>PERSON, or DEPARTMENT for a role/department without a fixed contact (phone optional).</summary>
+    public string Kind { get; set; } = "PERSON";
     public string? TitleHint { get; set; }
     public string Status { get; set; } = AccountStatuses.Active;
     public ulong? UpdatedBy { get; set; }
@@ -33,6 +36,8 @@ public sealed class OutsourceContactPersonConfig : IEntityTypeConfiguration<Outs
         b.Property(x => x.Name).HasColumnName("name").HasMaxLength(64).IsRequired();
         b.Property(x => x.Phone).HasColumnName("phone").HasMaxLength(32).IsRequired();
         b.Property(x => x.Email).HasColumnName("email").HasMaxLength(128);
+        b.Property(x => x.Wechat).HasColumnName("wechat").HasMaxLength(64);
+        b.Property(x => x.Kind).HasColumnName("kind").HasMaxLength(16).IsRequired().HasDefaultValue("PERSON");
         b.Property(x => x.TitleHint).HasColumnName("title_hint").HasMaxLength(128);
         b.Property(x => x.Status).HasColumnName("status").HasMaxLength(16).IsRequired().HasDefaultValue(AccountStatuses.Active);
         b.Property(x => x.UpdatedBy).HasColumnName("updated_by");
@@ -48,158 +53,95 @@ public sealed class OutsourceContactPersonConfig : IEntityTypeConfiguration<Outs
     }
 }
 
-public sealed class OutsourceContactColumn
+/// <summary>One contact sheet per vendor (外协管理设定 → 厂商与账号): the shared 串接工作 text lives here.</summary>
+public sealed class OutsourceVendorContactSheet
 {
-    public ulong Id { get; set; }
-    public string ColKey { get; set; } = null!;
-    public string Title { get; set; } = null!;
-    public string DataType { get; set; } = null!;
-    public string PersonDisplay { get; set; } = null!;
-    public string? PhoneTitle { get; set; }
-    public bool AutoMerge { get; set; }
-    public bool VendorVisible { get; set; } = true;
-    public bool IsGroupColumn { get; set; }
-    public int SortNo { get; set; }
-    public double WidthHint { get; set; } = 18;
-    public string Status { get; set; } = AccountStatuses.Active;
-    public DateTime CreatedAt { get; set; }
+    public ulong VendorId { get; set; }
+    public string HandoffText { get; set; } = "";
+    public uint Version { get; set; } = 1;
+    public ulong? UpdatedBy { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
 
-public sealed class OutsourceContactColumnConfig : IEntityTypeConfiguration<OutsourceContactColumn>
+public sealed class OutsourceVendorContactSheetConfig : IEntityTypeConfiguration<OutsourceVendorContactSheet>
 {
-    public void Configure(EntityTypeBuilder<OutsourceContactColumn> b)
+    public void Configure(EntityTypeBuilder<OutsourceVendorContactSheet> b)
     {
-        b.ToTable("outsource_contact_columns");
+        b.ToTable("outsource_vendor_contact_sheets");
         b.UseCollation("utf8mb4_unicode_ci");
-        b.HasKey(x => x.Id);
-        b.Property(x => x.ColKey).HasColumnName("col_key").HasMaxLength(64).IsRequired();
-        b.Property(x => x.Title).HasColumnName("title").HasMaxLength(64).IsRequired();
-        b.Property(x => x.DataType).HasColumnName("data_type").HasMaxLength(16).IsRequired();
-        b.Property(x => x.PersonDisplay).HasColumnName("person_display").HasMaxLength(16).IsRequired().HasDefaultValue("COMBINED");
-        b.Property(x => x.PhoneTitle).HasColumnName("phone_title").HasMaxLength(64);
-        b.Property(x => x.AutoMerge).HasColumnName("auto_merge").HasDefaultValue(false);
-        b.Property(x => x.VendorVisible).HasColumnName("vendor_visible").HasDefaultValue(true);
-        b.Property(x => x.IsGroupColumn).HasColumnName("is_group_column").HasDefaultValue(false);
-        b.Property(x => x.SortNo).HasColumnName("sort_no").HasDefaultValue(0);
-        b.Property(x => x.WidthHint).HasColumnName("width_hint").HasDefaultValue(18d);
-        b.Property(x => x.Status).HasColumnName("status").HasMaxLength(16).IsRequired().HasDefaultValue(AccountStatuses.Active);
-        b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
+        b.HasKey(x => x.VendorId);
+        b.Property(x => x.VendorId).HasColumnName("vendor_id").ValueGeneratedNever();
+        b.Property(x => x.HandoffText).HasColumnName("handoff_text").HasColumnType("text").IsRequired();
+        b.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1u);
+        b.Property(x => x.UpdatedBy).HasColumnName("updated_by");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)").ValueGeneratedOnAddOrUpdate();
-        b.HasIndex(x => x.ColKey).IsUnique().HasDatabaseName("uk_occ_col_key");
-        b.HasIndex(x => new { x.SortNo, x.Id }).HasDatabaseName("idx_occ_sort");
+        b.HasOne<OemCompany>().WithMany().HasForeignKey(x => x.VendorId)
+            .HasConstraintName("fk_ovcs_vendor").OnDelete(DeleteBehavior.Restrict);
     }
 }
 
-public sealed class OutsourceContactRow
+public sealed class OutsourceVendorContactRow
 {
     public ulong Id { get; set; }
+    public ulong VendorId { get; set; }
     public int SortNo { get; set; }
-    public string Visibility { get; set; } = null!;
+    public string Project { get; set; } = null!;
+    public string InternalNote { get; set; } = "";
+    public string GroupChat { get; set; } = "";
+    public string Remark { get; set; } = "";
     public uint Version { get; set; } = 1;
-    public ulong? CreatedBy { get; set; }
     public ulong? UpdatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
 
-public sealed class OutsourceContactRowConfig : IEntityTypeConfiguration<OutsourceContactRow>
+public sealed class OutsourceVendorContactRowConfig : IEntityTypeConfiguration<OutsourceVendorContactRow>
 {
-    public void Configure(EntityTypeBuilder<OutsourceContactRow> b)
+    public void Configure(EntityTypeBuilder<OutsourceVendorContactRow> b)
     {
-        b.ToTable("outsource_contact_rows");
+        b.ToTable("outsource_vendor_contact_rows");
         b.UseCollation("utf8mb4_unicode_ci");
         b.HasKey(x => x.Id);
+        b.Property(x => x.VendorId).HasColumnName("vendor_id");
         b.Property(x => x.SortNo).HasColumnName("sort_no").HasDefaultValue(0);
-        b.Property(x => x.Visibility).HasColumnName("visibility").HasMaxLength(24).IsRequired().HasDefaultValue("INTERNAL_ONLY");
+        b.Property(x => x.Project).HasColumnName("project").HasMaxLength(64).IsRequired();
+        b.Property(x => x.InternalNote).HasColumnName("internal_note").HasMaxLength(1000).IsRequired();
+        b.Property(x => x.GroupChat).HasColumnName("group_chat").HasMaxLength(200).IsRequired();
+        b.Property(x => x.Remark).HasColumnName("remark").HasMaxLength(1000).IsRequired();
         b.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1u);
-        b.Property(x => x.CreatedBy).HasColumnName("created_by");
         b.Property(x => x.UpdatedBy).HasColumnName("updated_by");
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)").ValueGeneratedOnAddOrUpdate();
-        b.HasIndex(x => new { x.SortNo, x.Id }).HasDatabaseName("idx_ocr_sort");
-        b.HasIndex(x => x.Visibility).HasDatabaseName("idx_ocr_visibility");
-    }
-}
-
-public sealed class OutsourceContactRowVendor
-{
-    public ulong RowId { get; set; }
-    public ulong VendorId { get; set; }
-}
-
-public sealed class OutsourceContactRowVendorConfig : IEntityTypeConfiguration<OutsourceContactRowVendor>
-{
-    public void Configure(EntityTypeBuilder<OutsourceContactRowVendor> b)
-    {
-        b.ToTable("outsource_contact_row_vendors");
-        b.UseCollation("utf8mb4_unicode_ci");
-        b.HasKey(x => new { x.RowId, x.VendorId });
-        b.Property(x => x.RowId).HasColumnName("row_id");
-        b.Property(x => x.VendorId).HasColumnName("vendor_id");
-        b.HasIndex(x => x.VendorId).HasDatabaseName("idx_ocrv_vendor");
-        b.HasOne<OutsourceContactRow>().WithMany().HasForeignKey(x => x.RowId)
-            .HasConstraintName("fk_ocrv_row").OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => new { x.VendorId, x.SortNo, x.Id }).HasDatabaseName("idx_ovcr_vendor_sort");
         b.HasOne<OemCompany>().WithMany().HasForeignKey(x => x.VendorId)
-            .HasConstraintName("fk_ocrv_vendor").OnDelete(DeleteBehavior.Restrict);
+            .HasConstraintName("fk_ovcr_vendor").OnDelete(DeleteBehavior.Restrict);
     }
 }
 
-public sealed class OutsourceContactRowValue
+/// <summary>Which people a row shows in each of its four people slots; people are shared master records (referenced, not copied).</summary>
+public sealed class OutsourceVendorContactRowPerson
 {
     public ulong RowId { get; set; }
-    public ulong ColumnId { get; set; }
-    public string TextValue { get; set; } = "";
-}
-
-public sealed class OutsourceContactRowValueConfig : IEntityTypeConfiguration<OutsourceContactRowValue>
-{
-    public void Configure(EntityTypeBuilder<OutsourceContactRowValue> b)
-    {
-        b.ToTable("outsource_contact_row_values");
-        b.UseCollation("utf8mb4_unicode_ci");
-        b.HasKey(x => new { x.RowId, x.ColumnId });
-        b.Property(x => x.RowId).HasColumnName("row_id");
-        b.Property(x => x.ColumnId).HasColumnName("column_id");
-        b.Property(x => x.TextValue).HasColumnName("text_value").HasMaxLength(2000).IsRequired();
-        b.HasIndex(x => x.ColumnId).HasDatabaseName("idx_ocrval_column");
-        b.HasOne<OutsourceContactRow>().WithMany().HasForeignKey(x => x.RowId)
-            .HasConstraintName("fk_ocrval_row").OnDelete(DeleteBehavior.Cascade);
-        b.HasOne<OutsourceContactColumn>().WithMany().HasForeignKey(x => x.ColumnId)
-            .HasConstraintName("fk_ocrval_column").OnDelete(DeleteBehavior.Cascade);
-    }
-}
-
-public sealed class OutsourceContactRowPerson
-{
-    public ulong Id { get; set; }
-    public ulong RowId { get; set; }
-    public ulong ColumnId { get; set; }
+    public string Slot { get; set; } = null!;
     public ulong PersonId { get; set; }
-    public string? PrefixLabel { get; set; }
     public int SortNo { get; set; }
 }
 
-public sealed class OutsourceContactRowPersonConfig : IEntityTypeConfiguration<OutsourceContactRowPerson>
+public sealed class OutsourceVendorContactRowPersonConfig : IEntityTypeConfiguration<OutsourceVendorContactRowPerson>
 {
-    public void Configure(EntityTypeBuilder<OutsourceContactRowPerson> b)
+    public void Configure(EntityTypeBuilder<OutsourceVendorContactRowPerson> b)
     {
-        b.ToTable("outsource_contact_row_people");
+        b.ToTable("outsource_vendor_contact_row_people");
         b.UseCollation("utf8mb4_unicode_ci");
-        b.HasKey(x => x.Id);
+        b.HasKey(x => new { x.RowId, x.Slot, x.PersonId });
         b.Property(x => x.RowId).HasColumnName("row_id");
-        b.Property(x => x.ColumnId).HasColumnName("column_id");
+        b.Property(x => x.Slot).HasColumnName("slot").HasMaxLength(24).IsRequired();
         b.Property(x => x.PersonId).HasColumnName("person_id");
-        b.Property(x => x.PrefixLabel).HasColumnName("prefix_label").HasMaxLength(32);
         b.Property(x => x.SortNo).HasColumnName("sort_no").HasDefaultValue(0);
-        b.HasIndex(x => new { x.RowId, x.ColumnId, x.PersonId }).IsUnique().HasDatabaseName("uk_ocrp_row_col_person");
-        b.HasIndex(x => x.ColumnId).HasDatabaseName("idx_ocrp_column");
-        b.HasIndex(x => x.PersonId).HasDatabaseName("idx_ocrp_person");
-        b.HasOne<OutsourceContactRow>().WithMany().HasForeignKey(x => x.RowId)
-            .HasConstraintName("fk_ocrp_row").OnDelete(DeleteBehavior.Cascade);
-        b.HasOne<OutsourceContactColumn>().WithMany().HasForeignKey(x => x.ColumnId)
-            .HasConstraintName("fk_ocrp_column").OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => x.PersonId).HasDatabaseName("idx_ovcrp_person");
+        b.HasOne<OutsourceVendorContactRow>().WithMany().HasForeignKey(x => x.RowId)
+            .HasConstraintName("fk_ovcrp_row").OnDelete(DeleteBehavior.Cascade);
         b.HasOne<OutsourceContactPerson>().WithMany().HasForeignKey(x => x.PersonId)
-            .HasConstraintName("fk_ocrp_person").OnDelete(DeleteBehavior.Restrict);
+            .HasConstraintName("fk_ovcrp_person").OnDelete(DeleteBehavior.Restrict);
     }
 }

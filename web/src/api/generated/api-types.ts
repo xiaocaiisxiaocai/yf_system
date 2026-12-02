@@ -913,37 +913,10 @@ export interface OemCompanyUpsert {
   remark?: string | null
 }
 
-export interface OemContactCellPersonResponse {
-  personId: number
-  prefixLabel: string | null
-  name: string
-  phone: string
-  email: string | null
-}
-
-export interface OemContactColumnResponse {
-  id: number
-  colKey: string
-  title: string
-  dataType: string
-  personDisplay: string
-  phoneTitle: string | null
-  autoMerge: boolean
-  isGroupColumn: boolean
-  sortNo: number
-  widthHint: number
-}
-
-export interface OemContactMatrixResponse {
-  columns: Array<OemContactColumnResponse>
-  rows: Array<OemContactRowResponse>
-}
-
-export interface OemContactRowResponse {
-  id: number
-  sortNo: number
-  values: Record<string, string>
-  people: Record<string, Array<OemContactCellPersonResponse>>
+export interface OemContactSheetResponse {
+  vendorName: string
+  handoffText: string
+  rows: Array<OemSheetRowResponse>
 }
 
 export interface OemDownloadSessionResponse {
@@ -1212,6 +1185,25 @@ export interface OemSettingsUpdate {
   items: Array<OemSettingItem>
 }
 
+export interface OemSheetPersonResponse {
+  kind: string
+  name: string
+  phone: string
+  email: string | null
+  wechat: string | null
+}
+
+export interface OemSheetRowResponse {
+  id: number
+  project: string
+  groupChat: string
+  remark: string
+  internalWindow: Array<OemSheetPersonResponse>
+  internalManager: Array<OemSheetPersonResponse>
+  vendorWindow: Array<OemSheetPersonResponse>
+  vendorManager: Array<OemSheetPersonResponse>
+}
+
 export interface OemStatusRequest {
   status: string
 }
@@ -1373,71 +1365,6 @@ export interface OutsourceCompletionRequest {
   completed?: boolean | null
 }
 
-export interface OutsourceContactCellPersonInput {
-  personId: number
-  prefixLabel?: string | null
-}
-
-export interface OutsourceContactCellPersonResponse {
-  personId: number
-  prefixLabel: string | null
-  name: string
-  phone: string
-  email: string | null
-  scopeType: string
-  vendorId: number | null
-  vendorName: string | null
-  status: string
-}
-
-export interface OutsourceContactCellsUpdateRequest {
-  columnId: number
-  rows?: Array<OutsourceContactRowVersion> | null
-  textValue?: string | null
-  people?: Array<OutsourceContactCellPersonInput> | null
-}
-
-export interface OutsourceContactColumnCreate {
-  title?: string | null
-  dataType?: string | null
-  personDisplay?: string | null
-  phoneTitle?: string | null
-  autoMerge: boolean
-  vendorVisible: boolean
-  isGroupColumn: boolean
-  widthHint?: number | null
-}
-
-export interface OutsourceContactColumnOrderRequest {
-  columnIds?: Array<number> | null
-}
-
-export interface OutsourceContactColumnResponse {
-  id: number
-  colKey: string
-  title: string
-  dataType: string
-  personDisplay: string
-  phoneTitle: string | null
-  autoMerge: boolean
-  vendorVisible: boolean
-  isGroupColumn: boolean
-  sortNo: number
-  widthHint: number
-  status: string
-}
-
-export interface OutsourceContactColumnUpdate {
-  title?: string | null
-  dataType?: string | null
-  personDisplay?: string | null
-  phoneTitle?: string | null
-  autoMerge?: boolean | null
-  vendorVisible?: boolean | null
-  isGroupColumn?: boolean | null
-  widthHint?: number | null
-}
-
 export interface OutsourceContactHandoverRequest {
   targetPersonId: number
   rowIds?: Array<number> | null
@@ -1447,90 +1374,6 @@ export interface OutsourceContactHandoverResponse {
   replacedCount: number
 }
 
-export interface OutsourceContactImportCellInput {
-  colKey: string
-  textValue?: string | null
-  phonePairText?: string | null
-}
-
-export interface OutsourceContactImportPersonOverride {
-  matchKey: string
-  vendorId?: number | null
-}
-
-export interface OutsourceContactImportPersonPlan {
-  matchKey: string
-  name: string
-  phone: string
-  scopeType: string
-  vendorId: number | null
-  vendorName: string | null
-  action: string
-  existingPhone: string | null
-  existingPersonId: number | null
-  canMarkVendor: boolean
-  suggestedVendorId: number | null
-  suggestedVendorName: string | null
-}
-
-export interface OutsourceContactImportPreviewRequest {
-  mode?: string | null
-  rows?: Array<OutsourceContactImportRowInput> | null
-  personOverrides?: Array<OutsourceContactImportPersonOverride> | null
-}
-
-export interface OutsourceContactImportPreviewResponse {
-  mode: string
-  ready: number
-  skipped: number
-  invalid: number
-  rows: Array<OutsourceContactImportPreviewRow>
-  peoplePlans: Array<OutsourceContactImportPersonPlan>
-  phoneChangeCount: number
-  replaceCount: number
-  previewVersion: string
-}
-
-export interface OutsourceContactImportPreviewRow {
-  rowNumber: number
-  status: string
-  message: string | null
-  visibility: string
-  vendorNames: Array<string>
-  groupValue: string | null
-  resolvedPeopleCount: number
-}
-
-export interface OutsourceContactImportRequest {
-  mode?: string | null
-  rows?: Array<OutsourceContactImportRowInput> | null
-  personOverrides?: Array<OutsourceContactImportPersonOverride> | null
-  confirmPhoneUpdates: boolean
-  previewVersion?: string | null
-}
-
-export interface OutsourceContactImportResponse {
-  inserted: number
-  replaced: number
-  createdPeople: number
-  updatedPhones: number
-  skipped: number
-}
-
-export interface OutsourceContactImportRowInput {
-  rowNumber: number
-  visibilityText?: string | null
-  cells?: Array<OutsourceContactImportCellInput> | null
-}
-
-export interface OutsourceContactMatrixResponse {
-  columns: Array<OutsourceContactColumnResponse>
-  rows: Array<OutsourceContactRowResponse>
-  vendors: Array<OutsourceContactVendorOption>
-  canManage: boolean
-  canConfigureColumns: boolean
-}
-
 export interface OutsourceContactPeopleResponse {
   people: Array<OutsourceContactPersonResponse>
   vendors: Array<OutsourceContactVendorOption>
@@ -1538,11 +1381,10 @@ export interface OutsourceContactPeopleResponse {
 
 export interface OutsourceContactPersonReferenceResponse {
   rowId: number
-  rowIndex: number
-  groupValue: string | null
-  columnId: number
-  columnTitle: string
-  prefixLabel: string | null
+  vendorId: number
+  vendorName: string
+  project: string
+  slot: string
 }
 
 export interface OutsourceContactPersonResponse {
@@ -1553,9 +1395,11 @@ export interface OutsourceContactPersonResponse {
   userId: number | null
   userEmployeeNo: string | null
   userRealName: string | null
+  kind: string
   name: string
   phone: string
   email: string | null
+  wechat: string | null
   titleHint: string | null
   status: string
   updatedAt: string
@@ -1569,30 +1413,8 @@ export interface OutsourceContactPersonUpsert {
   phone?: string | null
   email?: string | null
   titleHint?: string | null
-}
-
-export interface OutsourceContactRowCreate {
-  insertAfterRowId?: number | null
-}
-
-export interface OutsourceContactRowOrderRequest {
-  rowIds?: Array<number> | null
-}
-
-export interface OutsourceContactRowResponse {
-  id: number
-  sortNo: number
-  visibility: string
-  version: number
-  vendorIds: Array<number>
-  values: Record<string, string>
-  people: Record<string, Array<OutsourceContactCellPersonResponse>>
-  updatedAt: string
-}
-
-export interface OutsourceContactRowVersion {
-  rowId: number
-  expectedVersion: number
+  kind?: string | null
+  wechat?: string | null
 }
 
 export interface OutsourceContactUserOption {
@@ -1606,12 +1428,6 @@ export interface OutsourceContactVendorOption {
   id: number
   name: string
   status: string
-}
-
-export interface OutsourceContactVisibilityUpdateRequest {
-  rows?: Array<OutsourceContactRowVersion> | null
-  visibility?: string | null
-  vendorIds?: Array<number> | null
 }
 
 export interface OutsourceCustomerAliasCreate {
@@ -1972,6 +1788,59 @@ export interface OutsourceSendQueueResponse {
   count: number
 }
 
+export interface OutsourceSheetCopyRequest {
+  sourceVendorId: number
+  includeRows: boolean
+  includeHandoff: boolean
+  replaceRows: boolean
+}
+
+export interface OutsourceSheetHandoffUpdate {
+  handoffText?: string | null
+  expectedVersion?: number | null
+}
+
+export interface OutsourceSheetPersonResponse {
+  personId: number
+  kind: string
+  name: string
+  phone: string
+  email: string | null
+  wechat: string | null
+  scopeType: string
+  status: string
+}
+
+export interface OutsourceSheetRowOrderRequest {
+  rowIds?: Array<number> | null
+}
+
+export interface OutsourceSheetRowResponse {
+  id: number
+  sortNo: number
+  project: string
+  internalNote: string
+  groupChat: string
+  remark: string
+  version: number
+  internalWindow: Array<OutsourceSheetPersonResponse>
+  internalManager: Array<OutsourceSheetPersonResponse>
+  vendorWindow: Array<OutsourceSheetPersonResponse>
+  vendorManager: Array<OutsourceSheetPersonResponse>
+}
+
+export interface OutsourceSheetRowUpsert {
+  project?: string | null
+  internalNote?: string | null
+  groupChat?: string | null
+  remark?: string | null
+  internalWindow?: Array<number> | null
+  internalManager?: Array<number> | null
+  vendorWindow?: Array<number> | null
+  vendorManager?: Array<number> | null
+  expectedVersion?: number | null
+}
+
 export interface OutsourceSkipNoticeRequest {
   items?: Array<OutsourceItemVersion> | null
 }
@@ -2077,6 +1946,15 @@ export interface OutsourceVendorRow {
   values: Record<string, string | null>
   fileCount: number
   purgedFileCount: number
+}
+
+export interface OutsourceVendorSheetResponse {
+  vendorId: number
+  vendorName: string
+  handoffText: string
+  handoffVersion: number
+  rows: Array<OutsourceSheetRowResponse>
+  canManage: boolean
 }
 
 export interface PageResponseOfAnnouncementManagementRow {
@@ -2954,7 +2832,7 @@ export interface ApiResponses {
   "PUT /oem/company-contacts/{id}": OemCompanyContactResponse
   "PUT /oem/company-contacts/{id}/status": OemCompanyContactResponse
   "GET /oem/company-options": Array<OemCompanyOptionResponse>
-  "GET /oem/contacts": OemContactMatrixResponse
+  "GET /oem/contacts": OemContactSheetResponse
   "GET /oem/contacts/export": Blob
   "GET /oem/file-policies": Array<OemSettingResponse>
   "PUT /oem/file-policies": Array<OemSettingResponse>
@@ -3002,29 +2880,22 @@ export interface ApiResponses {
   "GET /oem/uploads/{sessionId}": OemUploadSessionResponse
   "PUT /oem/uploads/{sessionId}/chunks/{index}": EmptyResponse
   "POST /oem/uploads/{sessionId}/merge": OemUploadedFileResponse
-  "GET /outsource/contacts": OutsourceContactMatrixResponse
-  "PUT /outsource/contacts/cells": Array<OutsourceContactRowResponse>
-  "GET /outsource/contacts/columns": Array<OutsourceContactColumnResponse>
-  "POST /outsource/contacts/columns": OutsourceContactColumnResponse
-  "PUT /outsource/contacts/columns/order": Array<OutsourceContactColumnResponse>
-  "DELETE /outsource/contacts/columns/{id}": EmptyResponse
-  "PUT /outsource/contacts/columns/{id}": OutsourceContactColumnResponse
-  "GET /outsource/contacts/export": Blob
-  "POST /outsource/contacts/import": OutsourceContactImportResponse
-  "POST /outsource/contacts/import/preview": OutsourceContactImportPreviewResponse
   "GET /outsource/contacts/people": OutsourceContactPeopleResponse
   "POST /outsource/contacts/people": OutsourceContactPersonResponse
   "PUT /outsource/contacts/people/{id}": OutsourceContactPersonResponse
   "POST /outsource/contacts/people/{id}/handover": OutsourceContactHandoverResponse
   "GET /outsource/contacts/people/{id}/references": Array<OutsourceContactPersonReferenceResponse>
   "PUT /outsource/contacts/people/{id}/status": OutsourceContactPersonResponse
-  "POST /outsource/contacts/rows": OutsourceContactRowResponse
-  "PUT /outsource/contacts/rows/order": EmptyResponse
-  "PUT /outsource/contacts/rows/visibility": Array<OutsourceContactRowResponse>
-  "DELETE /outsource/contacts/rows/{id}": EmptyResponse
-  "POST /outsource/contacts/rows/{id}/duplicate": OutsourceContactRowResponse
-  "GET /outsource/contacts/template": Blob
   "GET /outsource/contacts/user-options": Array<OutsourceContactUserOption>
+  "POST /outsource/contacts/vendors/{vendorId}/copy": OutsourceVendorSheetResponse
+  "GET /outsource/contacts/vendors/{vendorId}/export": Blob
+  "PUT /outsource/contacts/vendors/{vendorId}/handoff": OutsourceVendorSheetResponse
+  "POST /outsource/contacts/vendors/{vendorId}/rows": OutsourceSheetRowResponse
+  "PUT /outsource/contacts/vendors/{vendorId}/rows/order": EmptyResponse
+  "DELETE /outsource/contacts/vendors/{vendorId}/rows/{id}": EmptyResponse
+  "PUT /outsource/contacts/vendors/{vendorId}/rows/{id}": OutsourceSheetRowResponse
+  "POST /outsource/contacts/vendors/{vendorId}/rows/{id}/duplicate": OutsourceSheetRowResponse
+  "GET /outsource/contacts/vendors/{vendorId}/sheet": OutsourceVendorSheetResponse
   "GET /outsource/fields": OutsourceFieldLayoutResponse
   "GET /outsource/items": PageResponseOfOutsourceItemResponse
   "PUT /outsource/items/batch": OutsourceBatchResponse

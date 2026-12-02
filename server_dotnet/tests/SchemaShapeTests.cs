@@ -99,6 +99,7 @@ public sealed class SchemaShapeTests
         "20261128114631_AddOutsourceContacts",
         "20261129120000_SplitOutsourceItemPermissions",
         "20261202090221_AddOemTransferOutsourceItems",
+        "20261202110701_AddVendorContactSheets",
     ];
 
     [Fact]
@@ -371,23 +372,22 @@ public sealed class SchemaShapeTests
             Assert.False(await TableExistsAsync(conn, "seaql_migrations", ct));
             Assert.Equal("admin", await conn.ExecuteScalarAsync<string>("SELECT employee_no FROM users"));
             Assert.Equal("系统管理员", await conn.ExecuteScalarAsync<string>("SELECT name FROM roles"));
-            Assert.Equal(74, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
-            Assert.Equal(74, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
+            Assert.Equal(73, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
+            Assert.Equal(73, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
             Assert.Equal(4, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions action JOIN permissions parent ON parent.id=action.parent_id
                 JOIN role_permissions rp ON rp.permission_id=action.id JOIN roles r ON r.id=rp.role_id
                 WHERE action.code IN ('outsource:view','outsource:export','outsource:import','outsource:delete')
                   AND parent.code='outsource' AND action.type='ACTION' AND r.is_built_in=1 AND r.name='系统管理员'
                 """));
-            Assert.Equal(2, await conn.ExecuteScalarAsync<int>("""
+            Assert.Equal(1, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions p JOIN permissions parent ON parent.id=p.parent_id
                 JOIN role_permissions grant_row ON grant_row.permission_id=p.id
                 JOIN roles r ON grant_row.role_id=r.id
                 WHERE parent.code='outsource' AND p.type='ACTION' AND r.is_built_in=1 AND r.name='系统管理员'
                   AND p.code IN ('outsource:contact_manage','outsource:contact_settings')
                 """));
-            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_columns"));
-            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_rows"));
+            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_vendor_contact_rows"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_people"));
             Assert.Equal(4, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions p JOIN permissions parent ON parent.id=p.parent_id

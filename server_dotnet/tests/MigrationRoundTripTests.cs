@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261202090221_AddOemTransferOutsourceItems";
+    private const string Latest = "20261202110701_AddVendorContactSheets";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -444,8 +444,9 @@ public sealed class MigrationRoundTripTests
             Assert.Contains(latestSchema, line => line.StartsWith("table|" + table, StringComparison.Ordinal));
             Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|" + table, StringComparison.Ordinal));
         }
+        // Rolling back restores the retired contact_settings permission (AddVendorContactSheets.Down).
         Assert.Equal(latestData.Where(line => !line.Contains("|outsource:file_view", StringComparison.Ordinal)),
-            await ReferenceDataAsync(database, ct));
+            (await ReferenceDataAsync(database, ct)).Where(line => !line.Contains("outsource:contact_settings", StringComparison.Ordinal)));
         await migrator.MigrateAsync(cancellationToken: ct);
         Assert.Equal(latestSchema, await SchemaAsync(database, ct));
         Assert.Equal(latestData, await ReferenceDataAsync(database, ct));
@@ -701,7 +702,7 @@ public sealed class MigrationRoundTripTests
 
     /// <summary>The outsourcing codes the built-in administrator holds after an upgrade.</summary>
     private static readonly string[] OutsourceCodes =
-        ["outsource", "outsource:contact_manage", "outsource:contact_settings", "outsource:date_import", "outsource:delete",
+        ["outsource", "outsource:contact_manage", "outsource:date_import", "outsource:delete",
          "outsource:export", "outsource:file_view", "outsource:import", "outsource:manage", "outsource:send", "outsource:settings", "outsource:view"];
 
     private static async Task<NotSupportedException> AssertRollbackRefusedAsync(
@@ -937,19 +938,18 @@ public sealed class MigrationRoundTripTests
 
         await migrator.MigrateAsync(Latest, ct);
         var afterSchema = await SchemaAsync(database, ct);
-        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_columns|", StringComparison.Ordinal));
         Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_people|", StringComparison.Ordinal));
-        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_rows|", StringComparison.Ordinal));
-        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_row_vendors|", StringComparison.Ordinal));
-        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_row_values|", StringComparison.Ordinal));
-        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_row_people|", StringComparison.Ordinal));
+        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_sheets|", StringComparison.Ordinal));
+        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_rows|", StringComparison.Ordinal));
+        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_row_people|", StringComparison.Ordinal));
+        Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_contact_columns|", StringComparison.Ordinal));
+        Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_contact_rows|", StringComparison.Ordinal));
 
         await using (var conn = await database.Database.OpenAsync(ct))
         {
-            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_columns"));
-            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_rows"));
+            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_vendor_contact_rows"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_people"));
-            Assert.Equal(2, await conn.ExecuteScalarAsync<int>("""
+            Assert.Equal(1, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions p JOIN permissions parent ON parent.id=p.parent_id
                 WHERE parent.code='outsource' AND p.code IN ('outsource:contact_manage','outsource:contact_settings')
                 """));
