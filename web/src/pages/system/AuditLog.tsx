@@ -2,7 +2,8 @@ import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useUrlMirror } from '../../hooks/useUrlMirror'
-import { Button, Card, DatePicker, Input, Select } from '@arco-design/web-react'
+import { Button, Card, Input, Select } from '@arco-design/web-react'
+import { SmartRangePicker } from '../../components/SmartDatePicker'
 import { IconSearch } from '@arco-design/web-react/icon'
 import http from '../../api/client'
 import { type PageResp } from '../../api/types'
@@ -142,7 +143,7 @@ export default function AuditLog() {
         <Select allowClear value={draft.targetType} placeholder="对象类型" onChange={(value) => changeFilter({ targetType: value as string | undefined })}>
           {Object.entries(TARGET_LABELS).map(([value, label]) => <Select.Option key={value} value={value}>{label}</Select.Option>)}
         </Select>
-        <DatePicker.RangePicker showTime value={draft.range} onChange={(value) => changeFilter({ range: (value as string[]) || [] })} />
+        <SmartRangePicker showTime value={draft.range} onChange={(value) => changeFilter({ range: (value as string[]) || [] })} />
         <Button onClick={resetFilters}>重置</Button>
       </div>
 

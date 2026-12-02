@@ -447,7 +447,10 @@ async function choose(page, placeholder, optionName) {
       await page.locator('.arco-picker-range-container:visible').waitFor();
       await rangeInputs.nth(0).fill('2000-01-01 00:00:00');
       await rangeInputs.nth(0).press('Enter');
-      await rangeInputs.nth(1).fill('2099-12-31 23:59:59');
+      // History filters cannot reach into the future, so the range ends on today.
+      const today = new Date();
+      const rangeEnd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')} 23:59:59`;
+      await rangeInputs.nth(1).fill(rangeEnd);
       // The dropdowns and the finished date range apply on their own; no query button to press.
       const filtered = page.waitForResponse(response => {
         const url = new URL(response.url());
@@ -459,7 +462,7 @@ async function choose(page, placeholder, optionName) {
       });
       await rangeInputs.nth(1).press('Enter');
       assert.equal(await rangeInputs.nth(0).inputValue(), '2000-01-01 00:00:00');
-      assert.equal(await rangeInputs.nth(1).inputValue(), '2099-12-31 23:59:59');
+      assert.equal(await rangeInputs.nth(1).inputValue(), rangeEnd);
       const result = await (await filtered).json();
       assert(result.total >= 11);
       assert(result.list.every(item => item.action === 'PROJECT_START' && item.targetType === 'project'));

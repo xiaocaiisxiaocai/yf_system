@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { AutoComplete, Button, DatePicker, Input, Select } from '@arco-design/web-react'
+import { AutoComplete, Button, Input, Select } from '@arco-design/web-react'
+import { SmartDatePicker, SmartRangePicker } from '../../components/SmartDatePicker'
 import './ColumnFilterPanel.css'
 
 export type FilterControl = 'text' | 'number' | 'date' | 'range' | 'choice' | 'customer' | 'workOrders'
@@ -43,10 +44,10 @@ export default function ItemHeaderFilter({ label, control, values, options = [],
       filterOption={(text, option) => String(option.props.children).toLowerCase().includes(text.toLowerCase())}
       onChange={setValue} onSelect={pick} onPressEnter={apply} getPopupContainer={popupParent} />
   } else if (control === 'range') {
-    input = <DatePicker.RangePicker aria-label={name} placeholder={['开始日期', '结束日期']} getPopupContainer={popupParent}
+    input = <SmartRangePicker kind="any" shortcutsPlacementLeft={false} aria-label={name} placeholder={['开始日期', '结束日期']} getPopupContainer={popupParent}
       value={draft.length === 2 ? [draft[0], draft[1]] : undefined} onChange={next => { const values = next ?? []; setDraft(values); if (values.length === 2) onApply(values) }} />
   } else if (control === 'date') {
-    input = <DatePicker aria-label={name} placeholder="选择日期" value={value || undefined}
+    input = <SmartDatePicker aria-label={name} placeholder="选择日期" value={value || undefined}
       onChange={pick} getPopupContainer={popupParent} />
   } else {
     input = <Input aria-label={name} autoFocus allowClear placeholder={control === 'number' ? '输入数值' : '输入关键字'}
