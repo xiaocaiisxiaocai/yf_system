@@ -356,6 +356,7 @@ export default function SupplierList() {
             allowClear
             placeholder="供应商名称"
             style={{ width: 260 }}
+            defaultValue={keyword}
             onSearch={search}
             onClear={clearSearch}
           />

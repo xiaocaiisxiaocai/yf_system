@@ -8,7 +8,7 @@ import type { Company, VendorAccount } from '../../api/types'
 import { useCan, useOem } from '../../OemContext'
 import ExcelImportDialog from '../../../components/ExcelImportDialog'
 import { useLatestRequest, useLoadEffect } from '../../useLoadEffect'
-import { useUrlNumber, useUrlOptional } from '../../../hooks/useUrlStates'
+import { useUrlNumber, useUrlOptional, useUrlString } from '../../../hooks/useUrlStates'
 import '../../../styles/directory-workspace.css'
 import './CompaniesPage.css'
 import ToolbarMenuButton from '../../../components/ToolbarMenuButton'
@@ -37,7 +37,7 @@ export default function CompaniesPage() {
   const [page, setPage] = useUrlNumber('page', 1)
   const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
   const [status, setStatus] = useUrlOptional('status')
-  const [keyword, setKeyword] = useState('')
+  const [keyword, setKeyword] = useUrlString('q')
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | null>(null)
   // 弹窗各自持有草稿，这里只记「打开了什么」。
   const [formTarget, setFormTarget] = useState<{ company: Company | null } | null>(null)
@@ -189,7 +189,7 @@ export default function CompaniesPage() {
     <>
       <div className="page-toolbar responsive-toolbar">
         <Space>
-          <Input.Search allowClear placeholder="厂商名称" style={{ width: 260 }} onSearch={(value) => { setKeyword(value); setPage(1) }} onClear={() => { setKeyword(''); setPage(1) }} />
+          <Input.Search allowClear placeholder="厂商名称" style={{ width: 260 }} defaultValue={keyword} onSearch={(value) => { setKeyword(value); setPage(1) }} onClear={() => { setKeyword(''); setPage(1) }} />
           <Select allowClear placeholder="全部状态" style={{ width: 110 }} value={status} onChange={(value) => { setStatus(value); setPage(1) }}>
             <Select.Option value="ACTIVE">启用</Select.Option><Select.Option value="DISABLED">停用</Select.Option>
           </Select>
