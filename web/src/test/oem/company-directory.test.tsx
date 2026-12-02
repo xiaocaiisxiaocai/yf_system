@@ -233,6 +233,8 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(await within(await findContactsPanel()).findByText('甲联络人')).toBeVisible()
 
     await user.click(within(vendorPanel()).getByRole('button', { name: /乙厂商/ }))
+    // 选中的厂商进网址后才切换右侧面板，先等标题换过来。
+    await within(summarySection()).findByRole('heading', { name: '乙厂商' })
     expect(await within(await findAccountsPanel()).findByText('B_ACC')).toBeVisible()
     expect(await within(await findContactsPanel()).findByText('乙联络人')).toBeVisible()
     expect(within(summarySection()).getByRole('heading', { name: '乙厂商' })).toBeVisible()
@@ -251,8 +253,8 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     }), ['oem:company_manage'])
 
     await within(vendorPanel()).findByText('精工制造有限公司')
-    expect(within(summarySection()).queryByRole('button', { name: '可通知人员' })).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: '可通知人员' }))
+    expect(within(summarySection()).queryByRole('button', { name: '可通知人员（全部厂商）' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '可通知人员（全部厂商）' }))
     await screen.findByText('赵六（E052）')
     const drawer = document.querySelector<HTMLElement>('.arco-drawer')!
     const leaderRow = (await within(drawer).findByText('赵六（E052）')).closest('tr')!
@@ -264,28 +266,52 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await waitFor(() => expect(setRecipientRemovedFromAll).toHaveBeenLastCalledWith(52, false))
   })
 
-  it('重新导入：弹窗勾选已移除的人，确认后恢复；没有已移除的人时按钮不可用', async () => {
-    const user = userEvent.setup()
-    const base = { departmentName: '采购课', email: 'w@example.invalid', canReceive: true, unavailableReason: null }
-    const kept = { userId: 51, employeeNo: 'E051', realName: '王五', ...base, removed: false }
-    const gone = { userId: 52, employeeNo: 'E052', realName: '赵六', ...base, removed: true }
-    const other = { userId: 53, employeeNo: 'E053', realName: '钱七', ...base, removed: true }
-    const restoreRecipients = vi.fn().mockResolvedValue([kept, { ...gone, removed: false }, other])
+  it('启用中的厂商缺账号或联络人时，列表项带提醒；资料齐全的没有', async () => {
     renderDirectory(baseApi({
-      allInternalRecipients: vi.fn().mockResolvedValue([kept, gone, other]),
-      restoreRecipients,
-    }), ['oem:company_manage'])
+      companies: vi.fn().mockResolvedValue(page([
+        company({ id: 7, name: '甲厂商', activeAccountCount: 0, accountCount: 1, contactCount: 0 }),
+        company({ id: 8, name: '乙厂商' }),
+      ])),
+    }), ['oem:company_manage', 'oem:account_manage'])
+    const first = await within(vendorPanel()).findByRole('button', { name: /甲厂商/ })
+    expect(within(first).getByRole('img', { name: /没有启用的账号.*没有联络人/ })).toBeInTheDocument()
+    expect(within(within(vendorPanel()).getByRole('button', { name: /乙厂商/ })).queryByRole('img')).not.toBeInTheDocument()
+  })
 
-    await user.click(await screen.findByRole('button', { name: '可通知人员' }))
-    await screen.findByText('王五（E051）')
-    await user.click(screen.getByRole('button', { name: '重新导入' }))
-    const dialog = await screen.findByRole('dialog', { name: '重新导入' })
-    expect(within(dialog).queryByText('王五（E051）')).not.toBeInTheDocument()
-    expect(within(dialog).getByRole('button', { name: '导入' })).toBeDisabled()
-    const rowOf = (name: string) => within(dialog).getByText(name).closest('tr')!
-    await user.click(within(rowOf('赵六（E052）')).getByRole('checkbox'))
-    await user.click(within(dialog).getByRole('button', { name: '导入' }))
-    await waitFor(() => expect(restoreRecipients).toHaveBeenCalledWith([52]))
+  it('联络人弹窗没有排序输入；新增排在最后，编辑保持原排序', async () => {
+    const user = userEvent.setup()
+    const createContact = vi.fn().mockResolvedValue(contact())
+    const updateContact = vi.fn().mockResolvedValue(contact())
+    renderDirectory(baseApi({
+      contacts: vi.fn().mockResolvedValue([contact({ sortNo: 5 })]), createContact, updateContact,
+    }), ['oem:company_manage'])
+    const panel = await findContactsPanel()
+    await within(panel).findByText('陈志明')
+    await user.click(within(panel).getByRole('button', { name: '新增联络人' }))
+    let dialog = await screen.findByRole('dialog', { name: '新增联络人' })
+    expect(within(dialog).queryByText('排序')).not.toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText('姓名'), '新人')
+    await user.type(within(dialog).getByLabelText('邮箱'), 'new@example.test')
+    await user.click(within(dialog).getByRole('button', { name: '确定' }))
+    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, { name: '新人', email: 'new@example.test', sortNo: 15 }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(within(panel).getByRole('button', { name: '编辑' }))
+    dialog = await screen.findByRole('dialog', { name: '编辑联络人' })
+    await user.click(within(dialog).getByRole('button', { name: '确定' }))
+    await waitFor(() => expect(updateContact).toHaveBeenCalledWith(41, expect.objectContaining({ sortNo: 5 })))
+  })
+
+  it('新增联络人弹窗填过内容后关闭要确认', async () => {
+    const user = userEvent.setup()
+    renderDirectory(baseApi(), ['oem:company_manage'])
+    const panel = await findContactsPanel()
+    await user.click(await within(panel).findByRole('button', { name: '新增联络人' }))
+    const dialog = await screen.findByRole('dialog', { name: '新增联络人' })
+    await user.type(within(dialog).getByLabelText('姓名'), '临时')
+    await user.click(within(dialog).getByRole('button', { name: '取消' }))
+    await user.click(await screen.findByRole('button', { name: '继续编辑' }))
+    expect(within(dialog).getByLabelText('姓名')).toHaveValue('临时')
   })
 
   it('可通知人员按页显示：每页 100 人，可翻页，搜索后回到第一页', async () => {
@@ -296,7 +322,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     }))
     renderDirectory(baseApi({ allInternalRecipients: vi.fn().mockResolvedValue(people) }), ['oem:company_manage'])
 
-    await user.click(await screen.findByRole('button', { name: '可通知人员' }))
+    await user.click(await screen.findByRole('button', { name: '可通知人员（全部厂商）' }))
     const drawer = (await screen.findByText('人员01（E100）')).closest<HTMLElement>('.arco-drawer')!
     expect(within(drawer).queryByText('人员101（E200）')).not.toBeInTheDocument()
     expect(drawer.querySelector('.arco-pagination')).not.toBeNull()
@@ -578,6 +604,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await within(vendorPanel()).findByText('骏创')
     await waitFor(() => expect(accounts).toHaveBeenCalledWith(junchuang.id))
     await user.click(within(vendorPanel()).getByRole('button', { name: /元控/ }))
+    await within(summarySection()).findByRole('heading', { name: '元控' })
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('YK001')).toBeVisible()
 

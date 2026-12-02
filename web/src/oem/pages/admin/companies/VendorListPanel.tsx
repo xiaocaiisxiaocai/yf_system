@@ -1,4 +1,5 @@
-import { Empty, Pagination, Spin } from '@arco-design/web-react'
+import { Empty, Pagination, Spin, Tooltip } from '@arco-design/web-react'
+import { IconExclamationCircleFill } from '@arco-design/web-react/icon'
 import { fmtTime } from '../../../../api/types'
 import StatusTag from '../../../../components/StatusTag'
 import type { Company } from '../../../api/types'
@@ -13,10 +14,12 @@ type Props = {
   selectedId: number | undefined
   onSelect: (id: number) => void
   onPageChange: (page: number, pageSize: number) => void
+  /** 启用中的厂商缺少哪些必需资料（账号、联络人、外协邮箱）；没有问题返回空数组。 */
+  problemsOf?: (row: Company) => string[]
 }
 
 /** 左侧厂商列表：名称、状态、账号/联络人数量，超过一页时显示分页。 */
-export default function VendorListPanel({ rows, total, page, pageSize, loading, selectedId, onSelect, onPageChange }: Props) {
+export default function VendorListPanel({ rows, total, page, pageSize, loading, selectedId, onSelect, onPageChange, problemsOf }: Props) {
   const can = useCan()
   const metaSummary = (row: Company) => [
     can.viewAccounts ? `账号 ${row.accountCount ?? 0}` : null,
@@ -41,6 +44,7 @@ export default function VendorListPanel({ rows, total, page, pageSize, loading, 
                 const selected = selectedId === row.id
                 const counts = metaSummary(row)
                 const createdLabel = fmtTime(row.createdAt)
+                const problems = problemsOf?.(row) ?? []
                 return (
                   <li key={row.id}>
                     <button
@@ -51,7 +55,14 @@ export default function VendorListPanel({ rows, total, page, pageSize, loading, 
                     >
                       <span className="oem-vendor-item-top">
                         <span className="oem-vendor-item-name" title={row.name}>{row.name}</span>
-                        <StatusTag status={row.status} size="small" />
+                        <span className="oem-vendor-item-flags">
+                          {problems.length > 0 && (
+                            <Tooltip content={problems.join('；')}>
+                              <span role="img" aria-label={`需要补充：${problems.join('；')}`} style={{ color: 'rgb(var(--orange-6))', display: 'inline-flex' }}><IconExclamationCircleFill /></span>
+                            </Tooltip>
+                          )}
+                          <StatusTag status={row.status} size="small" />
+                        </span>
                       </span>
                       <span className="oem-vendor-item-meta">
                         <span>{counts || createdLabel}</span>

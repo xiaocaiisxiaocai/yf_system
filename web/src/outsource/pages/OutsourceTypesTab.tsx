@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Checkbox, Empty, Form, Input, InputNumber, Message, Modal, Space, Switch, Tag, Typography } from '@arco-design/web-react'
+import { Button, Checkbox, Empty, Form, Input, Message, Modal, Space, Switch, Tag, Typography } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
 import http from '../../api/client'
@@ -11,6 +11,7 @@ import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
 import StatusTag from '../../components/StatusTag'
 import useOutsourceSaving from '../useOutsourceSaving'
+import { useDiscardGuard } from '../../hooks/useDiscardGuard'
 
 type Vendor = ApiResponses['GET /outsource/settings/vendors'][number]
 type OutsourceType = ApiResponses['GET /outsource/settings/types'][number]
@@ -18,7 +19,6 @@ type OutsourceType = ApiResponses['GET /outsource/settings/types'][number]
 interface TypeForm {
   code: string
   name: string
-  sortNo?: number
   vendorIds?: number[]
   enabled: boolean
 }
@@ -27,7 +27,7 @@ const ACTIVE = 'ACTIVE'
 const DISABLED = 'DISABLED'
 const typeLabel = (type: OutsourceType) => `${type.code}【${type.name}】`
 
-export default function OutsourceTypesTab() {
+export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () => void }) {
   const [types, setTypes] = useState<OutsourceType[]>([])
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [loading, setLoading] = useState(true)
@@ -37,6 +37,8 @@ export default function OutsourceTypesTab() {
   const [editing, setEditing] = useState<OutsourceType | null>(null)
   const [open, setOpen] = useState(false)
   const [form] = Form.useForm<TypeForm>()
+  const confirmDiscard = useDiscardGuard(form)
+  const selectedVendorIds = Form.useWatch('vendorIds', form)
   const { saving, run } = useOutsourceSaving()
 
   const load = useCallback(async () => {
@@ -75,7 +77,6 @@ export default function OutsourceTypesTab() {
     form.setFieldsValue({
       code: type?.code ?? '',
       name: type?.name ?? '',
-      sortNo: type?.sortNo ?? Math.min(9999, Math.max(0, ...types.map((row) => row.sortNo)) + 10),
       vendorIds: type?.vendorIds ?? [],
       enabled: !type || type.status === ACTIVE,
     })
@@ -89,7 +90,8 @@ export default function OutsourceTypesTab() {
     const body = {
       code: values.code.trim(),
       name: values.name.trim(),
-      sortNo: values.sortNo ?? 0,
+      // 顺序按创建先后排：新类型排在最后，编辑时保持原位置。
+      sortNo: editing ? editing.sortNo : Math.min(9999, Math.max(0, ...types.map((row) => row.sortNo)) + 10),
     }
     if (editing) {
       const status = values.enabled ? ACTIVE : DISABLED
@@ -153,7 +155,7 @@ export default function OutsourceTypesTab() {
       noDataElement={loading ? <span /> : <Empty description="暂无外发类型" />} scroll={{ x: 810, y: 'var(--page-table-scroll-y)' }}
       columns={columns} />
     <Modal className="form-dialog" title={editing ? '编辑外发类型' : '新增外发类型'} visible={open} onOk={save}
-      onCancel={() => { if (!saving) setOpen(false) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
+      onCancel={() => { if (!saving) confirmDiscard(() => setOpen(false)) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
       cancelButtonProps={{ disabled: saving }} okText={editing ? '保存' : '创建'} cancelText="取消" unmountOnExit>
       <Form form={form} layout="vertical" disabled={saving} onSubmit={() => void save()}>
         <Form.Item field="code" label="类型代码" extra="与 IPMS 中的外发类型一致，例如 OEMA"
@@ -166,10 +168,15 @@ export default function OutsourceTypesTab() {
             callback(length === 0 || length > 64 ? '中文名称需为 1–64 个字符' : undefined)
           },
         }]}><Input maxLength={64} /></Form.Item>
-        <Form.Item field="sortNo" label="排序号"><InputNumber min={0} max={9999} precision={0} style={{ width: '100%' }} /></Form.Item>
         {vendorOptions.length > 0
-          ? <Form.Item field="vendorIds" label="可用厂商"><Checkbox.Group direction="vertical" options={vendorOptions} /></Form.Item>
-          : <Form.Item label="可用厂商"><Empty description="请先新增外协厂商" /></Form.Item>}
+          ? <Form.Item field="vendorIds" label="可用厂商"
+            extra={(selectedVendorIds ?? []).length === 0 ? '未选择厂商时，任何厂商都无法匹配这个类型' : undefined}>
+            <Checkbox.Group direction="vertical" options={vendorOptions} />
+          </Form.Item>
+          : <Form.Item label="可用厂商"><Empty description={<Space direction="vertical" align="center">
+            <span>请先新增外协厂商</span>
+            {onAddVendors && <Button size="small" onClick={() => { setOpen(false); onAddVendors() }}>去添加厂商</Button>}
+          </Space>} /></Form.Item>}
         {editing && <Form.Item field="enabled" label="状态" triggerPropName="checked">
           <Switch aria-label="状态" checkedText="启用" uncheckedText="停用" />
         </Form.Item>}

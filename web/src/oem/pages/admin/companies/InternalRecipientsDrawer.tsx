@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { Alert, Button, Drawer, Empty, Input, Message, Modal, Tag } from '@arco-design/web-react'
+import { Alert, Button, Drawer, Empty, Input, Tag } from '@arco-design/web-react'
 import { DEFAULT_PAGE_SIZE } from '../../../../components/tablePagination'
 import ResizableTable from '../../../../components/ResizableTable'
 import DangerPopconfirm from '../../../../components/DangerPopconfirm'
@@ -20,9 +20,6 @@ export default function InternalRecipientsDrawer({ open, onClose }: { open: bool
   const [busyId, setBusyId] = useState<number | null>(null)
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
-  const [importOpen, setImportOpen] = useState(false)
-  const [importing, setImporting] = useState(false)
-  const [picked, setPicked] = useState<number[]>([])
   const loadId = useRef(0)
 
   const load = useCallback(async () => {
@@ -56,25 +53,6 @@ export default function InternalRecipientsDrawer({ open, onClose }: { open: bool
     }
   }
 
-  const removedRows = rows.filter(person => person.removed)
-  const openImport = () => { setPicked([]); setImportOpen(true) }
-  /** Re-import: the removed people the administrator ticks go back on the list. */
-  const reimport = async () => {
-    if (importing || picked.length === 0) return
-    setImporting(true)
-    try {
-      const result = await api.restoreRecipients(picked)
-      loadId.current += 1
-      setRows(result)
-      setImportOpen(false)
-      Message.success(`已重新导入 ${picked.length} 人`)
-    } catch {
-      // The request layer displays the reason.
-    } finally {
-      setImporting(false)
-    }
-  }
-
   const term = keyword.trim().toLowerCase()
   const shown = rows
     .filter(person => !term || [person.realName, person.employeeNo, person.departmentName ?? ''].some(value => value.toLowerCase().includes(term)))
@@ -85,20 +63,7 @@ export default function InternalRecipientsDrawer({ open, onClose }: { open: bool
       {failed && <Alert type="error" style={{ marginBottom: 12 }} content="可通知人员加载失败，请重试。" action={<Button size="small" loading={loading} onClick={() => void load()}>重试</Button>} />}
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12 }}>
         <Input.Search allowClear placeholder="姓名、工号或组织" style={{ width: 'min(260px, 100%)' }} value={keyword} onChange={(value) => { setKeyword(value); setPage(1) }} />
-        <Button disabled={loading || removedRows.length === 0} onClick={openImport}>重新导入</Button>
       </div>
-      <Modal title="重新导入" visible={importOpen} onCancel={() => !importing && setImportOpen(false)} onOk={() => void reimport()}
-        okText="导入" confirmLoading={importing} closable={!importing} maskClosable={!importing} escToExit={!importing}
-        cancelButtonProps={{ disabled: importing }} okButtonProps={{ disabled: picked.length === 0 }} unmountOnExit>
-        <ResizableTable tableId="oem-internal-recipients-reimport" rowKey="userId" size="small" pagination={false} data={removedRows}
-          scroll={{ y: 320 }}
-          rowSelection={{ type: 'checkbox', selectedRowKeys: picked, onChange: (keys) => setPicked(keys as number[]) }}
-          columns={[
-            { title: '姓名', render: (_: unknown, person: InternalRecipient) => `${person.realName}（${person.employeeNo}）` },
-            { title: '组织', render: (_: unknown, person: InternalRecipient) => person.departmentName ?? '-' },
-          ]}
-        />
-      </Modal>
       <ResizableTable tableId="oem-internal-recipients" rowKey="userId" size="small" loading={loading} data={shown}
         scroll={{ y: 'max(200px, calc(100dvh - 330px))' }}
         pagination={{ total: shown.length, current: page, pageSize,

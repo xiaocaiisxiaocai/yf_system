@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Form, Input, Message, Modal, Space, Typography } from '@arco-design/web-react'
+import { Alert, Button, Empty, Form, Input, Message, Modal, Space, Tooltip, Typography } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
 import ResizableTable from '../../../../components/ResizableTable'
 import EnterSubmit from '../../../../components/EnterSubmit'
@@ -12,6 +12,7 @@ import { PASSWORD_MAX_CHARS, PASSWORD_MIN_CHARS, passwordRule, validatePassword 
 import { oemRequestError } from '../../../api/requestError'
 import type { Company, VendorAccount } from '../../../api/types'
 import { useCan, useOem } from '../../../OemContext'
+import { useDiscardGuard } from '../../../../hooks/useDiscardGuard'
 import { useLatestRequest, useLoadEffect } from '../../../useLoadEffect'
 import { EllipsisText } from './shared'
 
@@ -37,6 +38,7 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<number>>(new Set())
   const saveInFlight = useRef(false)
   const [form] = Form.useForm()
+  const confirmDiscard = useDiscardGuard(form)
   const confirmation = useRef<ReturnType<typeof Modal.confirm> | null>(null)
   const companyId = company.id
   // Arco's static dialogs live outside the panel. Close them when switching vendors or losing permission.
@@ -84,12 +86,21 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
 
   const reset = (account: VendorAccount) => {
     let password = ''
+    let again = ''
     confirmation.current = Modal.confirm({
       title: `重置账号 ${account.employeeNo} 的密码`,
-      content: <PasswordInput autoFocus autoComplete="new-password" placeholder={`新的初始密码（${PASSWORD_MIN_CHARS}-${PASSWORD_MAX_CHARS} 个字符）`}
-        onChange={(value) => { password = value }} />,
+      content: <Space direction="vertical" style={{ width: '100%' }}>
+        <PasswordInput autoFocus autoComplete="new-password" aria-label="新的初始密码" placeholder={`新的初始密码（${PASSWORD_MIN_CHARS}-${PASSWORD_MAX_CHARS} 个字符）`}
+          onChange={(value) => { password = value }} />
+        <PasswordInput autoComplete="new-password" aria-label="再次输入新的初始密码" placeholder="再输入一次，避免输错"
+          onChange={(value) => { again = value }} />
+      </Space>,
       onOk: async () => {
         const invalid = password ? validatePassword(password) : '请输入新的初始密码'
+        if (!invalid && password !== again) {
+          Message.warning('两次输入的密码不一致')
+          throw new Error('mismatch')
+        }
         if (invalid) {
           Message.warning(invalid)
           // Keep the dialog open so the administrator can correct the password.
@@ -109,6 +120,7 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
     setActionError('')
     try {
       await api.setAccountStatus(account.id, nextStatus)
+      Message.success(disabling ? '账号已停用' : '账号已启用')
     } catch (error) {
       setActionError(`${disabling ? '停用' : '启用'}失败：${oemRequestError(error, '操作失败，请稍后重试')}`)
       return
@@ -201,9 +213,11 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
           <h3>账号管理</h3>
           <Typography.Text type="secondary">共 {rows.length} 个账号</Typography.Text>
         </div>
-        <Button type="primary" size="small" icon={<IconPlus />}
-          onClick={() => { form.resetFields(); setAdding(true) }}
-          disabled={!can.manageAccounts || company.status !== 'ACTIVE'}>新增账号</Button>
+        <Tooltip content={!can.manageAccounts ? '没有账号管理权限' : '厂商已停用，请先启用'} disabled={can.manageAccounts && company.status === 'ACTIVE'}>
+          <Button type="primary" size="small" icon={<IconPlus />}
+            onClick={() => { form.resetFields(); setAdding(true) }}
+            disabled={!can.manageAccounts || company.status !== 'ACTIVE'}>新增账号</Button>
+        </Tooltip>
       </div>
       <div className="oem-subpanel-body">
         {loadError && (
@@ -232,7 +246,7 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
           maskClosable={!saving}
           escToExit={!saving}
           cancelButtonProps={{ disabled: saving }}
-          onCancel={() => { if (!saving) setAdding(false) }}
+          onCancel={() => { if (!saving) confirmDiscard(() => setAdding(false)) }}
           onOk={save}
           okText="创建账号"
           unmountOnExit

@@ -9,24 +9,24 @@ import CompaniesPage from './CompaniesPage'
 export default function OutsourceManagementPage() {
   const permissions = useAuth((state) => state.permissions)
   const [params, setParams] = useSearchParams()
+  const paramsFor = (key: string) => {
+    const next = new URLSearchParams(params)
+    next.set('tab', key)
+    return next
+  }
   const tabs = [
     {
       key: 'companies', title: '厂商与账号', content: <CompaniesPage />,
       visible: OEM_DIRECTORY_PERMISSIONS.some((code) => permissions.includes(code)),
     },
     {
-      key: 'types', title: '外发类型', content: <OutsourceTypesTab />,
+      key: 'types', title: '外发类型', content: <OutsourceTypesTab onAddVendors={() => setParams(paramsFor('companies'), { replace: true })} />,
       visible: permissions.includes(OUTSOURCE_PERMISSIONS.settings),
     },
   ].filter((tab) => tab.visible)
   const active = tabs.find((tab) => tab.key === params.get('tab')) ?? tabs[0]
   if (!active) return null
 
-  const paramsFor = (key: string) => {
-    const next = new URLSearchParams(params)
-    next.set('tab', key)
-    return next
-  }
   if (params.get('tab') !== active.key) {
     return <Navigate to={{ search: paramsFor(active.key).toString() }} replace />
   }
@@ -35,7 +35,7 @@ export default function OutsourceManagementPage() {
     <Card className="page-card page-card--table">
       <h1 className="visually-hidden">外协管理设定</h1>
       <Tabs className="outsource-management-tabs" activeTab={active.key}
-        onChange={(key) => setParams(paramsFor(key))} destroyOnHide>
+        onChange={(key) => setParams(paramsFor(key), { replace: true })} destroyOnHide>
         {tabs.map((tab) => <Tabs.TabPane key={tab.key} title={tab.title}>{tab.content}</Tabs.TabPane>)}
       </Tabs>
     </Card>

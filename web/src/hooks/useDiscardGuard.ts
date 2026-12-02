@@ -1,13 +1,12 @@
 import { useCallback } from 'react'
 import { Modal } from '@arco-design/web-react'
-import type { FormInstance } from '@arco-design/web-react'
 
 /**
  * 表单弹窗关闭前的确认：用户改过任何字段才询问，没动过直接关。
  * 只有用户在控件里的输入算「改过」，打开时程序带入的初始值不算；
  * 复用同一个 form 的弹窗要在每次打开时 resetFields，才不会带着上一次的改动标记。
  */
-export function useDiscardGuard(form: FormInstance) {
+export function useDiscardGuard(form: { getTouchedFields: () => unknown[] }) {
   return useCallback((close: () => void) => confirmDiscard(form.getTouchedFields().length > 0, close), [form])
 }
 

@@ -1,8 +1,12 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Empty, Input, Message, Modal, Select, Space, Typography } from '@arco-design/web-react'
 import { DEFAULT_PAGE_SIZE } from '../../../components/tablePagination'
 import { IconPlus } from '@arco-design/web-react/icon'
-import { fmtTime } from '../../../api/types'
+import http from '../../../api/client'
+import { fmtTime, type ApiResponses } from '../../../api/types'
+import { useAuth } from '../../../store/auth'
+import { OUTSOURCE_PERMISSIONS } from '../../../outsource/outsourceNavigation'
+import { useClampPage } from '../../../hooks/useClampPage'
 import { oemRequestError } from '../../api/requestError'
 import type { Company, VendorAccount } from '../../api/types'
 import { useCan, useOem } from '../../OemContext'
@@ -38,7 +42,10 @@ export default function CompaniesPage() {
   const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
   const [status, setStatus] = useUrlOptional('status')
   const [keyword, setKeyword] = useUrlString('q')
-  const [selectedCompanyId, setSelectedCompanyId] = useState<number | null>(null)
+  // 选中的厂商记在网址里（?vendor=），刷新后仍停在同一家。
+  const [vendorRaw, setVendorRaw] = useUrlOptional('vendor')
+  const vendorParam = Number(vendorRaw)
+  const selectedCompanyId = Number.isSafeInteger(vendorParam) && vendorParam > 0 ? vendorParam : null
   // 弹窗各自持有草稿，这里只记「打开了什么」。
   const [formTarget, setFormTarget] = useState<{ company: Company | null } | null>(null)
   const [importOpen, setImportOpen] = useState(false)
@@ -58,6 +65,11 @@ export default function CompaniesPage() {
   if (contactImportOpen && !can.manageCompanies) setContactImportOpen(false)
   if (recipientsOpen && !can.manageCompanies) setRecipientsOpen(false)
 
+  const selectCompany = (id: number | null) => {
+    setVendorRaw(id ? String(id) : undefined)
+    setActionError('')
+  }
+  // 停用、启用、删除失败的红字只属于当时选中的那家厂商。
   const selectedCompany = rows.find((item) => item.id === selectedCompanyId) ?? rows[0] ?? null
 
   const load = useCallback(async () => {
@@ -78,6 +90,27 @@ export default function CompaniesPage() {
     }
   }, [api, page, pageSize, keyword, status, can.viewCompanies, beginRequest])
   useLoadEffect(load)
+  useClampPage(page, pageSize, setPage, listLoading || listError ? undefined : { total, pageSize })
+
+  // 有外协邮箱的厂商：外发工令邮件只寄到这些邮箱；没有设定权限的账号看不到，也就不提示。
+  const canSeeMailboxes = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.settings))
+  const [mailboxVendors, setMailboxVendors] = useState<ReadonlySet<number> | null>(null)
+  useEffect(() => {
+    if (!canSeeMailboxes) return undefined
+    const controller = new AbortController()
+    void http.get<ApiResponses['GET /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails', { signal: controller.signal })
+      .then((response) => { if (!controller.signal.aborted) setMailboxVendors(new Set(response.data.map((row) => row.vendorId))) })
+      .catch(() => undefined)
+    return () => controller.abort()
+  }, [canSeeMailboxes])
+  const problemsOf = (row: Company) => {
+    if (row.status !== 'ACTIVE') return []
+    const problems: string[] = []
+    if (can.viewAccounts && row.accountCount !== undefined && (row.activeAccountCount ?? 0) === 0) problems.push('没有启用的账号，厂商无法登录门户')
+    if (can.manageCompanies && row.contactCount !== undefined && row.contactCount === 0) problems.push('没有联络人，收不到文件传递邮件')
+    if (mailboxVendors && !mailboxVendors.has(row.id)) problems.push('没有外协邮箱，不能发送外发工令邮件')
+    return problems
+  }
 
   const runExport = async (kind: ExportKind, task: () => Promise<void>) => {
     if (exporting[kind]) return
@@ -95,6 +128,7 @@ export default function CompaniesPage() {
     setActionError('')
     try {
       await api.setCompanyStatus(company.id, disabling ? 'DISABLED' : 'ACTIVE')
+      Message.success(disabling ? '厂商已停用' : '厂商已启用')
     } catch (error) {
       setActionError(`${disabling ? '停用' : '启用'}失败：${oemRequestError(error, '操作失败，请稍后重试')}`)
       return
@@ -122,7 +156,7 @@ export default function CompaniesPage() {
 
     setRows((current) => current.filter((item) => item.id !== company.id))
     setTotal((current) => Math.max(0, current - 1))
-    if (selectedCompanyId === company.id) setSelectedCompanyId(null)
+    if (selectedCompanyId === company.id) selectCompany(null)
     Message.success('厂商已删除')
     if (rows.length === 1 && page > 1) {
       setPage(page - 1)
@@ -205,7 +239,7 @@ export default function CompaniesPage() {
             can.manageAccounts && { key: 'accounts', label: '导出账号', loading: exporting.accounts, onClick: () => void runExport('accounts', () => exportAllAccounts(api, keyword, status)) },
             can.manageCompanies && { key: 'contacts', label: '导出联络人', loading: exporting.contacts, onClick: () => void runExport('contacts', () => exportAllContacts(api, keyword, status)) },
           ]} />
-          {can.manageCompanies && <Button onClick={() => setRecipientsOpen(true)}>可通知人员</Button>}
+          {can.manageCompanies && <Button onClick={() => setRecipientsOpen(true)}>可通知人员（全部厂商）</Button>}
           {can.manageCompanies && (
             <Button type="primary" icon={<IconPlus />} onClick={() => setFormTarget({ company: null })}>新增厂商</Button>
           )}
@@ -225,7 +259,8 @@ export default function CompaniesPage() {
           pageSize={pageSize}
           loading={listLoading}
           selectedId={selectedCompany?.id}
-          onSelect={setSelectedCompanyId}
+          onSelect={selectCompany}
+          problemsOf={problemsOf}
           onPageChange={(nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize) }}
         />
 
@@ -340,7 +375,7 @@ export default function CompaniesPage() {
           company={formTarget.company}
           onClose={() => setFormTarget(null)}
           onSaved={async (createdId) => {
-            if (createdId) setSelectedCompanyId(createdId)
+            if (createdId) selectCompany(createdId)
             await load()
           }}
         />
