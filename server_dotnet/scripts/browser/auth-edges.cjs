@@ -245,7 +245,15 @@ async function initializePassword(browser, user) {
       const pendingReplayed = page.waitForResponse(response => (
         pathOf(response) === pendingPath && response.status() === 200
       ));
-      await page.getByRole('button', { name: '刷新工作台', exact: true }).click();
+      // 工作台不再有手动刷新按钮：离开再回来，页面重新挂载会同时重拉概览和待办。
+      const dashboardPath = new URL(page.url()).pathname;
+      const navigateInApp = target => page.evaluate(path => {
+        window.history.pushState({}, '', path);
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }, target);
+      await navigateInApp('/profile');
+      await page.waitForURL(url => new URL(url).pathname === '/profile');
+      await navigateInApp(dashboardPath);
       await Promise.all([summaryReplayed, pendingReplayed]);
       assert.equal(refreshRequests, 1, 'concurrent expired responses share one refresh request');
       assert.equal(attempts.get(summaryPath), 2, 'summary request is replayed once');
