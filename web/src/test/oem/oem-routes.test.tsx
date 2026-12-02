@@ -135,7 +135,7 @@ describe('ODM/OEMA 前端入口与路由', () => {
     )
 
     await user.click(screen.getByRole('button', { name: 'ODM/OEM工令协作' }))
-    expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent('/oem/admin/audit')
+    expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent('/oem/records')
   })
 
   it('在 ODM/OEMA 区域可从业务切换栏回到协作平台', async () => {

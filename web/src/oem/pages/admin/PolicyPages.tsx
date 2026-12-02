@@ -355,6 +355,7 @@ export function AuditPage() {
 
   return (
     <Card className="page-card page-card--table audit-page" title={<h1 className="visually-hidden">操作日志</h1>}>
+      <HubToolbar />
       <div className="audit-filter-panel audit-filter-panel--compact">
         <Input allowClear value={draft.keyword} placeholder="搜索账号或详情" prefix={<IconSearch />} onChange={(value) => setDraft((state) => ({ ...state, keyword: value }))} onPressEnter={applyFilters} />
         <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => setDraft((state) => ({ ...state, action: value as string | undefined }))}>

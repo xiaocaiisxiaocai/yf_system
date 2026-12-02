@@ -1,5 +1,5 @@
 import { Button, Result } from '@arco-design/web-react'
-import { IconCheckCircle, IconEmail, IconFile, IconHistory, IconList, IconNotification, IconPhone, IconSettings, IconStorage, IconUserGroup } from '@arco-design/web-react/icon'
+import { IconCheckCircle, IconEmail, IconFile, IconList, IconNotification, IconPhone, IconSettings, IconStorage, IconUserGroup } from '@arco-design/web-react/icon'
 import { useNavigate } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import AccountMenu from '../components/AccountMenu'
@@ -35,12 +35,11 @@ export default function WorkOrderLayout() {
     { path: OUTSOURCE_CONTACTS_PATH, label: '对接联络表', icon: <IconPhone />, visible: internal },
     { path: '/oem/transfers', label: '文件传递单', icon: <IconFile />, visible: oem && (has('oem:transfer_create') || has('oem:transfer_view')) },
     { path: '/oem/approvals', label: '审批', icon: <IconCheckCircle />, visible: oem && (has('oem:flow_approve') || has('oem:approval_recover') || OEM_SETTINGS_PERMISSIONS.some(has)) },
-    { path: '/outsource/mails', label: '发送记录', icon: <IconEmail />, visible: canSend },
+    { path: '/oem/records', label: '记录', icon: <IconEmail />, visible: canSend || (oem && has('oem:audit_view')) },
     { path: '/oem/announcements', label: '公告中心', icon: <IconNotification />, visible: oem },
     { path: '/outsource/ipms-data', label: 'IPMS 资料', icon: <IconStorage />, visible: has(OUTSOURCE_PERMISSIONS.settings), admin: true },
     { path: OUTSOURCE_MANAGEMENT_PATH, label: '外协管理设定', icon: <IconUserGroup />, visible: oem && OUTSOURCE_MANAGEMENT_PERMISSIONS.some(has), admin: true },
     { path: '/outsource/settings', label: '外发工令设定', icon: <IconSettings />, visible: has(OUTSOURCE_PERMISSIONS.settings), admin: true },
-    { path: '/oem/admin/audit', label: '操作日志', icon: <IconHistory />, visible: oem && has('oem:audit_view'), admin: true },
   ]
   return menu.some((item) => item.visible)
     ? <SectionShell title={WORK_ORDER_TITLE} shortTitle={WORK_ORDER_SHORT_TITLE} menu={menu} line="workOrder" account={<AccountMenu />} />

@@ -17,12 +17,13 @@ export const OUTSOURCE_PERMISSIONS = {
   contactSettings: 'outsource:contact_settings',
 } as const
 
+export const OEM_RECORDS_PATH = '/oem/records'
 export const OUTSOURCE_HOME = '/outsource/items'
 export const OUTSOURCE_CONTACTS_PATH = '/outsource/contacts'
 
 export function outsourceHome(permissions: readonly string[]) {
   if (permissions.includes(OUTSOURCE_PERMISSIONS.view)) return OUTSOURCE_HOME
-  if (permissions.includes(OUTSOURCE_PERMISSIONS.send)) return '/outsource/mails'
+  if (permissions.includes(OUTSOURCE_PERMISSIONS.send)) return OEM_RECORDS_PATH
   if (permissions.includes(OUTSOURCE_PERMISSIONS.settings)) return '/outsource/settings'
   return null
 }

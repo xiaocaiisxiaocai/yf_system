@@ -39,14 +39,13 @@ const OemApprovals = lazy(() => import('./oem/pages/OemHubs').then((m) => ({ def
 const AnnouncementCenter = lazy(() => import('./announcements/AnnouncementCenter'))
 const AnnouncementDetail = lazy(() => import('./announcements/AnnouncementDetail'))
 const OutsourceManagement = lazy(() => import('./oem/pages/admin/OutsourceManagementPage'))
-const OemAudit = lazy(() => import('./oem/pages/admin/PolicyPages').then((m) => ({ default: m.AuditPage })))
+const OemRecords = lazy(() => import('./oem/pages/OemHubs').then((m) => ({ default: m.RecordsHub })))
 const OutsourceLayout = lazy(() => import('./outsource/OutsourceLayout'))
 const OutsourceLanding = lazy(() => import('./outsource/OutsourceLayout').then((m) => ({ default: m.OutsourceLanding })))
 const OutsourceSettings = lazy(() => import('./outsource/pages/OutsourceSettingsPage'))
 const OutsourceList = lazy(() => import('./outsource/pages/OutsourceListPage'))
 const OutsourceContacts = lazy(() => import('./outsource/pages/OutsourceContactsPage'))
 const PortalContacts = lazy(() => import('./oem/pages/PortalContactsPage'))
-const OutsourceMails = lazy(() => import('./outsource/pages/OutsourceMailsPage'))
 const OutsourceIpmsData = lazy(() => import('./outsource/pages/MesOrdersPage'))
 const PortalLogin = lazy(() => import('./oem/pages/portal/PortalAuthPages').then((m) => ({ default: m.PortalLoginPage })))
 const PortalChangePassword = lazy(() => import('./oem/pages/portal/PortalAuthPages').then((m) => ({ default: m.PortalChangePasswordPage })))
@@ -173,7 +172,7 @@ export default function App() {
             <Route path={OUTSOURCE_MANAGEMENT_PATH} element={<Guard anyPermission={OUTSOURCE_MANAGEMENT_PERMISSIONS}><OutsourceManagement /></Guard>} />
             <Route path="admin/flow-templates" element={<Navigate to="/oem/approvals?tab=flow" replace />} />
             <Route path="admin/retention" element={<Navigate to="/oem/approvals?tab=retention" replace />} />
-            <Route path="admin/audit" element={<Guard permission="oem:audit_view"><OemAudit /></Guard>} />
+            <Route path="records" element={<Guard anyPermission={[OUTSOURCE_PERMISSIONS.send, 'oem:audit_view']}><OemRecords /></Guard>} />
           </Route>
           <Route path="/oem-portal/login" element={<PortalLogin />} />
           <Route path="/oem-portal/change-password" element={<PortalChangePassword />} />
@@ -191,7 +190,6 @@ export default function App() {
           <Route index element={<OutsourceLanding />} />
           <Route path="items" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><OutsourceList /></Guard>} />
           <Route path="contacts" element={<OutsourceContacts />} />
-          <Route path="mails" element={<Guard permission={OUTSOURCE_PERMISSIONS.send}><OutsourceMails /></Guard>} />
           <Route path="ipms-data" element={<Guard permission={OUTSOURCE_PERMISSIONS.settings}><OutsourceIpmsData /></Guard>} />
           <Route path="settings" element={<Guard permission={OUTSOURCE_PERMISSIONS.settings}><OutsourceSettings /></Guard>} />
         </Route>
