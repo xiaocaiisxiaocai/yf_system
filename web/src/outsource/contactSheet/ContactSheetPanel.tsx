@@ -85,7 +85,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
         {sheet && (
           <ContactSheetTable rows={rows} handoffText={sheet.handoffText} vendorName={vendorName} showInternalNote
             renderActions={canManage ? (row, index) => (
-              <Space size={2} wrap>
+              <Space size={2} wrap style={{ justifyContent: "center" }}>
                 <Button size="mini" type="text" onClick={() => { setEditingRow(row); setDialog('row') }}>编辑</Button>
                 <Button size="mini" type="text" disabled={busy} onClick={() => void run(() => sheetApi.duplicateRow(vendorId, row.id), '已复制')}>复制</Button>
                 <Button size="mini" type="text" disabled={busy || index === 0} onClick={() => move(index, -1)}>上移</Button>
