@@ -1,7 +1,7 @@
 import { useEllipsisTitle } from '../../components/useEllipsisTitle'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, Message, Modal, Radio, Select, Space, Spin, Table, Tabs, Tooltip, TreeSelect, Typography } from '@arco-design/web-react'
+import { Alert, Button, Card, Checkbox, Form, Input, Message, Modal, Radio, Select, Space, Spin, Table, Tabs, Tooltip, TreeSelect, Typography } from '@arco-design/web-react'
 import { IconDownload, IconEye, IconSearch, IconUpload } from '@arco-design/web-react/icon'
 import { Link, useNavigate } from 'react-router-dom'
 import { useUrlFlag, useUrlNumber, useUrlOneOf, useUrlOptional, useUrlString } from '../../hooks/useUrlStates'
@@ -25,6 +25,7 @@ import { type ColumnLayoutSpec } from '../../components/tableColumnLayout'
 import { useAdjustableColumns } from '../../components/useAdjustableColumns'
 import EnterSubmit from '../../components/EnterSubmit'
 import ResizableTable from '../../components/ResizableTable'
+import { SmartRangePicker } from '../../components/SmartDatePicker'
 import { DEFAULT_PAGE_SIZE, TABLE_PAGINATION } from '../../components/tablePagination'
 
 const OEM_TRANSFER_COLUMNS: readonly ColumnLayoutSpec[] = [
@@ -721,7 +722,7 @@ export default function TransferListPage() {
             value={departmentId ? String(departmentId) : undefined}
             onChange={changeDepartment}
           />}
-          <DatePicker.RangePicker aria-label="提交时间" style={{ width: 240 }} placeholder={['提交时间起', '提交时间止']}
+          <SmartRangePicker aria-label="提交时间" style={{ width: 240 }} placeholder={['提交时间起', '提交时间止']}
             value={sentRange}
             onChange={(value) => { setSentRange(value?.length === 2 ? [value[0], value[1]] : undefined); setPage(1) }} />
           <Checkbox checked={mine} onChange={(value) => {

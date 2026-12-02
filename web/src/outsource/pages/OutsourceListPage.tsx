@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Button, Card, Checkbox, DatePicker, Empty, Form, Input, Message, Modal, Popconfirm, Select, Space, Tabs, Tag, Tooltip,
+  Button, Card, Checkbox, Empty, Form, Input, Message, Modal, Popconfirm, Select, Space, Tabs, Tag, Tooltip,
 } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconCheckCircle, IconDownload, IconEdit, IconEmail, IconFilter, IconHistory, IconSync, IconUpload } from '@arco-design/web-react/icon'
@@ -26,6 +26,7 @@ import { ItemHistoryDrawer, LatestDueCell } from './ItemHistory'
 import SendMailDialog from './SendMailDialog'
 import './OutsourceListPage.css'
 import ResizableTable from '../../components/ResizableTable'
+import { SmartDatePicker } from '../../components/SmartDatePicker'
 import { reportRequestError, requestErrorMessage } from '../../api/requestError'
 import { saveBlob } from '../../utils/saveBlob'
 import { useSearchParams } from 'react-router-dom'
@@ -663,7 +664,7 @@ function CustomInput({ field, value, onChange, placeholder }: {
   if (field.dataType === 'BOOLEAN') return <Select aria-label={label} allowClear placeholder={placeholder} value={value} onChange={onChange} options={BOOLEAN_OPTIONS} />
   if (field.dataType === 'SELECT') return <Select aria-label={label} allowClear placeholder={placeholder} value={value} onChange={onChange}
     options={field.options.map((option) => ({ label: option, value: option }))} />
-  if (field.dataType === 'DATE') return <DatePicker aria-label={label} style={{ width: '100%' }} placeholder={placeholder} value={value}
+  if (field.dataType === 'DATE') return <SmartDatePicker aria-label={label} style={{ width: '100%' }} placeholder={placeholder} value={value}
     onChange={(next) => onChange?.(next || undefined)} />
   return <Input aria-label={label} placeholder={placeholder} value={value} maxLength={field.dataType === 'NUMBER' ? 32 : 500}
     onChange={(next) => onChange?.(next || undefined)} />

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, DatePicker, Form, Input, Message, Modal, Select, Typography } from '@arco-design/web-react'
+import { SmartDatePicker } from '../../components/SmartDatePicker'
+import { Alert, Button, Form, Input, Message, Modal, Select, Typography } from '@arco-design/web-react'
 import { Link } from 'react-router-dom'
 import http, { type QuietRequestConfig } from '../../api/client'
 import { isVersionConflict } from '../../api/versionConflict'
@@ -296,7 +297,7 @@ export default function ProjectFormModal({ visible, project, onCancel, onSaved, 
         <Form.Item label="负责人"><Input readOnly value={editing ? `${editing.responsibleUserName || '未设置'}${editing.responsibleUserEmployeeNo ? `（${editing.responsibleUserEmployeeNo}）` : ''}` : `${user?.realName || '当前用户'}${user?.employeeNo ? `（${user.employeeNo}）` : ''}`} /></Form.Item>
         <Form.Item label="Robot 负责人" field="robotOwnerContactIds" rules={[{ required: true, type: 'array', minLength: 1, message: '请选择 Robot 负责人' }, { type: 'array', maxLength: ROBOT_OWNER_LIMIT, message: `Robot 负责人最多选择 ${ROBOT_OWNER_LIMIT} 位` }]}><Select mode="multiple" allowClear showSearch maxTagCount={3} placeholder={selectedSupplierId ? '选择该厂商的联络人，可多选' : '请先选择 Robot 厂商'} loading={contactsLoading} disabled={!selectedSupplierId || contactsLoading || contactsError} filterOption={optionFilter}>{contactOptions.map((item) => <Select.Option key={item.id} value={item.id} disabled={!item.enabled}>{item.name}{item.enabled ? '' : '（已停用）'}</Select.Option>)}</Select></Form.Item>
         <Form.Item label="优先级" field="priorityId" rules={[{ required: true, message: '请选择优先级' }]}><Select allowClear showSearch placeholder="选择优先级" loading={metadataOptionsLoading} disabled={metadataOptionsLoading || metadataOptionsError} filterOption={optionFilter}>{priorityOptions.map((item) => <Select.Option key={item.id} value={item.id} disabled={!item.enabled}>{item.name}{item.enabled ? '' : '（已停用）'}</Select.Option>)}</Select></Form.Item>
-        <Form.Item label="需求完成时间" field="expectedCompletionDate" rules={[{ required: true, message: '请选择需求完成时间' }]}><DatePicker allowClear format="YYYY-MM-DD" placeholder="选择需求完成时间" style={{ width: '100%' }} /></Form.Item>
+        <Form.Item label="需求完成时间" field="expectedCompletionDate" rules={[{ required: true, message: '请选择需求完成时间' }]}><SmartDatePicker kind="future" format="YYYY-MM-DD" placeholder="选择需求完成时间" style={{ width: '100%' }} /></Form.Item>
         <Form.Item className="form-grid-full" label="项目说明" field="description"><Input.TextArea rows={3} maxLength={500} showWordLimit wordLimitPosition="outside" placeholder="选填" /></Form.Item>
         <div className="form-grid-full dialog-note">所选 Robot 厂商的全部启用账号均可访问此项目。</div>
         {(metadataOptionsError || robotPartsError || contactsError) && <div className="form-grid-full dialog-note dialog-note--danger">

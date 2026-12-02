@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react'
-import { Alert, Button, Card, DatePicker, Form, Input, InputNumber, Message, Modal, Select, Space, Spin, Switch, Typography } from '@arco-design/web-react'
+import { Alert, Button, Card, Form, Input, InputNumber, Message, Modal, Select, Space, Spin, Switch, Typography } from '@arco-design/web-react'
 import { IconSearch } from '@arco-design/web-react/icon'
 import { DEFAULT_PAGE_SIZE } from '../../../components/tablePagination'
+import { SmartRangePicker } from '../../../components/SmartDatePicker'
 import { fmtSize } from '../../../api/types'
 import { isVersionConflict } from '../../../api/versionConflict'
 import { oemRequestError } from '../../api/requestError'
@@ -370,7 +371,7 @@ export function AuditPage() {
             </Select.OptGroup>
           ))}
         </Select>
-        <DatePicker.RangePicker showTime value={draft.range} onChange={(value) => changeFilter({ range: (value as string[]) || [] })} />
+        <SmartRangePicker showTime value={draft.range} onChange={(value) => changeFilter({ range: (value as string[]) || [] })} />
         <Button onClick={resetFilters}>重置</Button>
       </div>
 
