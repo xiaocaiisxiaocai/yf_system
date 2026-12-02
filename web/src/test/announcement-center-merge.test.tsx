@@ -50,6 +50,24 @@ describe('公告中心合并公告管理', () => {
     expect(await screen.findByText('暂无公告')).toBeVisible()
   })
 
+  it('有发布权限的内部账号在公告视图直接看到发布入口，空状态里也有', async () => {
+    useAuth.setState({ permissions: ['announcement:publish'] })
+    vi.spyOn(managementApi, 'options').mockResolvedValue({ departmentId: 4, departmentName: '研发部', departments: [], companies: [] } as never)
+    mount('internal')
+    expect(await screen.findByText('暂无公告')).toBeVisible()
+    expect(screen.getByRole('button', { name: '发布第一条公告' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '发布公告' }))
+    expect(await screen.findByText('新建公告')).toBeVisible()
+  })
+
+  it('只有读者权限的账号看不到发布入口', async () => {
+    useAuth.setState({ permissions: ['announcement:reads'] })
+    mount('internal')
+    expect(await screen.findByText('暂无公告')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '发布公告' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '发布第一条公告' })).not.toBeInTheDocument()
+  })
+
   it('地址带 view=manage 时直接进入管理视图', async () => {
     useAuth.setState({ permissions: ['announcement:reads'] })
     mount('internal', '/announcements?view=manage')

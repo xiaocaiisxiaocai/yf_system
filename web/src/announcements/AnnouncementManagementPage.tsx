@@ -189,6 +189,12 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
   </Card>
 }
 
+/** The compose dialog on its own, so the reading view can offer 发布公告 without switching to the management view. */
+export function NewAnnouncementDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const scope = useSessionQueryScope()
+  return <DetailDialog key={JSON.stringify(scope)} panel={{ mode: 'new' }} onClose={onClose} onSaved={onSaved} />
+}
+
 export default function AnnouncementManagementPage({ heading = <div className="page-heading"><h1>公告管理</h1></div> }: { heading?: ReactNode }) {
   const scope = useSessionQueryScope()
   return <ManagementContent key={JSON.stringify(scope)} heading={heading} />

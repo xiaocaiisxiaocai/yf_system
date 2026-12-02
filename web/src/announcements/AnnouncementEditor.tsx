@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useDeferredValue, useRef, useState } from 'react'
 import { Alert, Button, Form, Input, Message, Modal, Radio, Select, Space } from '@arco-design/web-react'
 import { requestErrorMessage } from '../api/requestError'
+import { useAuth } from '../store/auth'
 import { managementApi, type DraftValues, type ManageDetail, type ManageOptions } from './managementApi'
 import { internalAudience } from './managementLabels'
 import RichAnnouncementEditor from './RichAnnouncementEditor'
@@ -12,6 +13,7 @@ import { announcementUploads, validateAnnouncementFile, type AnnouncementAsset, 
 import { loadAnnouncementAsset } from './announcementAssetContent'
 import { newClientUuid } from '../utils/clientUuid'
 import { documentHasImage, matchesSavedDraft, type DraftPayload } from './announcementDraft'
+import { loadLastAudience, saveLastAudience } from './announcementAudience'
 
 interface Props {
   source?: ManageDetail
@@ -22,12 +24,22 @@ interface Props {
 }
 
 export default function AnnouncementEditor({ source, copy, options, onClose, onSaved }: Props) {
-  const [values, setValues] = useState<DraftValues>(() => ({
-    title: source?.title ?? '', body: source?.body ?? '', documentJson: source?.documentJson ?? null, internalScope: source?.internalScope ?? 'OWN',
-    externalScope: source?.externalScope ?? null,
-    departmentIds: source?.departments.map(item => item.id) ?? [], companyIds: source?.companies.map(item => item.id) ?? [],
-  }))
-  const [preview, setPreview] = useState(false)
+  const userId = useAuth(state => state.user?.id)
+  const [values, setValues] = useState<DraftValues>(() => {
+    // A new announcement starts from the audience this operator used last time; it stays visible and editable.
+    const last = source ? null : loadLastAudience(userId, options)
+    return {
+      title: source?.title ?? '', body: source?.body ?? '', documentJson: source?.documentJson ?? null,
+      internalScope: source?.internalScope ?? last?.internalScope ?? 'OWN',
+      externalScope: source?.externalScope ?? last?.externalScope ?? null,
+      departmentIds: source?.departments.map(item => item.id) ?? last?.departmentIds ?? [],
+      companyIds: source?.companies.map(item => item.id) ?? last?.companyIds ?? [],
+    }
+  })
+  const [confirming, setConfirming] = useState(false)
+  const [discarding, setDiscarding] = useState(false)
+  const [initial] = useState(() => JSON.stringify([source?.title ?? '', source?.body ?? '', source?.documentJson ?? null,
+    source?.assets?.filter(a => a.kind === 'IMAGE').length ?? 0, source?.assets?.filter(a => a.kind === 'ATTACHMENT').length ?? 0]))
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const lock = useRef(false)
@@ -101,11 +113,14 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     if (!companies.length || (values.externalScope === 'SELECTED' && missingCompanies.length)) return '至少需要选择一家启用的 ODM/OEMA 公司'
     return ''
   }
-  const showPreview = () => {
+  const submit = () => {
     const reason = validation()
     setError(reason)
-    if (!reason) setPreview(true)
+    if (!reason) setConfirming(true)
   }
+  const dirty = JSON.stringify([values.title, values.body, values.documentJson, images.length, attachments.length]) !== initial
+  const audience = `内部：${internalAudience(values.internalScope, issuer, departments.map(item => item.name))}；外部：${values.externalScope === 'ALL' ? '全部' : '指定'} ODM/OEMA 公司（${companies.length} 家）`
+  const shown = useDeferredValue(values)
   const publish = async () => {
     if (lock.current) return
     const reason = validation()
@@ -147,6 +162,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
         return
       }
       await managementApi.publish(detail.id, detail.version)
+      saveLastAudience(userId, draft)
       Message.success('公告已发布')
       onSaved()
     } catch (e) {
@@ -158,6 +174,10 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
   }
   const cancel = () => {
     if (lock.current) return
+    if (dirty) { setDiscarding(true); return }
+    leave()
+  }
+  const leave = () => {
     // 编辑器关闭会中止仍在上传的图片和附件，进行中时先二次确认。
     if (hasActiveUpload()) { confirmUploadLeave(cancelNow); return }
     cancelNow()
@@ -170,28 +190,13 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     setSaving(true)
     void staged.then(row => managementApi.remove(row.id)).catch(() => undefined).finally(onClose)
   }
-  const title = preview ? '发布前预览' : copy ? '复制为新公告' : '新建公告'
-  return <Modal className="announcement-dialog" title={title} visible onCancel={cancel} style={{ width: 'min(720px, 96vw)' }}
+  const title = copy ? '复制为新公告' : '新建公告'
+  return <Modal className="announcement-dialog announcement-dialog--compose" title={title} visible onCancel={cancel} style={{ width: 'min(1180px, 96vw)' }}
     maskClosable={false} escToExit={!saving} closable={!saving}
-    footer={preview
-      ? <Space><Button disabled={saving} onClick={() => { setPreview(false); setError('') }}>返回编辑</Button>
-        <Button type="primary" loading={saving} onClick={() => void publish()}>确认发布</Button></Space>
-      : <Space><Button disabled={saving} onClick={cancel}>取消</Button>
-        <Button type="primary" disabled={saving} onClick={showPreview}>预览发布</Button></Space>}>
-    {error && <div role="alert" className="announcement-form-error"><Alert type="error" content={error} /></div>}
-    {preview ? <>
-      <h3 className="announcement-title">{values.title}</h3>
-      <dl className="announcement-metadata">
-        <dt>发布部门</dt><dd>{issuer}</dd>
-        <dt>内部可见</dt><dd>{internalAudience(values.internalScope, issuer, departments.map(item => item.name))}</dd>
-        <dt>外部可见</dt><dd><details><summary>{values.externalScope === 'ALL' ? '全部' : '指定'} ODM/OEMA 公司（{companies.length} 家）</summary>
-          {companies.map(item => item.name).join('、')}</details></dd>
-      </dl>
-      {emptyCompanies.length > 0 && <Alert type="warning" content={'暂无可登录账号：' + emptyCompanies.map(item => item.name).join('、')} />}
-      <AnnouncementRichBody announcementId={assetOwnerId} access="manage" body={values.body} documentJson={values.documentJson}
-        assets={[...images, ...readyAttachments]} />
-    </> : null}
-    <div hidden={preview}><Form layout="vertical" disabled={saving}>
+    footer={<Space><Button disabled={saving} onClick={cancel}>取消</Button>
+      <Button type="primary" disabled={saving} onClick={submit}>发布</Button></Space>}>
+    {error && !confirming && <div role="alert" className="announcement-form-error"><Alert type="error" content={error} /></div>}
+    <div className="announcement-compose"><div className="announcement-compose-pane"><Form layout="vertical" disabled={saving}>
       <Form.Item label="发布部门"><span>{issuer || '未确定部门，请先设置账号所属部门'}</span></Form.Item>
       <Form.Item label="公告标题" required><Input aria-label="公告标题" maxLength={200} value={values.title} onChange={title => change({ title })} /></Form.Item>
       <Form.Item label="公告正文">
@@ -226,5 +231,27 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
           value={values.companyIds} onChange={companyIds => change({ companyIds })} />
       </Form.Item>}
     </Form></div>
+    <aside className="announcement-compose-pane announcement-compose-preview" aria-label="实时预览">
+      <h3 className="announcement-title">{shown.title || '（未填写标题）'}</h3>
+      <dl className="announcement-metadata">
+        <dt>发布部门</dt><dd>{issuer}</dd>
+        <dt>内部可见</dt><dd>{internalAudience(shown.internalScope, issuer, departments.map(item => item.name))}</dd>
+        <dt>外部可见</dt><dd>{shown.externalScope ? `${shown.externalScope === 'ALL' ? '全部' : '指定'} ODM/OEMA 公司（${companies.length} 家）` : '未选择'}</dd>
+      </dl>
+      {emptyCompanies.length > 0 && <Alert type="warning" content={'暂无可登录账号：' + emptyCompanies.map(item => item.name).join('、')} />}
+      <AnnouncementRichBody announcementId={assetOwnerId} access="manage" body={shown.body} documentJson={shown.documentJson}
+        assets={[...images, ...readyAttachments]} />
+    </aside></div>
+    <Modal title="确认发布公告？" visible={confirming} okText="确认发布" cancelText="返回编辑" confirmLoading={saving}
+      maskClosable={false} closable={!saving} onCancel={() => { if (!lock.current) setConfirming(false) }} onOk={() => void publish()}>
+      <p>《{values.title.trim()}》将发布给：</p>
+      <p>{audience}</p>
+      {error && <div role="alert" className="announcement-form-error"><Alert type="error" content={error} /></div>}
+      {emptyCompanies.length > 0 && <Alert type="warning" content={'暂无可登录账号：' + emptyCompanies.map(item => item.name).join('、')} />}
+    </Modal>
+    <Modal title="放弃未发布的内容？" visible={discarding} okText="放弃并关闭" cancelText="继续编辑" okButtonProps={{ status: 'danger' }}
+      onCancel={() => setDiscarding(false)} onOk={() => { setDiscarding(false); leave() }}>
+      公告尚未发布，关闭后已填写的内容不会保留。
+    </Modal>
   </Modal>
 }
