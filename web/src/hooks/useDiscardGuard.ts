@@ -8,15 +8,18 @@ import type { FormInstance } from '@arco-design/web-react'
  * 复用同一个 form 的弹窗要在每次打开时 resetFields，才不会带着上一次的改动标记。
  */
 export function useDiscardGuard(form: FormInstance) {
-  return useCallback((close: () => void) => {
-    if (form.getTouchedFields().length === 0) { close(); return }
-    Modal.confirm({
-      title: '放弃未保存的内容？',
-      content: '已填写的内容将丢失。',
-      okText: '放弃并关闭',
-      cancelText: '继续编辑',
-      okButtonProps: { status: 'danger' },
-      onOk: close,
-    })
-  }, [form])
+  return useCallback((close: () => void) => confirmDiscard(form.getTouchedFields().length > 0, close), [form])
+}
+
+/** 没有表单实例的弹窗（自管状态、带上传队列等）自己判断是否有改动，再走同一个确认。 */
+export function confirmDiscard(dirty: boolean, close: () => void) {
+  if (!dirty) { close(); return }
+  Modal.confirm({
+    title: '放弃未保存的内容？',
+    content: '已填写的内容将丢失。',
+    okText: '放弃并关闭',
+    cancelText: '继续编辑',
+    okButtonProps: { status: 'danger' },
+    onOk: close,
+  })
 }

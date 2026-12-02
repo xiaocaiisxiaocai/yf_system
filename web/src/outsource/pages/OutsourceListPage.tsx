@@ -32,6 +32,8 @@ import { saveBlob } from '../../utils/saveBlob'
 import { useSearchParams } from 'react-router-dom'
 import { parseOutsourceFilters, serializeOutsourceFilters, type OutsourceFilters } from '../outsourceFiltersUrl'
 import { useSendQueue } from '../sendQueue'
+import { useClampPage } from '../../hooks/useClampPage'
+import { confirmDiscard, useDiscardGuard } from '../../hooks/useDiscardGuard'
 
 type Item = ApiResponses['GET /outsource/items']['list'][number]
 type Vendor = ApiResponses['GET /outsource/settings/vendors'][number]
@@ -224,7 +226,15 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     return () => { active = false; sequence.current += 1 }
   }, [load])
 
+  // 搜索框里还没提交的文字；提交或筛选条件变化后以 filters 为准。
+  const [searchDraft, setSearchDraft] = useState<string | null>(null)
+  const searchText = searchDraft ?? filters.workOrders ?? ''
+  const applySearch = (text: string) => {
+    setSearchDraft(null)
+    changeFilters({ workOrders: filterTerms(text).length ? text : undefined })
+  }
   const changeFilters = (next: Partial<Filters>) => {
+    setSearchDraft(null)
     setFilters(current => ({ ...current, ...next }))
     setPage(1)
     setSelected([])
@@ -234,6 +244,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     || Object.keys(filters.columnFilters ?? {}).length || filters.status || filters.sendStatus || filters.dateRange || filters.includeClosed || filters.sendQueue,
   )
   const resetFilters = () => {
+    setSearchDraft(null)
     setFilters({ includeClosed: false, sendQueue: false })
     setSelected([])
     setPage(1)
@@ -249,9 +260,35 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     })
     return () => { active = false }
   }, [queueParam, setSearchParams])
+  // 删除或筛选后总页数变少时退回最后一页，避免停在空白页上。
+  useClampPage(page, pageSize, setPage, loading || error ? undefined : { total, pageSize })
   const selectedItems = items.filter((item) => selected.includes(item.id))
   const openSelectedItems = selectedItems.filter((item) => !item.closed)
   const openSelected = openSelectedItems.map((item) => item.id)
+
+  /** 已启用的筛选逐项列出，可单独取消；厂商页签和两个复选框本身看得见，不重复列。 */
+  const COLUMN_FILTER_LABELS: Record<string, string> = {
+    importedBy: '导入人', importedAt: '导入时间', modifiedBy: '修改人', modifiedAt: '修改时间', ipmsSyncStatus: 'IPMS 同步',
+  }
+  const filterTags: { key: string; text: string; clear: () => void }[] = []
+  const labelOf = (key: string) => COLUMN_FILTER_LABELS[key] ?? layout.find((field) => field.key === key)?.label ?? key
+  const valueText = (key: string, value: string) => {
+    if (key === 'files') return FILE_OPTIONS.find((option) => option.value === value)?.label ?? value
+    if (key === 'ipmsSyncStatus') return value === 'unsynced' ? '尚未同步' : value
+    const field = layout.find((item) => item.key === key)
+    if (field?.dataType === 'BOOLEAN') return BOOLEAN_OPTIONS.find((option) => option.value === value)?.label ?? value
+    return value
+  }
+  if (filters.typeId !== undefined) {
+    const type = types.find((item) => item.id === filters.typeId)
+    filterTags.push({ key: 'typeId', text: `外发类型：${type ? `${type.code}【${type.name}】` : filters.typeId}`, clear: () => changeFilters({ typeId: undefined }) })
+  }
+  if (filters.status) filterTags.push({ key: 'status', text: `状态：${STATUS_TAG[filters.status]?.label ?? filters.status}`, clear: () => changeFilters({ status: undefined }) })
+  if (filters.sendStatus) filterTags.push({ key: 'sendStatus', text: `发送状态：${SEND_TAG[filters.sendStatus]?.label ?? filters.sendStatus}`, clear: () => changeFilters({ sendStatus: undefined }) })
+  if (filters.dateRange) filterTags.push({ key: 'dateRange', text: `外发日期：${filters.dateRange[0]} ~ ${filters.dateRange[1]}`, clear: () => changeFilters({ dateRange: undefined }) })
+  for (const [key, value] of Object.entries(filters.columnFilters ?? {})) {
+    filterTags.push({ key: `col:${key}`, text: `${labelOf(key)}：${valueText(key, value)}`, clear: () => changeFilters({ columnFilters: updatedColumnFilters(key) }) })
+  }
 
   const syncNow = async () => {
     if (syncing) return
@@ -575,6 +612,9 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     </Tabs>
     <div className="page-toolbar responsive-toolbar outsource-list-toolbar">
       <Space wrap>
+        <Input.Search allowClear placeholder="搜索工令，可粘贴多个" style={{ width: 240 }} value={searchText}
+          onChange={(value) => { setSearchDraft(value); if (!value && filters.workOrders) applySearch('') }}
+          onSearch={applySearch} onClear={() => applySearch('')} />
         <Checkbox checked={filters.includeClosed} onChange={(value) => changeFilters({ includeClosed: value })}>显示已完成</Checkbox>
         {canSend && <Checkbox checked={filters.sendQueue} onChange={(value) => changeFilters({ sendQueue: value })}>待发送</Checkbox>}
       </Space>
@@ -611,6 +651,11 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         {canImport && <Button type="primary" icon={<IconUpload />} onClick={() => void openImport()}>导入</Button>}
       </Space>
     </div>
+    {filterTags.length > 0 && <div role="region" aria-label="已启用筛选" style={{ marginBottom: 8 }}>
+      <Space wrap size={8}>
+        {filterTags.map((tag) => <Tag key={tag.key} closable onClose={tag.clear}>{tag.text}</Tag>)}
+      </Space>
+    </div>}
     {error ? <LoadError message="外发工令加载失败" onRetry={() => { void loadReference().catch(() => undefined); void load() }} />
       : <ResizableTable<Item> tableId="outsource-items" className="page-table outsource-table" rowKey="id" loading={loading} data={items} columns={columns}
         rowClassName={(item) => [item.status === 'PAUSED' ? 'outsource-row--paused' : item.status === 'CANCELLED' ? 'outsource-row--cancelled' : 'outsource-row--normal',
@@ -618,7 +663,9 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         rowSelection={canManage || canDelete || canSend || editable.length > 0 ? {
           type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
         } : undefined}
-        noDataElement={loading ? <span /> : <Empty description="暂无外发工令" />}
+        noDataElement={loading ? <span /> : <Empty description={hasActiveFilters
+          ? <Space direction="vertical" align="center"><span>没有符合筛选条件的工令</span><Button onClick={resetFilters}>清除筛选</Button></Space>
+          : '暂无外发工令'} />}
         scroll={{ x: 2200, y: 'var(--page-table-scroll-y)' }}
         pagination={{
           current: page, pageSize, total, onChange: (next, size) => { setPage(next); setPageSize(size) },
@@ -677,11 +724,13 @@ function EditDialog({ item, vendors, types, fields, onClose, onSaved }: {
 }) {
   const [form] = Form.useForm()
   const [saving, setSaving] = useState(false)
+  const confirmClose = useDiscardGuard(form)
   const selectedTypeId = Form.useWatch('typeId', form) as number | undefined
   // Only the columns this account may fill in are offered; the others are sent back unchanged.
   const can = (key: string) => fields.some((field) => field.key === key)
   const custom = useMemo(() => fields.filter(isCustom), [fields])
   useEffect(() => {
+    if (item) form.resetFields()
     if (item) form.setFieldsValue({
       vendorId: item.vendorId, typeId: item.typeId ?? undefined, status: item.status, remark: item.remark ?? '',
       ...Object.fromEntries(custom.map((field) => [`custom.${field.key}`, item.customValues?.[field.key] ?? undefined])),
@@ -705,7 +754,7 @@ function EditDialog({ item, vendors, types, fields, onClose, onSaved }: {
     } catch { /* 统一请求层提示，保留输入 */ } finally { setSaving(false) }
   }
   return <Modal className="form-dialog" title={item ? `编辑工令 ${item.workOrderNo}` : '编辑'} visible={item !== null} onOk={() => void save()}
-    onCancel={() => { if (!saving) onClose() }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
+    onCancel={() => { if (!saving) confirmClose(onClose) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
     cancelButtonProps={{ disabled: saving }} okText="保存" cancelText="取消" unmountOnExit>
     <Form form={form} layout="vertical" disabled={saving} onSubmit={() => void save()}>
       {can('type') && <Form.Item field="typeId" label="外发类型" rules={[{ required: true, message: '请选择外发类型' }]}
@@ -762,7 +811,7 @@ function BatchDialog({ visible, items, vendors, types, fields, onClose, onSaved 
   }
   return <Modal className="form-dialog" title={`批量修改 ${items.length} 条记录`} visible={visible} onOk={() => void save()}
     okButtonProps={{ disabled: nothing }} cancelButtonProps={{ disabled: saving }}
-    onCancel={() => { if (!saving) { reset(); onClose() } }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
+    onCancel={() => { if (!saving) confirmDiscard(!nothing, () => { reset(); onClose() }) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
     okText="保存" cancelText="取消" unmountOnExit>
     <Form layout="vertical" disabled={saving} onSubmit={() => void save()}>
       {can('type') && <Form.Item label="外发类型"><Select aria-label="外发类型" allowClear placeholder="不修改" value={typeId}

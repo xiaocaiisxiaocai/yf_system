@@ -13,6 +13,7 @@ import ResizableTable from '../../components/ResizableTable'
 import { saveBlob } from '../../utils/saveBlob'
 import { actionSlots } from '../../components/ActionSlots'
 import { useUrlNumber, useUrlOptional } from '../../hooks/useUrlStates'
+import { useClampPage } from '../../hooks/useClampPage'
 
 type Mail = ApiResponses['GET /outsource/mails']['list'][number]
 type Vendor = ApiResponses['GET /outsource/settings/vendors'][number]
@@ -104,6 +105,8 @@ export default function OutsourceMailsPage() {
     void Promise.resolve().then(() => { if (active) void load() })
     return () => { active = false; sequence.current += 1 }
   }, [load])
+
+  useClampPage(page, pageSize, setPage, loading || error ? undefined : { total, pageSize })
 
   // Queued mails change state in the background; refresh quietly until they settle.
   const pending = mails.some((mail) => mail.status === 'QUEUED' || mail.status === 'SENDING')

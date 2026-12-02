@@ -472,6 +472,11 @@ describe('ODM/OEMA 一键发送文件', () => {
     let dialog = await openInternalDialog(user)
     await choose(dialog, user, '取消.pdf')
     await user.click(within(dialog).getByRole('button', { name: '取消' }))
+    // 已选了文件：先问一句，选「继续编辑」窗口还在，文件也还在。
+    await user.click(await screen.findByRole('button', { name: '继续编辑' }))
+    expect(within(dialog).getByText('取消.pdf')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '取消' }))
+    await user.click(await screen.findByRole('button', { name: '放弃并关闭' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(createTransfer).not.toHaveBeenCalled()
 
@@ -610,6 +615,7 @@ describe('ODM/OEMA 一键发送文件', () => {
     await within(dialog).findByText('文件上传失败，请修复失败项后重新提交。')
 
     await user.click(within(dialog).getByRole('button', { name: '取消' }))
+    await user.click(await screen.findByRole('button', { name: '放弃并关闭' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
     expect(screen.queryByText(/草稿/)).not.toBeInTheDocument()
   })

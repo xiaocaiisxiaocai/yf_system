@@ -1,6 +1,7 @@
 import { useEllipsisTitle } from '../../components/useEllipsisTitle'
 import { useMemo, useRef } from 'react'
 import { useUrlNumber } from '../../hooks/useUrlStates'
+import { useClampPage } from '../../hooks/useClampPage'
 import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Space, Table, Tag } from '@arco-design/web-react'
 import { Link, useNavigate } from 'react-router-dom'
@@ -36,6 +37,8 @@ export default function ApprovalInboxPage() {
     queryFn: () => api.pendingApprovals({ page, pageSize }),
   })
   const rows: PendingTask[] = approvals.data?.list ?? []
+  // 处理完最后一页的待办后回来，页码要退回有数据的那一页。
+  useClampPage(page, pageSize, setPage, approvals.isSuccess ? approvals.data : undefined)
   const approvalColumns = useMemo(() => [
     {
       key: 'title', title: '传递单', dataIndex: 'title', align: 'left' as const,

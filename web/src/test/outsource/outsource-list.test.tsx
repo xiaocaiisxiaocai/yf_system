@@ -391,6 +391,44 @@ describe('外发工令页面', () => {
     })))
   })
 
+  it('工具栏搜索框按工令筛选，已启用的筛选列成可取消的标签', async () => {
+    const user = userEvent.setup()
+    setSession([])
+    const get = mockApi(readOnlyLayout)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    await screen.findByText('21089901')
+    expect(screen.queryByRole('region', { name: '已启用筛选' })).not.toBeInTheDocument()
+
+    const search = screen.getByPlaceholderText('搜索工令，可粘贴多个')
+    await user.type(search, '21089901')
+    fireEvent.click(search.closest('.arco-input-search')!.querySelector<HTMLElement>('.arco-icon-search')!)
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
+      params: expect.objectContaining({ workOrders: '21089901', page: 1 }),
+    })))
+
+    // 列头的筛选也列在标签里，点关闭只取消这一项。
+    const title = await screen.findByText('状态', { selector: '.arco-table-th-item-title' })
+    await user.click(title.closest('th')!.querySelector<HTMLElement>('.arco-table-filters')!)
+    await user.click(await readyForPointer(await screen.findByRole('combobox', { name: '筛选状态' })))
+    await user.click(await readyForPointer(await screen.findByRole('option', { name: '暂停' })))
+    const region = await screen.findByRole('region', { name: '已启用筛选' })
+    expect(within(region).getByText('状态：暂停')).toBeInTheDocument()
+    get.mockClear()
+    await user.click(within(region).getByText('状态：暂停').parentElement!.querySelector<HTMLElement>('.arco-icon-hover')!)
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
+      params: expect.objectContaining({ status: undefined, workOrders: '21089901' }),
+    })))
+  })
+
+  it('总页数变少后页码退回最后一页', async () => {
+    setSession([])
+    const get = mockApi(readOnlyLayout, 5)
+    render(<MemoryRouter initialEntries={['/outsource?page=4']}><OutsourceListPage /></MemoryRouter>)
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
+      params: expect.objectContaining({ page: 1 }),
+    })))
+  })
+
   it('采购编辑时带上版本，厂商只能选该类型允许的厂商', async () => {
     const user = userEvent.setup()
     setSession(['outsource:manage'])
