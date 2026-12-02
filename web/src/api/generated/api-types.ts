@@ -1800,6 +1800,39 @@ export interface OutsourceSheetHandoffUpdate {
   expectedVersion?: number | null
 }
 
+export interface OutsourceSheetImportPreviewResponse {
+  ready: number
+  skipped: number
+  invalid: number
+  rows: Array<OutsourceSheetImportPreviewRow>
+}
+
+export interface OutsourceSheetImportPreviewRow {
+  rowNumber: number
+  project: string
+  status: string
+  message: string | null
+  detail: string
+}
+
+export interface OutsourceSheetImportRequest {
+  rows?: Array<OutsourceSheetImportRow> | null
+  handoffText?: string | null
+  replaceRows: boolean
+}
+
+export interface OutsourceSheetImportRow {
+  rowNumber: number
+  project?: string | null
+  internalWindow?: string | null
+  internalManager?: string | null
+  groupChat?: string | null
+  remark?: string | null
+  internalNote?: string | null
+  vendorWindow?: string | null
+  vendorManager?: string | null
+}
+
 export interface OutsourceSheetPersonResponse {
   personId: number
   kind: string
@@ -2890,6 +2923,8 @@ export interface ApiResponses {
   "POST /outsource/contacts/vendors/{vendorId}/copy": OutsourceVendorSheetResponse
   "GET /outsource/contacts/vendors/{vendorId}/export": Blob
   "PUT /outsource/contacts/vendors/{vendorId}/handoff": OutsourceVendorSheetResponse
+  "POST /outsource/contacts/vendors/{vendorId}/import": AdminImportResponse
+  "POST /outsource/contacts/vendors/{vendorId}/import/preview": OutsourceSheetImportPreviewResponse
   "POST /outsource/contacts/vendors/{vendorId}/rows": OutsourceSheetRowResponse
   "PUT /outsource/contacts/vendors/{vendorId}/rows/order": EmptyResponse
   "DELETE /outsource/contacts/vendors/{vendorId}/rows/{id}": EmptyResponse

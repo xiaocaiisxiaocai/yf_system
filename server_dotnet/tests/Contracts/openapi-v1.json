@@ -10695,6 +10695,106 @@
         }
       }
     },
+    "/api/v1/outsource/contacts/vendors/{vendorId}/import/preview": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "vendorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceSheetImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsourceSheetImportPreviewResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/outsource/contacts/vendors/{vendorId}/import": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "vendorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceSheetImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminImportResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/outsource/contacts/vendors/{vendorId}/rows": {
       "post": {
         "tags": [
@@ -19776,6 +19876,144 @@
           "expectedVersion": {
             "type": "integer",
             "format": "int32",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSheetImportPreviewResponse": {
+        "required": [
+          "invalid",
+          "ready",
+          "rows",
+          "skipped"
+        ],
+        "type": "object",
+        "properties": {
+          "ready": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "invalid": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceSheetImportPreviewRow"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSheetImportPreviewRow": {
+        "required": [
+          "detail",
+          "message",
+          "project",
+          "rowNumber",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "rowNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "project": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string",
+            "nullable": true
+          },
+          "detail": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSheetImportRequest": {
+        "required": [
+          "handoffText",
+          "replaceRows",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceSheetImportRow"
+            },
+            "nullable": true
+          },
+          "handoffText": {
+            "type": "string",
+            "nullable": true
+          },
+          "replaceRows": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSheetImportRow": {
+        "required": [
+          "groupChat",
+          "internalManager",
+          "internalNote",
+          "internalWindow",
+          "project",
+          "remark",
+          "rowNumber",
+          "vendorManager",
+          "vendorWindow"
+        ],
+        "type": "object",
+        "properties": {
+          "rowNumber": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "project": {
+            "type": "string",
+            "nullable": true
+          },
+          "internalWindow": {
+            "type": "string",
+            "nullable": true
+          },
+          "internalManager": {
+            "type": "string",
+            "nullable": true
+          },
+          "groupChat": {
+            "type": "string",
+            "nullable": true
+          },
+          "remark": {
+            "type": "string",
+            "nullable": true
+          },
+          "internalNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "vendorWindow": {
+            "type": "string",
+            "nullable": true
+          },
+          "vendorManager": {
+            "type": "string",
             "nullable": true
           }
         },
