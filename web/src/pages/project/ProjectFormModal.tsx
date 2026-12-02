@@ -9,6 +9,7 @@ import type { ApiResponses, ProjectDictionaryOption, ProjectSummary, RobotPart, 
 import { textLengthRule } from '../../utils/textRules'
 import { normalizeList } from '../../utils/listValues'
 import EnterSubmit from '../../components/EnterSubmit'
+import { useDiscardGuard } from '../../hooks/useDiscardGuard'
 
 interface SupplierOpt { id: number; name: string }
 interface ProjectFormValues {
@@ -145,6 +146,7 @@ export default function ProjectFormModal({ visible, project, onCancel, onSaved, 
       if (!active) return
       setEditing(project); setEditConflict(false)
       setRobotParts([]); setContacts([])
+      form.resetFields()
       if (project) {
         form.setFieldsValue({
           name: project.name, description: project.description, supplierId: project.supplierId, workOrderNos: project.workOrderNos,
@@ -173,7 +175,8 @@ export default function ProjectFormModal({ visible, project, onCancel, onSaved, 
     if (contactsError && selectedSupplierId) loadContacts(selectedSupplierId)
   }
 
-  const close = () => { if (!saving) onCancel() }
+  const confirmDiscard = useDiscardGuard(form)
+  const close = () => { if (!saving) confirmDiscard(onCancel) }
 
   const changeSupplier = (value?: number) => {
     const nextSupplierId = nullableNumber(value)

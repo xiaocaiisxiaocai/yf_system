@@ -12,6 +12,7 @@ import './OutsourceMailsPage.css'
 import ResizableTable from '../../components/ResizableTable'
 import { saveBlob } from '../../utils/saveBlob'
 import { actionSlots } from '../../components/ActionSlots'
+import { useUrlNumber, useUrlOptional } from '../../hooks/useUrlStates'
 
 type Mail = ApiResponses['GET /outsource/mails']['list'][number]
 type Vendor = ApiResponses['GET /outsource/settings/vendors'][number]
@@ -52,10 +53,13 @@ export default function OutsourceMailsPage() {
   const switcher = useHubSwitcher()
   const [mails, setMails] = useState<Mail[]>([])
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
-  const [vendorId, setVendorId] = useState<number>()
-  const [status, setStatus] = useState<string>()
+  const [page, setPage] = useUrlNumber('page', 1)
+  const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
+  const [vendorRaw, setVendorRaw] = useUrlOptional('vendor')
+  const vendorNumber = Number(vendorRaw)
+  const vendorId = Number.isSafeInteger(vendorNumber) && vendorNumber > 0 ? vendorNumber : undefined
+  const setVendorId = (value: number | undefined) => setVendorRaw(value ? String(value) : undefined)
+  const [status, setStatus] = useUrlOptional('status')
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)

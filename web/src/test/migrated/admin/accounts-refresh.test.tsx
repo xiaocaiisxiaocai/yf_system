@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor, within, fireEvent } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -99,7 +100,7 @@ describe('供应商账号刷新竞态', () => {
     })
 
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const listPanel = await screen.findByRole('complementary', { name: '供应商列表' })
     await within(listPanel).findByText('并发供应商')
 
@@ -145,7 +146,7 @@ describe('供应商账号刷新竞态', () => {
       mocks.delete.mockResolvedValue({ data: {} })
 
       const user = userEvent.setup()
-      render(<SupplierList />)
+      render(<MemoryRouter><SupplierList /></MemoryRouter>)
       const panel = await waitForAccountsPanel(2)
 
       await confirmAccountDisable(user, panel, 'a11')

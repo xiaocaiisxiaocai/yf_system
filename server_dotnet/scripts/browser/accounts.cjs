@@ -195,6 +195,8 @@ function flattenDepartments(nodes, result = []) {
           await modal.getByText(label, { exact: true }).waitFor();
         }
         await modal.getByRole('button', { name: '取消', exact: true }).click();
+        // 已经选过内容，取消前会先确认是否放弃。
+        await page.getByRole('button', { name: '放弃并关闭', exact: true }).click();
         await modal.waitFor({ state: 'hidden' });
       });
     }

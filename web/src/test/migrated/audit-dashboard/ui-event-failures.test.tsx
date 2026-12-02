@@ -77,7 +77,7 @@ describe('UI 事件失败保护', () => {
       return attempts === 1 ? firstSave.promise : { data: {} }
     })
     const user = userEvent.setup()
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '分配权限' }))
 
     const childNode = screen.getByText('查看项目').closest('.arco-tree-node') as HTMLElement
@@ -115,7 +115,7 @@ describe('UI 事件失败保护', () => {
       }))
       mocks.put.mockImplementation(async (_url: string, body: { permissionIds: number[] }) => { writes.push(body); return { data: {} } })
       const user = userEvent.setup()
-      const view = render(<RoleList />)
+      const view = render(<MemoryRouter><RoleList /></MemoryRouter>)
       await user.click(await screen.findByRole('button', { name: '分配权限' }))
       const save = screen.getByRole('button', { name: '保存权限' })
       if (!catalogAvailable) {
@@ -190,7 +190,7 @@ describe('UI 事件失败保护', () => {
       return attempts === 1 ? firstWrite.promise : { data: {} }
     })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const accountsPanel = await screen.findByRole('region', { name: '账号管理' })
     expect(await within(accountsPanel).findByText('s12')).toBeVisible()
 

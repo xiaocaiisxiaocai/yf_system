@@ -307,7 +307,7 @@ describe('管理员布局与个人资料', () => {
     const pages = [
       <MemoryRouter key="projects"><ProjectList /></MemoryRouter>,
       <MemoryRouter key="users"><UserList /></MemoryRouter>,
-      <RoleList key="roles" />,
+      <MemoryRouter key="roles"><RoleList /></MemoryRouter>,
       <MemoryRouter key="audit"><AuditLog /></MemoryRouter>,
     ]
 
@@ -323,7 +323,7 @@ describe('管理员布局与个人资料', () => {
       view.unmount()
     }
 
-    const suppliers = render(<SupplierList />)
+    const suppliers = render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const supplierCard = await waitFor(() => suppliers.container.querySelector<HTMLElement>('.page-card--table')!)
     expect(getComputedStyle(supplierCard).overflow).toBe('hidden')
     expect(suppliers.container.querySelector('.supplier-directory-workspace')).toBeTruthy()

@@ -152,7 +152,7 @@ describe('管理员表单契约', () => {
       if (url === '/admin/suppliers/8/accounts' || url === '/admin/suppliers/8/contacts' || url === '/admin/supplier-role-options') return { data: [] }
       return { data: [] }
     })
-    const suppliers = render(<SupplierList />)
+    const suppliers = render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const accountsPanel = await screen.findByRole('region', { name: '账号管理' })
     await user.click(within(accountsPanel).getByRole('button', { name: '新增账号' }))
     expect(screen.getByPlaceholderText('5-20 位')).toBeVisible()
@@ -167,12 +167,12 @@ describe('管理员表单契约', () => {
     expect(screen.getByPlaceholderText('请输入事业部名称')).toHaveAttribute('maxlength', '64')
     dept.unmount()
 
-    const role = render(<RoleList />)
+    const role = render(<MemoryRouter><RoleList /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '新增角色' }))
     expect(screen.getByPlaceholderText('选填')).toHaveAttribute('maxlength', '255')
     role.unmount()
 
-    const supplier = render(<SupplierList />)
+    const supplier = render(<MemoryRouter><SupplierList /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '新增供应商' }))
     expect(screen.getByPlaceholderText('选填')).toHaveAttribute('maxlength', '500')
     supplier.unmount()
@@ -192,8 +192,8 @@ describe('管理员表单契约', () => {
 
     const views = [
       render(<MemoryRouter><ProjectList /></MemoryRouter>),
-      render(<RoleList />),
-      render(<SupplierList />),
+      render(<MemoryRouter><RoleList /></MemoryRouter>),
+      render(<MemoryRouter><SupplierList /></MemoryRouter>),
       render(<MemoryRouter><UserList /></MemoryRouter>),
       render(<MemoryRouter><Profile /></MemoryRouter>),
     ]

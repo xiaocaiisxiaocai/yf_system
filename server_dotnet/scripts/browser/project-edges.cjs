@@ -174,7 +174,9 @@ function updatePayload(current, overrides) {
       await dialog.getByRole('button', { name: '创建并开始', exact: true }).click();
       await dialog.getByText('请至少填写一个工令号', { exact: true }).waitFor();
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
-      await dialog.waitFor({ state: 'hidden' });
+      // 已填写项目名称，取消前先确认是否放弃。
+      await page.getByRole('button', { name: '放弃并关闭', exact: true }).click();
+      await page.waitForFunction(() => ![...document.querySelectorAll('.arco-modal')].some(modal => modal.getClientRects().length > 0));
       page.expectedServerErrors.clear();
       await search(flow.name);
     });
@@ -198,7 +200,9 @@ function updatePayload(current, overrides) {
       await page.waitForFunction(() => [...document.querySelectorAll('.arco-modal button')].some(button => button.textContent.trim() === '创建并开始' && !button.disabled));
       assert.equal(await dialog.getByRole('textbox', { name: '项目名称', exact: true }).inputValue(), '空供应商恢复草稿');
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
-      await dialog.waitFor({ state: 'hidden' });
+      // 已填写项目名称，取消前先确认是否放弃。
+      await page.getByRole('button', { name: '放弃并关闭', exact: true }).click();
+      await page.waitForFunction(() => ![...document.querySelectorAll('.arco-modal')].some(modal => modal.getClientRects().length > 0));
     });
 
     await record('缺少 Robot 料号、优先级和 Robot 类型时展示维护指引且刷新不清空表单', async () => {
@@ -227,7 +231,9 @@ function updatePayload(current, overrides) {
       await page.waitForFunction(() => [...document.querySelectorAll('.arco-modal button')].some(button => button.textContent.trim() === '创建并开始' && !button.disabled));
       assert.equal(await dialog.getByRole('textbox', { name: '项目名称', exact: true }).inputValue(), '字典恢复草稿');
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
-      await dialog.waitFor({ state: 'hidden' });
+      // 已填写项目名称，取消前先确认是否放弃。
+      await page.getByRole('button', { name: '放弃并关闭', exact: true }).click();
+      await page.waitForFunction(() => ![...document.querySelectorAll('.arco-modal')].some(modal => modal.getClientRects().length > 0));
       await page.unroute('**/api/v1/supplier-contacts?*', contact);
       await search(flow.name);
     });

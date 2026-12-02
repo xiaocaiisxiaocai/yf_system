@@ -320,7 +320,7 @@ describe('组织、角色与权限行为', () => {
   it('hard delete actions require their dedicated delete permission', async () => {
     const cases = [
       {
-        render: () => render(<SupplierList />),
+        render: () => render(<MemoryRouter><SupplierList /></MemoryRouter>),
         pagePermission: 'supplier:manage', deletePermission: 'supplier:delete', rowText: '可删供应商',
         setup: () => { mocks.suppliers = [{ id: 8, name: '可删供应商', status: 'ACTIVE', createdAt: '' }] },
         findContainer: async () => {
@@ -336,7 +336,7 @@ describe('组织、角色与权限行为', () => {
         findContainer: async () => (await screen.findByText('可删用户')).closest('tr')!,
       },
       {
-        render: () => render(<RoleList />),
+        render: () => render(<MemoryRouter><RoleList /></MemoryRouter>),
         pagePermission: 'role:manage', deletePermission: 'role:delete', rowText: '可删角色',
         setup: () => { mocks.roles = [{ id: 9, name: '可删角色', isBuiltIn: false, permissionIds: [], assignedUserCount: 0, status: 'ACTIVE' }] },
         findContainer: async () => (await screen.findByText('可删角色')).closest('tr')!,
@@ -407,7 +407,7 @@ describe('组织、角色与权限行为', () => {
       { id: 24, code: 'dept:manage', name: '管理部门', type: 'ACTION', parentId: 5, grantable: true, supplierAssignable: true },
     ]
     const user = userEvent.setup()
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     await openRolePermissions(user)
 
     expect(treeCheckbox('部门').parentElement).toHaveClass('arco-checkbox-indeterminate')
@@ -424,7 +424,7 @@ describe('组织、角色与权限行为', () => {
     expect(screen.getByText('已允许进入')).toBeVisible()
     allowed.unmount()
 
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const summary = await screen.findByRole('region', { name: '供应商信息' })
     expect(within(summary).getByRole('heading', { name: '供应商' })).toBeVisible()
     expect(await screen.findByRole('region', { name: '账号管理' })).toBeVisible()
@@ -446,7 +446,7 @@ describe('组织、角色与权限行为', () => {
       { id: 39, code: 'project:confirm', name: '确认验收', type: 'ACTION', parentId: 2, grantable: true, supplierAssignable: false },
     ]
     const user = userEvent.setup()
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     const protectedRow = (await screen.findByText('系统管理员')).closest('tr')!
     expect(within(protectedRow).getByRole('button', { name: '查看权限' })).toBeVisible()
     expect(within(protectedRow).getByRole('button', { name: '编辑' })).toBeDisabled()
@@ -468,7 +468,7 @@ describe('组织、角色与权限行为', () => {
       { id: 25, code: 'dept:delete', name: '删除部门', type: 'ACTION', parentId: 5, grantable: true },
     ]
     const user = userEvent.setup()
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     await openRolePermissions(user)
     expect(treeCheckbox('部门').parentElement).toHaveClass('arco-checkbox-indeterminate')
 
@@ -544,7 +544,7 @@ describe('组织、角色与权限行为', () => {
       { id: 1, name: '供应商人员', isBuiltIn: true, status: 'ACTIVE', permissionIds: [], assignedUserCount: 0 },
       { id: 2, name: '自定义角色', isBuiltIn: false, status: 'ACTIVE', permissionIds: [], assignedUserCount: 0 },
     ]
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     const builtIn = (await screen.findByText('供应商人员')).closest('tr')!
     const custom = screen.getByText('自定义角色').closest('tr')!
     expect(within(builtIn).getByRole('button', { name: '删除' })).toBeDisabled()
@@ -588,7 +588,7 @@ describe('组织、角色与权限行为', () => {
   it('blocks disabling a role that still has users and confirms one that does not', async () => {
     mocks.permissions = ['role:manage']
     mocks.roles = [{ id: 3, name: '在用角色', isBuiltIn: false, status: 'ACTIVE', permissionIds: [], assignedUserCount: 2, canManage: true }]
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     const blocked = (await screen.findByText('在用角色')).closest('tr')!
     const blockedButton = within(blocked).getByRole('button', { name: '停用' })
     expect(blockedButton).toBeDisabled()
@@ -597,7 +597,7 @@ describe('组织、角色与权限行为', () => {
     expect(mocks.put).not.toHaveBeenCalled()
 
     mocks.roles = [{ id: 4, name: '空角色', isBuiltIn: false, status: 'ACTIVE', permissionIds: [], assignedUserCount: 0, canManage: true }]
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     const empty = (await screen.findByText('空角色')).closest('tr')!
     fireEvent.click(within(empty).getByRole('button', { name: '停用' }))
     fireEvent.click(await screen.findByRole('button', { name: '确定' }))

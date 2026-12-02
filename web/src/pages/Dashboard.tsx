@@ -2,7 +2,7 @@ import { DEFAULT_PAGE_SIZE, TABLE_PAGINATION } from '../components/tablePaginati
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Card, Empty, Grid, List, Pagination, Result, Skeleton, Statistic, Tag, Typography } from '@arco-design/web-react'
-import { IconRight, IconRefresh } from '@arco-design/web-react/icon'
+import { IconRight } from '@arco-design/web-react/icon'
 import { Link, useNavigate } from 'react-router-dom'
 import http, { type QuietRequestConfig } from '../api/client'
 import { createSessionQueryScope, queryClient } from '../api/queryClient'
@@ -53,6 +53,10 @@ interface MessagePage {
   pageSize: number
 }
 
+function readUnreadPreference(key: string) {
+  try { return localStorage.getItem(key) !== '0' } catch { return true }
+}
+
 function isAuthorizationError(error: unknown): boolean {
   if (!error || typeof error !== 'object') return false
   const candidate = error as { status?: unknown; response?: { status?: unknown } }
@@ -65,7 +69,6 @@ export default function Dashboard() {
   const [messagePage, setMessagePage] = useState(1)
   const [pendingPageSize, setPendingPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [messagePageSize, setMessagePageSize] = useState(DEFAULT_PAGE_SIZE)
-  const [unreadOnly, setUnreadOnly] = useState(true)
   const observedRevision = useRef<string | null>(null)
   // 只订阅用到的字段；token 静默刷新等无关变化不再重渲染整个工作台。
   const auth = useAuth(useShallow((state) => ({
@@ -81,6 +84,9 @@ export default function Dashboard() {
     [sessionGeneration, sessionGrants, sessionUserId],
   )
   const user = auth.user
+  // 「未读 / 全部」的选择按账号记在本机，下次进来保持原样；默认只看未读。
+  const unreadPrefKey = `yf:dashboard-unread-only:${user?.id ?? ''}`
+  const [unreadOnly, setUnreadOnlyState] = useState(() => readUnreadPreference(unreadPrefKey))
   const hasDashboardMenu = auth.menus.includes('dashboard')
   const hasProjectAccess = auth.permissions.includes('project:list')
   const hasDashboard = hasDashboardMenu && hasProjectAccess
@@ -157,7 +163,6 @@ export default function Dashboard() {
   const messageRefreshError = messageQuery.isRefetchError && !!messageQuery.data
   // 挡住内容的加载只用首次请求；背景刷新只让刷新按钮转圈。
   // 刷新工作台会重拉概览、待办和留言，加载态要覆盖全部三个请求。
-  const dashboardRefreshing = summaryQuery.isFetching || pendingQuery.isFetching || messageQuery.isFetching
   const refetchSummary = summaryQuery.refetch
   const refetchPending = pendingQuery.refetch
   const refetchMessages = messageQuery.refetch
@@ -189,15 +194,10 @@ export default function Dashboard() {
     void refetchMessages()
   }, [collaborationRevision, collaborationStatus, hasDashboard, refetchMessages, refetchPending, refetchSummary])
 
-  const refreshDashboard = () => {
-    void refetchSummary()
-    void refetchPending()
-    void refetchMessages()
-  }
-
   const changeMessageFilter = (nextUnreadOnly: boolean) => {
     if (nextUnreadOnly === unreadOnly) return
-    setUnreadOnly(nextUnreadOnly)
+    setUnreadOnlyState(nextUnreadOnly)
+    try { localStorage.setItem(unreadPrefKey, nextUnreadOnly ? '1' : '0') } catch { /* 本机存储不可用时只在本次有效 */ }
     setMessagePage(1)
   }
 
@@ -248,7 +248,6 @@ export default function Dashboard() {
                 <Button size="mini" onClick={() => { void refetchSummary() }}>重试</Button>
               </span>
             )}
-            <Button size="small" type="outline" icon={<IconRefresh />} loading={dashboardRefreshing} onClick={refreshDashboard}>刷新工作台</Button>
           </div>
         </div>
         {loading && !data ? (

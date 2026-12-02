@@ -1,5 +1,8 @@
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { textLengthRule } from '../../utils/textRules'
+import { useUrlNumber } from '../../hooks/useUrlStates'
+import { useClampPage } from '../../hooks/useClampPage'
+import { useDiscardGuard } from '../../hooks/useDiscardGuard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button, Card, Drawer, Empty, Form, Input, Message, Modal, Popconfirm, Select, Space, Spin, Tag, Tooltip, Tree, Typography,
@@ -66,8 +69,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
   const [reloadKey, setReloadKey] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [page, setPage] = useUrlNumber('page', 1)
+  const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
   const [perms, setPerms] = useState<Perm[]>([])
   const [permsLoading, setPermsLoading] = useState(true)
   const [permsError, setPermsError] = useState(false)
@@ -90,6 +93,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const [checked, setChecked] = useState<string[]>([])
   const [permOriginal, setPermOriginal] = useState<string[]>([])
   const [form] = Form.useForm()
+  const confirmDiscard = useDiscardGuard(form)
 
   const fetchRoles = useCallback(async () => {
     const r = await http.get<ApiResponses['GET /admin/roles']>('/admin/roles', { params: { page, pageSize } })
@@ -109,8 +113,6 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         if (active) {
           setData(next)
           setLoadError(false)
-          const lastPage = Math.max(1, Math.ceil(next.total / (next.pageSize || pageSize)))
-          if (page > lastPage) setPage(lastPage)
         }
       })
       .catch(() => {
@@ -122,7 +124,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
     return () => {
       active = false
     }
-  }, [fetchRoles, page, pageSize, reloadKey])
+  }, [fetchRoles, reloadKey])
+  useClampPage(page, pageSize, setPage, loading || loadError ? undefined : data)
 
   const retryPermissions = () => {
     setPermsLoading(true)
@@ -422,6 +425,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
                 disabled={!r.canManage}
                 onClick={() => {
                   setEditing(r)
+                  form.resetFields()
                   form.setFieldsValue({ name: r.name, description: r.description })
                   setEditOpen(true)
                 }}
@@ -486,7 +490,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         cancelButtonProps={{ disabled: saving }}
         okText={editing ? '保存角色' : '创建角色'}
         onOk={submit}
-        onCancel={() => { if (!saving) setEditOpen(false) }}
+        onCancel={() => { if (!saving) confirmDiscard(() => setEditOpen(false)) }}
       >
         <Form onSubmit={() => void submit()} form={form} layout="vertical">
           <Form.Item label="角色名称" field="name" rules={[{ required: true, message: '请输入名称' }, textLengthRule('名称', 64)]}>
