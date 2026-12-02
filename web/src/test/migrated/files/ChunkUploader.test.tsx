@@ -667,6 +667,24 @@ describe('ChunkUploader DOM contracts', () => {
     expect(events).toEqual(['/uploads/session-2/merge'])
   })
 
+  it('上传中可以转入后台：弹窗收起、右下角显示进度、上传继续，完成后自动关闭', async () => {
+    let releaseChunk!: (value: unknown) => void
+    mocks.put.mockImplementation(() => new Promise((resolve) => { releaseChunk = resolve }))
+    const { callbacks } = renderUploader()
+    choose(uploadFile('sample.pdf'))
+    fireEvent.click(startButton())
+    fireEvent.click(await screen.findByRole('button', { name: '转入后台继续上传' }))
+
+    const panel = await screen.findByRole('status', { name: '后台传输进度' })
+    expect(within(panel).getByText('sample.pdf')).toBeInTheDocument()
+    expect(callbacks.onClose).not.toHaveBeenCalled()
+    expect(mocks.delete).not.toHaveBeenCalled()
+
+    await act(async () => releaseChunk({ data: {} }))
+    await waitFor(() => expect(callbacks.onDone).toHaveBeenCalledOnce())
+    expect(callbacks.onClose).toHaveBeenCalledOnce()
+  })
+
   it('merging upload cannot be reported cancelled while its file commits', async () => {
     let releaseMerge!: (value: unknown) => void
     const merge = new Promise((resolve) => { releaseMerge = resolve })

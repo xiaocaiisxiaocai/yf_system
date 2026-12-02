@@ -98,6 +98,7 @@ public sealed class SchemaShapeTests
         "20261128092337_AddAnnouncementRichContent",
         "20261128114631_AddOutsourceContacts",
         "20261129120000_SplitOutsourceItemPermissions",
+        "20261202090221_AddOemTransferOutsourceItems",
     ];
 
     [Fact]
@@ -409,8 +410,8 @@ public sealed class SchemaShapeTests
             Assert.Equal(46, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs"));
             Assert.Equal(24, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs WHERE cfg_key LIKE 'oem.%'"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs WHERE cfg_key LIKE 'oem.scan.%'"));
-            // 20 + the notification-list removals and per-transfer chosen recipients (AddOemInboundRecipients).
-            Assert.Equal(22, await conn.ExecuteScalarAsync<int>(
+            // 20 + the notification-list removals and per-transfer chosen recipients (AddOemInboundRecipients) + transfer work-order links.
+            Assert.Equal(23, await conn.ExecuteScalarAsync<int>(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name LIKE 'oem\\_%'"));
             Assert.Equal(6, await conn.ExecuteScalarAsync<int>(
                 """

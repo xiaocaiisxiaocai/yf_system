@@ -23619,6 +23619,7 @@
           "description",
           "oemCompanyId",
           "outsourceItemId",
+          "outsourceItemIds",
           "title"
         ],
         "type": "object",
@@ -23639,6 +23640,14 @@
           "outsourceItemId": {
             "type": "integer",
             "format": "int64",
+            "nullable": true
+          },
+          "outsourceItemIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
             "nullable": true
           }
         },

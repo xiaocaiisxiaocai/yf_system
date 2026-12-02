@@ -33,6 +33,13 @@ public sealed class OemTransferInternalRecipient
     public ulong UserId { get; set; }
 }
 
+/// <summary>A work order (外发工令) a transfer carries files for. <c>oem_transfers.outsource_item_id</c> stays the first of them.</summary>
+public sealed class OemTransferOutsourceItem
+{
+    public ulong TransferId { get; set; }
+    public ulong OutsourceItemId { get; set; }
+}
+
 public sealed class OemAccount
 {
     public ulong Id { get; set; }

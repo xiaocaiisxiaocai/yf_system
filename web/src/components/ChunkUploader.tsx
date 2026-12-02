@@ -15,6 +15,7 @@ import {
 import { hasRequiredMaterial, isRequiredMaterial } from '../utils/uploadMaterialRules'
 import UploadMaterialGuide, { type UploadDirection } from './UploadMaterialGuide'
 import { retainActiveUpload } from './uploadActivity'
+import BackgroundUploadChip from './BackgroundUploadChip'
 
 interface Props {
   projectId: number
@@ -211,6 +212,8 @@ export default function ChunkUploader({ projectId, visible, onClose, onDone, onA
   /** 本批已提示过的拒绝原因：同一原因只弹一次，逐个文件的原因显示在各自行内。 */
   const rejectionToastsRef = useRef<Set<string>>(new Set())
   const [closing, setClosing] = useState(false)
+  // 上传进行中关闭弹窗不会中断上传：弹窗收起，右下角留一个入口。
+  const [minimized, setMinimized] = useState(false)
   const [dragOver, setDragOver] = useState(false)
   const [allowedExtensions, setAllowedExtensions] = useState<string[] | null>(null)
   useEffect(() => {
@@ -224,6 +227,11 @@ export default function ChunkUploader({ projectId, visible, onClose, onDone, onA
   const chunkUploadSlots = useRef(createUploadSlots(MAX_CONCURRENT_CHUNKS)).current
 
   const locking = closing || entries.some((e) => LOCKING_PHASES.includes(e.phase))
+  // 正在校验或传输时关闭弹窗不会取消上传：弹窗收起到后台继续。
+  const backgroundable = !closing && entries.some((e) => e.phase === 'hashing' || e.phase === 'uploading')
+  // 收起期间一批文件可能暂时都不在上传（例如等待同批资料就绪）；只有全部停下来（完成、失败、待确认）才把弹窗叫回来。
+  const batchRunning = entries.some((e) => e.phase === 'hashing' || e.phase === 'uploading' || e.phase === 'merging' || e.phase === 'queued')
+  useEffect(() => { if (minimized && !batchRunning) setMinimized(false) }, [minimized, batchRunning])
   const companyRules = direction === 'C2S'
   const pending = entries.filter((e) => e.phase === 'queued' || e.phase === 'interrupted')
   const hasQueued = pending.length > 0
@@ -628,10 +636,14 @@ export default function ChunkUploader({ projectId, visible, onClose, onDone, onA
   const doneCount = entries.filter((e) => e.phase === 'done').length
 
   return (
+    <>
+    {minimized && <BackgroundUploadChip title={`文件后台上传中（${doneCount}/${totalCount}）`} onOpen={() => setMinimized(false)}
+      items={entries.map((e) => ({ key: e.key, name: e.file.name, percent: e.phase === 'done' ? 100 : e.percent,
+        status: e.phase === 'done' ? '已完成' : phaseLabel(e.phase, e.percent, e.waiting, e.awaitingMaterial).split('（')[0], failed: e.phase === 'rejected' || e.phase === 'merge-invalid' }))} />}
     <Modal
       title={totalCount > 0 ? `上传文件（${doneCount}/${totalCount}）` : '上传文件'}
-      visible={visible}
-      onCancel={closeAll}
+      visible={visible && !minimized}
+      onCancel={() => { if (backgroundable) setMinimized(true); else void closeAll() }}
       closable={!locking}
       maskClosable={!locking}
       escToExit={!locking}
@@ -641,6 +653,7 @@ export default function ChunkUploader({ projectId, visible, onClose, onDone, onA
         ) : (
           <>
             <Button onClick={closeAll}>关闭</Button>
+            {backgroundable && <Button onClick={() => setMinimized(true)}>转入后台继续上传</Button>}
             <Button type="primary" aria-label="上传所选文件" disabled={!hasQueued || missingMaterial || missingSignature} onClick={startAll} icon={<IconUpload />}>
               上传所选文件{hasQueued ? `（${pending.length}）` : ''}
             </Button>
@@ -749,5 +762,6 @@ export default function ChunkUploader({ projectId, visible, onClose, onDone, onA
       )}
       </div>
     </Modal>
+    </>
   )
 }

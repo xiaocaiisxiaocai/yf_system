@@ -216,6 +216,7 @@ public sealed class OutsourceFieldTests
             UPDATE outsource_items SET send_status='SENT', notified_vendor_id=vendor_id WHERE id={before.Id};
             INSERT INTO oem_transfers(direction,oem_company_id,outsource_item_id,title,lifecycle_status,retention_template_id,created_at,updated_at,concurrency_version)
             VALUES('INTERNAL_TO_OEM',{before.VendorId},{before.Id},'关联传递单','DRAFT',(SELECT MIN(id) FROM oem_retention_templates),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),0);
+            INSERT INTO oem_transfer_outsource_items(transfer_id,outsource_item_id) VALUES(LAST_INSERT_ID(),{before.Id});
             """, ct);
         before = await GetItem();
         var update = original with

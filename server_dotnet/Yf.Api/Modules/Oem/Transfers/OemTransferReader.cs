@@ -154,7 +154,10 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                 || db.OemCompanies.Any(company => company.Id == transfer.OemCompanyId
                     && EF.Functions.Like(company.Name, pattern, QueryValues.LikeEscape))
                 || db.OutsourceItems.Any(item => item.Id == transfer.OutsourceItemId
-                    && EF.Functions.Like(item.WorkOrderNo, pattern, QueryValues.LikeEscape)));
+                    && EF.Functions.Like(item.WorkOrderNo, pattern, QueryValues.LikeEscape))
+                || db.OemTransferOutsourceItems.Any(link => link.TransferId == transfer.Id
+                    && db.OutsourceItems.Any(item => item.Id == link.OutsourceItemId
+                        && EF.Functions.Like(item.WorkOrderNo, pattern, QueryValues.LikeEscape))));
         }
         var sender = request.Query["sender"].ToString().Trim();
         if (sender.Length > 0)
@@ -365,6 +368,16 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
         return TransferAccess.Evaluate(facts, ActorFacts.For(actor, permissions, activeTask, anyTask, seesAll, notified, inScope));
     }
 
+    private static string? WorkOrderText(OemTransfer transfer, Dictionary<ulong, string> workOrders,
+        Dictionary<ulong, IReadOnlyList<(ulong Id, string No)>> linked)
+    {
+        var numbers = linked.TryGetValue(transfer.Id, out var rows)
+            ? rows.OrderBy(row => row.Id == transfer.OutsourceItemId ? 0 : 1).ThenBy(row => row.No, StringComparer.Ordinal).Select(row => row.No).ToList()
+            : [];
+        if (transfer.OutsourceItemId is ulong itemId && numbers.Count == 0 && workOrders.TryGetValue(itemId, out var single)) numbers.Add(single);
+        return numbers.Count == 0 ? null : string.Join("、", numbers);
+    }
+
     /// <summary>A file the detail view marks downloadable: validated, available and not past its purge time.</summary>
     private static bool ReadyForDownload(string validationStatus, string payloadStatus, DateTime? purgeDueAt, DateTime now) =>
         validationStatus == ValidationStatuses.Valid && payloadStatus == PayloadStatuses.Available
@@ -410,6 +423,13 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
         var itemIds = transfers.Select(transfer => transfer.OutsourceItemId).OfType<ulong>().Distinct().ToArray();
         var workOrders = await db.OutsourceItems.AsNoTracking().Where(item => Enumerable.Contains(itemIds, item.Id))
             .ToDictionaryAsync(item => item.Id, item => item.WorkOrderNo, ct);
+        // A transfer may carry several work orders: the first one (the bound item) leads, the rest follow in number order.
+        var linkedWorkOrders = (await (from link in db.OemTransferOutsourceItems.AsNoTracking()
+                                       join item in db.OutsourceItems.AsNoTracking() on link.OutsourceItemId equals item.Id
+                                       where Enumerable.Contains(ids, link.TransferId)
+                                       select new { link.TransferId, item.Id, item.WorkOrderNo }).ToArrayAsync(ct))
+            .GroupBy(row => row.TransferId)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<(ulong Id, string No)>)group.Select(row => (row.Id, row.WorkOrderNo)).ToArray());
         var userIds = transfers.Where(transfer => transfer.InternalSenderUserId.HasValue).Select(transfer => transfer.InternalSenderUserId!.Value).Distinct().ToArray();
         var users = await db.Users.AsNoTracking().Where(user => Enumerable.Contains(userIds, user.Id))
             .ToDictionaryAsync(user => user.Id, user => new { user.EmployeeNo, user.RealName }, ct);
@@ -492,7 +512,7 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                     : new OemPersonRefResponse("unknown", 0UL, "", "");
             result[transfer.Id] = new OemTransferSummaryResponse(
                 transfer.Id, transfer.Direction, transfer.OemCompanyId, companies.GetValueOrDefault(transfer.OemCompanyId),
-                transfer.OutsourceItemId, transfer.OutsourceItemId is ulong itemId ? workOrders.GetValueOrDefault(itemId) : null,
+                transfer.OutsourceItemId, WorkOrderText(transfer, workOrders, linkedWorkOrders),
                 transfer.Title, sender, transfer.SignerName, recipientNames.GetValueOrDefault(transfer.Id) ?? [],
                 transfer.LifecycleStatus, approvalStatus,
                 ApprovalBlockedReason: !forVendor && instance?.Status == FlowInstanceStatuses.ApprovalBlocked ? instance.BlockedReason : null,

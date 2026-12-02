@@ -16,7 +16,7 @@ internal static class DevelopmentDataReset
         "announcement_assets", "announcements",
         "oem_download_ranges", "oem_download_leases", "oem_download_sessions", "oem_file_promotions", "oem_file_scan_jobs",
         "oem_flow_tasks", "oem_flow_instance_nodes", "oem_flow_instances", "oem_upload_sessions",
-        "oem_transfer_internal_recipients", "oem_transfer_files", "oem_transfers",
+        "oem_transfer_internal_recipients", "oem_transfer_outsource_items", "oem_transfer_files", "oem_transfers",
         "outsource_mail_items", "outsource_mail_recipients", "outsource_mails", "outsource_mail_batches",
         "outsource_contact_row_people", "outsource_contact_row_values", "outsource_contact_row_vendors",
         "outsource_contact_rows", "outsource_contact_columns", "outsource_contact_people",
@@ -53,6 +53,7 @@ internal static class DevelopmentDataReset
             ["oem_flow_instances"] = (db, ct) => db.OemFlowInstances.LongCountAsync(ct),
             ["oem_upload_sessions"] = (db, ct) => db.OemUploadSessions.LongCountAsync(ct),
             ["oem_transfer_internal_recipients"] = (db, ct) => db.OemTransferInternalRecipients.LongCountAsync(ct),
+            ["oem_transfer_outsource_items"] = (db, ct) => db.OemTransferOutsourceItems.LongCountAsync(ct),
             ["oem_transfer_files"] = (db, ct) => db.OemTransferFiles.LongCountAsync(ct),
             ["oem_transfers"] = (db, ct) => db.OemTransfers.LongCountAsync(ct),
             ["outsource_mail_items"] = (db, ct) => db.OutsourceMailItems.LongCountAsync(ct),
@@ -330,6 +331,7 @@ internal static class DevelopmentDataReset
         await db.OemFlowInstances.ExecuteDeleteAsync(ct);
         await db.OemUploadSessions.ExecuteDeleteAsync(ct);
         await db.OemTransferInternalRecipients.ExecuteDeleteAsync(ct);
+        await db.OemTransferOutsourceItems.ExecuteDeleteAsync(ct);
         await db.OemTransferFiles.ExecuteDeleteAsync(ct);
         await db.OemTransfers.ExecuteDeleteAsync(ct);
         await db.OutsourceMailItems.ExecuteDeleteAsync(ct);

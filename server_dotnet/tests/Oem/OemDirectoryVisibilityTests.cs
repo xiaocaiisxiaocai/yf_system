@@ -86,6 +86,7 @@ public sealed class OemDirectoryVisibilityTests
         // Model pre-link drafts so company deletion can reach its cleanup without an outsourcing reference.
         await using (var legacy = await host.OpenAsync(ct))
             await legacy.ExecuteAsync(new CommandDefinition("""
+                DELETE FROM oem_transfer_outsource_items WHERE outsource_item_id=@yuanOutsourceItemId;
                 UPDATE oem_transfers SET outsource_item_id=NULL WHERE outsource_item_id=@yuanOutsourceItemId;
                 DELETE FROM outsource_items WHERE id=@yuanOutsourceItemId;
                 """, new { yuanOutsourceItemId }, cancellationToken: ct));

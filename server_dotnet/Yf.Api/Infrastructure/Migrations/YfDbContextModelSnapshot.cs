@@ -5558,6 +5558,26 @@ namespace Yf.Api.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
 
+            modelBuilder.Entity("Yf.Api.Modules.Oem.Data.OemTransferOutsourceItem", b =>
+                {
+                    b.Property<ulong>("TransferId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("transfer_id");
+
+                    b.Property<ulong>("OutsourceItemId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("outsource_item_id");
+
+                    b.HasKey("TransferId", "OutsourceItemId");
+
+                    b.HasIndex("OutsourceItemId")
+                        .HasDatabaseName("idx_oem_transfer_outsource_items_item");
+
+                    b.ToTable("oem_transfer_outsource_items", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
             modelBuilder.Entity("Yf.Api.Modules.Oem.Data.OemUploadSession", b =>
                 {
                     b.Property<string>("Id")
@@ -6559,6 +6579,23 @@ namespace Yf.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_oem_transfer_internal_recipients_user");
+                });
+
+            modelBuilder.Entity("Yf.Api.Modules.Oem.Data.OemTransferOutsourceItem", b =>
+                {
+                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceItem", null)
+                        .WithMany()
+                        .HasForeignKey("OutsourceItemId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_oem_transfer_outsource_items_item");
+
+                    b.HasOne("Yf.Api.Modules.Oem.Data.OemTransfer", null)
+                        .WithMany()
+                        .HasForeignKey("TransferId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_oem_transfer_outsource_items_transfer");
                 });
 
             modelBuilder.Entity("Yf.Api.Modules.Oem.Data.OemUploadSession", b =>
