@@ -205,7 +205,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   }
 
   type CreateBody = Parameters<typeof api.createTransfer>[0]
-  type SendOutcome = { status: 'sent'; id: number; message: string } | { status: 'left' } | { status: 'failed'; error: string }
+  type SendOutcome = { status: 'sent'; id: number; message: string } | { status: 'left' } | { status: 'cancelled' } | { status: 'failed'; error: string }
 
   /** One transfer: create the draft, upload every queued file, send. A failure removes the draft this call created. */
   const sendOne = async (
@@ -236,8 +236,10 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
       createdHere = activeDraftId
       setDraftId(activeDraftId)
       const uploaded = await handle.uploadAll(activeDraftId)
-      if (!uploaded) {
+      if (uploaded !== 'done') {
         if (createdHere !== null) await rollbackNewDraft(createdHere, handle)
+        // 自己取消上传不是出错：不报错，留在弹窗里让用户重新选择后再提交。
+        if (uploaded === 'cancelled') return { status: 'cancelled' }
         return { status: 'failed', error: '文件上传失败，请修复失败项后重新提交。' }
       }
 
@@ -310,6 +312,11 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
       for (const [index, job] of pending.entries()) {
         const outcome = await sendOne(job.body, handles.current.get(job.slot)!, index === 0 ? draftId : null, recipientUserIds, signerName)
         if (outcome.status === 'left') return
+        if (outcome.status === 'cancelled') {
+          Message.info('已取消上传，没有发送。可以重新选择文件后再提交')
+          if (jobs.length > 1) setSentSlots(sentNow)
+          return
+        }
         if (outcome.status === 'failed') {
           setSubmitError(jobs.length === 1 ? outcome.error
             : `${sentNow.size > 0 ? `已有 ${sentNow.size} 家厂商发送成功。` : ''}「${job.label}」发送失败：${outcome.error}`)

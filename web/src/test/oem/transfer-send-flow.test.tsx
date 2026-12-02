@@ -379,6 +379,20 @@ describe('ODM/OEMA 一键发送文件', () => {
     await waitFor(() => expect(screen.getByLabelText('当前路径')).toHaveTextContent('/oem/transfers/41'))
   })
 
+  it('自己取消上传不算失败：不报错、不发送，并删掉刚建的草稿', async () => {
+    const user = userEvent.setup()
+    const api = createApi({ putChunk: vi.fn().mockImplementation((_s: string, _i: number, _b: Blob, _h: string, signal?: AbortSignal) => new Promise<void>((_resolve, reject) => signal?.addEventListener('abort', () => reject(new Error('aborted'))))), deleteDraft: vi.fn().mockResolvedValue(undefined) } as Partial<OemApi>)
+    renderList(api)
+    const dialog = await openInternalDialog(user)
+    await choose(dialog, user, '图纸.pdf')
+    await user.click(within(dialog).getByRole('button', { name: '提交审批' }))
+    await user.click(await within(dialog).findByRole('button', { name: '取消「图纸.pdf」' }))
+
+    await waitFor(() => expect(api.deleteDraft).toHaveBeenCalledOnce())
+    expect(within(dialog).queryByText(/文件上传失败/)).not.toBeInTheDocument()
+    expect(api.send).not.toHaveBeenCalled()
+  })
+
   it('partial input offers clickable suggestions', async () => {
     const user = userEvent.setup()
     const similar = [workOrder, ...Array.from({ length: 5 }, (_, index) => ({

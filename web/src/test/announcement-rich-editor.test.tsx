@@ -49,6 +49,28 @@ describe('公告图文编辑器', () => {
     } finally { editor.destroy() }
   })
 
+  it('居中、右对齐可再点一次取消，左对齐等于不设置，标题同样适用', async () => {
+    const { value } = setup()
+    const first = () => value().content![0]
+    fireEvent.click(screen.getByRole('button', { name: '居中' }))
+    await waitFor(() => expect(first().attrs?.align).toBe('center'))
+    expect(screen.getByRole('button', { name: '居中' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(screen.getByRole('button', { name: '右对齐' }))
+    await waitFor(() => expect(first().attrs?.align).toBe('right'))
+    fireEvent.click(screen.getByRole('button', { name: '右对齐' }))
+    await waitFor(() => expect(first().attrs?.align ?? null).toBeNull())
+
+    fireEvent.click(screen.getByRole('button', { name: '居中' }))
+    await waitFor(() => expect(first().attrs?.align).toBe('center'))
+    fireEvent.click(screen.getByRole('button', { name: '左对齐' }))
+    await waitFor(() => expect(first().attrs?.align ?? null).toBeNull())
+
+    fireEvent.change(screen.getByLabelText('段落样式'), { target: { value: '2' } })
+    fireEvent.click(screen.getByRole('button', { name: '居中' }))
+    await waitFor(() => expect(first()).toMatchObject({ type: 'heading', attrs: { level: 2, align: 'center' } }))
+  })
+
   it('顺序粘贴的两张图反序上传完成时仍保留原位；失败项复用原请求号重试', async () => {
     const first = deferred<number>(), second = deferred<number>()
     const upload = vi.fn<React.ComponentProps<typeof RichAnnouncementEditor>['uploadImage']>()

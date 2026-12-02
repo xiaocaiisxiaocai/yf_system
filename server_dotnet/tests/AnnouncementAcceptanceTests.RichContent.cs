@@ -146,6 +146,26 @@ public sealed partial class AnnouncementAcceptanceTests
     }
 
     [Fact]
+    public async Task RichContentKeepsParagraphAndHeadingAlignmentAndRejectsOthers()
+    {
+        var draft = await StartRichDraft("align " + Guid.NewGuid().ToString("N")[..6]);
+        var centered = new { type = "paragraph", attrs = new { align = "center" }, content = new[] { new { type = "text", text = "居中" } } };
+        var heading = new { type = "heading", attrs = new { level = 2, align = "right" }, content = new[] { new { type = "text", text = "靠右" } } };
+        var plain = new { type = "paragraph", attrs = new { align = (string?)null }, content = new[] { new { type = "text", text = "默认" } } };
+
+        var saved = await SaveRich(draft, "align", RichDocument(centered, heading, plain));
+        var blocks = JsonNode.Parse(saved["documentJson"]!.GetValue<string>())!["content"]!.AsArray();
+        Assert.Equal("center", blocks[0]!["attrs"]!["align"]!.GetValue<string>());
+        Assert.Equal("right", blocks[1]!["attrs"]!["align"]!.GetValue<string>());
+        Assert.Equal(2, blocks[1]!["attrs"]!["level"]!.GetValue<int>());
+        Assert.Null(blocks[2]!["attrs"]);
+
+        var invalid = new { type = "paragraph", attrs = new { align = "justify" }, content = new[] { new { type = "text", text = "x" } } };
+        await w.Author.PutAsync($"{Manage}/{draft.Id()}", RichDraft("align", RichDocument(invalid), [], saved.Id("version")), Ct)
+            .Status(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task RichContentRetryAndCopyKeepFilesReadableAfterOriginalWithdrawal()
     {
         await w.EnsureAsync(Ct);

@@ -8,6 +8,7 @@ import { newClientUuid } from '../utils/clientUuid'
 import { requestErrorMessage } from '../api/requestError'
 import { ImageControlsContext, imageFormats, type ImageTask } from './richEditorImageContext'
 import { UploadedImage, UploadPlaceholder } from './richEditorImageNodes'
+import { BlockAlignment, type BlockAlign } from './richEditorAlign'
 import { dropSelectedBlock, editorDocument, moveSelectedBlock, persistedDocument, selectedBlock } from './richEditorBlocks'
 import './richAnnouncementEditor.css'
 
@@ -31,7 +32,7 @@ const extensions = [
     blockquote: false, code: false, codeBlock: false, horizontalRule: false, italic: false, strike: false, underline: false,
     link: { openOnClick: false, autolink: false, linkOnPaste: false, isAllowedUri: allowedLink },
   }),
-  TableKit, UploadedImage, UploadPlaceholder,
+  TableKit, BlockAlignment, UploadedImage, UploadPlaceholder,
 ]
 
 function pendingImages(editor: Editor) {
@@ -158,6 +159,13 @@ export default function RichAnnouncementEditor(props: Props) {
       onMouseDown={e => e.preventDefault()} onClick={action}>{label}</button>
   }
   const block = selectedBlock(editor)
+  const alignActive = (align: BlockAlign) =>
+    editor.isActive('paragraph', { align }) || editor.isActive('heading', { align })
+  // 居中、右对齐可以再点一次取消；左对齐等同于不设置。
+  const setAlign = (align: BlockAlign) => {
+    const next = align === 'left' || alignActive(align) ? null : align
+    editor.chain().focus().updateAttributes('paragraph', { align: next }).updateAttributes('heading', { align: next }).run()
+  }
   const insertLink = () => {
     const href = link?.trim() ?? ''
     if (!allowedLink(href)) { setLinkError('请输入完整的 http、https 或 mailto 链接'); return }
@@ -176,6 +184,9 @@ export default function RichAnnouncementEditor(props: Props) {
         <option value="p">正文</option><option value="2">小标题</option><option value="3">次级标题</option>
       </select>
       {tool('加粗', () => editor.chain().focus().toggleBold().run(), editor.isActive('bold'))}
+      {tool('左对齐', () => setAlign('left'), !alignActive('center') && !alignActive('right'))}
+      {tool('居中', () => setAlign('center'), alignActive('center'))}
+      {tool('右对齐', () => setAlign('right'), alignActive('right'))}
       {tool('编号列表', () => editor.chain().focus().toggleOrderedList().run(), editor.isActive('orderedList'))}
       {tool('项目符号', () => editor.chain().focus().toggleBulletList().run(), editor.isActive('bulletList'))}
       {tool('表格', () => editor.chain().focus().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run())}

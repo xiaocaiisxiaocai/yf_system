@@ -133,3 +133,15 @@ it('厂商列表的纯图片和仅附件摘要只取首图缩略图，不请求�
   expect(get.mock.calls.map(([url]) => url)).toEqual([endpoint, endpoint + '/41/assets/3'])
   expect(post).not.toHaveBeenCalled()
 })
+
+it('按保存的对齐方式显示段落和标题，未知值忽略', () => {
+  const doc = JSON.stringify({ type: 'doc', content: [
+    { type: 'paragraph', attrs: { align: 'center' }, content: [{ type: 'text', text: '居中段落' }] },
+    { type: 'heading', attrs: { level: 2, align: 'right' }, content: [{ type: 'text', text: '靠右标题' }] },
+    { type: 'paragraph', attrs: { align: 'justify' }, content: [{ type: 'text', text: '未知对齐' }] },
+  ] })
+  render(<AnnouncementRichBody documentJson={doc} body="" assets={[]} access="internal" announcementId={1} />)
+  expect(screen.getByText('居中段落')).toHaveStyle({ textAlign: 'center' })
+  expect(screen.getByText('靠右标题')).toHaveStyle({ textAlign: 'right' })
+  expect(screen.getByText('未知对齐').style.textAlign).toBe('')
+})
