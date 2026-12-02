@@ -245,10 +245,11 @@ async function initializePassword(browser, user) {
       const pendingReplayed = page.waitForResponse(response => (
         pathOf(response) === pendingPath && response.status() === 200
       ));
-      // 工作台不再有手动刷新按钮：离开再回来，页面重新挂载会同时重拉概览和待办。
-      await page.getByRole('menuitem', { name: /Robot仿真协作/ }).first().click();
-      await page.waitForURL(url => new URL(url).pathname === '/projects');
-      await page.goBack();
+      // 工作台不再有手动刷新按钮：网络断开又恢复时，页面会同时重拉概览和待办（web/src/test/query-reconnect.test.tsx 钉住这个机制）。
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('offline'));
+        window.dispatchEvent(new Event('online'));
+      });
       await Promise.all([summaryReplayed, pendingReplayed]);
       assert.equal(refreshRequests, 1, 'concurrent expired responses share one refresh request');
       assert.equal(attempts.get(summaryPath), 2, 'summary request is replayed once');
