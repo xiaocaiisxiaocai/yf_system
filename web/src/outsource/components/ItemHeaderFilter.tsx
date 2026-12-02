@@ -19,6 +19,8 @@ export default function ItemHeaderFilter({ label, control, values, options = [],
   const [draft, setDraft] = useState(values)
   const value = draft[0] ?? ''
   const setValue = (next?: string) => setDraft(next ? [next] : [])
+  // A single pick (option, date, finished range) is the whole filter, so it applies at once.
+  const pick = (next?: string) => { const values = next ? [next] : []; setDraft(values); onApply(values) }
   const name = `筛选${label}`
   const apply = () => onApply(draft)
   let input
@@ -29,23 +31,23 @@ export default function ItemHeaderFilter({ label, control, values, options = [],
         value={value} onChange={text => setDraft([text, syncStatus])}
         onPressEnter={event => { if (!event.shiftKey) { event.preventDefault(); apply() } }} />
       <Select aria-label="同步状态" placeholder="同步状态" allowClear value={syncStatus || undefined}
-        options={[{ label: '尚未同步', value: 'unsynced' }]} onChange={status => setDraft([value, status ?? ''])}
+        options={[{ label: '尚未同步', value: 'unsynced' }]} onChange={status => { const next = [value, status ?? '']; setDraft(next); onApply(next) }}
         getPopupContainer={popupParent} />
     </>
   } else if (control === 'choice') {
     input = <Select aria-label={name} placeholder="全部" allowClear showSearch options={options}
-      value={value || undefined} onChange={setValue} getPopupContainer={popupParent} />
+      value={value || undefined} onChange={pick} getPopupContainer={popupParent} />
   } else if (control === 'customer') {
     input = <AutoComplete inputProps={{ 'aria-label': name }} placeholder="输入或选择客户" allowClear value={value}
       data={options.map(option => ({ name: option.label, value: option.value }))}
       filterOption={(text, option) => String(option.props.children).toLowerCase().includes(text.toLowerCase())}
-      onChange={setValue} getPopupContainer={popupParent} />
+      onChange={setValue} onSelect={pick} onPressEnter={apply} getPopupContainer={popupParent} />
   } else if (control === 'range') {
     input = <DatePicker.RangePicker aria-label={name} placeholder={['开始日期', '结束日期']} getPopupContainer={popupParent}
-      value={draft.length === 2 ? [draft[0], draft[1]] : undefined} onChange={next => setDraft(next ?? [])} />
+      value={draft.length === 2 ? [draft[0], draft[1]] : undefined} onChange={next => { const values = next ?? []; setDraft(values); if (values.length === 2) onApply(values) }} />
   } else if (control === 'date') {
     input = <DatePicker aria-label={name} placeholder="选择日期" value={value || undefined}
-      onChange={setValue} getPopupContainer={popupParent} />
+      onChange={pick} getPopupContainer={popupParent} />
   } else {
     input = <Input aria-label={name} autoFocus allowClear placeholder={control === 'number' ? '输入数值' : '输入关键字'}
       type={control === 'number' ? 'number' : 'text'} value={value} onChange={setValue} onPressEnter={apply} />
