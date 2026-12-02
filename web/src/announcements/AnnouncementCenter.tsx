@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from 'react'
 import { Button, Card, Checkbox, Empty, Input, Modal, Radio, Space, Spin, Tag } from '@arco-design/web-react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { IconPlus } from '@arco-design/web-react/icon'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
 import { fmtTime } from '../api/types'
 import LoadError from '../components/LoadError'
@@ -8,13 +9,14 @@ import ResizableTable from '../components/ResizableTable'
 import { DEFAULT_PAGE_SIZE, PAGE_SIZE_OPTIONS } from '../components/tablePagination'
 import { useAuth } from '../store/auth'
 import { useOem } from '../oem/OemContext'
-import { ANNOUNCEMENT_MANAGEMENT_PERMISSIONS } from './announcementPermissions'
+import { ANNOUNCEMENT_MANAGEMENT_PERMISSIONS, ANNOUNCEMENT_PERMISSIONS } from './announcementPermissions'
 import { listAnnouncements, type AnnouncementInbox } from './announcementReaderApi'
 import { OpenAnnouncement } from './AnnouncementDetail'
 import AnnouncementAssetImage from './AnnouncementAssetImage'
 import './announcementCenter.css'
 
 const AnnouncementManagementPage = lazy(() => import('./AnnouncementManagementPage'))
+const NewAnnouncementDialog = lazy(() => import('./AnnouncementManagementPage').then(module => ({ default: module.NewAnnouncementDialog })))
 
 export default function AnnouncementCenter() {
   const { api, realm, base, queryScope } = useOem()
@@ -30,7 +32,10 @@ export default function AnnouncementCenter() {
   const canManage = realm === 'internal' && ANNOUNCEMENT_MANAGEMENT_PERMISSIONS.some(code => grants.includes(code))
   const managing = canManage && search.get('view') === 'manage'
   const [input, setInput] = useState(keyword)
+  const canPublish = realm === 'internal' && grants.includes(ANNOUNCEMENT_PERMISSIONS.publish)
   const [openId, setOpenId] = useState<number | null>(null)
+  const [composing, setComposing] = useState(false)
+  const client = useQueryClient()
   const inbox = useQuery({
     queryKey: ['announcement-inbox', ...queryScope, keyword, unreadOnly, page, pageSize],
     queryFn: ({ signal }) => listAnnouncements(api.http, realm, { keyword, unreadOnly, page, pageSize }, signal),
@@ -68,12 +73,16 @@ export default function AnnouncementCenter() {
           只看未读
         </Checkbox>
       </Space>
-      {data && !inbox.isError && <span aria-live="polite">未读 {data.unreadCount} 条</span>}
+      <Space>
+        {data && !inbox.isError && <span aria-live="polite">未读 {data.unreadCount} 条</span>}
+        {canPublish && <Button type="primary" icon={<IconPlus />} onClick={() => setComposing(true)}>发布公告</Button>}
+      </Space>
     </div>
     {inbox.isError ? <LoadError message="公告列表加载失败" onRetry={() => void inbox.refetch()} />
       : <ResizableTable<AnnouncementInbox['list'][number]> tableId={`announcements-${realm}`} growKey="preview"
           rowKey="id" className="page-table" data={data?.list ?? []} loading={inbox.isLoading}
-          noDataElement={inbox.isLoading ? <span /> : <Empty description={unreadOnly ? '暂无未读公告' : '暂无公告'} />}
+          noDataElement={inbox.isLoading ? <span /> : <div><Empty description={unreadOnly ? '暂无未读公告' : '暂无公告'} />
+            {canPublish && !unreadOnly && !keyword && <div style={{ textAlign: 'center' }}><Button type="primary" onClick={() => setComposing(true)}>发布第一条公告</Button></div>}</div>}
           scroll={{ x: 900, y: 'var(--page-table-scroll-y)' }}
           columns={[
             { title: '标题', key: 'title', width: 200, render: (_, row) => <Space>
@@ -101,6 +110,10 @@ export default function AnnouncementCenter() {
           pagination={{ current: page, pageSize, total: data?.total ?? 0,
             onChange: (next, size) => update({ page: String(size === pageSize ? next : 1), pageSize: String(size) }),
           }} />}
+    {composing && <Suspense fallback={null}>
+      <NewAnnouncementDialog onClose={() => setComposing(false)}
+        onSaved={() => { setComposing(false); void client.invalidateQueries({ queryKey: ['announcement-inbox'] }); void client.invalidateQueries({ queryKey: ['announcement-management-list'] }) }} />
+    </Suspense>}
     {openId !== null && <Modal visible title="公告全文" footer={null} onCancel={() => setOpenId(null)}
       className="announcement-full-text" style={{ width: 'min(720px, 94vw)' }}>
       <OpenAnnouncement key={JSON.stringify([queryScope, openId])} id={String(openId)} inDialog />
