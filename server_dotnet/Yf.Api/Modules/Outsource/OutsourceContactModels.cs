@@ -146,3 +146,25 @@ public sealed record OemSheetRowResponse(
     OemSheetPersonResponse[] VendorManager);
 
 public sealed record OemContactSheetResponse(string VendorName, string HandoffText, OemSheetRowResponse[] Rows);
+
+/// <summary>One sheet row of an Excel import: the people columns still hold the exported text (name, 电话：, 邮箱：, 微信：).</summary>
+public sealed record OutsourceSheetImportRow(
+    int RowNumber,
+    string? Project,
+    string? InternalWindow = null,
+    string? InternalManager = null,
+    string? GroupChat = null,
+    string? Remark = null,
+    string? InternalNote = null,
+    string? VendorWindow = null,
+    string? VendorManager = null);
+
+/// <summary>An Excel import into one vendor's sheet: the rows are appended (or replace the current rows) and a non-empty 串接工作 overwrites the stored text.</summary>
+public sealed record OutsourceSheetImportRequest(
+    OutsourceSheetImportRow[]? Rows,
+    string? HandoffText = null,
+    bool ReplaceRows = false);
+
+public sealed record OutsourceSheetImportPreviewRow(int RowNumber, string Project, string Status, string? Message, string Detail);
+
+public sealed record OutsourceSheetImportPreviewResponse(int Ready, int Skipped, int Invalid, OutsourceSheetImportPreviewRow[] Rows);

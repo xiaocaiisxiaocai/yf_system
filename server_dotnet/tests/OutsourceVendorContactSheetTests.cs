@@ -132,4 +132,85 @@ public sealed class OutsourceVendorContactSheetTests
         using var vendorExport = await vendorA.Http.GetAsync("/api/v1/oem/contacts/export", ct);
         Assert.Equal(HttpStatusCode.OK, vendorExport.StatusCode);
     }
+
+    [Fact]
+    public void PeopleTextParsesTheExportedCellFormat()
+    {
+        var people = Yf.Api.Modules.Outsource.OutsourceContactService.ParsePeopleText(
+            "王小明\n电话：13800000001\n微信：wx_a\n\n电控课\n\n李大华\r\n电话:13800000002\r\n邮箱：li@example.com");
+        Assert.Equal(["王小明", "电控课", "李大华"], people.Select(p => p.Name));
+        Assert.Equal("13800000001", people[0].Phone);
+        Assert.Equal("wx_a", people[0].Wechat);
+        Assert.Equal("", people[1].Phone);
+        Assert.Equal("li@example.com", people[2].Email);
+        Assert.Empty(Yf.Api.Modules.Outsource.OutsourceContactService.ParsePeopleText("  \n "));
+        Assert.Throws<Yf.Api.Infrastructure.ApiException>(() => Yf.Api.Modules.Outsource.OutsourceContactService.ParsePeopleText("王小明\n随便写的一行"));
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task ExcelImportPlansReusesAndCreatesPeopleAndIsPermissionChecked()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "导入厂商", "vi_v", ct);
+        var company = await host.CompanyIdOfAsync("vi_v", ct);
+        await host.CreateInternalUserAsync("vi_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vi_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var reader = await host.LoginInternalAsync("vi_reader", "Reader#2026", ct);
+        var manager = await host.LoginInternalAsync("vi_mgr", "Manager#2026", ct);
+        await manager.PostAsync($"{Base}/people", new { scopeType = "INTERNAL", name = "窗口甲", phone = "13800000001" }, ct).Ok();
+
+        var rows = new object[]
+        {
+            new { rowNumber = 3, project = "机台A", internalWindow = "窗口甲\n电话：13800000009\n\n新人乙\n电话：13800000002", internalManager = "电控课",
+                  groupChat = "A群", remark = "备注", internalNote = "内部", vendorWindow = "厂商联络\n电话：13900000001" },
+            new { rowNumber = 4, project = "", internalWindow = "窗口甲" },
+            new { rowNumber = 5, project = "机台B", internalWindow = "随便写的一行\n无法识别" },
+            new { rowNumber = 6, project = "机台C", internalWindow = "新人乙\n电话：13800000002" },
+        };
+        var request = new { rows, handoffText = "1.先对图\n2.再试做", replaceRows = false };
+
+        await reader.PostAsync($"{Base}/vendors/{company}/import/preview", request, ct).Status(HttpStatusCode.Forbidden);
+        await reader.PostAsync($"{Base}/vendors/{company}/import", request, ct).Status(HttpStatusCode.Forbidden);
+        await manager.PostAsync($"{Base}/vendors/999999/import/preview", request, ct).Status(HttpStatusCode.NotFound);
+        await manager.PostAsync($"{Base}/vendors/{company}/import/preview", new { rows = new object[0] }, ct).Status(HttpStatusCode.BadRequest);
+
+        var preview = await manager.PostAsync($"{Base}/vendors/{company}/import/preview", request, ct).Ok();
+        Assert.Equal(2, preview["ready"]!.GetValue<int>());
+        Assert.Equal(2, preview["invalid"]!.GetValue<int>());
+        var first = preview["rows"]![0]!;
+        Assert.Equal("READY", first["status"]!.GetValue<string>());
+        Assert.Contains("新人乙", first["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("窗口甲", first["detail"]!.GetValue<string>(), StringComparison.Ordinal);
+        Assert.Contains("沿用现有资料", first["message"]!.GetValue<string>(), StringComparison.Ordinal);
+        // Preview writes nothing.
+        Assert.Empty((await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok())["rows"]!.AsArray());
+
+        var result = await manager.PostAsync($"{Base}/vendors/{company}/import", request, ct).Ok();
+        Assert.Equal(2, result["created"]!.GetValue<int>());
+        Assert.Equal(2, result["failed"]!.GetValue<int>());
+        var sheet = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Equal("1.先对图\n2.再试做", sheet["handoffText"]!.GetValue<string>());
+        var imported = sheet["rows"]!.AsArray();
+        Assert.Equal(2, imported.Count);
+        var a = imported[0]!;
+        Assert.Equal("机台A", a["project"]!.GetValue<string>());
+        Assert.Equal("内部", a["internalNote"]!.GetValue<string>());
+        // The existing person is referenced with its stored phone; the new person and the phone-less department are created once.
+        Assert.Equal(["窗口甲", "新人乙"], a["internalWindow"]!.AsArray().Select(p => p!["name"]!.GetValue<string>()));
+        Assert.Equal("13800000001", a["internalWindow"]![0]!["phone"]!.GetValue<string>());
+        Assert.Equal("DEPARTMENT", a["internalManager"]![0]!["kind"]!.GetValue<string>());
+        Assert.Equal("厂商联络", a["vendorWindow"]![0]!["name"]!.GetValue<string>());
+        Assert.Equal(a["internalWindow"]![1]!["personId"]!.GetValue<ulong>(), imported[1]!["internalWindow"]![0]!["personId"]!.GetValue<ulong>());
+
+        // Replacing swaps the rows but keeps the people.
+        var replace = await manager.PostAsync($"{Base}/vendors/{company}/import",
+            new { rows = new object[] { new { rowNumber = 3, project = "唯一行", internalWindow = "新人乙" } }, replaceRows = true }, ct).Ok();
+        Assert.Equal(1, replace["created"]!.GetValue<int>());
+        var after = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Equal("唯一行", Assert.Single(after["rows"]!.AsArray())!["project"]!.GetValue<string>());
+        Assert.Equal("1.先对图\n2.再试做", after["handoffText"]!.GetValue<string>());
+    }
+
 }

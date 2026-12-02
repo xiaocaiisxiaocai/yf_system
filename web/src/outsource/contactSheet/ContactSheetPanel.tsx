@@ -5,6 +5,7 @@ import { requestErrorMessage } from '../../api/requestError'
 import { useLoadEffect } from '../../oem/useLoadEffect'
 import ContactSheetTable from './ContactSheetTable'
 import { CopyDialog, HandoffDialog, PeopleManagerDialog, RowDialog } from './ContactSheetDialogs'
+import ContactSheetImportDialog from './sheetImport'
 import { draftOf, sheetApi, type ContactPerson, type VendorSheet, type VendorSheetRow } from './sheetApi'
 
 /** 厂商与账号页里的「对接联络表」：每家厂商一张，格式统一，有权限的人可增删改行。 */
@@ -14,7 +15,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
   const [vendors, setVendors] = useState<{ id: number; name: string }[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const [dialog, setDialog] = useState<'row' | 'handoff' | 'copy' | 'people' | null>(null)
+  const [dialog, setDialog] = useState<'row' | 'handoff' | 'copy' | 'people' | 'import' | null>(null)
   const [editingRow, setEditingRow] = useState<VendorSheetRow | null>(null)
   const [busy, setBusy] = useState(false)
   const latest = useRef(0)
@@ -73,6 +74,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
         <Space size={8} wrap>
           <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出联络表</Button>
           {canManage && <>
+            <Button size="small" onClick={() => setDialog('import')}>导入联络表</Button>
             <Button size="small" onClick={() => setDialog('people')}>人员与部门</Button>
             <Button size="small" onClick={() => setDialog('copy')}>从其他厂商复制</Button>
             <Button size="small" disabled={!sheet} onClick={() => setDialog('handoff')}>编辑串接工作</Button>
@@ -85,7 +87,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
         {sheet && (
           <ContactSheetTable rows={rows} handoffText={sheet.handoffText} vendorName={vendorName} showInternalNote
             renderActions={canManage ? (row, index) => (
-              <Space size={2} wrap>
+              <Space size={2} wrap style={{ justifyContent: 'center' }}>
                 <Button size="mini" type="text" onClick={() => { setEditingRow(row); setDialog('row') }}>编辑</Button>
                 <Button size="mini" type="text" disabled={busy} onClick={() => void run(() => sheetApi.duplicateRow(vendorId, row.id), '已复制')}>复制</Button>
                 <Button size="mini" type="text" disabled={busy || index === 0} onClick={() => move(index, -1)}>上移</Button>
@@ -101,6 +103,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
           onPeopleChanged={loadPeople} onClose={() => { setDialog(null); setEditingRow(null) }} onSaved={afterChange} />
       )}
       {dialog === 'handoff' && sheet && <HandoffDialog vendorId={vendorId} sheet={sheet} onClose={() => setDialog(null)} onSaved={afterChange} />}
+      {dialog === 'import' && <ContactSheetImportDialog vendorId={vendorId} onClose={() => setDialog(null)} onImported={() => { void afterChange() }} />}
       {dialog === 'copy' && <CopyDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
       {dialog === 'people' && <PeopleManagerDialog vendorId={vendorId} vendorName={vendorName} people={people}
         onChanged={async () => { await Promise.all([loadPeople(), load()]) }} onClose={() => setDialog(null)} />}

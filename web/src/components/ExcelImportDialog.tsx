@@ -43,6 +43,8 @@ interface ExcelImportDialogProps<T> {
   requiredHeaders: readonly string[]
   optionalHeaders?: readonly string[]
   matchHeadersByName?: boolean
+  /** Replaces the default one-sheet reader for layouts the generic reader cannot take (such as repeated header names). */
+  readTable?: (file: File) => Promise<ExcelImportRow[]>
   previewFields?: readonly { key: string; label: string }[]
   /** Preview supplies only actionable rows in payload; other rows retain their preview outcomes. */
   updateExisting?: boolean
@@ -80,7 +82,7 @@ const STATUS_COLOR: Record<ImportPreviewStatus, string> = {
 }
 
 export default function ExcelImportDialog<T>({
-  visible, title, templateName, requiredHeaders, optionalHeaders = [], matchHeadersByName, previewFields, headerAliases, templateSheets = [], maxRows,
+  visible, title, templateName, requiredHeaders, optionalHeaders = [], matchHeadersByName, readTable, previewFields, headerAliases, templateSheets = [], maxRows,
   prepare, commit, onImported, onClose, notice, keyTitle = '账号 / 厂商', updateExisting = false,
 }: ExcelImportDialogProps<T>) {
   const inputRef = useRef<HTMLInputElement>(null)
@@ -161,7 +163,7 @@ export default function ExcelImportDialog<T>({
         ignored ||= matches
         return matches
       })
-      const table = await readExcelTable(file, { requiredHeaders, optionalHeaders, matchHeadersByName, headerAliases, maxRows, ignoreExampleRow })
+      const table = readTable ? await readTable(file) : await readExcelTable(file, { requiredHeaders, optionalHeaders, matchHeadersByName, headerAliases, maxRows, ignoreExampleRow })
       setExampleSkipped(ignored)
       await previewRows(table)
     } catch (error) {

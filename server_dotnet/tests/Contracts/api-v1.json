@@ -294,6 +294,8 @@
   "GET /api/v1/outsource/contacts/vendors/{}/export",
   "PUT /api/v1/outsource/contacts/vendors/{}/handoff",
   "POST /api/v1/outsource/contacts/vendors/{}/copy",
+  "POST /api/v1/outsource/contacts/vendors/{}/import/preview",
+  "POST /api/v1/outsource/contacts/vendors/{}/import",
   "POST /api/v1/outsource/contacts/vendors/{}/rows",
   "PUT /api/v1/outsource/contacts/vendors/{}/rows/order",
   "PUT /api/v1/outsource/contacts/vendors/{}/rows/{}",
