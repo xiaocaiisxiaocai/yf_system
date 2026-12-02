@@ -6,6 +6,7 @@ import { queryClient } from '../../../api/queryClient'
 import type { ApiResponses } from '../../../api/types'
 import type { DataScopeResponse } from '../../../api/generated/api-types'
 import EnterSubmit from '../../../components/EnterSubmit'
+import { useDiscardGuard } from '../../../hooks/useDiscardGuard'
 import PasswordInput from '../../../components/PasswordInput'
 import { ACCOUNT_NAME_MESSAGE, ACCOUNT_NAME_PATTERN, ACCOUNT_NAME_PLACEHOLDER } from '../../../utils/accountName'
 import { passwordRule } from '../../../utils/password'
@@ -32,6 +33,7 @@ const scopeValuesOf = (rows: DataScopeResponse[]) => Object.fromEntries(rows.map
 /** 新增 / 编辑账号；编辑时一并读取并提交该账号的数据范围覆盖值。 */
 export default function UserFormDialog({ editing, roles, departments, optionsLoading, optionsError, canManage, onClose, onSaved }: Props) {
   const [form] = Form.useForm()
+  const confirmDiscard = useDiscardGuard(form)
   const saveInFlight = useRef(false)
   const [scopeValues, setScopeValues] = useState<Record<string, string>>({})
   const [scopeOriginal, setScopeOriginal] = useState<Record<string, string>>({})
@@ -173,7 +175,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       cancelButtonProps={{ disabled: saving }}
       okText={editing ? '保存用户' : '创建用户'}
       onOk={submit}
-      onCancel={() => { if (!saving) onClose() }}
+      onCancel={() => { if (!saving) confirmDiscard(onClose) }}
     >
       <Form onSubmit={() => void submit()} form={form} layout="vertical" initialValues={initialValues}>
         <div className="form-grid">

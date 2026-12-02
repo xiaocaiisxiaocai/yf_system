@@ -215,17 +215,17 @@ describe('供应商与分页列表行为', () => {
       if (url.endsWith('/contacts')) return { data: [] }
       return { data: page([supplierRow()]) }
     })
-    const view = render(<SupplierList />)
+    const view = render(<MemoryRouter><SupplierList /></MemoryRouter>)
     expect(await within(supplierListPanel()).findByText('fixture')).toBeVisible()
     expect(screen.queryByRole('region', { name: '账号管理' })).not.toBeInTheDocument()
 
     mocks.permissions = ['supplier:account']
-    view.rerender(<SupplierList />)
+    view.rerender(<MemoryRouter><SupplierList /></MemoryRouter>)
     expect(await findAccountsPanel()).toBeVisible()
     await waitFor(() => expect(accountRequests).toBe(1))
 
     mocks.permissions = []
-    view.rerender(<SupplierList />)
+    view.rerender(<MemoryRouter><SupplierList /></MemoryRouter>)
     expect(screen.queryByRole('region', { name: '账号管理' })).not.toBeInTheDocument()
     expect(accountRequests).toBe(1)
   })
@@ -241,7 +241,7 @@ describe('供应商与分页列表行为', () => {
       return { data: page([supplierRow()]) }
     })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('账号列表暂不可用')).toBeVisible()
     expect(panel.querySelector('.account-table')).not.toBeInTheDocument()
@@ -277,7 +277,7 @@ describe('供应商与分页列表行为', () => {
       if (url.endsWith('/contacts')) return { data: [] }
       return { data: page([supplierRow()]) }
     })
-    view = render(<SupplierList />)
+    view = render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const accountsPanel = await findAccountsPanel()
     row = (await within(accountsPanel).findByText('supplier-a')).closest('tr')!
     await user.click(within(row).getByRole('button', { name: '重置密码' }))
@@ -293,7 +293,7 @@ describe('供应商与分页列表行为', () => {
   it('disabled supplier account panel disables new account creation and rejects stale submit', async () => {
     const supplier = supplierRow({ name: 'FULL_PAGE_SUP00', status: 'DISABLED' })
     installGet(async (url: string) => url.endsWith('/accounts') || url.endsWith('/contacts') || url.endsWith('/supplier-role-options') ? { data: [] } : { data: page([supplier]) })
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const panel = await findAccountsPanel('FULL_PAGE_SUP00')
     const add = within(panel).getByRole('button', { name: '新增账号' })
     expect(add).toBeDisabled()
@@ -304,9 +304,9 @@ describe('供应商与分页列表行为', () => {
   it('paginated lists and file table expose a retry state after the main GET fails', async () => {
     const cases = [
       { api: '/projects', render: () => render(<MemoryRouter><ProjectList /></MemoryRouter>) },
-      { api: '/admin/suppliers', render: () => render(<SupplierList />) },
+      { api: '/admin/suppliers', render: () => render(<MemoryRouter><SupplierList /></MemoryRouter>) },
       { api: '/admin/users', render: () => render(<MemoryRouter><UserList /></MemoryRouter>) },
-      { api: '/admin/roles', render: () => render(<RoleList />) },
+      { api: '/admin/roles', render: () => render(<MemoryRouter><RoleList /></MemoryRouter>) },
       { api: '/admin/audit-logs', render: () => render(<MemoryRouter><AuditLog /></MemoryRouter>) },
       { api: '/projects/1/files', render: () => render(<FileTable projectId={1} projectStatus="IN_PROGRESS" />) },
     ]
@@ -340,7 +340,7 @@ describe('供应商与分页列表行为', () => {
       }))
     })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     await waitFor(() => expect(requests).toHaveLength(1))
     requests.shift()!.resolve({ data: page([supplierRow({ id: 1, name: '旧供应商' })]) })
     const summary = await screen.findByRole('region', { name: '供应商信息' })
@@ -368,7 +368,7 @@ describe('供应商与分页列表行为', () => {
       return { data: page([supplierRow({ name: '川崎' })]) }
     })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const panel = await findAccountsPanel('川崎')
     expect(within(panel).queryByText('姓名')).not.toBeInTheDocument()
     expect(within(panel).queryByText('邮箱')).not.toBeInTheDocument()
@@ -388,7 +388,7 @@ describe('供应商与分页列表行为', () => {
       return { data: page([supplierRow({ name: '川崎' })]) }
     })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const panel = await findAccountsPanel('川崎')
     await user.click(within(panel).getByRole('button', { name: '新增账号' }))
     const dialog = await screen.findByRole('dialog', { name: '新增供应商账号' })
@@ -403,7 +403,7 @@ describe('供应商与分页列表行为', () => {
       return { data: page([supplierRow()]) }
     })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const panel = await findAccountsPanel()
     expect(panel).toBeInTheDocument()
     expect(panel.querySelector('.account-table')).toBeInTheDocument()
@@ -417,7 +417,7 @@ describe('供应商与分页列表行为', () => {
   it('supplier form and workspace drop contact address and email fields', async () => {
     installGet(async (url: string) => url.endsWith('/accounts') || url.endsWith('/contacts') ? { data: [] } : { data: page([supplierRow()]) })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     expect(await within(supplierListPanel()).findByText('fixture')).toBeVisible()
     for (const removed of ['联系人', '联系电话', '联系邮箱', '地址']) expect(screen.queryByText(removed)).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '新增供应商' }))
@@ -436,7 +436,7 @@ describe('供应商与分页列表行为', () => {
     })
     mocks.put.mockImplementation((url: string) => url.includes('supplier-accounts') ? accountPending.promise : supplierPending.promise)
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     const summary = await screen.findByRole('region', { name: '供应商信息' })
     const disableSupplier = within(summary).getByRole('button', { name: '停用' })
     await user.click(disableSupplier)
@@ -472,7 +472,7 @@ describe('供应商与分页列表行为', () => {
       return disabledPending.promise
     })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
 
     const activeSummary = await screen.findByRole('region', { name: '供应商信息' })
     expect(within(activeSummary).getByRole('heading', { name: '启用厂商' })).toBeVisible()
@@ -543,7 +543,7 @@ describe('供应商与分页列表行为', () => {
       return { data: [] }
     })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
 
     const accountsPanel = await findAccountsPanel('汇川')
     const contactsPanel = await screen.findByRole('region', { name: '联络人' })
@@ -564,7 +564,7 @@ describe('供应商与分页列表行为', () => {
     })
     const singlePage = render(
       <ConfigProvider componentConfig={{ Pagination: TABLE_PAGINATION }}>
-        <SupplierList />
+        <MemoryRouter><SupplierList /></MemoryRouter>
       </ConfigProvider>,
     )
     await within(supplierListPanel()).findByText('单页供应商')
@@ -577,7 +577,7 @@ describe('供应商与分页列表行为', () => {
     })
     render(
       <ConfigProvider componentConfig={{ Pagination: TABLE_PAGINATION }}>
-        <SupplierList />
+        <MemoryRouter><SupplierList /></MemoryRouter>
       </ConfigProvider>,
     )
     await within(supplierListPanel()).findByText('多页供应商')
@@ -595,7 +595,7 @@ describe('供应商与分页列表行为', () => {
     })
     mocks.delete.mockImplementation(async () => { deleted = true; return { data: {} } })
     const user = userEvent.setup()
-    render(<SupplierList />)
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
     fireEvent.click((await within(supplierListPanel()).findByText('2')).closest('.arco-pagination-item')!)
     await within(supplierListPanel()).findByText('末页供应商')
     const summary = supplierSummaryPanel()
@@ -614,7 +614,7 @@ describe('重复搜索运行时注册用例', () => {
 
   const cases = [
     { title: 'pages/project/ProjectList.tsx: repeated identical searches finish and reload', api: '/projects', placeholder: '项目名称 / 工令号 / 机型 / 料号', render: () => render(<MemoryRouter><ProjectList /></MemoryRouter>) },
-    { title: 'pages/supplier/SupplierList.tsx: repeated identical searches finish and reload', api: '/admin/suppliers', placeholder: '供应商名称', render: () => render(<SupplierList />) },
+    { title: 'pages/supplier/SupplierList.tsx: repeated identical searches finish and reload', api: '/admin/suppliers', placeholder: '供应商名称', render: () => render(<MemoryRouter><SupplierList /></MemoryRouter>) },
     { title: 'pages/org/UserList.tsx: repeated identical searches finish and reload', api: '/admin/users', placeholder: '账号 / 姓名 / 邮箱', render: () => render(<MemoryRouter><UserList /></MemoryRouter>) },
     { title: 'components/FileTable.tsx: repeated identical searches finish and reload', api: '/projects/1/files', placeholder: '文件名', render: () => render(<FileTable projectId={1} projectStatus="IN_PROGRESS" />) },
   ]

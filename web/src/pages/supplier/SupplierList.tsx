@@ -23,6 +23,7 @@ import { ACCOUNT_NAME_MESSAGE, isValidAccountName } from '../../utils/accountNam
 import StatusTag from '../../components/StatusTag'
 import '../../styles/directory-workspace.css'
 import './SupplierList.css'
+import { useDiscardGuard } from '../../hooks/useDiscardGuard'
 
 const SUPPLIER_ACCOUNT_HEADERS = ['供应商名称', '账号', '角色', '初始密码'] as const
 const SUPPLIER_ACCOUNT_EXPORT_HEADERS = ['供应商名称', '账号', '角色', '状态', '最近登录'] as const
@@ -86,6 +87,7 @@ export default function SupplierList() {
   const togglingSupplierIdsRef = useRef(new Set<number>())
   const [togglingSupplierIds, setTogglingSupplierIds] = useState<ReadonlySet<number>>(new Set())
   const [form] = Form.useForm()
+  const confirmDiscard = useDiscardGuard(form)
 
   const selectedSupplier = data.list.find((item) => item.id === selectedSupplierId) ?? data.list[0] ?? null
 
@@ -473,6 +475,7 @@ export default function SupplierList() {
                         size="small"
                         onClick={() => {
                           setEditing(selectedSupplier)
+                          form.resetFields()
                           form.setFieldsValue(selectedSupplier)
                           setEditOpen(true)
                         }}
@@ -549,7 +552,7 @@ export default function SupplierList() {
         saving={saving}
         form={form}
         onOk={submit}
-        onCancel={() => { if (!saving) setEditOpen(false) }}
+        onCancel={() => { if (!saving) confirmDiscard(() => setEditOpen(false)) }}
       />
 
       <ExcelImportDialog<SupplierAccountWorkbookRow>

@@ -339,11 +339,6 @@ describe('工作台协作生产界面', () => {
     expect(pendingRequests[3].params).toEqual({ page: 1, pageSize: 100 })
     await act(async () => pendingRequests[3].request.resolve({ data: { list: firstPage, total: 10, page: 1, pageSize: 100 } }))
     await waitFor(() => expect(screen.queryByLabelText('第 2 页')).not.toBeInTheDocument())
-
-    await user.click(screen.getByRole('button', { name: '刷新工作台' }))
-    await waitFor(() => expect(pendingRequests).toHaveLength(5))
-    await act(async () => pendingRequests[4].request.resolve({ data: emptyPage }))
-    expect(await screen.findByText('暂无待审核的资料')).toBeVisible()
   })
 
   it('supplier dashboard lists material to send back while internal wording stays role-specific', async () => {

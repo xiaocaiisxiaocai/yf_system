@@ -8,6 +8,7 @@ import type { Company, VendorAccount } from '../../api/types'
 import { useCan, useOem } from '../../OemContext'
 import ExcelImportDialog from '../../../components/ExcelImportDialog'
 import { useLatestRequest, useLoadEffect } from '../../useLoadEffect'
+import { useUrlNumber, useUrlOptional } from '../../../hooks/useUrlStates'
 import '../../../styles/directory-workspace.css'
 import './CompaniesPage.css'
 import ToolbarMenuButton from '../../../components/ToolbarMenuButton'
@@ -33,9 +34,9 @@ export default function CompaniesPage() {
   const can = useCan()
   const [rows, setRows] = useState<Company[]>([])
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
-  const [status, setStatus] = useState<string | undefined>()
+  const [page, setPage] = useUrlNumber('page', 1)
+  const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
+  const [status, setStatus] = useUrlOptional('status')
   const [keyword, setKeyword] = useState('')
   const [selectedCompanyId, setSelectedCompanyId] = useState<number | null>(null)
   // 弹窗各自持有草稿，这里只记「打开了什么」。

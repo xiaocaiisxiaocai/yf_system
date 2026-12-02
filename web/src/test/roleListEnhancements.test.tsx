@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -80,7 +81,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
 
   it('查看与删除授权不能代替管理权，即使目标角色在委派范围内', async () => {
     mocks.auth.permissions = ['role:view', 'role:delete']
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     const row = within((await screen.findByText('工程主管')).closest('tr')!)
     expect(row.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
     expect(row.queryByRole('button', { name: '停用' })).not.toBeInTheDocument()
@@ -97,13 +98,13 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
   })
 
   it('已打开的授权抽屉在撤销管理权后丢弃未保存的勾选', async () => {
-    const view = render(<RoleList />)
+    const view = render(<MemoryRouter><RoleList /></MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: '分配权限' }))
     const checkbox = (await screen.findByText('项目删除')).closest('.arco-tree-node')!.querySelector('input')!
     fireEvent.click(checkbox)
     expect(checkbox).toBeChecked()
     mocks.auth.permissions = ['role:view']
-    view.rerender(<RoleList />)
+    view.rerender(<MemoryRouter><RoleList /></MemoryRouter>)
     expect(screen.queryByRole('button', { name: '保存权限' })).not.toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: '查看权限' }))
     const saved = (await screen.findByText('项目删除')).closest('.arco-tree-node')!.querySelector('input')!
@@ -113,7 +114,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
   })
 
   it('renders user impact count and alert notice in permission drawer', async () => {
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
 
     const row = (await screen.findByText('工程主管')).closest('tr')!
     const assignBtn = within(row).getByRole('button', { name: /分配权限/ })
@@ -128,7 +129,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
   })
 
   it('shows and filters work-order permissions by their current UI names', async () => {
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: '分配权限' }))
     expect(await screen.findByText('ODM/OEM工令协作')).toBeVisible()
     const filter = screen.getByPlaceholderText('筛选权限名称或标识')
@@ -139,7 +140,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
   })
 
   it('提示清单操作缺少查看权限，保留管理员选择的授权范围', async () => {
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
     fireEvent.click(await screen.findByRole('button', { name: '分配权限' }))
     await screen.findByText('查看外发工令')
     const checkbox = (name: string) => screen.getByText(name).closest('.arco-tree-node')!.querySelector('input')!
@@ -166,7 +167,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
   })
 
   it('limits a parent toggle to the children left visible by the permission filter', async () => {
-    render(<RoleList />)
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
 
     const row = (await screen.findByText('工程主管')).closest('tr')!
     fireEvent.click(within(row).getByRole('button', { name: /分配权限/ }))

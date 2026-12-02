@@ -112,7 +112,8 @@ describe('Dashboard Skeleton and Empty State Actions', () => {
     )
 
     expect(await screen.findByRole('link', { name: '超长待审核项目名称示例' })).toHaveAttribute('title', '超长待审核项目名称示例')
-    expect(screen.getByRole('button', { name: '刷新工作台' })).toHaveClass('arco-btn-outline')
+    // 数据由实时推送自动更新，不再提供手动刷新按钮。
+    expect(screen.queryByRole('button', { name: '刷新工作台' })).not.toBeInTheDocument()
     const tag = (await screen.findByText('超长留言项目名称示例')).closest('.arco-tag')
     expect(tag).toHaveClass('table-cell-tag-ellipsis')
     expect(tag).toHaveAttribute('title', '超长留言项目名称示例')

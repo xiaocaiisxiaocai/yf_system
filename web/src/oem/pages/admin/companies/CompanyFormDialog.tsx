@@ -3,6 +3,7 @@ import { Form, Input, Message, Modal } from '@arco-design/web-react'
 import EnterSubmit from '../../../../components/EnterSubmit'
 import type { Company } from '../../../api/types'
 import { useOem } from '../../../OemContext'
+import { useDiscardGuard } from '../../../../hooks/useDiscardGuard'
 
 /** 新增（company 为空）或编辑厂商。 */
 export default function CompanyFormDialog({ company, onClose, onSaved }: {
@@ -13,6 +14,7 @@ export default function CompanyFormDialog({ company, onClose, onSaved }: {
 }) {
   const { api } = useOem()
   const [form] = Form.useForm()
+  const confirmDiscard = useDiscardGuard(form)
   const [saving, setSaving] = useState(false)
   const saveInFlight = useRef(false)
 
@@ -47,7 +49,7 @@ export default function CompanyFormDialog({ company, onClose, onSaved }: {
       maskClosable={!saving}
       escToExit={!saving}
       cancelButtonProps={{ disabled: saving }}
-      onCancel={() => { if (!saving) onClose() }}
+      onCancel={() => { if (!saving) confirmDiscard(onClose) }}
       onOk={save}
       unmountOnExit
     >

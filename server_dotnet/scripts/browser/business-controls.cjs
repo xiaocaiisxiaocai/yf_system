@@ -426,7 +426,12 @@ async function choose(page, placeholder, optionName) {
       const originalDescription = await description.inputValue();
       await description.fill('取消后不得保存-' + marker);
       await dialog.getByRole('button', { name: '取消', exact: true }).click();
-      await dialog.waitFor({ state: 'hidden' });
+      // 改过说明后取消会先确认；先选“继续编辑”确认内容还在，再放弃。
+      await page.getByRole('button', { name: '继续编辑', exact: true }).click();
+      assert.equal(await description.inputValue(), '取消后不得保存-' + marker);
+      await dialog.getByRole('button', { name: '取消', exact: true }).click();
+      await page.getByRole('button', { name: '放弃并关闭', exact: true }).click();
+      await description.waitFor({ state: 'hidden' });
       await row.getByRole('button', { name: '编辑', exact: true }).click();
       dialog = page.getByRole('dialog');
       assert.equal(await dialog.getByPlaceholder('选填', { exact: true }).inputValue(), originalDescription);
