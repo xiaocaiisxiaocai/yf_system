@@ -299,7 +299,7 @@ async function initializePassword(browser, user) {
     // An internal account without menus is redirected from / to the announcements page, which swaps the whole layout.
     // Wait for that to settle: a click on the account menu before it would be lost when the header is replaced.
     await page.waitForURL(s.base + '/oem/announcements');
-    await page.getByRole('heading', { name: '对接联络总表', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '公告中心', exact: true }).waitFor();
     await record('O07 无菜单账号仍可进入改密页并从账号菜单退出', async () => {
       assert.deepEqual(noMenuAuth.menus, []);
       await page.getByRole('button', { name: '账号菜单：' + noMenu.realName, exact: true }).click();
