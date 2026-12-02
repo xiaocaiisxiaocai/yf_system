@@ -792,6 +792,10 @@ export default function TransferListPage() {
               fixed: table.picker.entries.some((entry) => entry.pinned),
               type: 'checkbox', selectedRowKeys: selectedIds, preserveSelectedRowKeys: true, onChange: (keys) => setSelectedIds(keys),
               checkboxProps: (row) => ({ disabled: row.downloadableCount === 0 }),
+              // 不能勾选的行说明原因；禁用的勾选框收不到鼠标事件，提示挂在外面一层。
+              renderCell: (node, _checked, row) => row.downloadableCount === 0
+                ? <Tooltip content="当前没有可下载的文件，不能批量下载" trigger={['hover', 'click']}><span className="oem-select-disabled">{node}</span></Tooltip>
+                : node,
             }}
             onRow={(row) => ({
               onClick: (event) => {

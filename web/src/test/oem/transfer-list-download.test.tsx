@@ -176,6 +176,9 @@ describe('ODM/OEMA 传递单列表直接下载', () => {
     renderList([first, locked], { 61: detail(first, [file(501, '丙.zip')]) })
     await screen.findByRole('link', { name: '丙.zip' })
     expect(within(screen.getByRole('link', { name: '锁定.zip' }).closest('tr')!).getByRole('checkbox')).toBeDisabled()
+    // 灰掉的勾选框说明原因。
+    await user.hover(within(screen.getByRole('link', { name: '锁定.zip' }).closest('tr')!).getByRole('checkbox').closest('.oem-select-disabled')!)
+    expect(await screen.findByText('当前没有可下载的文件，不能批量下载')).toBeInTheDocument()
     await user.click(within(screen.getByRole('link', { name: '丙.zip' }).closest('tr')!).getByRole('checkbox'))
     expect(await screen.findByRole('button', { name: /批量下载（1）/ })).toBeEnabled()
     await user.click(screen.getByRole('tab', { name: '历史（已删除）' }))
