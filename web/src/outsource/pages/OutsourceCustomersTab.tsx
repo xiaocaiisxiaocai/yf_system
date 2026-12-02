@@ -114,7 +114,7 @@ export default function OutsourceCustomersTab() {
   const missingColumns: TableColumnProps<Missing>[] = [
     { title: '客户全称', dataIndex: 'fullName', width: 360, align: 'left', ellipsis: true },
     { title: 'IPMS 资料工单', dataIndex: 'mesWorkOrders', width: 130, align: 'right' },
-    { title: '外协记录', dataIndex: 'outsourceItems', width: 110, align: 'right' },
+    { title: '外发工令', dataIndex: 'outsourceItems', width: 110, align: 'right' },
     {
       title: '操作', width: 110, align: 'center', fixed: 'right',
       render: (_, row) => actionSlots([

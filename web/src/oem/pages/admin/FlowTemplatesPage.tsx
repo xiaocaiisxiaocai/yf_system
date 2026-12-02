@@ -2,7 +2,7 @@ import { Fragment, useCallback, useMemo, useRef, useState } from 'react'
 import {
   Alert, Button, Card, Checkbox, Empty, Form, Input, Message, Modal, Select, Space, Spin, Switch, Tag, Tooltip, TreeSelect, Typography,
 } from '@arco-design/web-react'
-import { IconDelete, IconPlus } from '@arco-design/web-react/icon'
+import { IconArrowDown, IconArrowUp, IconDelete, IconPlus } from '@arco-design/web-react/icon'
 import { isVersionConflict } from '../../../api/versionConflict'
 import { oemRequestError } from '../../api/requestError'
 import type { DepartmentNode, FlowNode, FlowNodeInput, FlowTemplate, RoutingPreview } from '../../api/types'
@@ -104,6 +104,13 @@ function TemplateEditor({ template, onClose, onSaved }: { template: FlowTemplate
   useLoadEffect(loadDepartments)
   const tree = useMemo(() => toTree(departments, new Set(scopes)), [departments, scopes])
 
+  const move = (index: number, offset: -1 | 1) => setNodes((list) => {
+    const target = index + offset
+    if (target < 0 || target >= list.length) return list
+    const next = [...list]
+    ;[next[index], next[target]] = [next[target], next[index]]
+    return next
+  })
   const patch = (key: number, value: Partial<EditableNode>) => setNodes((list) => list.map((node) => (node.key === key ? { ...node, ...value } : node)))
   const inputs = (): FlowNodeInput[] => nodes.map((node) => {
     const specified = node.approverSource === 'SPECIFIED_USERS'
@@ -191,6 +198,8 @@ function TemplateEditor({ template, onClose, onSaved }: { template: FlowTemplate
             <Space>
               <Switch checked={node.enabled} checkedText="启用" uncheckedText="跳过" aria-label={`节点 ${index + 1} 启用`}
                 onChange={(enabled) => patch(node.key, { enabled })} />
+              <Tooltip content="上移"><Button size="mini" type="text" icon={<IconArrowUp />} aria-label={`节点 ${index + 1} 上移`} disabled={index === 0} onClick={() => move(index, -1)} /></Tooltip>
+              <Tooltip content="下移"><Button size="mini" type="text" icon={<IconArrowDown />} aria-label={`节点 ${index + 1} 下移`} disabled={index === nodes.length - 1} onClick={() => move(index, 1)} /></Tooltip>
               <Tooltip content="删除节点"><Button size="mini" type="text" status="danger" icon={<IconDelete />} aria-label={`删除节点 ${index + 1}`} disabled={nodes.length === 1} onClick={() => setNodes((list) => list.filter((item) => item.key !== node.key))} /></Tooltip>
             </Space>
           }>

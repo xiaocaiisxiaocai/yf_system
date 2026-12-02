@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useCallback, useRef, type ReactNode } from 'react'
 import { Card, Radio } from '@arco-design/web-react'
 import { useSearchParams } from 'react-router-dom'
 import { useCan } from '../OemContext'
@@ -10,7 +10,8 @@ import BlockedRecoveryPage from './BlockedRecoveryPage'
 import FlowTemplatesPage from './admin/FlowTemplatesPage'
 import { AuditPage, RetentionPage, SettingsForm } from './admin/PolicyPages'
 import { HubToolbar } from './hubSwitcher'
-import { HubSwitcherContext } from './hubSwitcherContext'
+import { confirmDiscard } from '../../hooks/useDiscardGuard'
+import { HubDirtyContext, HubSwitcherContext } from './hubSwitcherContext'
 
 interface HubTab { key: string; title: string; visible: boolean; render: () => ReactNode }
 
@@ -21,15 +22,17 @@ interface HubTab { key: string; title: string; visible: boolean; render: () => R
  */
 function TabHub({ tabs }: { tabs: HubTab[] }) {
   const [params, setParams] = useSearchParams()
+  const dirty = useRef(false)
+  const reportDirty = useCallback((value: boolean) => { dirty.current = value }, [])
   const visible = tabs.filter((tab) => tab.visible)
   const active = visible.find((tab) => tab.key === params.get('tab')) ?? visible[0]
   if (!active) return null
   const switcher = visible.length > 1 && (
-    <Radio.Group className="hub-switcher" type="button" value={active.key} onChange={(key: string) => setParams({ tab: key }, { replace: true })}>
+    <Radio.Group className="hub-switcher" type="button" value={active.key} onChange={(key: string) => confirmDiscard(dirty.current, () => setParams({ tab: key }, { replace: true }))}>
       {visible.map((tab) => <Radio key={tab.key} value={tab.key}>{tab.title}</Radio>)}
     </Radio.Group>
   )
-  return <HubSwitcherContext.Provider value={switcher || null}>{active.render()}</HubSwitcherContext.Provider>
+  return <HubDirtyContext.Provider value={reportDirty}><HubSwitcherContext.Provider value={switcher || null}>{active.render()}</HubSwitcherContext.Provider></HubDirtyContext.Provider>
 }
 
 /** Vendor mail records and the ODM/OEM operation log share one menu entry; each tab keeps its own permission. */

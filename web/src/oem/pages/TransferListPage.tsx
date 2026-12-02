@@ -1,7 +1,7 @@
 import { useEllipsisTitle } from '../../components/useEllipsisTitle'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Alert, Button, Card, Checkbox, Form, Input, Message, Modal, Radio, Select, Space, Spin, Table, Tabs, Tooltip, TreeSelect, Typography } from '@arco-design/web-react'
+import { Alert, Button, Card, Checkbox, Empty, Form, Input, Message, Modal, Radio, Select, Space, Spin, Table, Tabs, Tooltip, TreeSelect, Typography } from '@arco-design/web-react'
 import { IconDownload, IconEye, IconSearch, IconUpload } from '@arco-design/web-react/icon'
 import { Link, useNavigate } from 'react-router-dom'
 import { useUrlFlag, useUrlNumber, useUrlOneOf, useUrlOptional, useUrlString } from '../../hooks/useUrlStates'
@@ -506,6 +506,7 @@ export default function TransferListPage() {
   const selectedIds = selection.key === filterKey ? selection.ids : EMPTY_SELECTION
   const setSelectedIds = (ids: (string | number)[]) => setSelection({ key: filterKey, ids })
   const [batching, setBatching] = useState(false)
+  const [batchProgress, setBatchProgress] = useState('')
   const [picking, setPicking] = useState<{ title: string; files: TransferFile[] } | null>(null)
   const [previewing, setPreviewing] = useState<TransferFile | null>(null)
   const tableHostRef = useRef<HTMLDivElement>(null)
@@ -581,7 +582,8 @@ export default function TransferListPage() {
     setBatching(true)
     try {
       const files: TransferFile[] = []
-      for (const id of selectedIds) {
+      for (const [index, id] of selectedIds.entries()) {
+        setBatchProgress(`读取 ${index + 1}/${selectedIds.length}`)
         const detail = await api.transfer(Number(id))
         files.push(...detail.files.filter((file) => file.downloadable))
       }
@@ -591,7 +593,14 @@ export default function TransferListPage() {
       }
       for (const [index, file] of files.entries()) {
         if (index > 0) await new Promise((resolve) => setTimeout(resolve, 600))
-        await downloadOemFile(api, file.id)
+        setBatchProgress(`下载 ${index + 1}/${files.length}`)
+        try {
+          await downloadOemFile(api, file.id)
+        } catch (error) {
+          // 中途失败时说清楚已经开始了几个，免得重新下载时重复。
+          if (index > 0) Message.warning(`已开始下载 ${index} 个，第 ${index + 1} 个失败，其余未下载`)
+          throw error
+        }
       }
       Message.success(`已开始下载 ${files.length} 个文件`)
       setSelection({ key: '', ids: [] })
@@ -599,6 +608,7 @@ export default function TransferListPage() {
       // The HTTP client already shows the reason.
     } finally {
       setBatching(false)
+      setBatchProgress('')
     }
   }, [api, selectedIds])
   const transferColumns = useMemo(() => [
@@ -750,7 +760,7 @@ export default function TransferListPage() {
         </ResponsiveFilters>
         <Space wrap>
           <Button icon={<IconDownload />} disabled={selectedIds.length === 0} loading={batching} onClick={() => void downloadSelected()}>
-            批量下载{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}
+            {batching && batchProgress ? `批量下载 ${batchProgress}` : `批量下载${selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}`}
           </Button>
         </Space>
       </div>
@@ -771,6 +781,11 @@ export default function TransferListPage() {
             scroll={{ x: table.scrollX + SELECTION_COLUMN_WIDTH, y: 'var(--page-table-scroll-y)' }}
             loading={transfers.isPending || transfers.isFetching}
             data={rows}
+            noDataElement={transfers.isPending || transfers.isFetching ? <span /> : (
+              <Empty description={hasActiveFilters
+                ? <Space direction="vertical" align="center"><span>没有符合筛选条件的传递单</span><Button onClick={resetFilters}>清除筛选</Button></Space>
+                : '暂无传递单'} />
+            )}
             columns={table.columns}
             components={table.components}
             rowSelection={{
