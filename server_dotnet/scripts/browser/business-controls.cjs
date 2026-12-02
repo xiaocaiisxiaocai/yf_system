@@ -437,7 +437,7 @@ async function choose(page, placeholder, optionName) {
 
     await record('审计具体动作对象日期组合筛选匹配服务端结果', async () => {
       await page.goto(s.base + '/logs');
-      await page.getByRole('button', { name: '查询', exact: true }).waitFor();
+      await page.getByRole('button', { name: '重置', exact: true }).waitFor();
       await choose(page, '业务分类', '项目协作');
       await choose(page, '具体操作', '开始项目');
       await choose(page, '对象类型', '项目');
@@ -448,9 +448,7 @@ async function choose(page, placeholder, optionName) {
       await rangeInputs.nth(0).fill('2000-01-01 00:00:00');
       await rangeInputs.nth(0).press('Enter');
       await rangeInputs.nth(1).fill('2099-12-31 23:59:59');
-      await rangeInputs.nth(1).press('Enter');
-      assert.equal(await rangeInputs.nth(0).inputValue(), '2000-01-01 00:00:00');
-      assert.equal(await rangeInputs.nth(1).inputValue(), '2099-12-31 23:59:59');
+      // The dropdowns and the finished date range apply on their own; no query button to press.
       const filtered = page.waitForResponse(response => {
         const url = new URL(response.url());
         return url.pathname === '/api/v1/admin/audit-logs'
@@ -459,7 +457,9 @@ async function choose(page, placeholder, optionName) {
           && !!url.searchParams.get('start') && !!url.searchParams.get('end')
           && response.status() === 200;
       });
-      await page.getByRole('button', { name: '查询', exact: true }).click();
+      await rangeInputs.nth(1).press('Enter');
+      assert.equal(await rangeInputs.nth(0).inputValue(), '2000-01-01 00:00:00');
+      assert.equal(await rangeInputs.nth(1).inputValue(), '2099-12-31 23:59:59');
       const result = await (await filtered).json();
       assert(result.total >= 11);
       assert(result.list.every(item => item.action === 'PROJECT_START' && item.targetType === 'project'));

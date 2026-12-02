@@ -60,8 +60,8 @@ const pathOf=r=>new URL(r.url()).pathname;
   assert.deepEqual(restoredPolicy,originalNotificationPolicy);
   assert.deepEqual(await configs(),original);
  });
- await navigate(p,'/logs');await p.getByRole('button',{name:'查询',exact:true}).waitFor();
- const query=async(expected={})=>{const keyword=(await p.getByPlaceholder('搜索姓名、对象或详情').inputValue()).trim();const ready=p.waitForResponse(r=>{const url=new URL(r.url());return url.pathname==='/api/v1/admin/audit-logs'&&r.status()===200&&(url.searchParams.get('keyword')||'')===keyword&&Object.entries(expected).every(([key,value])=>url.searchParams.get(key)===value);});await p.getByRole('button',{name:'查询',exact:true}).click();return(await ready).json();};
+ await navigate(p,'/logs');await p.getByRole('button',{name:'重置',exact:true}).waitFor();
+ const query=async(expected={},action=null,fixedKeyword=null)=>{const keyword=fixedKeyword!==null?fixedKeyword:(await p.getByPlaceholder('搜索姓名、对象或详情').inputValue()).trim();const ready=p.waitForResponse(r=>{const url=new URL(r.url());return url.pathname==='/api/v1/admin/audit-logs'&&r.status()===200&&(url.searchParams.get('keyword')||'')===keyword&&Object.entries(expected).every(([key,value])=>url.searchParams.get(key)===value);});await(action?action():p.getByPlaceholder('搜索姓名、对象或详情').press('Enter'));return(await ready).json();};
  await record('审计搜索详情且不可手动删除',async()=>{
  await p.getByPlaceholder('搜索姓名、对象或详情').fill('CONFIG_UPDATE');const found=await query();assert(found.total>=2);
   const first=found.list.find(item=>JSON.stringify(item.detail||{}).includes('upload.allowed_exts'))||found.list[0];const row=p.getByRole('row').filter({hasText:'允许的文件类型'}).first();await row.getByRole('button',{name:'查看',exact:true}).click();
@@ -76,8 +76,7 @@ const pathOf=r=>new URL(r.url()).pathname;
  });
  await record('审计分类筛选查询和重置',async()=>{
   const category=p.locator('.arco-select').filter({has:p.getByText('业务分类',{exact:true})});
-  await p.getByRole('button',{name:'重置',exact:true}).click();await category.click();await p.getByRole('option',{name:'认证安全',exact:true}).click();
-  const filtered=await query({category:'AUTH'});assert(filtered.total>0);assert(filtered.list.every(x=>/^(AUTH_|LOGIN|LOGOUT|PASSWORD|PROFILE)/.test(x.action)));
+  const filtered=await query({category:'AUTH'},async()=>{await p.getByRole('button',{name:'重置',exact:true}).click();await category.click();await p.getByRole('option',{name:'认证安全',exact:true}).click();},'');assert(filtered.total>0);assert(filtered.list.every(x=>/^(AUTH_|LOGIN|LOGOUT|PASSWORD|PROFILE)/.test(x.action)));
   await p.getByRole('button',{name:'重置',exact:true}).click();await category.waitFor();
  });
  await p.screenshot({path:OUT+'/system-audit-final.png',fullPage:true});

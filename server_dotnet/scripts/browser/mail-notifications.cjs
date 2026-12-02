@@ -205,7 +205,7 @@ const captured = async () => {
       const result = await Promise.all([
         page.waitForResponse(response => pathOf(response) === '/api/v1/admin/audit-logs'
           && new URL(response.url()).searchParams.get('keyword') === 'EMAIL_TEST_SENT'),
-        page.getByRole('button', { name: '查询', exact: true }).click(),
+        page.getByPlaceholder('搜索姓名、对象或详情').press('Enter'),
       ]).then(([response]) => response.json());
       assert(result.list.some(item => item.action === 'EMAIL_TEST_SENT'));
     });
