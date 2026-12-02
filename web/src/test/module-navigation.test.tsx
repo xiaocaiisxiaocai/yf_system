@@ -28,7 +28,7 @@ function renderShell(path = '/') {
           <Route path="/" element={<Home />} />
           <Route path="/profile" element={<h1>个人资料页面</h1>} />
         </Route>
-        <Route path="/oem/admin/audit" element={<><AppRail active="workOrder" /><h1>OEM 审计页面</h1></>} />
+        <Route path="/oem/records" element={<><AppRail active="workOrder" /><h1>OEM 审计页面</h1></>} />
         <Route path="/outsource/items" element={<><AppRail active="workOrder" /><h1>外发工令页面</h1></>} />
         <Route path="/outsource/contacts" element={<><AppRail active="workOrder" /><h1>对接联络表页面</h1></>} />
         <Route path="/org/depts" element={<h1>组织架构页面</h1>} />
@@ -79,14 +79,14 @@ describe('按可用功能决定模块导航与首页', () => {
     useAuth.setState({ permissions: ['oem:audit_view'] })
     renderShell()
     expect(await screen.findByRole('heading', { name: 'OEM 审计页面' })).toBeInTheDocument()
-    expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent('/oem/admin/audit')
+    expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent('/oem/records')
     expect(screen.queryByRole('navigation', { name: '业务切换' })).not.toBeInTheDocument()
     expect(screen.queryByText('暂未开通功能权限')).not.toBeInTheDocument()
   })
 
   it('跨模块切换栏中仅有一个工令协作入口', async () => {
     useAuth.setState({ menus: ['org:user'], permissions: ['user:manage', 'oem:audit_view'] })
-    renderShell('/oem/admin/audit')
+    renderShell('/oem/records')
     const rail = await screen.findByRole('navigation', { name: '业务切换' })
     expect(within(rail).getAllByRole('button').map((button) => button.getAttribute('aria-label')))
       .toEqual(['Robot仿真协作', 'ODM/OEM工令协作'])

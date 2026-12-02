@@ -12,6 +12,6 @@ export function oemHome(permissions: readonly string[]): string | null {
   if (permissions.includes('oem:flow_approve') || permissions.includes('oem:approval_recover')
     || OEM_SETTINGS_PERMISSIONS.some((code) => permissions.includes(code))) return '/oem/approvals'
   if (OEM_DIRECTORY_PERMISSIONS.some((code) => permissions.includes(code))) return OUTSOURCE_MANAGEMENT_PATH
-  if (permissions.includes('oem:audit_view')) return '/oem/admin/audit'
+  if (permissions.includes('oem:audit_view')) return '/oem/records'
   return null
 }

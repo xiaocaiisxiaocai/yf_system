@@ -7,6 +7,7 @@ import { fmtTime, type ApiResponses } from '../../api/types'
 import LoadError from '../../components/LoadError'
 import { useAuth } from '../../store/auth'
 import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
+import { useHubSwitcher } from '../../oem/pages/hubSwitcherContext'
 import './OutsourceMailsPage.css'
 import ResizableTable from '../../components/ResizableTable'
 import { saveBlob } from '../../utils/saveBlob'
@@ -48,6 +49,7 @@ function Recipients({ list, kind }: { list: Recipient[]; kind: 'TO' | 'CC' }) {
 /** Every vendor mail with its delivery state; failed mails can be sent again with the same content. */
 export default function OutsourceMailsPage() {
   const canSend = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.send))
+  const switcher = useHubSwitcher()
   const [mails, setMails] = useState<Mail[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -176,8 +178,8 @@ export default function OutsourceMailsPage() {
       title: '类型', width: 136, align: 'center',
       render: (_, mail) => <Tag color={MAIL_KIND[mail.kind]?.color}>{MAIL_KIND[mail.kind]?.label ?? mail.kind}</Tag>,
     },
-    { title: '厂商', dataIndex: 'vendorName', width: 90, align: 'left', ellipsis: true },
-    { title: '主题', dataIndex: 'subject', width: 190, align: 'left', ellipsis: true },
+    { title: '厂商', dataIndex: 'vendorName', width: 150, align: 'left', ellipsis: true },
+    { title: '主题', dataIndex: 'subject', width: 240, align: 'left', ellipsis: true },
     {
       title: '工令', width: 120, align: 'left', ellipsis: true,
       render: (_, mail) => mail.workOrderNos.length > 0
@@ -218,6 +220,7 @@ export default function OutsourceMailsPage() {
     <h1 className="visually-hidden">发送记录</h1>
     <div className="page-toolbar responsive-toolbar">
       <Space wrap>
+        {switcher}
         <Select aria-label="厂商" placeholder="全部厂商" allowClear showSearch style={{ width: 160 }} value={vendorId}
           onChange={(value) => { setVendorId(value); setPage(1) }} options={vendors.map((vendor) => ({ label: vendor.name, value: vendor.id }))} />
         <Select aria-label="状态" placeholder="全部状态" allowClear style={{ width: 140 }} value={status}
@@ -227,7 +230,7 @@ export default function OutsourceMailsPage() {
     </div>
     {error ? <LoadError message="发送记录加载失败" onRetry={() => void load()} />
       : <ResizableTable<Mail> tableId="outsource-mails" className="page-table" rowKey="id" loading={loading} data={mails} columns={columns}
-        noDataElement={loading ? <span /> : <Empty description="暂无发送记录" />} scroll={{ x: 1480, y: 'var(--page-table-scroll-y)' }}
+        noDataElement={loading ? <span /> : <Empty description="暂无发送记录" />} scroll={{ x: 1590, y: 'var(--page-table-scroll-y)' }}
         pagination={{ current: page, pageSize, total, onChange: (next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size) } }} />}
     <Modal title="邮件发送详情" visible={viewing !== null} footer={null} onCancel={() => setViewing(null)} unmountOnExit>
       {viewing && (

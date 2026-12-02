@@ -2,10 +2,13 @@ import type { ReactNode } from 'react'
 import { Card, Radio } from '@arco-design/web-react'
 import { useSearchParams } from 'react-router-dom'
 import { useCan } from '../OemContext'
+import { useAuth } from '../../store/auth'
+import { OUTSOURCE_PERMISSIONS } from '../../outsource/outsourceNavigation'
+import OutsourceMailsPage from '../../outsource/pages/OutsourceMailsPage'
 import ApprovalInboxPage from './ApprovalInboxPage'
 import BlockedRecoveryPage from './BlockedRecoveryPage'
 import FlowTemplatesPage from './admin/FlowTemplatesPage'
-import { RetentionPage, SettingsForm } from './admin/PolicyPages'
+import { AuditPage, RetentionPage, SettingsForm } from './admin/PolicyPages'
 import { HubToolbar } from './hubSwitcher'
 import { HubSwitcherContext } from './hubSwitcherContext'
 
@@ -27,6 +30,16 @@ function TabHub({ tabs }: { tabs: HubTab[] }) {
     </Radio.Group>
   )
   return <HubSwitcherContext.Provider value={switcher || null}>{active.render()}</HubSwitcherContext.Provider>
+}
+
+/** Vendor mail records and the ODM/OEM operation log share one menu entry; each tab keeps its own permission. */
+export function RecordsHub() {
+  const can = useCan()
+  const canSend = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.send))
+  return <TabHub tabs={[
+    { key: 'mails', title: '发送记录', visible: canSend, render: () => <OutsourceMailsPage /> },
+    { key: 'audit', title: '操作日志', visible: can.viewAudit, render: () => <AuditPage /> },
+  ]} />
 }
 
 /** The approval inbox and the file transfer settings share one menu entry; each tab keeps its own permission. */

@@ -116,7 +116,7 @@ export default function BusinessMailLogPanel({ mail, formatTime, onRefresh, onVi
     </Select>}
     <Button size="small" loading={loading} onClick={() => void refresh()?.catch(() => undefined)}>刷新</Button>
     {visibleScope !== 'oem' && <Button size="small" onClick={onViewLogs}>{visibleScope === 'all' ? 'Robot 日志' : '全部日志'}</Button>}
-    {visibleScope !== 'collaboration' && canViewOemLogs && <Button size="small" onClick={() => navigate('/oem/admin/audit')}>ODM/OEMA 日志</Button>}
+    {visibleScope !== 'collaboration' && canViewOemLogs && <Button size="small" onClick={() => navigate('/oem/records?tab=audit')}>ODM/OEMA 日志</Button>}
   </Space>}>
     {error ? <Alert type="error" content={error} action={<Button size="small" onClick={() => void load()}>重试</Button>} /> : loading || !data ? <Spin loading style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: 120 }} /> : <div className="system-mail-body">
       <Space wrap size={20}>

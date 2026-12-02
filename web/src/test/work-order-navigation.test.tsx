@@ -16,7 +16,7 @@ const employee = {
   id: 6, employeeNo: 'E06', realName: '导航测试员', email: 'nav@example.test',
   userType: 'INTERNAL' as const, supplierId: null, isSystemAdmin: false,
 }
-const allScreens = ['外发工令', '对接联络表', '文件传递单', '审批', '发送记录', '公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定', '操作日志']
+const allScreens = ['外发工令', '对接联络表', '文件传递单', '审批', '记录', '公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']
 const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
 
 function Location() {
@@ -75,7 +75,7 @@ describe('工令协作模块导航', () => {
     ['', ['对接联络表', '公告中心']],
     ['outsource:view', ['外发工令', '对接联络表', '公告中心']],
     ['outsource:manage', ['对接联络表', '公告中心']],
-    ['outsource:send', ['对接联络表', '发送记录', '公告中心']],
+    ['outsource:send', ['对接联络表', '记录', '公告中心']],
     ['outsource:settings', ['对接联络表', '公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']],
     ['oem:company_manage', ['对接联络表', '公告中心', '外协管理设定']],
     ['oem:account_manage', ['对接联络表', '公告中心', '外协管理设定']],
@@ -83,7 +83,7 @@ describe('工令协作模块导航', () => {
     ['oem:transfer_create', ['对接联络表', '文件传递单', '公告中心']],
     ['oem:approval_recover', ['对接联络表', '审批', '公告中心']],
     ['oem:file_policy_manage', ['对接联络表', '审批', '公告中心']],
-    ['oem:audit_view', ['对接联络表', '公告中心', '操作日志']],
+    ['oem:audit_view', ['对接联络表', '记录', '公告中心']],
     ['announcement:reads', ['对接联络表', '公告中心']],
   ] as [string, string[]][])('仅显示权限 %s 可用的菜单', (permission, expected) => {
     useAuth.setState({ permissions: permission ? [permission] : [] })
@@ -95,7 +95,7 @@ describe('工令协作模块导航', () => {
     ['oem:transfer_create', '/oem/transfers'],
     ['oem:directory_view', '/oem/admin/outsource-settings'],
     ['outsource:settings', '/outsource/settings'],
-    ['outsource:send', '/outsource/mails'],
+    ['outsource:send', '/oem/records'],
     ['outsource:view', '/outsource/items'],
   ])('切换栏按权限 %s 进入 %s', async (permission, path) => {
     const user = userEvent.setup()
@@ -108,7 +108,7 @@ describe('工令协作模块导航', () => {
   it.each([
     ['', '/outsource/contacts'],
     ['outsource:view', '/outsource/items'],
-    ['outsource:send', '/outsource/mails'],
+    ['outsource:send', '/oem/records'],
     ['outsource:settings', '/outsource/settings'],
     ['oem:approval_recover', '/oem/approvals'],
   ])('外发根路径按授权 %s 进入 %s', (permission, home) => {
@@ -135,6 +135,6 @@ describe('工令协作模块导航', () => {
     renderWorkArea('/profile')
     await user.click(screen.getByRole('button', { name: 'ODM/OEM工令协作' }))
     expect(screen.getByLabelText('当前地址').textContent).toBe('/outsource/items')
-    expect(menuLabels()).toEqual(['外发工令', '对接联络表', '发送记录', 'IPMS 资料', '外发工令设定'])
+    expect(menuLabels()).toEqual(['外发工令', '对接联络表', '记录', 'IPMS 资料', '外发工令设定'])
   })
 })
