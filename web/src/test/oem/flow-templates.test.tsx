@@ -249,6 +249,40 @@ describe('ODM/OEMA 审批模板', () => {
   })
 })
 
+describe('审批模板编辑器的调整与确认', () => {
+  const twoNodes = () => template({
+    nodes: [
+      { sortNo: 1, name: '第一节点', approverSource: 'SPECIFIED_USERS', approvalMode: 'ANY', selfPolicy: 'SKIP', enabled: true, approvers: [person(4, '原审批人')], fallbacks: [] },
+      { sortNo: 2, name: '第二节点', approverSource: 'SPECIFIED_USERS', approvalMode: 'ANY', selfPolicy: 'SKIP', enabled: true, approvers: [person(8, '原备用')], fallbacks: [] },
+    ],
+  })
+
+  it('节点可上移下移，保存时按新顺序提交', async () => {
+    const user = userEvent.setup()
+    const updateFlowTemplateDefinition = vi.fn().mockResolvedValue(template())
+    renderPage({ flowTemplates: vi.fn().mockResolvedValue([twoNodes()]), updateFlowTemplateDefinition })
+    await user.click(await screen.findByText('默认审批'))
+    await user.click(await screen.findByRole('button', { name: '节点 2 上移' }))
+    await user.click(screen.getByRole('button', { name: '确定' }))
+    await vi.waitFor(() => expect(updateFlowTemplateDefinition).toHaveBeenCalledTimes(1))
+    expect(updateFlowTemplateDefinition.mock.calls[0][1].nodes.map((node: { name: string }) => node.name)).toEqual(['第二节点', '第一节点'])
+  })
+
+  it('没改动直接关闭；改过内容关闭前要确认', async () => {
+    const user = userEvent.setup()
+    renderPage({ flowTemplates: vi.fn().mockResolvedValue([template()]) })
+    await user.click(await screen.findByText('默认审批'))
+    await user.click(await screen.findByRole('button', { name: '取消' }))
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+
+    await user.click(screen.getByText('默认审批'))
+    await user.type(await screen.findByLabelText('模板名称'), '改')
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    await user.click(await screen.findByRole('button', { name: '继续编辑' }))
+    expect(screen.getByLabelText('模板名称')).toHaveValue('默认审批改')
+  })
+})
+
 describe('审批模板编辑器的前端校验', () => {
   it('模板名称留空时不提交并提示', async () => {
     const createFlowTemplate = vi.fn()

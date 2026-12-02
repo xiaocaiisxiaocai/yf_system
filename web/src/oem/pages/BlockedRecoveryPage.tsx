@@ -1,5 +1,7 @@
 import { useEllipsisTitle } from '../../components/useEllipsisTitle'
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef } from 'react'
+import { useUrlNumber } from '../../hooks/useUrlStates'
+import { useClampPage } from '../../hooks/useClampPage'
 import { Alert, Button, Card, Space, Table, Typography } from '@arco-design/web-react'
 import { useQuery } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
@@ -34,13 +36,14 @@ export default function BlockedRecoveryPage() {
   const navigate = useNavigate()
   const tableHostRef = useRef<HTMLDivElement>(null)
   useEllipsisTitle(tableHostRef)
-  const [page, setPage] = useState(1)
-  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
+  const [page, setPage] = useUrlNumber('page', 1)
+  const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
   const blocked = useQuery({
     queryKey: ['oem', ...queryScope, 'approval-recovery', page, pageSize],
     queryFn: () => api.listTransfers({ page, pageSize, approvalStatus: 'APPROVAL_BLOCKED' }),
   })
   const rows: TransferSummary[] = blocked.data?.list ?? []
+  useClampPage(page, pageSize, setPage, blocked.isSuccess ? blocked.data : undefined)
   const recoveryColumns = useMemo(() => [
     { key: 'title', title: '传递单', dataIndex: 'title', align: 'left' as const, render: (value: string) => <Typography.Text bold>{value}</Typography.Text> },
     { key: 'companyName', title: '目标厂商', dataIndex: 'companyName' },

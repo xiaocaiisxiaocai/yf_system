@@ -1,4 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
+import { useClampPage } from '../../../hooks/useClampPage'
+import { useUrlMirror } from '../../../hooks/useUrlMirror'
 import { Alert, Button, Card, Form, Input, InputNumber, Message, Modal, Select, Space, Spin, Switch, Typography } from '@arco-design/web-react'
 import { IconSearch } from '@arco-design/web-react/icon'
 import { DEFAULT_PAGE_SIZE } from '../../../components/tablePagination'
@@ -9,6 +12,7 @@ import { oemRequestError } from '../../api/requestError'
 import type { RetentionTemplate, SettingItem } from '../../api/types'
 import { useOem } from '../../OemContext'
 import { HubToolbar } from '../hubSwitcher'
+import { useHubDirty } from '../hubSwitcherContext'
 import { useLatestRequest, useLoadEffect } from '../../useLoadEffect'
 import { AuditDetailDrawer, AuditLoadError, AuditResultBar, AuditTable } from '../../../components/AuditLogParts'
 import type { AuditLogRow } from '../../../pages/system/auditLogDetails'
@@ -46,6 +50,8 @@ export function RetentionPage() {
   const beginRequest = useLatestRequest()
   const [form] = Form.useForm()
   const mode = Form.useWatch('mode', form) as RetentionTemplate['mode'] | undefined
+  const [dirty, setDirty] = useState(false)
+  useHubDirty(dirty)
 
   const load = useCallback(async () => {
     const isLatest = beginRequest()
@@ -58,6 +64,7 @@ export function RetentionPage() {
       setCurrent(active)
       form.resetFields()
       form.setFieldsValue(active ?? { mode: 'KEEP' })
+      setDirty(false)
     } catch (cause) {
       if (isLatest()) setError(oemRequestError(cause, '删除策略加载失败，请重试'))
     } finally {
@@ -83,6 +90,7 @@ export function RetentionPage() {
         : await api.createRetention(body)
       setCurrent(saved)
       form.setFieldsValue(saved)
+      setDirty(false)
       setError('')
       Message.success('统一策略已保存，已对全部传递单生效')
     } catch (cause) {
@@ -109,7 +117,7 @@ export function RetentionPage() {
       </Typography.Paragraph>
       {error && <Alert type="error" content={error} action={<Button size="small" onClick={() => void load()} disabled={saving}>重新加载</Button>} style={{ marginBottom: 16 }} />}
       <Spin loading={loading} style={{ display: 'block' }}>
-        <Form form={form} layout="vertical" disabled={loading || saving} style={{ maxWidth: 560 }}>
+        <Form form={form} layout="vertical" disabled={loading || saving} style={{ maxWidth: 560 }} onValuesChange={() => setDirty(true)}>
           <Form.Item field="mode" label="删除方式" rules={[{ required: true, message: '请选择删除方式' }]}><Select options={MODES} /></Form.Item>
           {(mode === 'AFTER_RELEASE' || mode === 'FIRST_RECEIPT_OR_DEADLINE') && (
             <Form.Item field="releaseTtlMinutes" label="发布后最长保留（分钟）" rules={[{ required: true, message: '请输入发布后最长保留时间' }]}>
@@ -228,6 +236,7 @@ function PolicySettingsForm({ group }: { group: 'file' | 'notify' }) {
     }
   }
   const changed = items.some((item) => !item.readOnly && values[item.key] !== item.value)
+  useHubDirty(changed)
 
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
@@ -315,13 +324,40 @@ interface AuditFilters {
 
 const EMPTY_AUDIT_FILTERS: AuditFilters = { keyword: '', range: [] }
 
+/** 网址里的值不可信：只取已知字段，类型不对的丢弃。 */
+function parseAuditFilters(raw: string | null): AuditFilters {
+  if (!raw) return EMPTY_AUDIT_FILTERS
+  try {
+    const value = JSON.parse(raw) as Record<string, unknown>
+    const text = (item: unknown) => (typeof item === 'string' && item.length > 0 && item.length <= 200 ? item : undefined)
+    const range = Array.isArray(value.range) && value.range.length === 2 && value.range.every((item) => typeof item === 'string')
+      ? (value.range as string[]) : []
+    return { keyword: text(value.keyword) ?? '', action: text(value.action), range }
+  } catch { return EMPTY_AUDIT_FILTERS }
+}
+
+function serializeAuditFilters(filters: AuditFilters): string {
+  const compact: Record<string, unknown> = {}
+  if (filters.keyword) compact.keyword = filters.keyword
+  if (filters.action) compact.action = filters.action
+  if (filters.range.length === 2 && filters.range[0] && filters.range[1]) compact.range = filters.range
+  return Object.keys(compact).length ? JSON.stringify(compact) : ''
+}
+
 export function AuditPage() {
   const { api } = useOem()
-  const [draft, setDraft] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS)
-  const [filters, setFilters] = useState<AuditFilters>(EMPTY_AUDIT_FILTERS)
+  // 已生效的筛选和页码记在网址里（?f=、?page=），刷新或从详情回来后保持原样。
+  const [searchParams] = useSearchParams()
+  const [initialFilters] = useState(() => parseAuditFilters(searchParams.get('f')))
+  const [draft, setDraft] = useState<AuditFilters>(initialFilters)
+  const [filters, setFilters] = useState<AuditFilters>(initialFilters)
   const [rows, setRows] = useState<AuditLogRow[]>([])
   const [total, setTotal] = useState(0)
-  const [page, setPage] = useState(1)
+  const [page, setPage] = useState(() => {
+    const requested = Number(searchParams.get('page'))
+    return Number.isSafeInteger(requested) && requested > 1 ? requested : 1
+  })
+  useUrlMirror({ f: serializeAuditFilters(filters), page: page > 1 ? String(page) : '' })
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -350,8 +386,11 @@ export function AuditPage() {
     }
   }, [api, page, pageSize, filters, beginRequest])
   useLoadEffect(load)
+  useClampPage(page, pageSize, setPage, loading || loadError ? undefined : { total, pageSize })
 
   const applyFilters = () => { setPage(1); setFilters({ ...draft }) }
+  // 输完关键字点到别处也算提交，不必记得按回车。
+  const applyKeywordOnBlur = () => { if (draft.keyword !== filters.keyword) applyFilters() }
   // The dropdown and the dates apply the moment they change, together with whatever keyword is typed.
   const changeFilter = (patch: Partial<AuditFilters>) => {
     const next = { ...draft, ...patch }
@@ -363,7 +402,7 @@ export function AuditPage() {
     <Card className="page-card page-card--table audit-page" title={<h1 className="visually-hidden">操作日志</h1>}>
       <HubToolbar />
       <div className="audit-filter-panel audit-filter-panel--compact">
-        <Input allowClear value={draft.keyword} placeholder="搜索账号或详情" prefix={<IconSearch />} onChange={(value) => setDraft((state) => ({ ...state, keyword: value }))} onPressEnter={applyFilters} />
+        <Input allowClear value={draft.keyword} placeholder="搜索账号或详情" prefix={<IconSearch />} onChange={(value) => setDraft((state) => ({ ...state, keyword: value }))} onPressEnter={applyFilters} onBlur={applyKeywordOnBlur} />
         <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => changeFilter({ action: value as string | undefined })}>
           {OEM_ACTION_GROUPS.map((group) => (
             <Select.OptGroup key={group.code} label={group.label}>

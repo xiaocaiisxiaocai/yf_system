@@ -3,6 +3,7 @@ import { Alert, Button, Message, Space, Spin, Switch, Typography } from '@arco-d
 import type { OemApi } from '../api/OemApi'
 import type { SettingItem } from '../api/types'
 import { useLatestRequest, useLoadEffect } from '../useLoadEffect'
+import { useHubDirty } from '../pages/hubSwitcherContext'
 
 const MASTER = 'oem.notify.enabled'
 const RULES = [
@@ -35,6 +36,7 @@ export default function OemMailRulesPanel({ api }: { api: Pick<OemApi, 'settings
   }, [api, beginRequest, apply])
   useLoadEffect(load)
   const changed = items.filter(item => !item.readOnly && values[item.key] !== item.value)
+  useHubDirty(changed.length > 0)
   const save = async () => {
     if (inFlight.current || !changed.length) return
     inFlight.current = true

@@ -420,6 +420,21 @@ describe('外发工令页面', () => {
     })))
   })
 
+  it('勾选后出现已选记录栏，操作集中在栏内，可一键取消选择', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:manage'])
+    mockApi(readOnlyLayout)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    const row = (await screen.findByText('21089901')).closest('tr')!
+    expect(screen.queryByRole('region', { name: '已选记录' })).not.toBeInTheDocument()
+    await user.click(within(row).getByRole('checkbox'))
+    const bar = await screen.findByRole('region', { name: '已选记录' })
+    expect(within(bar).getByText(/已选 1 条/)).toBeInTheDocument()
+    expect(within(bar).getByRole('button', { name: /标记完成/ })).toBeInTheDocument()
+    await user.click(within(bar).getByRole('button', { name: '取消选择' }))
+    expect(screen.queryByRole('region', { name: '已选记录' })).not.toBeInTheDocument()
+  })
+
   it('总页数变少后页码退回最后一页', async () => {
     setSession([])
     const get = mockApi(readOnlyLayout, 5)

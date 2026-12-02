@@ -620,6 +620,22 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       </Space>
       <Space wrap>
         {hasActiveFilters && <Button onClick={resetFilters}>重置筛选</Button>}
+        {syncStatus && <SyncBadge status={syncStatus} />}
+        {canManage && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && openSelected.length === 0)}
+          onClick={() => void syncNow()}>{openSelected.length > 0 ? `同步所选 (${openSelected.length})` : '立即同步'}</Button>}
+        {canExport && <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>}
+        {canDateImport && <Button icon={<IconUpload />} onClick={() => setDateImportOpen(true)}>导入BOM/发图</Button>}
+        {canImport && <Button type="primary" icon={<IconUpload />} onClick={() => void openImport()}>导入</Button>}
+      </Space>
+    </div>
+    {filterTags.length > 0 && <div role="region" aria-label="已启用筛选" style={{ marginBottom: 8 }}>
+      <Space wrap size={8}>
+        {filterTags.map((tag) => <Tag key={tag.key} closable onClose={tag.clear}>{tag.text}</Tag>)}
+      </Space>
+    </div>}
+    {selected.length > 0 && <div className="outsource-selection-bar" role="region" aria-label="已选记录" style={{ marginBottom: 8 }}>
+      <Space wrap size={8}>
+        <span>已选 {selected.length} 条（翻页后清空）</span>
         {canManage && closedSelected > 0 && <Popconfirm title={`重新开启所选 ${closedSelected} 条已完成记录？之后会恢复同步、编辑和发送。`} onOk={() => setCompletion(false)}>
           <Button>重新开启 ({closedSelected})</Button>
         </Popconfirm>}
@@ -643,17 +659,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
             <Button status="danger">删除</Button>
           </DangerPopconfirm>
         )}
-        {syncStatus && <SyncBadge status={syncStatus} />}
-        {canManage && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && openSelected.length === 0)}
-          onClick={() => void syncNow()}>{openSelected.length > 0 ? `同步所选 (${openSelected.length})` : '立即同步'}</Button>}
-        {canExport && <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>}
-        {canDateImport && <Button icon={<IconUpload />} onClick={() => setDateImportOpen(true)}>导入BOM/发图</Button>}
-        {canImport && <Button type="primary" icon={<IconUpload />} onClick={() => void openImport()}>导入</Button>}
-      </Space>
-    </div>
-    {filterTags.length > 0 && <div role="region" aria-label="已启用筛选" style={{ marginBottom: 8 }}>
-      <Space wrap size={8}>
-        {filterTags.map((tag) => <Tag key={tag.key} closable onClose={tag.clear}>{tag.text}</Tag>)}
+        <Button type="text" onClick={() => setSelected([])}>取消选择</Button>
       </Space>
     </div>}
     {error ? <LoadError message="外发工令加载失败" onRetry={() => { void loadReference().catch(() => undefined); void load() }} />
@@ -668,7 +674,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
           : '暂无外发工令'} />}
         scroll={{ x: 2200, y: 'var(--page-table-scroll-y)' }}
         pagination={{
-          current: page, pageSize, total, onChange: (next, size) => { setPage(next); setPageSize(size) },
+          current: page, pageSize, total, onChange: (next, size) => { setSelected([]); setPage(size === pageSize ? next : 1); setPageSize(size) },
         }} />}
     <ItemHistoryDrawer item={history} onClose={() => setHistory(null)} />
     <EditDialog item={editing} vendors={vendors} types={types} fields={editable} onClose={() => setEditing(null)}
@@ -750,7 +756,7 @@ function EditDialog({ item, vendors, types, fields, onClose, onSaved }: {
         values: custom.length > 0 ? Object.fromEntries(custom.map((field) => [field.key, values.custom?.[field.key] ?? ''])) : undefined,
         expectedUpdatedAt: item.updatedAt,
       })
-      Message.success('外协记录已保存'); await onSaved()
+      Message.success('已保存'); await onSaved()
     } catch { /* 统一请求层提示，保留输入 */ } finally { setSaving(false) }
   }
   return <Modal className="form-dialog" title={item ? `编辑工令 ${item.workOrderNo}` : '编辑'} visible={item !== null} onOk={() => void save()}

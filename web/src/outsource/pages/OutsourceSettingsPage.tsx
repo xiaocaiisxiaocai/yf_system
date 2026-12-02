@@ -253,9 +253,9 @@ function SyncTab() {
     setStatus(response.data); Message.success(enabled ? '定时同步已开启' : '定时同步已停止')
   })
 
-  const save = () => run(async () => {
-    if (!time) return
-    const response = await http.put<ApiResponses['PUT /outsource/settings/sync-time']>('/outsource/settings/sync-time', { syncTime: time })
+  // 选定时间即保存，和旁边的定时开关一样立即生效，不再另有「保存」按钮。
+  const save = (next: string) => run(async () => {
+    const response = await http.put<ApiResponses['PUT /outsource/settings/sync-time']>('/outsource/settings/sync-time', { syncTime: next })
     if (!mounted.current) return
     setStatus(response.data); setTime(response.data.syncTime); Message.success('同步时间已保存')
   })
@@ -277,8 +277,8 @@ function SyncTab() {
     <h2 className="outsource-sync-section__title">更新外发工令</h2>
     <Space wrap>
       <span>每日同步时间</span>
-      <TimePicker aria-label="每日同步时间" format="HH:mm" value={time} allowClear={false} onChange={(value) => setTime(value)} style={{ width: 120 }} />
-      <Button type="primary" loading={saving} disabled={!time || time === status.syncTime} onClick={() => void save()}>保存</Button>
+      <TimePicker aria-label="每日同步时间" format="HH:mm" value={time} allowClear={false} disabled={saving}
+        onChange={(value) => { setTime(value); if (value && value !== status.syncTime) void save(value) }} style={{ width: 120 }} />
       <span>定时同步</span>
       <Switch aria-label="定时同步" checkedText="开启" uncheckedText="停止" checked={status.scheduleEnabled} disabled={saving}
         onChange={(value) => void setSchedule(value)} />
