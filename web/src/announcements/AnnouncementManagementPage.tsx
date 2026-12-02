@@ -142,7 +142,6 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
       <Select aria-label="公告状态" placeholder="全部状态" allowClear style={{ width: 130 }}
         value={status} onChange={value => { setStatus(value || undefined); setPage(1) }}
         options={Object.entries(states).map(([value, label]) => ({ value, label }))} />
-      <Button onClick={search}>查询</Button>
       {pin && <Button onClick={() => setPanel({ mode: 'ordering' })}>调整顺序</Button>}
     </Space>{publish && <Button type="primary" icon={<IconPlus />} onClick={() => setPanel({ mode: 'new' })}>新建公告</Button>}</div>
     {list.isRefetchError && <div role="status"><Space>

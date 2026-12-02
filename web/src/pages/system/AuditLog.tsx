@@ -2,7 +2,7 @@ import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useUrlMirror } from '../../hooks/useUrlMirror'
-import { Button, Card, DatePicker, Input, Select, Space } from '@arco-design/web-react'
+import { Button, Card, DatePicker, Input, Select } from '@arco-design/web-react'
 import { IconSearch } from '@arco-design/web-react/icon'
 import http from '../../api/client'
 import { type PageResp } from '../../api/types'
@@ -114,6 +114,11 @@ export default function AuditLog() {
   }
   const reload = () => { beginReload(); setReloadKey((value) => value + 1) }
   const applyFilters = () => { beginReload(); setPage(1); setFilters({ ...draft }) }
+  // Dropdowns and dates apply the moment they change, together with whatever keyword is typed.
+  const changeFilter = (patch: Partial<Filters>) => {
+    const next = { ...draft, ...patch }
+    beginReload(); setPage(1); setDraft(next); setFilters(next)
+  }
   const resetFilters = () => { beginReload(); setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); setPage(1) }
 
   return (
@@ -124,21 +129,21 @@ export default function AuditLog() {
         <Input allowClear value={draft.keyword} placeholder="搜索姓名、对象或详情" prefix={<IconSearch />} onChange={(value) => setDraft((state) => ({ ...state, keyword: value }))} onPressEnter={applyFilters} />
         <Select
           allowClear value={draft.category} placeholder="业务分类"
-          onChange={(value) => setDraft((state) => {
+          onChange={(value) => {
             const category = value as string | undefined
-            return { ...state, category, action: actionForCategory(category, state.action) }
-          })}
+            changeFilter({ category, action: actionForCategory(category, draft.action) })
+          }}
         >
           {CATEGORY_OPTIONS.map(([value, label]) => <Select.Option key={value} value={value}>{label}</Select.Option>)}
         </Select>
-        <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => setDraft((state) => ({ ...state, action: value as string | undefined }))}>
+        <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => changeFilter({ action: value as string | undefined })}>
           {actionOptions.map(([value, meta]) => <Select.Option key={value} value={value}>{meta.label}</Select.Option>)}
         </Select>
-        <Select allowClear value={draft.targetType} placeholder="对象类型" onChange={(value) => setDraft((state) => ({ ...state, targetType: value as string | undefined }))}>
+        <Select allowClear value={draft.targetType} placeholder="对象类型" onChange={(value) => changeFilter({ targetType: value as string | undefined })}>
           {Object.entries(TARGET_LABELS).map(([value, label]) => <Select.Option key={value} value={value}>{label}</Select.Option>)}
         </Select>
-        <DatePicker.RangePicker showTime value={draft.range} onChange={(value) => setDraft((state) => ({ ...state, range: (value as string[]) || [] }))} />
-        <Space><Button type="primary" onClick={applyFilters}>查询</Button><Button onClick={resetFilters}>重置</Button></Space>
+        <DatePicker.RangePicker showTime value={draft.range} onChange={(value) => changeFilter({ range: (value as string[]) || [] })} />
+        <Button onClick={resetFilters}>重置</Button>
       </div>
 
       <AuditResultBar

@@ -274,7 +274,6 @@ describe('外发工令页面', () => {
     await user.click(filter)
     await user.click(await readyForPointer(await screen.findByRole('combobox', { name: '同步状态' })))
     await user.click(await readyForPointer(await screen.findByRole('option', { name: '尚未同步' })))
-    await user.click(screen.getByRole('button', { name: /^筛选$/ }))
     const columnFilters = JSON.stringify({ ipmsSyncStatus: 'unsynced' })
     await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
       params: expect.objectContaining({ workOrders: undefined, columnFilters, page: 1 }),
@@ -338,14 +337,12 @@ describe('外发工令页面', () => {
     await user.click(filter('外发厂商'))
     await user.click(await readyForPointer(await screen.findByRole('combobox', { name: '筛选外发厂商' })))
     await user.click(await readyForPointer(await screen.findByRole('option', { name: '元控' })))
-    await user.click(screen.getByRole('button', { name: /^筛选$/ }))
     expect(await screen.findByRole('tab', { name: '元控', selected: true })).toBeVisible()
     expect(within(row).getByRole('checkbox')).not.toBeChecked()
 
     await user.click(filter('阶段'))
     await user.click(await readyForPointer(await screen.findByRole('combobox', { name: '筛选阶段' })))
     await user.click(await readyForPointer(await screen.findByRole('option', { name: 'Stage A' })))
-    await user.click(screen.getByRole('button', { name: /^筛选$/ }))
     const conditions = { vendorId: 2, columnFilters: JSON.stringify({ custom_phase: 'Stage A' }) }
     await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
       params: expect.objectContaining({ ...conditions, page: 1 }),
@@ -373,7 +370,6 @@ describe('外发工令页面', () => {
     const input = await readyForPointer(await screen.findByPlaceholderText('输入或选择客户'))
     await user.type(input, '华东')
     await user.click(await readyForPointer(await screen.findByRole('option', { name: '华东（华东元件有限公司）' })))
-    await apply()
     await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
       params: expect.objectContaining({ columnFilters: JSON.stringify({ customer: '华东元件有限公司' }) }),
     })))
@@ -387,7 +383,6 @@ describe('外发工令页面', () => {
     await user.click(day)
     fireEvent.change(day, { target: { value: '2026-11-25' } })
     fireEvent.keyDown(day, { key: 'Enter', keyCode: 13 })
-    await apply()
     await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
       params: expect.objectContaining({
         columnFilters: JSON.stringify({ customer: '未建档', modifiedAt: '2026-11-25' }),

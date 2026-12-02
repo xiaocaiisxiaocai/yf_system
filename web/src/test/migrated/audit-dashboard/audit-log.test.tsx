@@ -78,9 +78,8 @@ describe('操作日志真实界面', () => {
     const confirmRange = document.querySelector<HTMLButtonElement>('.arco-picker-btn-confirm')
     expect(confirmRange).not.toBeNull()
     fireEvent.click(confirmRange as HTMLButtonElement)
-    await user.click(screen.getByRole('button', { name: '查询' }))
 
-    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(query.end).toBe(new Date('2026-09-05T00:00:00').toISOString()))
     expect(query.end).toBe(new Date('2026-09-05T00:00:00').toISOString())
   })
 

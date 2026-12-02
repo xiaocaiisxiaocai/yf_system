@@ -351,6 +351,11 @@ export function AuditPage() {
   useLoadEffect(load)
 
   const applyFilters = () => { setPage(1); setFilters({ ...draft }) }
+  // The dropdown and the dates apply the moment they change, together with whatever keyword is typed.
+  const changeFilter = (patch: Partial<AuditFilters>) => {
+    const next = { ...draft, ...patch }
+    setPage(1); setDraft(next); setFilters(next)
+  }
   const resetFilters = () => { setDraft(EMPTY_AUDIT_FILTERS); setFilters(EMPTY_AUDIT_FILTERS); setPage(1) }
 
   return (
@@ -358,15 +363,15 @@ export function AuditPage() {
       <HubToolbar />
       <div className="audit-filter-panel audit-filter-panel--compact">
         <Input allowClear value={draft.keyword} placeholder="搜索账号或详情" prefix={<IconSearch />} onChange={(value) => setDraft((state) => ({ ...state, keyword: value }))} onPressEnter={applyFilters} />
-        <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => setDraft((state) => ({ ...state, action: value as string | undefined }))}>
+        <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => changeFilter({ action: value as string | undefined })}>
           {OEM_ACTION_GROUPS.map((group) => (
             <Select.OptGroup key={group.code} label={group.label}>
               {group.options.map(([value, meta]) => <Select.Option key={value} value={value}>{meta.label}</Select.Option>)}
             </Select.OptGroup>
           ))}
         </Select>
-        <DatePicker.RangePicker showTime value={draft.range} onChange={(value) => setDraft((state) => ({ ...state, range: (value as string[]) || [] }))} />
-        <Space><Button type="primary" onClick={applyFilters}>查询</Button><Button onClick={resetFilters}>重置</Button></Space>
+        <DatePicker.RangePicker showTime value={draft.range} onChange={(value) => changeFilter({ range: (value as string[]) || [] })} />
+        <Button onClick={resetFilters}>重置</Button>
       </div>
 
       <AuditResultBar total={total} onRefresh={() => void load()} />
