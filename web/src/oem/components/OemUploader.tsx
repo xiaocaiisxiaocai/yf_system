@@ -28,9 +28,12 @@ interface Entry {
   }
 }
 
+/** `cancelled`: the user cancelled a file while it was uploading, which is not a failure. */
+export type UploadAllResult = 'done' | 'failed' | 'cancelled'
+
 export interface OemUploaderHandle {
   /** Uploads queued and failed files only. Successfully merged files are never repeated. */
-  uploadAll(transferId?: number): Promise<boolean>
+  uploadAll(transferId?: number): Promise<UploadAllResult>
   /** Forgets server sessions after the draft was deleted; every local file is queued again. */
   resetForNewDraft(): void
   hasFiles(): boolean
@@ -121,6 +124,8 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
   const input = useRef<HTMLInputElement>(null)
   const entriesRef = useRef<Entry[]>([])
   const chooseLocked = useRef(false)
+  // Files the user cancelled while they were being processed (uploadAll must not report those as failures).
+  const cancelledKeys = useRef(new Set<number>())
   const [entries, setEntries] = useState<Entry[]>([])
   const [dragging, setDragging] = useState(false)
   const [allowedExtensions, setAllowedExtensions] = useState<string[] | null>(null)
@@ -292,16 +297,21 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
     }
   }
 
-  const uploadAll = async (draftId = transferId): Promise<boolean> => {
+  const uploadAll = async (draftId = transferId): Promise<UploadAllResult> => {
     if (!draftId) throw new Error('请重新提交')
-    if (entriesRef.current.some((entry) => ['hashing', 'uploading', 'merging', 'cancelling'].includes(entry.phase))) return false
+    if (entriesRef.current.some((entry) => ['hashing', 'uploading', 'merging', 'cancelling'].includes(entry.phase))) return 'failed'
     const pending = entriesRef.current.filter((entry) => entry.phase === 'queued' || entry.phase === 'failed')
-    let ok = true
+    let failed = false
+    let cancelled = false
     for (const entry of pending) {
-      if (!entriesRef.current.some((item) => item.key === entry.key)) { ok = false; continue }
-      if (!await uploadOne(entry.file, entry.key, draftId)) ok = false
+      if (!entriesRef.current.some((item) => item.key === entry.key)) { cancelled = true; continue }
+      if (!await uploadOne(entry.file, entry.key, draftId)) {
+        // A cancelled file is removed from the queue; a failed one stays with its error.
+        if (cancelledKeys.current.delete(entry.key) || !entriesRef.current.some((item) => item.key === entry.key)) cancelled = true
+        else failed = true
+      }
     }
-    return ok
+    return failed ? 'failed' : cancelled ? 'cancelled' : 'done'
   }
 
   const resetForNewDraft = () => {
@@ -366,6 +376,7 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
   }
 
   const cancelActive = async (entry: Entry) => {
+    cancelledKeys.current.add(entry.key)
     controllers.current.get(entry.key)?.abort()
     const latest = entriesRef.current.find((item) => item.key === entry.key)
     if (!latest) return

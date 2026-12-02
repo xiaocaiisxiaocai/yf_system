@@ -45,6 +45,11 @@ function positiveInt(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined
 }
 
+function blockAlign(node: DocumentNode): { textAlign: 'left' | 'center' | 'right' } | undefined {
+  const align = node.attrs?.align
+  return align === 'left' || align === 'center' || align === 'right' ? { textAlign: align } : undefined
+}
+
 function imageOrder(document: DocumentNode | null): number[] {
   const ids = new Set<number>()
   function visit(node: DocumentNode) {
@@ -68,8 +73,8 @@ function renderNode(node: DocumentNode, renderImage: (attrs: Record<string, unkn
     ? node.content.map((child, index) => <Fragment key={index}>{renderNode(child, renderImage)}</Fragment>) : undefined
   switch (node.type) {
     case 'doc': return children
-    case 'paragraph': return <p>{children?.length ? children : <br />}</p>
-    case 'heading': return node.attrs?.level === 3 ? <h3>{children}</h3> : <h2>{children}</h2>
+    case 'paragraph': return <p style={blockAlign(node)}>{children?.length ? children : <br />}</p>
+    case 'heading': return node.attrs?.level === 3 ? <h3 style={blockAlign(node)}>{children}</h3> : <h2 style={blockAlign(node)}>{children}</h2>
     case 'bulletList': return <ul>{children}</ul>
     case 'orderedList': {
       const style = node.attrs?.type

@@ -77,8 +77,13 @@ internal sealed record AnnouncementDocument(string? Json, string Text, ulong[] I
                 case "hardBreak":
                     Append("\n");
                     break;
+                case "paragraph":
+                    if (BlockAlign(attrs) is { } paragraphAlign) output["attrs"] = new JsonObject { ["align"] = paragraphAlign };
+                    break;
                 case "heading":
-                    output["attrs"] = new JsonObject { ["level"] = Integer(attrs, "level", 2, 3) ?? 2 };
+                    var headingAttrs = new JsonObject { ["level"] = Integer(attrs, "level", 2, 3) ?? 2 };
+                    if (BlockAlign(attrs) is { } headingAlign) headingAttrs["align"] = headingAlign;
+                    output["attrs"] = headingAttrs;
                     break;
                 case "orderedList":
                     var listAttrs = new JsonObject { ["start"] = Integer(attrs, "start", 1, 1_000_000) ?? 1 };
@@ -126,6 +131,13 @@ internal sealed record AnnouncementDocument(string? Json, string Text, ulong[] I
             "tableRow" => child is "tableCell" or "tableHeader",
             _ => false,
         };
+
+        private static string? BlockAlign(JsonElement attrs)
+        {
+            var align = String(attrs, "align");
+            if (align is not (null or "left" or "center" or "right")) throw Invalid();
+            return align;
+        }
 
         private static JsonObject CellAttributes(JsonElement attrs)
         {
