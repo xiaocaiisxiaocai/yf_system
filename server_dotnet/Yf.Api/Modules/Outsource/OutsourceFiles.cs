@@ -21,7 +21,7 @@ internal static class OutsourceFiles
     {
         if (itemIds.Count == 0) return [];
         var now = asOf ?? await DbClock.UtcNowAsync(db, ct, 3);
-        return await Query(db, itemIds, companyId, now).GroupBy(x => x.Transfer.OutsourceItemId!.Value)
+        return await Query(db, itemIds, companyId, now).GroupBy(x => x.ItemId)
             .Select(g => new
             {
                 ItemId = g.Key,
@@ -46,8 +46,8 @@ internal static class OutsourceFiles
     internal static IQueryable<OutsourceItem> FilterItems(YfDbContext db, IQueryable<OutsourceItem> items, string state, DateTime now)
     {
         var files = Query(db, null, null, now);
-        var available = files.Where(f => f.State == PayloadStatuses.Available).Select(f => f.Transfer.OutsourceItemId!.Value);
-        var purged = files.Where(f => f.State == PayloadStatuses.Purged).Select(f => f.Transfer.OutsourceItemId!.Value);
+        var available = files.Where(f => f.State == PayloadStatuses.Available).Select(f => f.ItemId);
+        var purged = files.Where(f => f.State == PayloadStatuses.Purged).Select(f => f.ItemId);
         return state switch
         {
             "available" => items.Where(x => available.Contains(x.Id)),
@@ -63,17 +63,20 @@ internal static class OutsourceFiles
     /// </summary>
     private static IQueryable<ArchiveFile> Query(YfDbContext db, IReadOnlyCollection<ulong>? itemIds, ulong? companyId, DateTime now)
     {
-        var transfers = db.OemTransfers.AsNoTracking().Where(x => x.LifecycleStatus == TransferLifecycle.Released
-            && x.OutsourceItemId.HasValue);
-        if (itemIds is not null) transfers = transfers.Where(x => itemIds.Contains(x.OutsourceItemId!.Value));
+        // A transfer may carry several work orders (oem_transfer_outsource_items); its files count for each of them.
+        var transfers = db.OemTransfers.AsNoTracking().Where(x => x.LifecycleStatus == TransferLifecycle.Released);
         if (companyId.HasValue) transfers = transfers.Where(x => x.OemCompanyId == companyId.Value);
+        var links = db.OemTransferOutsourceItems.AsNoTracking();
+        if (itemIds is not null) links = links.Where(x => itemIds.Contains(x.OutsourceItemId));
 
         return from transfer in transfers
+               join link in links on transfer.Id equals link.TransferId
                join file in db.OemTransferFiles.AsNoTracking() on transfer.Id equals file.TransferId
                where file.ScanStatus != ValidationStatuses.Invalid && file.ScanStatus != ValidationStatuses.Error
                    && !PayloadStatuses.Missing.Contains(file.PayloadStatus)
                select new ArchiveFile
                {
+                   ItemId = link.OutsourceItemId,
                    Transfer = transfer,
                    File = file,
                    State = file.PayloadStatus == PayloadStatuses.Purged || file.PayloadStatus == PayloadStatuses.PurgePending
@@ -86,6 +89,7 @@ internal static class OutsourceFiles
 
     private sealed class ArchiveFile
     {
+        public required ulong ItemId { get; init; }
         public required OemTransfer Transfer { get; init; }
         public required OemTransferFile File { get; init; }
         public required string State { get; init; }

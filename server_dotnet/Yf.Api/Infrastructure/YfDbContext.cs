@@ -65,6 +65,7 @@ public sealed class YfDbContext(DbContextOptions<YfDbContext> options) : DbConte
     public DbSet<OemCompanyContact> OemCompanyContacts => Set<OemCompanyContact>();
     public DbSet<OemInternalRecipientExclusion> OemInternalRecipientExclusions => Set<OemInternalRecipientExclusion>();
     public DbSet<OemTransferInternalRecipient> OemTransferInternalRecipients => Set<OemTransferInternalRecipient>();
+    public DbSet<OemTransferOutsourceItem> OemTransferOutsourceItems => Set<OemTransferOutsourceItem>();
     public DbSet<OemRefreshToken> OemRefreshTokens => Set<OemRefreshToken>();
     public DbSet<OemRetentionTemplate> OemRetentionTemplates => Set<OemRetentionTemplate>();
     public DbSet<OemTransfer> OemTransfers => Set<OemTransfer>();

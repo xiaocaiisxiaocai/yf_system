@@ -2687,6 +2687,7 @@ export interface TransferCreate {
   description?: string | null
   oemCompanyId?: number | null
   outsourceItemId?: number | null
+  outsourceItemIds?: Array<number> | null
 }
 
 export interface TransferSendRequest {

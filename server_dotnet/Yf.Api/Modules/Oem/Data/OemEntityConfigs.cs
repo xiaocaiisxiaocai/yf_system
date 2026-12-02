@@ -132,6 +132,21 @@ public sealed class OemTransferInternalRecipientConfig : IEntityTypeConfiguratio
     }
 }
 
+public sealed class OemTransferOutsourceItemConfig : IEntityTypeConfiguration<OemTransferOutsourceItem>
+{
+    public void Configure(EntityTypeBuilder<OemTransferOutsourceItem> b)
+    {
+        b.Table("oem_transfer_outsource_items").HasKey(x => new { x.TransferId, x.OutsourceItemId });
+        b.Property(x => x.TransferId).HasColumnName("transfer_id");
+        b.Property(x => x.OutsourceItemId).HasColumnName("outsource_item_id");
+        b.HasIndex(x => x.OutsourceItemId).HasDatabaseName("idx_oem_transfer_outsource_items_item");
+        b.HasOne<OemTransfer>().WithMany().HasForeignKey(x => x.TransferId)
+            .HasConstraintName("fk_oem_transfer_outsource_items_transfer").OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<OutsourceItem>().WithMany().HasForeignKey(x => x.OutsourceItemId)
+            .HasConstraintName("fk_oem_transfer_outsource_items_item").OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public sealed class OemRefreshTokenConfig : IEntityTypeConfiguration<OemRefreshToken>
 {
     public void Configure(EntityTypeBuilder<OemRefreshToken> b)

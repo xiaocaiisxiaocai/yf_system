@@ -33,6 +33,38 @@ public sealed class OemTransferOutsourceLinkTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task InternalCreateLinksSeveralWorkOrdersOfOneVendor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        var first = await host.CreateOutsourceItemAsync(world.CompanyId, "WO-MULTI-1", ct);
+        var second = await host.CreateOutsourceItemAsync(world.CompanyId, "WO-MULTI-2", ct);
+
+        var detail = await world.Sender.PostAsync(Transfers, new { outsourceItemIds = new[] { first, second } }, ct).Ok();
+        Assert.Equal(first, detail["summary"]!.Id("outsourceItemId"));
+        Assert.Equal("WO-MULTI-1、WO-MULTI-2", detail["summary"]!["workOrderNo"]!.GetValue<string>());
+        await using var connection = await host.OpenAsync(ct);
+        Assert.Equal(2, await connection.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM oem_transfer_outsource_items WHERE transfer_id=@id", new { id = TransferId(detail) }));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task CreateRejectsWorkOrdersOfDifferentVendors()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        var own = await host.CreateOutsourceItemAsync(world.CompanyId, "WO-OWN", ct);
+        await host.CreateVendorAsync(world.Admin, "另一家多工令厂商", "multi_other", ct);
+        var otherCompany = await host.CreateOutsourceItemAsync(await host.CompanyIdOfAsync("multi_other", ct), "WO-OTHER", ct);
+
+        var response = await world.Sender.PostAsync(Transfers, new { outsourceItemIds = new[] { own, otherCompany } }, ct)
+            .Status(HttpStatusCode.BadRequest);
+        Assert.Equal("所选工令属于不同厂商，请按厂商分别发送", response.Json!["message"]!.GetValue<string>());
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task InternalCreateWithoutItemFallsBackToTheChosenVendor()
     {
         var ct = TestContext.Current.CancellationToken;

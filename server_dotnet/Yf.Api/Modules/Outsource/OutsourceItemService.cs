@@ -453,9 +453,12 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Delete);
         var locked = await LockAsync(context, versions, ct);
         var ids = locked.Select(x => x.Id).ToArray();
-        var boundItemId = await context.OemTransfers.AsNoTracking()
-            .Where(x => x.OutsourceItemId.HasValue && ids.Contains(x.OutsourceItemId.Value))
-            .Select(x => x.OutsourceItemId).OrderBy(x => x).FirstOrDefaultAsync(ct);
+        var boundItemId = await context.OemTransferOutsourceItems.AsNoTracking()
+            .Where(x => ids.Contains(x.OutsourceItemId))
+            .Select(x => (ulong?)x.OutsourceItemId)
+            .Union(context.OemTransfers.AsNoTracking().Where(x => x.OutsourceItemId.HasValue && ids.Contains(x.OutsourceItemId.Value))
+                .Select(x => x.OutsourceItemId))
+            .OrderBy(x => x).FirstOrDefaultAsync(ct);
         if (boundItemId is { } bound)
             throw ApiException.Conflict($"工令 {locked.Single(x => x.Id == bound).WorkOrderNo} 已有往来文件，不能删除");
 

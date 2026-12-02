@@ -8,6 +8,7 @@ import { isQuietRequestError } from '../../api/quietRequest'
 import { useOem } from '../OemContext'
 import { acceptAttribute, splitSupported, unsupportedMessage } from '../../utils/uploadExtensions'
 import { retainActiveUpload } from '../../components/uploadActivity'
+import type { BackgroundUploadItem } from '../../components/BackgroundUploadChip'
 
 type Phase = 'queued' | 'hashing' | 'uploading' | 'merging' | 'cancelling' | 'done' | 'failed'
 
@@ -44,6 +45,8 @@ interface Props {
   onUploaded?: () => void
   onBusyChange?: (busy: boolean) => void
   onQueueChange?: (fileCount: number) => void
+  /** 每个文件当前的进度，供弹窗收起后在页面角落显示。 */
+  onProgressChange?: (items: BackgroundUploadItem[]) => void
 }
 
 let nextKey = 0
@@ -112,6 +115,7 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
   onUploaded,
   onBusyChange,
   onQueueChange,
+  onProgressChange,
 }, ref) {
   const { api } = useOem()
   const input = useRef<HTMLInputElement>(null)
@@ -131,6 +135,13 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
   useEffect(() => { entriesRef.current = entries }, [entries])
   useEffect(() => { onBusyChange?.(busy) }, [busy, onBusyChange])
   useEffect(() => { onQueueChange?.(entries.length) }, [entries.length, onQueueChange])
+  useEffect(() => {
+    onProgressChange?.(entries.map((entry) => ({
+      key: entry.key, name: entry.file.name, percent: entry.phase === 'done' ? 100 : entry.percent,
+      status: { queued: '等待发送', hashing: '校验中', uploading: '上传中', merging: '合并中', cancelling: '取消中', done: '已完成', failed: '失败' }[entry.phase],
+      failed: entry.phase === 'failed',
+    })))
+  }, [entries, onProgressChange])
   useEffect(() => (busy ? retainActiveUpload() : undefined), [busy])
 
   // One controller per active file: cancelling a single file or unmounting aborts in-flight work.

@@ -19,7 +19,9 @@ public sealed record TransferCreate(
     string? Title = null,
     string? Description = null,
     ulong? OemCompanyId = null,
-    ulong? OutsourceItemId = null);
+    ulong? OutsourceItemId = null,
+    /// <summary>Several work orders of one vendor for one transfer; the first becomes <c>OutsourceItemId</c>.</summary>
+    ulong[]? OutsourceItemIds = null);
 public sealed record TransferUpdate(
     string? Title = null,
     string? Description = null,
@@ -46,6 +48,7 @@ public sealed class OemTransferService(
     OemTransferReader reader)
 {
     internal const string DraftTitlePlaceholder = "待上传文件";
+    internal const int MaxWorkOrdersPerTransfer = 50;
 
     public async Task<OemTransferDetailResponse> CreateAsync(OemActor actor, TransferCreate request, CancellationToken ct)
     {
@@ -54,22 +57,32 @@ public sealed class OemTransferService(
         await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
         var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
         if (current is InternalOemActor) await OemAuthorizer.RequireAsync(uow, current, OemPermissions.TransferCreate, ct);
-        var outsourceItemId = request.OutsourceItemId;
+        var itemIds = (request.OutsourceItemId is ulong single ? [single] : Array.Empty<ulong>())
+            .Concat(request.OutsourceItemIds ?? []).Distinct().ToArray();
+        if (itemIds.Length > MaxWorkOrdersPerTransfer) throw ApiException.BadRequest($"一张传递单最多关联 {MaxWorkOrdersPerTransfer} 个工令");
+        ulong? outsourceItemId = itemIds.Length > 0 ? itemIds[0] : null;
         var vendorCompanyId = (current as OemAccountActor)?.CompanyId;
         ulong companyId;
         string? workOrderNo = null;
-        if (outsourceItemId is ulong itemId)
+        if (itemIds.Length > 0)
         {
-            // Keep the work order open and assigned to the same vendor through draft creation.
-            var items = uow.Db.OutsourceItems
-                .FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={itemId} LOCK IN SHARE MODE")
-                .AsNoTracking();
-            if (vendorCompanyId is ulong vendorId) items = items.Where(item => item.VendorId == vendorId);
-            var item = await items.Select(item => new { item.VendorId, item.WorkOrderNo, item.ClosedAt }).SingleOrDefaultAsync(ct)
-                ?? throw ApiException.BadRequest("所选工令不存在或不可选");
-            if (item.ClosedAt is not null) throw ApiException.BadRequest("所选工令已完成，不能创建传递单");
-            companyId = item.VendorId;
-            workOrderNo = item.WorkOrderNo;
+            // Keep the work orders open and assigned to the same vendor through draft creation.
+            var found = new List<(ulong Id, ulong VendorId, string WorkOrderNo, DateTime? ClosedAt)>();
+            foreach (var itemId in itemIds)
+            {
+                var items = uow.Db.OutsourceItems
+                    .FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={itemId} LOCK IN SHARE MODE")
+                    .AsNoTracking();
+                if (vendorCompanyId is ulong vendorId) items = items.Where(item => item.VendorId == vendorId);
+                var item = await items.Select(item => new { item.Id, item.VendorId, item.WorkOrderNo, item.ClosedAt }).SingleOrDefaultAsync(ct)
+                    ?? throw ApiException.BadRequest("所选工令不存在或不可选");
+                if (item.ClosedAt is not null) throw ApiException.BadRequest($"{(itemIds.Length > 1 ? $"工令 {item.WorkOrderNo}" : "所选工令")}已完成，不能创建传递单");
+                found.Add((item.Id, item.VendorId, item.WorkOrderNo, item.ClosedAt));
+            }
+            if (found.Select(item => item.VendorId).Distinct().Count() > 1)
+                throw ApiException.BadRequest("所选工令属于不同厂商，请按厂商分别发送");
+            companyId = found[0].VendorId;
+            workOrderNo = string.Join("、", found.Select(item => item.WorkOrderNo));
             if (request.OemCompanyId is ulong requested && requested != companyId)
                 throw ApiException.BadRequest(vendorCompanyId.HasValue ? "只能向本厂商创建传递单" : "目标厂商与所选工令的厂商不一致");
         }
@@ -118,8 +131,10 @@ public sealed class OemTransferService(
         };
         uow.Db.OemTransfers.Add(transfer);
         await uow.Db.SaveChangesAsync(ct);
+        uow.Db.OemTransferOutsourceItems.AddRange(itemIds.Select(itemId => new OemTransferOutsourceItem { TransferId = transfer.Id, OutsourceItemId = itemId }));
+        await uow.Db.SaveChangesAsync(ct);
         await audit.WriteAsync(uow, current, "OEM_TRANSFER_CREATE", "oem_transfer", transfer.Id,
-            new { targetName = title, direction, companyId, outsourceItemId, workOrderNo }, ct);
+            new { targetName = title, direction, companyId, outsourceItemId, outsourceItemIds = itemIds, workOrderNo }, ct);
         await dispatcher.CommitAsync(uow, ct);
         return await reader.DetailAsync(current, transfer.Id, ct);
     }
@@ -204,15 +219,19 @@ public sealed class OemTransferService(
             throw current is OemAccountActor ? ApiException.Forbidden() : ApiException.BadRequest("目标厂商已停用");
         if (current is InternalOemActor)
             await OemRecipientPolicy.RequireEnabledAccountAsync(uow.Db, transfer.OemCompanyId, ct);
-        if (transfer.OutsourceItemId is ulong outsourceItemId)
+        var linkedItemIds = await uow.Db.OemTransferOutsourceItems.Where(link => link.TransferId == id)
+            .Select(link => link.OutsourceItemId).ToArrayAsync(ct);
+        if (transfer.OutsourceItemId is ulong primaryItemId && !linkedItemIds.Contains(primaryItemId)) linkedItemIds = [.. linkedItemIds, primaryItemId];
+        linkedItemIds = linkedItemIds.Order().ToArray();
+        foreach (var linkedItemId in linkedItemIds)
         {
             var item = await uow.Db.OutsourceItems
-                .FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={outsourceItemId} LOCK IN SHARE MODE")
+                .FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={linkedItemId} LOCK IN SHARE MODE")
                 .AsNoTracking()
                 .SingleOrDefaultAsync(ct)
                 ?? throw ApiException.BadRequest("所选工令不存在或不可选");
-            if (item.ClosedAt is not null) throw ApiException.BadRequest("所选工令已完成，不能发送传递单");
-            if (item.VendorId != transfer.OemCompanyId) throw ApiException.BadRequest("所选工令的外发厂商已变更，不能发送传递单");
+            if (item.ClosedAt is not null) throw ApiException.BadRequest($"{(linkedItemIds.Length > 1 ? $"工令 {item.WorkOrderNo}" : "所选工令")}已完成，不能发送传递单");
+            if (item.VendorId != transfer.OemCompanyId) throw ApiException.BadRequest($"{(linkedItemIds.Length > 1 ? $"工令 {item.WorkOrderNo}" : "所选工令")}的外发厂商已变更，不能发送传递单");
         }
         var activeUploads = await uow.Db.OemUploadSessions.AnyAsync(session => session.TransferId == id
             && ((session.Status == UploadStatuses.Uploading && session.ExpiresAt > uow.Now) || session.Status == UploadStatuses.Merging), ct);

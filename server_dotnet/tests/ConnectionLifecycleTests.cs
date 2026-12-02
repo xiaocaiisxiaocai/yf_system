@@ -331,7 +331,7 @@ public sealed class ConnectionLifecycleTests
             Assert.False(Directory.Exists(announcementDirectory));
             foreach (var table in new[]
             {
-                "oem_companies", "oem_company_contacts", "oem_transfers", "oem_transfer_internal_recipients",
+                "oem_companies", "oem_company_contacts", "oem_transfers", "oem_transfer_internal_recipients", "oem_transfer_outsource_items",
                 "announcements", "announcement_reads", "announcement_departments", "announcement_companies",
                 "announcement_assets", "announcement_asset_links",
                 "oem_internal_recipient_exclusions", "outsource_mail_items", "outsource_mail_recipients",

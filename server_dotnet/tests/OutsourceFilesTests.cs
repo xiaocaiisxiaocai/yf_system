@@ -48,6 +48,28 @@ public sealed class OutsourceFilesTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task OneTransferCountsItsFilesForEveryLinkedWorkOrder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var (admin, company, first) = await CreateItemAsync(host, ct);
+        var second = await host.CreateOutsourceItemAsync(company, "FILES-2", ct);
+        var transfer = await AddTransferAsync(host, company, first, ct);
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("INSERT INTO oem_transfer_outsource_items(transfer_id,outsource_item_id) VALUES(@transfer,@second)", new { transfer, second });
+        await AddFileAsync(host, transfer, "shared.pdf", PayloadStatuses.Available, ValidationStatuses.Valid, ct);
+
+        Assert.Equal(1, (await RowAsync(admin, first, ct))["fileCount"]!.GetValue<int>());
+        Assert.Equal(1, (await RowAsync(admin, second, ct))["fileCount"]!.GetValue<int>());
+        await AssertFilesAsync(admin, second, ct, "AVAILABLE", "shared.pdf");
+        var response = await admin.PostAsync($"{Items}/batch-delete", new { items = new[]
+        {
+            new { id = second, expectedUpdatedAt = (await RowAsync(admin, second, ct))["updatedAt"] },
+        } }, ct).Status(HttpStatusCode.Conflict, 40901);
+        Assert.Equal("工令 FILES-2 已有往来文件，不能删除", response.Json!["message"]!.GetValue<string>());
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task PurgedFilesStayListedAsPurged()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -338,7 +360,9 @@ public sealed class OutsourceFilesTests
                 sent_at,released_at,created_at,updated_at,concurrency_version)
             VALUES(@direction,@company,@item,'档案测试',@lifecycle,(SELECT MIN(id) FROM oem_retention_templates),
                 @sentAt,@releasedAt,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),0);
-            SELECT LAST_INSERT_ID();
+            SET @transfer = LAST_INSERT_ID();
+            INSERT INTO oem_transfer_outsource_items(transfer_id,outsource_item_id) SELECT @transfer,@item WHERE @item IS NOT NULL;
+            SELECT @transfer;
             """, new { company, item, direction, lifecycle,
                 sentAt = lifecycle == TransferLifecycle.Draft ? (DateTime?)null : new DateTime(2026, 11, day),
                 releasedAt = lifecycle == TransferLifecycle.Released ? new DateTime(2026, 11, day, 1, 0, 0) : (DateTime?)null }, cancellationToken: ct));

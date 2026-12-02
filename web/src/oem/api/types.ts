@@ -122,6 +122,7 @@ export type AccountBrief = Api.OemAccountBrief
 /** A work order (company and vendor) or, when the work order list has none, the vendor alone: the company side names it, a vendor sends to its own company (empty body). */
 export type TransferCreate =
   | { outsourceItemId: NonNullable<Api.TransferCreate['outsourceItemId']> }
+  | { outsourceItemIds: number[] }
   | { oemCompanyId?: NonNullable<Api.TransferCreate['oemCompanyId']> }
 export type TransferUpdate = Api.TransferUpdate
 export type UploadInitRequest = Api.OemUploadInit

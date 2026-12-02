@@ -149,7 +149,7 @@ describe('ODM/OEMA 一键发送文件', () => {
 
     const dialog = await openSendDialog(user)
     expect(within(dialog).queryByText('目标 ODM/OEMA 厂商')).not.toBeInTheDocument()
-    expect(within(dialog).getByRole('textbox', { name: '工令' })).toHaveAttribute('placeholder', '输入工令号')
+    expect(within(dialog).getByRole('textbox', { name: '工令' })).toHaveAttribute('placeholder', '输入工令号，多个用逗号分隔')
     await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '图纸.pdf'))
     const submit = within(dialog).getByRole('button', { name: '提交审批' })
     expect(submit).toBeDisabled()
@@ -278,6 +278,105 @@ describe('ODM/OEMA 一键发送文件', () => {
     await waitFor(() => expect(api.send).toHaveBeenCalledWith(41, 4, [51], '张三'))
     expect(api.createTransfer).toHaveBeenCalledWith({})
     expect(api.companyOptions).not.toHaveBeenCalled()
+  })
+
+  it('同一厂商的多个工令合并为一张传递单，文件只上传一次', async () => {
+    const user = userEvent.setup()
+    const api = createApi({
+      sendableItems: vi.fn().mockImplementation((no: string) => Promise.resolve([{ ...workOrder, id: no === 'WO-1' ? 1 : 2, workOrderNo: no }])),
+      transfer: vi.fn().mockResolvedValue(detail(41, 'DRAFT', 4)),
+    })
+    renderList(api)
+    const dialog = await openSendDialog(user)
+    await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'WO-1，WO-2')
+    await within(dialog).findByText(/共 2 个工令，将合并为一张传递单发送给 甲厂/)
+    await choose(dialog, user, '图纸.pdf')
+
+    await user.click(within(dialog).getByRole('button', { name: '提交审批' }))
+
+    await waitFor(() => expect(api.send).toHaveBeenCalledOnce())
+    expect(api.createTransfer).toHaveBeenCalledExactlyOnceWith({ outsourceItemIds: [1, 2] })
+    expect(api.initUpload).toHaveBeenCalledOnce()
+    await waitFor(() => expect(screen.getByLabelText('当前路径')).toHaveTextContent('/oem/transfers/41'))
+  })
+
+  it('不同厂商的工令按厂商分 Tab，每家各上传并各生成一张传递单', async () => {
+    const user = userEvent.setup()
+    const api = createApi({
+      sendableItems: vi.fn().mockImplementation((no: string) => Promise.resolve([
+        { ...workOrder, id: no === 'WO-1' ? 1 : 2, workOrderNo: no, vendorName: no === 'WO-1' ? '甲厂' : '乙厂' }])),
+      createTransfer: vi.fn().mockResolvedValueOnce(detail(41)).mockResolvedValueOnce(detail(42)),
+      transfer: vi.fn().mockImplementation((id: number) => Promise.resolve(detail(id, 'DRAFT', 4))),
+      send: vi.fn().mockImplementation((id: number) => Promise.resolve(detail(id, 'SEALED', 5))),
+    })
+    renderList(api)
+    const dialog = await openSendDialog(user)
+    await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'WO-1,WO-2')
+    await within(dialog).findByText(/涉及 2 家厂商/)
+    expect(within(dialog).getByRole('tab', { name: /甲厂/ })).toBeVisible()
+    expect(within(dialog).getByRole('tab', { name: /乙厂/ })).toBeVisible()
+
+    // 还有厂商没选文件时不能提交
+    await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '甲图.pdf'))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '提交审批' })).toBeDisabled())
+    await user.click(within(dialog).getByRole('tab', { name: /乙厂/ }))
+    await user.upload(within(dialog).getAllByLabelText('选择文件').at(-1)!, new File(['abc'], '乙图.pdf'))
+    await waitFor(() => expect(within(dialog).getByRole('button', { name: '提交审批' })).toBeEnabled())
+
+    await user.click(within(dialog).getByRole('button', { name: '提交审批' }))
+
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2))
+    expect(api.createTransfer).toHaveBeenNthCalledWith(1, { outsourceItemId: 1 })
+    expect(api.createTransfer).toHaveBeenNthCalledWith(2, { outsourceItemId: 2 })
+    expect(api.initUpload).toHaveBeenCalledTimes(2)
+    await waitFor(() => expect(screen.getByLabelText('当前路径')).toHaveTextContent('/oem/transfers'))
+  })
+
+  it('从 Excel 竖着粘贴多行工令时转成逗号分隔', async () => {
+    const user = userEvent.setup()
+    const api = createApi({
+      sendableItems: vi.fn().mockImplementation((no: string) => Promise.resolve([{ ...workOrder, id: 1, workOrderNo: no }])),
+    })
+    renderList(api)
+    const dialog = await openSendDialog(user)
+    const input = within(dialog).getByRole('textbox', { name: '工令' })
+    await user.click(input)
+    await user.paste('21095241\r\n21095251\r\n')
+
+    await waitFor(() => expect(input).toHaveValue('21095241，21095251'))
+    await within(dialog).findByText(/共 2 个工令/)
+  })
+
+  it('多个工令里有找不到的，提示出来且不能提交', async () => {
+    const user = userEvent.setup()
+    const api = createApi({
+      sendableItems: vi.fn().mockImplementation((no: string) => Promise.resolve(no === 'WO-1' ? [{ ...workOrder, workOrderNo: 'WO-1' }] : [])),
+    })
+    renderList(api)
+    const dialog = await openSendDialog(user)
+    await user.type(within(dialog).getByRole('textbox', { name: '工令' }), 'WO-1, WO-9')
+    await within(dialog).findByText('外发工令里没有这些工令，或已完成：WO-9')
+    await user.upload(within(dialog).getByLabelText('选择文件'), new File(['abc'], '图纸.pdf'))
+    expect(within(dialog).getByRole('button', { name: '提交审批' })).toBeDisabled()
+  })
+
+  it('上传中可以转入后台：弹窗收起，右下角显示进度，上传不中断', async () => {
+    const user = userEvent.setup()
+    let release!: () => void
+    const api = createApi({ putChunk: vi.fn().mockImplementation(() => new Promise<void>((resolve) => { release = resolve })) })
+    renderList(api)
+    const dialog = await openInternalDialog(user)
+    await choose(dialog, user, '图纸.pdf')
+    await user.click(within(dialog).getByRole('button', { name: '提交审批' }))
+    await user.click(await within(dialog).findByRole('button', { name: '转入后台' }))
+
+    const panel = await screen.findByRole('status', { name: '后台传输进度' })
+    expect(within(panel).getByText('图纸.pdf')).toBeVisible()
+    expect(api.abortUpload).not.toHaveBeenCalled()
+
+    release()
+    await waitFor(() => expect(api.send).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.getByLabelText('当前路径')).toHaveTextContent('/oem/transfers/41'))
   })
 
   it('partial input offers clickable suggestions', async () => {
