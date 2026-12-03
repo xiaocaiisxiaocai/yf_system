@@ -11,13 +11,13 @@
 .contact-sheet-project { font-weight: 600; min-width: 90px; }
 .contact-sheet-text, .contact-sheet-handoff { white-space: pre-wrap; overflow-wrap: anywhere; }
 .contact-sheet td.contact-sheet-handoff { min-width: 280px; max-width: 460px; text-align: left; background: var(--color-fill-1, #f7f8fa); }
-.contact-sheet-person { text-align: left; overflow-wrap: anywhere; line-height: 18px; }
+.contact-sheet-person { display: grid; grid-template-columns: minmax(44px, auto) 1fr; align-items: stretch; text-align: left; overflow-wrap: anywhere; line-height: 18px; }
 .contact-sheet-person + .contact-sheet-person { margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--color-border-2, #e5e6eb); }
-.contact-sheet-person-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
-.contact-sheet-person-name { font-weight: 600; }
-.contact-sheet-person-phone { color: var(--color-text-1, #1d2129); }
-.contact-sheet-person-extra { font-size: 12px; color: var(--color-text-2, #4e5969); }
-.contact-sheet-person-extra span { color: var(--color-text-3, #86909c); }
+.contact-sheet-person-name { display: flex; align-items: center; justify-content: center; padding: 0 8px; font-weight: 600; border-right: 1px solid var(--color-border-2, #e5e6eb); }
+.contact-sheet-person-lines { min-width: 0; font-size: 12px; color: var(--color-text-1, #1d2129); }
+.contact-sheet-person-lines > div { min-height: 18px; padding: 1px 8px; }
+.contact-sheet-person-lines > div + div { border-top: 1px solid var(--color-border-1, #f2f3f5); }
+.contact-sheet-person-lines > div > span { color: var(--color-text-3, #86909c); }
 .contact-sheet-new-input { width: 100%; box-sizing: border-box; border: 0; outline: 0; padding: 8px; background: transparent; font: inherit; }
 .contact-sheet-new-row td { background: var(--color-fill-1, #f7f8fa); }
 .contact-sheet-person.is-disabled { color: var(--color-text-3, #86909c); }

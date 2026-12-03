@@ -370,7 +370,7 @@ public sealed class OutsourceFieldTests
         await using var _ = f.Database;
 
         var settings = await f.Fields.SettingsAsync(f.Admin, ct);
-        Assert.Equal(["outsourceDate", "status", "electricalHandoff", "workOrderNo", "files", "customer", "machineModel", "hasRobotV", "type", "vendor",
+        Assert.Equal(["outsourceDate", "status", "workOrderNo", "files", "customer", "machineModel", "hasRobotV", "type", "vendor", "electricalHandoff",
                 "supervisor", "mechanicalOwner", "electricalOwner", "workOrderIssuedOn", "bomOn", "drawingReleasedOn",
                 "originalDueDate", "latestDueDate", "quantity", "remark"],
             settings.Fields.Select(x => x.Key));
@@ -381,7 +381,7 @@ public sealed class OutsourceFieldTests
         Assert.All(settings.Fields.Where(x => x.BuiltIn), x => Assert.True(x.VendorVisible));
         Assert.Equal("NONE", settings.Fields.Single(x => x.Key == "customer").EditorScope);
         var handoff = settings.Fields.Single(x => x.Key == "electricalHandoff");
-        Assert.Equal(("转迅得研发电控设计", "BOOLEAN", true, true, true, "NONE", false),
+        Assert.Equal(("转迅得研发电控设计", "BOOLEAN", true, true, false, "NONE", false),
             (handoff.Label, handoff.DataType, handoff.BuiltIn, handoff.VendorVisibleLocked, handoff.Pinned, handoff.EditorScope, handoff.EditorScopeAllowed));
         Assert.All(settings.Fields.Where(x => x.Key is "bomOn" or "drawingReleasedOn"),
             x => Assert.Equal(("IMPORTED", "NONE", false), (x.Category, x.EditorScope, x.EditorScopeAllowed)));
@@ -444,7 +444,7 @@ public sealed class OutsourceFieldTests
         // Pinned columns stay left; the rest follow the given order.
         var movable = (await f.Fields.SettingsAsync(f.Admin, ct)).Fields.Where(x => !x.Pinned).Select(x => x.Id).Reverse().ToArray();
         var ordered = await f.Fields.SetOrderAsync(f.Admin, new(movable), ct);
-        Assert.Equal(["outsourceDate", "status", "electricalHandoff", "workOrderNo", hidden.Key], ordered.Fields.Take(5).Select(x => x.Key));
+        Assert.Equal(["outsourceDate", "status", "workOrderNo", hidden.Key], ordered.Fields.Take(4).Select(x => x.Key));
         Assert.Equal(409, await StatusOfAsync(() => f.Fields.SetOrderAsync(f.Admin, new(movable[1..]), ct)));
 
         // A type with values can no longer change, and an option in use cannot be removed.

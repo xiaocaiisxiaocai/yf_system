@@ -64,13 +64,14 @@ function People({ text }: { text: string }) {
         return { person, key: `${base}|${nth}` }
       }).map(({ person, key }) => (
         <div key={key} className="contact-sheet-person">
-          <div className="contact-sheet-person-head">
-            <span className="contact-sheet-person-name">{person.name}</span>
-            {person.phone && <span className="contact-sheet-person-phone">{person.phone}</span>}
+          <span className="contact-sheet-person-name">{person.name}</span>
+          <div className="contact-sheet-person-lines">
+            {person.notes.map((note) => <div key={note} className="contact-sheet-person-note">{note}</div>)}
+            {person.phone && <div><span>电话：</span>{person.phone}</div>}
+            {person.email && <div><span>邮箱：</span>{person.email}</div>}
+            {person.wechat && <div><span>微信：</span>{person.wechat}</div>}
+            {person.others.map((line) => <div key={line}>{line}</div>)}
           </div>
-          {person.notes.map((note) => <div key={note} className="contact-sheet-person-note">{note}</div>)}
-          {person.email && <div className="contact-sheet-person-extra">{person.email}</div>}
-          {person.wechat && <div className="contact-sheet-person-extra"><span>微信：</span>{person.wechat}</div>}
         </div>
       ))}
     </>
@@ -458,7 +459,7 @@ export default function ContactSheetTable<R extends SheetRow>({ rows, headerNote
         </td>
       )
     }
-    const base = field === 'project' ? 'contact-sheet-project' : isPeopleField(field) ? 'contact-sheet-people' : 'contact-sheet-text'
+    const base = field === 'project' || field === 'vendorProject' ? 'contact-sheet-project' : isPeopleField(field) ? 'contact-sheet-people' : 'contact-sheet-text'
     return (
       <td key={field} rowSpan={spans[field][r]} className={cellClass(r, c, base)} {...cellProps(r, c)}>
         {editingAt(r, c) ? editor_({ r, c })

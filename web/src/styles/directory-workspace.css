@@ -252,6 +252,19 @@
   overflow-wrap: anywhere;
 }
 
+.oem-vendor-handoff-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: rgb(var(--arcoblue-6));
+  color: #fff;
+  font-size: 10px;
+  line-height: 1;
+}
+
 .oem-company-summary-switch {
   display: inline-flex;
   align-items: center;
