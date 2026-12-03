@@ -109,7 +109,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
       <div className="oem-subpanel-body">
         {error && <Alert type="error" style={{ marginBottom: 12 }} content={error} action={<Button size="small" loading={loading} onClick={() => void load()}>重试</Button>} />}
         {sheet && (
-          <ContactSheetTable rows={rows} headerNote={sheet.headerNote} vendorHeaderNote={sheet.vendorHeaderNote} vendorName={vendorName} showInternalNote
+          <ContactSheetTable rows={rows} headerNote={sheet.headerNote} vendorHeaderNote={sheet.vendorHeaderNote} vendorName={vendorName}
             editor={editor}
           />
         )}

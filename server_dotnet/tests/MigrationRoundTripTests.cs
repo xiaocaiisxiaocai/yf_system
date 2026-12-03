@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261203061820_MoveElectricalHandoffSwitchToVendors";
+    private const string Latest = "20261203071504_MoveElectricalHandoffColumnAfterVendor";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -378,7 +378,7 @@ public sealed class MigrationRoundTripTests
         await using (var conn = await database.Database.OpenAsync(ct))
         {
             Assert.Equal("OUTSOURCE_NOTICE", await conn.QuerySingleAsync<string>("SELECT module FROM outsource_default_cc_modules"));
-            Assert.Equal(new[] { "status", "electricalHandoff", "workOrderNo" }, await conn.QueryAsync<string>(
+            Assert.Equal(new[] { "status", "workOrderNo", "electricalHandoff" }, await conn.QueryAsync<string>(
                 "SELECT field_key FROM outsource_fields WHERE field_key IN ('status','electricalHandoff','workOrderNo') ORDER BY sort_no, id"));
             await conn.ExecuteAsync("DELETE FROM outsource_default_cc");
         }

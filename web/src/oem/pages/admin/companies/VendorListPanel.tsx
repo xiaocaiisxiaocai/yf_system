@@ -61,6 +61,11 @@ export default function VendorListPanel({ rows, total, page, pageSize, loading, 
                               <span role="img" aria-label={`需要补充：${problems.join('；')}`} style={{ color: 'rgb(var(--orange-6))', display: 'inline-flex' }}><IconExclamationCircleFill /></span>
                             </Tooltip>
                           )}
+                          {row.allowElectricalHandoff && (
+                            <Tooltip content="已开通转迅得电控">
+                              <span role="img" aria-label="已开通转迅得电控" className="oem-vendor-handoff-mark">电</span>
+                            </Tooltip>
+                          )}
                           <StatusTag status={row.status} size="small" />
                         </span>
                       </span>

@@ -10,8 +10,8 @@ import PortalOutsourcePage from '../../oem/pages/PortalOutsourcePage'
 
 const columns = [
   { key: 'serialNo', title: '序号' }, { key: 'outsourceDate', title: '外发日期' }, { key: 'status', title: '状态' },
-  { key: 'electricalHandoff', title: '转迅得研发电控设计' },
-  { key: 'workOrderNo', title: '工令' }, { key: 'files', title: '档案' }, { key: 'customer', title: '客户' }, { key: 'remark', title: '备注' },
+  { key: 'workOrderNo', title: '工令' }, { key: 'files', title: '档案' }, { key: 'customer', title: '客户' },
+  { key: 'electricalHandoff', title: '转迅得研发电控设计' }, { key: 'remark', title: '备注' },
 ]
 const row = (id: number, no: string, status: string, label: string, electricalHandoff = false, closed = false, canElectricalHandoff = !closed) => ({
   id, status, closed, electricalHandoff, canElectricalHandoff, fileCount: 0, purgedFileCount: 0,

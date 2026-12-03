@@ -495,11 +495,13 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const view = renderDirectory(baseApi({ companies, setCompanyElectricalHandoff }), ['oem:company_manage', 'oem:account_manage'])
     await within(vendorPanel()).findByText('精工制造有限公司')
 
+    expect(within(vendorPanel()).queryByRole('img', { name: '已开通转迅得电控' })).not.toBeInTheDocument()
     const toggle = within(summarySection()).getByRole('switch', { name: '转迅得电控' })
     expect(toggle).not.toBeChecked()
     await user.click(toggle)
     expect(setCompanyElectricalHandoff).toHaveBeenCalledWith(7, true)
     await waitFor(() => expect(within(summarySection()).getByRole('switch', { name: '转迅得电控' })).toBeChecked())
+    expect(within(vendorPanel()).getByRole('img', { name: '已开通转迅得电控' })).toBeInTheDocument()
     view.unmount()
 
     const disabledCompanies = vi.fn().mockResolvedValue(page([company({ status: 'DISABLED', allowElectricalHandoff: false })]))

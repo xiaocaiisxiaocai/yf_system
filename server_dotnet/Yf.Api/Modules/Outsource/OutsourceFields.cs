@@ -69,7 +69,7 @@ internal static class OutsourceBuiltInFields
     [
         new("outsourceDate", OutsourceFieldCategories.Process, 12, x => Date(x.OutsourceDate), Pinned: true),
         new("status", OutsourceFieldCategories.Process, 8, x => OutsourceItemStatuses.Label(x.Status), Pinned: true, AlwaysVendorVisible: true),
-        new(ElectricalHandoffKey, OutsourceFieldCategories.Fixed, 18, x => YesNo(x.ElectricalHandoff), Pinned: true, AlwaysVendorVisible: true),
+        new(ElectricalHandoffKey, OutsourceFieldCategories.Fixed, 18, x => YesNo(x.ElectricalHandoff), AlwaysVendorVisible: true),
         new("workOrderNo", OutsourceFieldCategories.Fixed, 12, x => x.WorkOrderNo, Pinned: true, AlwaysVendorVisible: true),
         new(FilesKey, OutsourceFieldCategories.Fixed, 12, _ => null, AlwaysVendorVisible: true),
         new("customer", OutsourceFieldCategories.Ipms, 18, x => x.Customer),

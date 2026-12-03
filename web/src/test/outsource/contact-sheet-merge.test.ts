@@ -59,10 +59,16 @@ describe('merged cells', () => {
 describe('people text', () => {
   it('splits people into name and detail lines and writes the canonical format back', () => {
     expect(parsePeople('王小明\n电话：1\n邮箱：a@b.c\n\n电控课')).toEqual([
-      { name: '王小明', notes: [], phone: '1', email: 'a@b.c', wechat: '' },
-      { name: '电控课', notes: [], phone: '', email: '', wechat: '' },
+      { name: '王小明', notes: [], phone: '1', email: 'a@b.c', wechat: '', others: [] },
+      { name: '电控课', notes: [], phone: '', email: '', wechat: '', others: [] },
     ])
     expect(normalizePeopleText('王小明\n电话：1\n邮箱：a@b.c\n\n电控课')).toBe('王小明\n电话：1\n邮箱：a@b.c\n\n电控课')
+  })
+
+  it('keeps other contact methods (QQ, landline…) with the person instead of starting a new one', () => {
+    const text = ['王小明', '电话：1', '微信：wx', 'QQ：12345', '座机：0755-1234'].join('\n')
+    expect(parsePeople(text)).toEqual([{ name: '王小明', notes: [], phone: '1', email: '', wechat: 'wx', others: ['QQ：12345', '座机：0755-1234'] }])
+    expect(normalizePeopleText(text)).toBe(text)
   })
 
   it('accepts cells pasted straight from Excel (name and phone on one line, no blank line between people, empty detail lines)', () => {

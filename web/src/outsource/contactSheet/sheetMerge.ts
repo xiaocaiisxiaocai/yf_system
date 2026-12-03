@@ -99,9 +99,10 @@ export function toClipboardText(matrix: readonly (readonly string[])[]): string 
   return matrix.map((line) => line.map((cell) => /[\t\n\r"]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell).join('\t')).join('\n')
 }
 
-export interface ParsedPerson { name: string; notes: string[]; phone: string; email: string; wechat: string }
+export interface ParsedPerson { name: string; notes: string[]; phone: string; email: string; wechat: string; /** 其他「标签：内容」形式的联系方式（如 QQ、座机），原样保留。 */ others: string[] }
 
 const FIELD_LINE = /^(电话|邮箱|微信)\s*[:：]\s*(.*)$/
+const OTHER_LINE = /^[^\s:：]{1,10}\s*[:：]\s*\S/
 
 /**
  * 人员格的文字拆成一个个人：姓名一行，其后 电话：/邮箱：/微信：，多人之间空一行。
@@ -118,14 +119,20 @@ export function parsePeople(text: string): ParsedPerson[] {
     hasDetail = false
     for (const line of block.split('\n').flatMap((part) => part.split('\t')).map((part) => part.trim()).filter((part) => part !== '')) {
       const match = FIELD_LINE.exec(line)
+      if (!match && OTHER_LINE.test(line)) {
+        if (!current) { current = { name: '', notes: [], phone: '', email: '', wechat: '', others: [] }; people.push(current) }
+        hasDetail = true
+        current.others.push(line)
+        continue
+      }
       if (!match) {
         if (current && !hasDetail) { current.notes.push(line); continue }
-        current = { name: line, notes: [], phone: '', email: '', wechat: '' }
+        current = { name: line, notes: [], phone: '', email: '', wechat: '', others: [] }
         people.push(current)
         hasDetail = false
         continue
       }
-      if (!current) { current = { name: '', notes: [], phone: '', email: '', wechat: '' }; people.push(current) }
+      if (!current) { current = { name: '', notes: [], phone: '', email: '', wechat: '', others: [] }; people.push(current) }
       hasDetail = true
       const value = match[2].trim()
       if (match[1] === '电话') current.phone = value
@@ -143,6 +150,7 @@ export function normalizePeopleText(text: string): string {
     if (person.phone) lines.push(`电话：${person.phone}`)
     if (person.email) lines.push(`邮箱：${person.email}`)
     if (person.wechat) lines.push(`微信：${person.wechat}`)
+    lines.push(...person.others)
     return lines.join('\n')
   }).join('\n\n')
 }

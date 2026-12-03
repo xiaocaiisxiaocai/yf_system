@@ -20,7 +20,7 @@ const WIDTHS: Record<string, number> = {
   serialNo: 70, outsourceDate: 110, status: 80, electricalHandoff: 150, workOrderNo: 110, customer: 150, machineModel: 120, type: 200, vendor: 120,
   remark: 180, quantity: 70,
 }
-const FIXED = new Set(['serialNo', 'outsourceDate', 'status', 'electricalHandoff', 'workOrderNo'])
+const FIXED = new Set(['serialNo', 'outsourceDate', 'status', 'workOrderNo'])
 const CENTERED = new Set(['serialNo', 'status', 'electricalHandoff', 'quantity'])
 const handoffLabel = (handoff: boolean) => handoff ? '撤回' : '转迅得电控'
 
