@@ -28,6 +28,29 @@ internal static class ContactSlots
     internal static bool IsVendorSide(string slot) => slot is VendorWindow or VendorManager;
 }
 
+/// <summary>The editable columns of a contact row; <see cref="Bit"/> is the position in <c>merge_up</c> (cell merged with the cell above).</summary>
+internal static class ContactCells
+{
+    internal static readonly string[] Fields =
+        ["project", "internalWindow", "internalManager", "groupChat", "vendorWindow", "vendorManager", "remark", "internalNote"];
+    internal static bool IsKnown(string field) => Array.IndexOf(Fields, field) >= 0;
+    internal static int Bit(string field) => 1 << Array.IndexOf(Fields, field);
+    internal static bool IsText(string field) => field is "project" or "groupChat" or "remark" or "internalNote";
+    /// <summary>Text columns merge automatically when a row repeats the cell above; people columns only merge when asked to.</summary>
+    internal static readonly int AutoMergeBits = Bit("project") | Bit("groupChat") | Bit("remark") | Bit("internalNote");
+    /// <summary>Bits that survive copying another vendor's sheet: the internal side only.</summary>
+    internal static readonly int InternalBits = Bit("project") | Bit("internalWindow") | Bit("internalManager") | Bit("groupChat") | Bit("internalNote");
+    internal static readonly int AllBits = (1 << Fields.Length) - 1;
+    internal static string? SlotOf(string field) => field switch
+    {
+        "internalWindow" => ContactSlots.InternalWindow,
+        "internalManager" => ContactSlots.InternalManager,
+        "vendorWindow" => ContactSlots.VendorWindow,
+        "vendorManager" => ContactSlots.VendorManager,
+        _ => null,
+    };
+}
+
 public sealed record OutsourceContactPersonResponse(
     ulong Id,
     string ScopeType,
@@ -79,6 +102,7 @@ public sealed record OutsourceSheetRowResponse(
     string GroupChat,
     string Remark,
     uint Version,
+    int MergeUp,
     OutsourceSheetPersonResponse[] InternalWindow,
     OutsourceSheetPersonResponse[] InternalManager,
     OutsourceSheetPersonResponse[] VendorWindow,
@@ -88,6 +112,7 @@ public sealed record OutsourceVendorSheetResponse(
     ulong VendorId,
     string VendorName,
     string HandoffText,
+    string HeaderNote,
     uint HandoffVersion,
     OutsourceSheetRowResponse[] Rows,
     bool CanManage);
@@ -104,6 +129,24 @@ public sealed record OutsourceSheetRowUpsert(
     uint? ExpectedVersion = null);
 
 public sealed record OutsourceSheetHandoffUpdate(string? HandoffText, uint? ExpectedVersion = null);
+
+public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null);
+
+/// <summary>
+/// One cell change from the spreadsheet view. <paramref name="Text"/> sets a text cell, or the people of a people cell (the exported
+/// text format; people are matched by name, new ones are created). <paramref name="PersonIds"/> sets a people cell by id (used when
+/// merging cells). <paramref name="Merge"/> sets or clears "merged with the cell above"; when omitted a text cell merges
+/// automatically if it repeats the cell above.
+/// </summary>
+public sealed record OutsourceCellEdit(
+    ulong RowId,
+    uint ExpectedVersion,
+    string? Field,
+    string? Text = null,
+    ulong[]? PersonIds = null,
+    bool? Merge = null);
+
+public sealed record OutsourceCellEditRequest(OutsourceCellEdit[]? Edits);
 
 public sealed record OutsourceSheetRowOrderRequest(ulong[]? RowIds);
 
@@ -140,12 +183,13 @@ public sealed record OemSheetRowResponse(
     string Project,
     string GroupChat,
     string Remark,
+    int MergeUp,
     OemSheetPersonResponse[] InternalWindow,
     OemSheetPersonResponse[] InternalManager,
     OemSheetPersonResponse[] VendorWindow,
     OemSheetPersonResponse[] VendorManager);
 
-public sealed record OemContactSheetResponse(string VendorName, string HandoffText, OemSheetRowResponse[] Rows);
+public sealed record OemContactSheetResponse(string VendorName, string HandoffText, string HeaderNote, OemSheetRowResponse[] Rows);
 
 /// <summary>One sheet row of an Excel import: the people columns still hold the exported text (name, 电话：, 邮箱：, 微信：).</summary>
 public sealed record OutsourceSheetImportRow(
@@ -157,13 +201,15 @@ public sealed record OutsourceSheetImportRow(
     string? Remark = null,
     string? InternalNote = null,
     string? VendorWindow = null,
-    string? VendorManager = null);
+    string? VendorManager = null,
+    int MergeUp = 0);
 
-/// <summary>An Excel import into one vendor's sheet: the rows are appended (or replace the current rows) and a non-empty 串接工作 overwrites the stored text.</summary>
+/// <summary>An Excel import into one vendor's sheet: the rows are appended (or replace the current rows); a non-empty 串接工作 or 表头说明 overwrites the stored text.</summary>
 public sealed record OutsourceSheetImportRequest(
     OutsourceSheetImportRow[]? Rows,
     string? HandoffText = null,
-    bool ReplaceRows = false);
+    bool ReplaceRows = false,
+    string? HeaderNote = null);
 
 public sealed record OutsourceSheetImportPreviewRow(int RowNumber, string Project, string Status, string? Message, string Detail);
 

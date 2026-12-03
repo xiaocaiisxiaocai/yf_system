@@ -12,9 +12,10 @@ const person = (name: string, phone: string, extra: Record<string, unknown> = {}
 const sheet = {
   vendorName: '甲厂商',
   handoffText: '1.先对图\n2.再试做',
+  headerNote: '网址：http://example.invalid',
   rows: [
-    { id: 1, project: '电控', groupChat: 'A群', remark: '厂商备注', internalWindow: [person('窗口甲', '13800000001', { wechat: 'wx_a' })], internalManager: [{ ...person('电控课', ''), kind: 'DEPARTMENT' }], vendorWindow: [person('厂商窗口', '13900000001')], vendorManager: [] },
-    { id: 2, project: '机构', groupChat: '', remark: '', internalWindow: [], internalManager: [], vendorWindow: [], vendorManager: [] },
+    { id: 1, mergeUp: 0, project: '电控', groupChat: 'A群', remark: '厂商备注', internalWindow: [person('窗口甲', '13800000001', { wechat: 'wx_a' })], internalManager: [{ ...person('电控课', ''), kind: 'DEPARTMENT' }], vendorWindow: [person('厂商窗口', '13900000001')], vendorManager: [] },
+    { id: 2, mergeUp: 0, project: '机构', groupChat: '', remark: '', internalWindow: [], internalManager: [], vendorWindow: [], vendorManager: [] },
   ],
 }
 
@@ -39,8 +40,8 @@ describe('PortalContactsPage', () => {
 
     const handoff = await screen.findByText(/1\.先对图/)
     expect(handoff.closest('td')).toHaveAttribute('rowspan', '2')
-    expect(screen.getByText('电话：13800000001')).toBeInTheDocument()
-    expect(screen.getByText('微信：wx_a')).toBeInTheDocument()
+    expect(screen.getByText('13800000001')).toBeInTheDocument()
+    expect(screen.getByText('wx_a')).toBeInTheDocument()
     expect(screen.getByText('部门/岗位')).toBeInTheDocument()
     expect(screen.getByText('甲厂商窗口')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /新增|编辑|删除|复制/ })).not.toBeInTheDocument()

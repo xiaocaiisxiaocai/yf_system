@@ -1,6 +1,7 @@
 import http from '../../api/client'
 import type { ApiResponses } from '../../api/types'
 import { saveBlob } from '../../utils/saveBlob'
+import type { CellEdit } from './sheetMerge'
 
 export type VendorSheet = ApiResponses['GET /outsource/contacts/vendors/{vendorId}/sheet']
 export type VendorSheetRow = VendorSheet['rows'][number]
@@ -23,12 +24,14 @@ export const sheetApi = {
     (await http.get<ApiResponses['GET /outsource/contacts/vendors/{vendorId}/sheet']>(`/outsource/contacts/vendors/${vendorId}/sheet`, { signal })).data,
   saveHandoff: async (vendorId: number, handoffText: string, expectedVersion: number) =>
     (await http.put<ApiResponses['PUT /outsource/contacts/vendors/{vendorId}/handoff']>(`/outsource/contacts/vendors/${vendorId}/handoff`, { handoffText, expectedVersion })).data,
+  saveHeaderNote: async (vendorId: number, headerNote: string, expectedVersion: number) =>
+    (await http.put<ApiResponses['PUT /outsource/contacts/vendors/{vendorId}/header-note']>(`/outsource/contacts/vendors/${vendorId}/header-note`, { headerNote, expectedVersion })).data,
+  applyCells: async (vendorId: number, edits: CellEdit[]) =>
+    (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/cells']>(`/outsource/contacts/vendors/${vendorId}/cells`, { edits })).data,
   copyFrom: async (vendorId: number, body: { sourceVendorId: number; includeRows: boolean; includeHandoff: boolean; replaceRows: boolean }) =>
     (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/copy']>(`/outsource/contacts/vendors/${vendorId}/copy`, body)).data,
   createRow: async (vendorId: number, draft: RowDraft) =>
     (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/rows']>(`/outsource/contacts/vendors/${vendorId}/rows`, draft)).data,
-  updateRow: async (vendorId: number, rowId: number, draft: RowDraft, expectedVersion: number) =>
-    (await http.put<ApiResponses['PUT /outsource/contacts/vendors/{vendorId}/rows/{id}']>(`/outsource/contacts/vendors/${vendorId}/rows/${rowId}`, { ...draft, expectedVersion })).data,
   deleteRow: async (vendorId: number, row: VendorSheetRow) =>
     (await http.delete<ApiResponses['DELETE /outsource/contacts/vendors/{vendorId}/rows/{id}']>(`/outsource/contacts/vendors/${vendorId}/rows/${row.id}`, { params: { expectedVersion: row.version } })).data,
   duplicateRow: async (vendorId: number, rowId: number) =>

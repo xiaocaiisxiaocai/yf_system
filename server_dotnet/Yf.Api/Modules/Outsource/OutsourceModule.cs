@@ -186,6 +186,10 @@ public static class OutsourceModule
         });
         contacts.MapPut("/vendors/{vendorId:long}/handoff", (ulong vendorId, OutsourceSheetHandoffUpdate r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.SaveHandoffAsync(AccessService.GetCurrent(c), vendorId, r, ct));
+        contacts.MapPut("/vendors/{vendorId:long}/header-note", (ulong vendorId, OutsourceSheetHeaderNoteUpdate r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.SaveHeaderNoteAsync(AccessService.GetCurrent(c), vendorId, r, ct));
+        contacts.MapPost("/vendors/{vendorId:long}/cells", (ulong vendorId, OutsourceCellEditRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.ApplyCellsAsync(AccessService.GetCurrent(c), vendorId, r, ct));
         contacts.MapPost("/vendors/{vendorId:long}/copy", (ulong vendorId, OutsourceSheetCopyRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.CopyFromAsync(AccessService.GetCurrent(c), vendorId, r, ct));
         contacts.MapPost("/vendors/{vendorId:long}/import/preview", (ulong vendorId, OutsourceSheetImportRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>

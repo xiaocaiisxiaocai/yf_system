@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261202110701_AddVendorContactSheets";
+    private const string Latest = "20261203001019_AddContactSheetHeaderNoteAndMerge";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -444,6 +444,8 @@ public sealed class MigrationRoundTripTests
             Assert.Contains(latestSchema, line => line.StartsWith("table|" + table, StringComparison.Ordinal));
             Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|" + table, StringComparison.Ordinal));
         }
+        Assert.Contains(latestSchema, line => line.StartsWith("column|outsource_vendor_contact_sheets|header_note|", StringComparison.Ordinal));
+        Assert.Contains(latestSchema, line => line.StartsWith("column|outsource_vendor_contact_rows|merge_up|", StringComparison.Ordinal));
         // Rolling back restores the retired contact_settings permission (AddVendorContactSheets.Down).
         Assert.Equal(latestData.Where(line => !line.Contains("|outsource:file_view", StringComparison.Ordinal)),
             (await ReferenceDataAsync(database, ct)).Where(line => !line.Contains("outsource:contact_settings", StringComparison.Ordinal)));

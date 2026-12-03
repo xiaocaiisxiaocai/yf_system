@@ -2285,6 +2285,12 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("varchar(1000)")
                         .HasColumnName("internal_note");
 
+                    b.Property<int>("MergeUp")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("merge_up");
+
                     b.Property<string>("Project")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -2376,6 +2382,11 @@ namespace Yf.Api.Infrastructure.Migrations
                         .IsRequired()
                         .HasColumnType("text")
                         .HasColumnName("handoff_text");
+
+                    b.Property<string>("HeaderNote")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("header_note");
 
                     b.Property<DateTime>("UpdatedAt")
                         .ValueGeneratedOnAddOrUpdate()

@@ -17,6 +17,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     private const int MaximumPeoplePerSlot = 20;
     private const int MaximumRowsPerSheet = 200;
     private const int MaximumHandoffLength = 4000;
+    private const int MaximumHeaderNoteLength = 2000;
     private const string VersionConflictMessage = "联络表数据已被他人修改，请刷新后重试";
 
     private static async Task<MySqlNamedLock> LockContactWritesAsync(
@@ -53,9 +54,9 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
         var sheet = await LoadSheetAsync(context, vendorId, false, ct);
         var lines = sheet.Rows.Select(r => new OutsourceSheetExport.Line(
-            r.Project, r.InternalNote, r.GroupChat, r.Remark,
+            r.Project, r.InternalNote, r.GroupChat, r.Remark, r.MergeUp,
             ToExport(r.InternalWindow), ToExport(r.InternalManager), ToExport(r.VendorWindow), ToExport(r.VendorManager))).ToArray();
-        var bytes = OutsourceSheetExport.Build(sheet.VendorName, sheet.HandoffText, lines, includeInternalNote: true);
+        var bytes = OutsourceSheetExport.Build(sheet.VendorName, sheet.HandoffText, sheet.HeaderNote, lines, includeInternalNote: true);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");
         return new(bytes, $"对接联络表_{sheet.VendorName}_{today}.xlsx");
     }
@@ -73,7 +74,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         var rows = await context.OutsourceVendorContactRows.AsNoTracking()
             .Where(r => r.VendorId == vendorId).OrderBy(r => r.SortNo).ThenBy(r => r.Id).ToArrayAsync(ct);
         var responses = await BuildRowResponsesAsync(context, rows, ct);
-        return new(vendorId, vendorName, sheet?.HandoffText ?? "", sheet?.Version ?? 0, responses, canManage);
+        return new(vendorId, vendorName, sheet?.HandoffText ?? "", sheet?.HeaderNote ?? "", sheet?.Version ?? 0, responses, canManage);
     }
 
     private static async Task<OutsourceSheetRowResponse[]> BuildRowResponsesAsync(
@@ -98,7 +99,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
             }).ToArray();
 
         return rows.Select(r => new OutsourceSheetRowResponse(
-            r.Id, r.SortNo, r.Project, r.InternalNote, r.GroupChat, r.Remark, r.Version,
+            r.Id, r.SortNo, r.Project, r.InternalNote, r.GroupChat, r.Remark, r.Version, r.MergeUp,
             Slot(r.Id, ContactSlots.InternalWindow), Slot(r.Id, ContactSlots.InternalManager),
             Slot(r.Id, ContactSlots.VendorWindow), Slot(r.Id, ContactSlots.VendorManager))).ToArray();
     }
@@ -107,10 +108,22 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     // 2. 串接工作 (per-vendor text) & COPY FROM ANOTHER VENDOR
     // =========================================================================
 
-    public async Task<OutsourceVendorSheetResponse> SaveHandoffAsync(
-        CurrentUser actor, ulong vendorId, OutsourceSheetHandoffUpdate request, CancellationToken ct)
+    public Task<OutsourceVendorSheetResponse> SaveHandoffAsync(
+        CurrentUser actor, ulong vendorId, OutsourceSheetHandoffUpdate request, CancellationToken ct) =>
+        SaveSheetTextAsync(actor, vendorId, request.ExpectedVersion,
+            NormalizeText(request.HandoffText, MaximumHandoffLength, "串接工作"), null, ct);
+
+    public Task<OutsourceVendorSheetResponse> SaveHeaderNoteAsync(
+        CurrentUser actor, ulong vendorId, OutsourceSheetHeaderNoteUpdate request, CancellationToken ct) =>
+        SaveSheetTextAsync(actor, vendorId, request.ExpectedVersion,
+            null, NormalizeText(request.HeaderNote, MaximumHeaderNoteLength, "表头说明"), ct);
+
+    /// <summary>Saves the sheet-level texts (串接工作 and/or 表头说明); a null text stays as it is.</summary>
+    private async Task<OutsourceVendorSheetResponse> SaveSheetTextAsync(
+        CurrentUser actor, ulong vendorId, uint? expectedVersion, string? handoff, string? headerNote, CancellationToken ct)
     {
-        var text = NormalizeText(request.HandoffText, MaximumHandoffLength, "串接工作");
+        var request = new OutsourceSheetHandoffUpdate(handoff, expectedVersion);
+        var text = handoff ?? headerNote ?? "";
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -126,20 +139,21 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
             if (request.ExpectedVersion is > 0) throw ApiException.VersionConflict(VersionConflictMessage);
             context.OutsourceVendorContactSheets.Add(new OutsourceVendorContactSheet
             {
-                VendorId = vendorId, HandoffText = text, Version = 1, UpdatedBy = actor.Id, UpdatedAt = now,
+                VendorId = vendorId, HandoffText = handoff ?? "", HeaderNote = headerNote ?? "", Version = 1, UpdatedBy = actor.Id, UpdatedAt = now,
             });
         }
         else
         {
             if (request.ExpectedVersion is { } v && v != sheet.Version) throw ApiException.VersionConflict(VersionConflictMessage);
-            sheet.HandoffText = text;
+            if (handoff is not null) sheet.HandoffText = handoff;
+            if (headerNote is not null) sheet.HeaderNote = headerNote;
             sheet.Version += 1;
             sheet.UpdatedBy = actor.Id;
             sheet.UpdatedAt = now;
         }
         await context.SaveChangesAsync(ct);
         await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_SHEET", "oem_company", vendorId,
-            new { targetName = "串接工作", operation = "HANDOFF", length = text.Length }, ct);
+            new { targetName = handoff is null ? "表头说明" : "串接工作", operation = handoff is null ? "HEADER_NOTE" : "HANDOFF", length = text.Length }, ct);
         await tx.CommitAsync(ct);
         return await LoadSheetAsync(context, vendorId, true, ct);
     }
@@ -209,7 +223,8 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
                 var copy = new OutsourceVendorContactRow
                 {
                     VendorId = vendorId, SortNo = sort, Project = row.Project, InternalNote = row.InternalNote,
-                    GroupChat = row.GroupChat, Remark = "", Version = 1, UpdatedBy = actor.Id, CreatedAt = now, UpdatedAt = now,
+                    GroupChat = row.GroupChat, Remark = "", MergeUp = row.MergeUp & ContactCells.InternalBits,
+                    Version = 1, UpdatedBy = actor.Id, CreatedAt = now, UpdatedAt = now,
                 };
                 context.OutsourceVendorContactRows.Add(copy);
                 await context.SaveChangesAsync(ct);

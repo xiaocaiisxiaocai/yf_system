@@ -10645,6 +10645,106 @@
         }
       }
     },
+    "/api/v1/outsource/contacts/vendors/{vendorId}/header-note": {
+      "put": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "vendorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceSheetHeaderNoteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsourceVendorSheetResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/outsource/contacts/vendors/{vendorId}/cells": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "vendorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceCellEditRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsourceVendorSheetResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/outsource/contacts/vendors/{vendorId}/copy": {
       "post": {
         "tags": [
@@ -16158,6 +16258,7 @@
       "OemContactSheetResponse": {
         "required": [
           "handoffText",
+          "headerNote",
           "rows",
           "vendorName"
         ],
@@ -16167,6 +16268,9 @@
             "type": "string"
           },
           "handoffText": {
+            "type": "string"
+          },
+          "headerNote": {
             "type": "string"
           },
           "rows": {
@@ -17261,6 +17365,7 @@
           "id",
           "internalManager",
           "internalWindow",
+          "mergeUp",
           "project",
           "remark",
           "vendorManager",
@@ -17280,6 +17385,10 @@
           },
           "remark": {
             "type": "string"
+          },
+          "mergeUp": {
+            "type": "integer",
+            "format": "int32"
           },
           "internalWindow": {
             "type": "array",
@@ -17976,6 +18085,64 @@
           },
           "status": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceCellEdit": {
+        "required": [
+          "expectedVersion",
+          "field",
+          "merge",
+          "personIds",
+          "rowId",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "rowId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "field": {
+            "type": "string",
+            "nullable": true
+          },
+          "text": {
+            "type": "string",
+            "nullable": true
+          },
+          "personIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "merge": {
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceCellEditRequest": {
+        "required": [
+          "edits"
+        ],
+        "type": "object",
+        "properties": {
+          "edits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceCellEdit"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -19881,6 +20048,25 @@
         },
         "additionalProperties": false
       },
+      "OutsourceSheetHeaderNoteUpdate": {
+        "required": [
+          "expectedVersion",
+          "headerNote"
+        ],
+        "type": "object",
+        "properties": {
+          "headerNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "OutsourceSheetImportPreviewResponse": {
         "required": [
           "invalid",
@@ -19944,6 +20130,7 @@
       "OutsourceSheetImportRequest": {
         "required": [
           "handoffText",
+          "headerNote",
           "replaceRows",
           "rows"
         ],
@@ -19962,6 +20149,10 @@
           },
           "replaceRows": {
             "type": "boolean"
+          },
+          "headerNote": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -19972,6 +20163,7 @@
           "internalManager",
           "internalNote",
           "internalWindow",
+          "mergeUp",
           "project",
           "remark",
           "rowNumber",
@@ -20015,6 +20207,10 @@
           "vendorManager": {
             "type": "string",
             "nullable": true
+          },
+          "mergeUp": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -20086,6 +20282,7 @@
           "internalManager",
           "internalNote",
           "internalWindow",
+          "mergeUp",
           "project",
           "remark",
           "sortNo",
@@ -20116,6 +20313,10 @@
             "type": "string"
           },
           "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mergeUp": {
             "type": "integer",
             "format": "int32"
           },
@@ -20663,6 +20864,7 @@
           "canManage",
           "handoffText",
           "handoffVersion",
+          "headerNote",
           "rows",
           "vendorId",
           "vendorName"
@@ -20677,6 +20879,9 @@
             "type": "string"
           },
           "handoffText": {
+            "type": "string"
+          },
+          "headerNote": {
             "type": "string"
           },
           "handoffVersion": {
