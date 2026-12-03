@@ -8398,6 +8398,84 @@
         }
       }
     },
+    "/api/v1/oem/contacts/header-note": {
+      "put": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceSheetHeaderNoteUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OemContactSheetResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oem/contacts/vendor-projects": {
+      "put": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OemVendorProjectUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OemContactSheetResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/oem/contacts/export": {
       "get": {
         "tags": [
@@ -10522,6 +10600,38 @@
         }
       }
     },
+    "/api/v1/outsource/contacts/vendors": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OutsourceContactVendorOption"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/outsource/contacts/vendors/{vendorId}/sheet": {
       "get": {
         "tags": [
@@ -10581,56 +10691,6 @@
         "responses": {
           "200": {
             "description": "OK"
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/contacts/vendors/{vendorId}/handoff": {
-      "put": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "vendorId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OutsourceSheetHandoffUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceVendorSheetResponse"
-                }
-              }
-            }
           },
           "default": {
             "description": "Error",
@@ -11142,297 +11202,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OutsourceSheetRowResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/contacts/people": {
-      "get": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceContactPeopleResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OutsourceContactPersonUpsert"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceContactPersonResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/contacts/user-options": {
-      "get": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/OutsourceContactUserOption"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/contacts/people/{id}": {
-      "put": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OutsourceContactPersonUpsert"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceContactPersonResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/contacts/people/{id}/status": {
-      "put": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/StatusRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceContactPersonResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/contacts/people/{id}/references": {
-      "get": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/OutsourceContactPersonReferenceResponse"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/contacts/people/{id}/handover": {
-      "post": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OutsourceContactHandoverRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceContactHandoverResponse"
                 }
               }
             }
@@ -16257,21 +16026,26 @@
       },
       "OemContactSheetResponse": {
         "required": [
-          "handoffText",
           "headerNote",
           "rows",
-          "vendorName"
+          "vendorHeaderNote",
+          "vendorName",
+          "version"
         ],
         "type": "object",
         "properties": {
           "vendorName": {
             "type": "string"
           },
-          "handoffText": {
-            "type": "string"
-          },
           "headerNote": {
             "type": "string"
+          },
+          "vendorHeaderNote": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           },
           "rows": {
             "type": "array",
@@ -17329,39 +17103,10 @@
         },
         "additionalProperties": false
       },
-      "OemSheetPersonResponse": {
-        "required": [
-          "email",
-          "kind",
-          "name",
-          "phone",
-          "wechat"
-        ],
-        "type": "object",
-        "properties": {
-          "kind": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "phone": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string",
-            "nullable": true
-          },
-          "wechat": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
       "OemSheetRowResponse": {
         "required": [
           "groupChat",
+          "handoff",
           "id",
           "internalManager",
           "internalWindow",
@@ -17369,7 +17114,9 @@
           "project",
           "remark",
           "vendorManager",
-          "vendorWindow"
+          "vendorProject",
+          "vendorWindow",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -17391,28 +17138,26 @@
             "format": "int32"
           },
           "internalWindow": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OemSheetPersonResponse"
-            }
+            "type": "string"
           },
           "internalManager": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OemSheetPersonResponse"
-            }
+            "type": "string"
           },
           "vendorWindow": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OemSheetPersonResponse"
-            }
+            "type": "string"
           },
           "vendorManager": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OemSheetPersonResponse"
-            }
+            "type": "string"
+          },
+          "vendorProject": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "handoff": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -17972,6 +17717,45 @@
         },
         "additionalProperties": false
       },
+      "OemVendorProjectEdit": {
+        "required": [
+          "expectedVersion",
+          "rowId"
+        ],
+        "type": "object",
+        "properties": {
+          "rowId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OemVendorProjectUpdate": {
+        "required": [
+          "rows",
+          "vendorProject"
+        ],
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OemVendorProjectEdit"
+            },
+            "nullable": true
+          },
+          "vendorProject": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "OutsourceBatchDelete": {
         "required": [
           "items"
@@ -18094,7 +17878,6 @@
           "expectedVersion",
           "field",
           "merge",
-          "personIds",
           "rowId",
           "text"
         ],
@@ -18114,14 +17897,6 @@
           },
           "text": {
             "type": "string",
-            "nullable": true
-          },
-          "personIds": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int64"
-            },
             "nullable": true
           },
           "merge": {
@@ -18163,254 +17938,6 @@
           },
           "completed": {
             "type": "boolean",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceContactHandoverRequest": {
-        "required": [
-          "rowIds",
-          "targetPersonId"
-        ],
-        "type": "object",
-        "properties": {
-          "targetPersonId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "rowIds": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int64"
-            },
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceContactHandoverResponse": {
-        "required": [
-          "replacedCount"
-        ],
-        "type": "object",
-        "properties": {
-          "replacedCount": {
-            "type": "integer",
-            "format": "int32"
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceContactPeopleResponse": {
-        "required": [
-          "people",
-          "vendors"
-        ],
-        "type": "object",
-        "properties": {
-          "people": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutsourceContactPersonResponse"
-            }
-          },
-          "vendors": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutsourceContactVendorOption"
-            }
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceContactPersonReferenceResponse": {
-        "required": [
-          "project",
-          "rowId",
-          "slot",
-          "vendorId",
-          "vendorName"
-        ],
-        "type": "object",
-        "properties": {
-          "rowId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "vendorId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "vendorName": {
-            "type": "string"
-          },
-          "project": {
-            "type": "string"
-          },
-          "slot": {
-            "type": "string"
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceContactPersonResponse": {
-        "required": [
-          "email",
-          "id",
-          "kind",
-          "name",
-          "phone",
-          "scopeType",
-          "status",
-          "titleHint",
-          "updatedAt",
-          "userEmployeeNo",
-          "userId",
-          "userRealName",
-          "vendorId",
-          "vendorName",
-          "wechat"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "scopeType": {
-            "type": "string"
-          },
-          "vendorId": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true
-          },
-          "vendorName": {
-            "type": "string",
-            "nullable": true
-          },
-          "userId": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true
-          },
-          "userEmployeeNo": {
-            "type": "string",
-            "nullable": true
-          },
-          "userRealName": {
-            "type": "string",
-            "nullable": true
-          },
-          "kind": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "phone": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string",
-            "nullable": true
-          },
-          "wechat": {
-            "type": "string",
-            "nullable": true
-          },
-          "titleHint": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceContactPersonUpsert": {
-        "required": [
-          "email",
-          "kind",
-          "name",
-          "phone",
-          "scopeType",
-          "titleHint",
-          "userId",
-          "vendorId",
-          "wechat"
-        ],
-        "type": "object",
-        "properties": {
-          "scopeType": {
-            "type": "string",
-            "nullable": true
-          },
-          "vendorId": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true
-          },
-          "userId": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true
-          },
-          "name": {
-            "type": "string",
-            "nullable": true
-          },
-          "phone": {
-            "type": "string",
-            "nullable": true
-          },
-          "email": {
-            "type": "string",
-            "nullable": true
-          },
-          "titleHint": {
-            "type": "string",
-            "nullable": true
-          },
-          "kind": {
-            "type": "string",
-            "nullable": true
-          },
-          "wechat": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceContactUserOption": {
-        "required": [
-          "email",
-          "employeeNo",
-          "id",
-          "realName"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "employeeNo": {
-            "type": "string"
-          },
-          "realName": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string",
             "nullable": true
           }
         },
@@ -20006,8 +19533,6 @@
       },
       "OutsourceSheetCopyRequest": {
         "required": [
-          "includeHandoff",
-          "includeRows",
           "replaceRows",
           "sourceVendorId"
         ],
@@ -20017,33 +19542,8 @@
             "type": "integer",
             "format": "int64"
           },
-          "includeRows": {
-            "type": "boolean"
-          },
-          "includeHandoff": {
-            "type": "boolean"
-          },
           "replaceRows": {
             "type": "boolean"
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceSheetHandoffUpdate": {
-        "required": [
-          "expectedVersion",
-          "handoffText"
-        ],
-        "type": "object",
-        "properties": {
-          "handoffText": {
-            "type": "string",
-            "nullable": true
-          },
-          "expectedVersion": {
-            "type": "integer",
-            "format": "int32",
-            "nullable": true
           }
         },
         "additionalProperties": false
@@ -20051,7 +19551,8 @@
       "OutsourceSheetHeaderNoteUpdate": {
         "required": [
           "expectedVersion",
-          "headerNote"
+          "headerNote",
+          "vendorSide"
         ],
         "type": "object",
         "properties": {
@@ -20063,6 +19564,9 @@
             "type": "integer",
             "format": "int32",
             "nullable": true
+          },
+          "vendorSide": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -20129,7 +19633,6 @@
       },
       "OutsourceSheetImportRequest": {
         "required": [
-          "handoffText",
           "headerNote",
           "replaceRows",
           "rows"
@@ -20141,10 +19644,6 @@
             "items": {
               "$ref": "#/components/schemas/OutsourceSheetImportRow"
             },
-            "nullable": true
-          },
-          "handoffText": {
-            "type": "string",
             "nullable": true
           },
           "replaceRows": {
@@ -20160,6 +19659,7 @@
       "OutsourceSheetImportRow": {
         "required": [
           "groupChat",
+          "handoff",
           "internalManager",
           "internalNote",
           "internalWindow",
@@ -20168,6 +19668,7 @@
           "remark",
           "rowNumber",
           "vendorManager",
+          "vendorProject",
           "vendorWindow"
         ],
         "type": "object",
@@ -20211,49 +19712,14 @@
           "mergeUp": {
             "type": "integer",
             "format": "int32"
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceSheetPersonResponse": {
-        "required": [
-          "email",
-          "kind",
-          "name",
-          "personId",
-          "phone",
-          "scopeType",
-          "status",
-          "wechat"
-        ],
-        "type": "object",
-        "properties": {
-          "personId": {
-            "type": "integer",
-            "format": "int64"
           },
-          "kind": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "phone": {
-            "type": "string"
-          },
-          "email": {
+          "vendorProject": {
             "type": "string",
             "nullable": true
           },
-          "wechat": {
+          "handoff": {
             "type": "string",
             "nullable": true
-          },
-          "scopeType": {
-            "type": "string"
-          },
-          "status": {
-            "type": "string"
           }
         },
         "additionalProperties": false
@@ -20278,6 +19744,7 @@
       "OutsourceSheetRowResponse": {
         "required": [
           "groupChat",
+          "handoff",
           "id",
           "internalManager",
           "internalNote",
@@ -20287,6 +19754,7 @@
           "remark",
           "sortNo",
           "vendorManager",
+          "vendorProject",
           "vendorWindow",
           "version"
         ],
@@ -20321,28 +19789,22 @@
             "format": "int32"
           },
           "internalWindow": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutsourceSheetPersonResponse"
-            }
+            "type": "string"
           },
           "internalManager": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutsourceSheetPersonResponse"
-            }
+            "type": "string"
           },
           "vendorWindow": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutsourceSheetPersonResponse"
-            }
+            "type": "string"
           },
           "vendorManager": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutsourceSheetPersonResponse"
-            }
+            "type": "string"
+          },
+          "vendorProject": {
+            "type": "string"
+          },
+          "handoff": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -20351,12 +19813,14 @@
         "required": [
           "expectedVersion",
           "groupChat",
+          "handoff",
           "internalManager",
           "internalNote",
           "internalWindow",
           "project",
           "remark",
           "vendorManager",
+          "vendorProject",
           "vendorWindow"
         ],
         "type": "object",
@@ -20378,40 +19842,32 @@
             "nullable": true
           },
           "internalWindow": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int64"
-            },
+            "type": "string",
             "nullable": true
           },
           "internalManager": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int64"
-            },
+            "type": "string",
             "nullable": true
           },
           "vendorWindow": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int64"
-            },
+            "type": "string",
             "nullable": true
           },
           "vendorManager": {
-            "type": "array",
-            "items": {
-              "type": "integer",
-              "format": "int64"
-            },
+            "type": "string",
             "nullable": true
           },
           "expectedVersion": {
             "type": "integer",
             "format": "int32",
+            "nullable": true
+          },
+          "vendorProject": {
+            "type": "string",
+            "nullable": true
+          },
+          "handoff": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -20862,12 +20318,12 @@
       "OutsourceVendorSheetResponse": {
         "required": [
           "canManage",
-          "handoffText",
-          "handoffVersion",
           "headerNote",
           "rows",
+          "vendorHeaderNote",
           "vendorId",
-          "vendorName"
+          "vendorName",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -20878,13 +20334,13 @@
           "vendorName": {
             "type": "string"
           },
-          "handoffText": {
-            "type": "string"
-          },
           "headerNote": {
             "type": "string"
           },
-          "handoffVersion": {
+          "vendorHeaderNote": {
+            "type": "string"
+          },
+          "version": {
             "type": "integer",
             "format": "int32"
           },

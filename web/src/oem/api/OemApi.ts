@@ -88,6 +88,10 @@ export class OemApi {
 
   // Unified read-only contact matrix of the vendor's own company (portal only)
   contactMatrix = () => this.get<'GET /oem/contacts', ApiResponses['GET /oem/contacts']>('/oem/contacts')
+  saveContactHeaderNote = (headerNote: string, expectedVersion: number) =>
+    this.put<'PUT /oem/contacts/header-note', ApiResponses['GET /oem/contacts']>('/oem/contacts/header-note', { headerNote, expectedVersion })
+  saveContactVendorProject = (rows: { rowId: number; expectedVersion: number }[], vendorProject: string) =>
+    this.put<'PUT /oem/contacts/vendor-projects', ApiResponses['GET /oem/contacts']>('/oem/contacts/vendor-projects', { rows, vendorProject })
   contactMatrixExport = async () =>
     (await this.http.get<ApiResponses['GET /oem/contacts/export']>('/oem/contacts/export', {
       responseType: 'blob', timeout: 0,

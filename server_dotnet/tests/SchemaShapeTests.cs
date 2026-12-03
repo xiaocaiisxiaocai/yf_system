@@ -101,6 +101,10 @@ public sealed class SchemaShapeTests
         "20261202090221_AddOemTransferOutsourceItems",
         "20261202110701_AddVendorContactSheets",
         "20261203001019_AddContactSheetHeaderNoteAndMerge",
+        "20261203025004_RemoveContactPeopleMaster",
+        "20261203031923_AddContactRowVendorProject",
+        "20261203033724_AddContactSheetVendorHeaderNote",
+        "20261203053807_MoveContactHandoffToRows",
     ];
 
     [Fact]
@@ -389,7 +393,6 @@ public sealed class SchemaShapeTests
                   AND p.code IN ('outsource:contact_manage','outsource:contact_settings')
                 """));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_vendor_contact_rows"));
-            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_people"));
             Assert.Equal(4, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions p JOIN permissions parent ON parent.id=p.parent_id
                 JOIN role_permissions grant_row ON grant_row.permission_id=p.id

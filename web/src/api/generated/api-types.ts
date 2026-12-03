@@ -915,8 +915,9 @@ export interface OemCompanyUpsert {
 
 export interface OemContactSheetResponse {
   vendorName: string
-  handoffText: string
   headerNote: string
+  vendorHeaderNote: string
+  version: number
   rows: Array<OemSheetRowResponse>
 }
 
@@ -1186,24 +1187,19 @@ export interface OemSettingsUpdate {
   items: Array<OemSettingItem>
 }
 
-export interface OemSheetPersonResponse {
-  kind: string
-  name: string
-  phone: string
-  email: string | null
-  wechat: string | null
-}
-
 export interface OemSheetRowResponse {
   id: number
   project: string
   groupChat: string
   remark: string
   mergeUp: number
-  internalWindow: Array<OemSheetPersonResponse>
-  internalManager: Array<OemSheetPersonResponse>
-  vendorWindow: Array<OemSheetPersonResponse>
-  vendorManager: Array<OemSheetPersonResponse>
+  internalWindow: string
+  internalManager: string
+  vendorWindow: string
+  vendorManager: string
+  vendorProject: string
+  version: number
+  handoff: string
 }
 
 export interface OemStatusRequest {
@@ -1335,6 +1331,16 @@ export interface OemUploadedFileResponse {
   createdAt: string
 }
 
+export interface OemVendorProjectEdit {
+  rowId: number
+  expectedVersion: number
+}
+
+export interface OemVendorProjectUpdate {
+  rows?: Array<OemVendorProjectEdit> | null
+  vendorProject?: string | null
+}
+
 export interface OutsourceBatchDelete {
   items?: Array<OutsourceItemVersion> | null
 }
@@ -1367,7 +1373,6 @@ export interface OutsourceCellEdit {
   expectedVersion: number
   field?: string | null
   text?: string | null
-  personIds?: Array<number> | null
   merge?: boolean | null
 }
 
@@ -1378,65 +1383,6 @@ export interface OutsourceCellEditRequest {
 export interface OutsourceCompletionRequest {
   items?: Array<OutsourceItemVersion> | null
   completed?: boolean | null
-}
-
-export interface OutsourceContactHandoverRequest {
-  targetPersonId: number
-  rowIds?: Array<number> | null
-}
-
-export interface OutsourceContactHandoverResponse {
-  replacedCount: number
-}
-
-export interface OutsourceContactPeopleResponse {
-  people: Array<OutsourceContactPersonResponse>
-  vendors: Array<OutsourceContactVendorOption>
-}
-
-export interface OutsourceContactPersonReferenceResponse {
-  rowId: number
-  vendorId: number
-  vendorName: string
-  project: string
-  slot: string
-}
-
-export interface OutsourceContactPersonResponse {
-  id: number
-  scopeType: string
-  vendorId: number | null
-  vendorName: string | null
-  userId: number | null
-  userEmployeeNo: string | null
-  userRealName: string | null
-  kind: string
-  name: string
-  phone: string
-  email: string | null
-  wechat: string | null
-  titleHint: string | null
-  status: string
-  updatedAt: string
-}
-
-export interface OutsourceContactPersonUpsert {
-  scopeType?: string | null
-  vendorId?: number | null
-  userId?: number | null
-  name?: string | null
-  phone?: string | null
-  email?: string | null
-  titleHint?: string | null
-  kind?: string | null
-  wechat?: string | null
-}
-
-export interface OutsourceContactUserOption {
-  id: number
-  employeeNo: string
-  realName: string
-  email: string | null
 }
 
 export interface OutsourceContactVendorOption {
@@ -1805,19 +1751,13 @@ export interface OutsourceSendQueueResponse {
 
 export interface OutsourceSheetCopyRequest {
   sourceVendorId: number
-  includeRows: boolean
-  includeHandoff: boolean
   replaceRows: boolean
-}
-
-export interface OutsourceSheetHandoffUpdate {
-  handoffText?: string | null
-  expectedVersion?: number | null
 }
 
 export interface OutsourceSheetHeaderNoteUpdate {
   headerNote?: string | null
   expectedVersion?: number | null
+  vendorSide: boolean
 }
 
 export interface OutsourceSheetImportPreviewResponse {
@@ -1837,7 +1777,6 @@ export interface OutsourceSheetImportPreviewRow {
 
 export interface OutsourceSheetImportRequest {
   rows?: Array<OutsourceSheetImportRow> | null
-  handoffText?: string | null
   replaceRows: boolean
   headerNote?: string | null
 }
@@ -1853,17 +1792,8 @@ export interface OutsourceSheetImportRow {
   vendorWindow?: string | null
   vendorManager?: string | null
   mergeUp: number
-}
-
-export interface OutsourceSheetPersonResponse {
-  personId: number
-  kind: string
-  name: string
-  phone: string
-  email: string | null
-  wechat: string | null
-  scopeType: string
-  status: string
+  vendorProject?: string | null
+  handoff?: string | null
 }
 
 export interface OutsourceSheetRowOrderRequest {
@@ -1879,10 +1809,12 @@ export interface OutsourceSheetRowResponse {
   remark: string
   version: number
   mergeUp: number
-  internalWindow: Array<OutsourceSheetPersonResponse>
-  internalManager: Array<OutsourceSheetPersonResponse>
-  vendorWindow: Array<OutsourceSheetPersonResponse>
-  vendorManager: Array<OutsourceSheetPersonResponse>
+  internalWindow: string
+  internalManager: string
+  vendorWindow: string
+  vendorManager: string
+  vendorProject: string
+  handoff: string
 }
 
 export interface OutsourceSheetRowUpsert {
@@ -1890,11 +1822,13 @@ export interface OutsourceSheetRowUpsert {
   internalNote?: string | null
   groupChat?: string | null
   remark?: string | null
-  internalWindow?: Array<number> | null
-  internalManager?: Array<number> | null
-  vendorWindow?: Array<number> | null
-  vendorManager?: Array<number> | null
+  internalWindow?: string | null
+  internalManager?: string | null
+  vendorWindow?: string | null
+  vendorManager?: string | null
   expectedVersion?: number | null
+  vendorProject?: string | null
+  handoff?: string | null
 }
 
 export interface OutsourceSkipNoticeRequest {
@@ -2007,9 +1941,9 @@ export interface OutsourceVendorRow {
 export interface OutsourceVendorSheetResponse {
   vendorId: number
   vendorName: string
-  handoffText: string
   headerNote: string
-  handoffVersion: number
+  vendorHeaderNote: string
+  version: number
   rows: Array<OutsourceSheetRowResponse>
   canManage: boolean
 }
@@ -2891,6 +2825,8 @@ export interface ApiResponses {
   "GET /oem/company-options": Array<OemCompanyOptionResponse>
   "GET /oem/contacts": OemContactSheetResponse
   "GET /oem/contacts/export": Blob
+  "PUT /oem/contacts/header-note": OemContactSheetResponse
+  "PUT /oem/contacts/vendor-projects": OemContactSheetResponse
   "GET /oem/file-policies": Array<OemSettingResponse>
   "PUT /oem/file-policies": Array<OemSettingResponse>
   "DELETE /oem/files/{id}": EmptyResponse
@@ -2937,17 +2873,10 @@ export interface ApiResponses {
   "GET /oem/uploads/{sessionId}": OemUploadSessionResponse
   "PUT /oem/uploads/{sessionId}/chunks/{index}": EmptyResponse
   "POST /oem/uploads/{sessionId}/merge": OemUploadedFileResponse
-  "GET /outsource/contacts/people": OutsourceContactPeopleResponse
-  "POST /outsource/contacts/people": OutsourceContactPersonResponse
-  "PUT /outsource/contacts/people/{id}": OutsourceContactPersonResponse
-  "POST /outsource/contacts/people/{id}/handover": OutsourceContactHandoverResponse
-  "GET /outsource/contacts/people/{id}/references": Array<OutsourceContactPersonReferenceResponse>
-  "PUT /outsource/contacts/people/{id}/status": OutsourceContactPersonResponse
-  "GET /outsource/contacts/user-options": Array<OutsourceContactUserOption>
+  "GET /outsource/contacts/vendors": Array<OutsourceContactVendorOption>
   "POST /outsource/contacts/vendors/{vendorId}/cells": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/copy": OutsourceVendorSheetResponse
   "GET /outsource/contacts/vendors/{vendorId}/export": Blob
-  "PUT /outsource/contacts/vendors/{vendorId}/handoff": OutsourceVendorSheetResponse
   "PUT /outsource/contacts/vendors/{vendorId}/header-note": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/import": AdminImportResponse
   "POST /outsource/contacts/vendors/{vendorId}/import/preview": OutsourceSheetImportPreviewResponse
