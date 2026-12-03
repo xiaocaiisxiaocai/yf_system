@@ -255,6 +255,7 @@
   "PUT /api/v1/oem/accounts/{}/status",
   "PUT /api/v1/oem/auth/password",
   "PUT /api/v1/oem/companies/{}",
+  "PUT /api/v1/oem/companies/{}/electrical-handoff",
   "PUT /api/v1/oem/companies/{}/status",
   "PUT /api/v1/oem/company-contacts/{}",
   "PUT /api/v1/oem/company-contacts/{}/status",
