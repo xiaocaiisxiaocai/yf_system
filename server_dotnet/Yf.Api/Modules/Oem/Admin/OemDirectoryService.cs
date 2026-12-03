@@ -12,6 +12,7 @@ using Yf.Api.Modules.Oem.Transfers;
 namespace Yf.Api.Modules.Oem.Admin;
 
 public sealed record OemCompanyUpsert(string Name, string? Remark);
+public sealed record OemElectricalHandoffSwitchRequest(bool Allow);
 public sealed record OemStatusRequest(string Status);
 public sealed record OemAccountCreate(
     [property: JsonRequired] string EmployeeNo,
@@ -101,7 +102,8 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
                 company.Status, company.CreatedAt, company.UpdatedAt,
                 uow.Db.OemAccounts.LongCount(account => account.OemCompanyId == company.Id),
                 uow.Db.OemAccounts.LongCount(account => account.OemCompanyId == company.Id && account.Status == OemStatus.Active),
-                uow.Db.OemCompanyContacts.LongCount(contact => contact.OemCompanyId == company.Id)))
+                uow.Db.OemCompanyContacts.LongCount(contact => contact.OemCompanyId == company.Id),
+                company.AllowElectricalHandoff))
             .ToArrayAsync(ct);
         return new OemPageResponse<OemCompanyListItemResponse>(rows, total, page, size);
     }
@@ -264,6 +266,30 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         return CompanyJson(company);
     }
 
+    /// <summary>Turns 转迅得电控 on or off for one outsourcing vendor; only an active vendor can be switched on (switching off is always allowed).</summary>
+    public async Task<OemCompanyResponse> SetCompanyElectricalHandoffAsync(OemActor actor, ulong id, bool allow, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
+        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        var company = await LockCompanyAsync(uow, id, ct);
+        if (allow && company.Status != OemStatus.Active) throw ApiException.BadRequest("只有启用的厂商才能开启转迅得电控");
+        if (company.AllowElectricalHandoff != allow)
+        {
+            var previous = company.AllowElectricalHandoff;
+            company.AllowElectricalHandoff = allow;
+            company.UpdatedAt = uow.Now;
+            await uow.Db.SaveChangesAsync(ct);
+            await audit.WriteAsync(uow, current, "OEM_COMPANY_UPDATE", "oem_company", id, new
+            {
+                targetName = company.Name,
+                changes = AuditChange.OnlyChanged(new AuditChange("allowElectricalHandoff", "转迅得电控",
+                    previous ? "开启" : "关闭", allow ? "开启" : "关闭")),
+            }, ct);
+        }
+        await uow.CommitAsync(ct);
+        return CompanyJson(company);
+    }
+
     public async Task<OemCompanyResponse> SetCompanyStatusAsync(OemActor actor, ulong id, string status, CancellationToken ct)
     {
         var target = OemStatus.Normalize(status);
@@ -283,6 +309,8 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         {
             var previous = company.Status;
             company.Status = target;
+            // A disabled vendor cannot keep the switch on; it has to be turned on again after re-enabling.
+            if (target == OemStatus.Disabled) company.AllowElectricalHandoff = false;
             company.UpdatedAt = uow.Now;
             await uow.Db.SaveChangesAsync(ct);
             var revoked = 0;
@@ -882,7 +910,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
 
     private static OemCompanyResponse CompanyJson(OemCompany company) => new(
         company.Id, company.Name, company.Remark,
-        company.Status, company.CreatedAt, company.UpdatedAt);
+        company.Status, company.CreatedAt, company.UpdatedAt, company.AllowElectricalHandoff);
 
     /// <param name="now">The unit of work's database clock, which is also what login lockout compares against.</param>
     private static OemAccountResponse AccountJson(OemAccount account, DateTime now) => new(

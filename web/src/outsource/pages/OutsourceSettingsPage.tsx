@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useUrlTab } from '../../hooks/useUrlTab'
 import {
-  Button, Card, Descriptions, Empty, Message, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
+  Button, Card, Checkbox, Descriptions, Empty, Message, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
 } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconPlus, IconSync } from '@arco-design/web-react/icon'
@@ -28,7 +28,11 @@ type CcUserOption = ApiResponses['GET /outsource/settings/cc-user-options'][numb
 type SyncStatus = ApiResponses['GET /outsource/sync-status']
 const TAB_KEYS = ['customers', 'cc', 'emails', 'sync', 'fields'] as const
 type TabKey = (typeof TAB_KEYS)[number]
-const NOTICE_MODULE = 'OUTSOURCE_NOTICE'
+
+const DEFAULT_CC_MODULES = [
+  { label: '外发邮件', value: 'OUTSOURCE_NOTICE' },
+  { label: '转迅得电控', value: 'ELECTRICAL_HANDOFF' },
+]
 
 /** Purchasing-maintained reference data of the outsourcing list (外协清单契约 → 设定维护). */
 export default function OutsourceSettingsPage() {
@@ -80,10 +84,10 @@ export default function OutsourceSettingsPage() {
   </Card>
 }
 
-function DefaultCcTab({ cc: configured, loading, onChange }: { cc: CcUser[]; loading: boolean; onChange: (rows: CcUser[]) => void }) {
-  const cc = configured.filter(row => row.modules.includes(NOTICE_MODULE))
+function DefaultCcTab({ cc, loading, onChange }: { cc: CcUser[]; loading: boolean; onChange: (rows: CcUser[]) => void }) {
   const [options, setOptions] = useState<CcUserOption[]>([])
   const [picked, setPicked] = useState<number>()
+  const [pickedModules, setPickedModules] = useState(['OUTSOURCE_NOTICE'])
   const { saving, run } = useOutsourceSaving()
   const busy = loading || saving
   const [optionsLoading, setOptionsLoading] = useState(false)
@@ -99,7 +103,7 @@ function DefaultCcTab({ cc: configured, loading, onChange }: { cc: CcUser[]; loa
       setOptions(response.data)
     } catch { optionsLoaded.current = false /* 统一请求层提示 */ } finally { setOptionsLoading(false) }
   }
-  const entries = cc.map(({ userId }): OutsourceDefaultCcEntry => ({ userId, modules: [NOTICE_MODULE] }))
+  const entries = cc.map(({ userId, modules }): OutsourceDefaultCcEntry => ({ userId, modules }))
   const replace = (next: OutsourceDefaultCcEntry[], message: string, onSaved?: () => void) => run(async () => {
     const response = await http.put<ApiResponses['PUT /outsource/settings/default-cc']>('/outsource/settings/default-cc',
       { entries: next } satisfies OutsourceDefaultCcRequest)
@@ -107,14 +111,33 @@ function DefaultCcTab({ cc: configured, loading, onChange }: { cc: CcUser[]; loa
     onSaved?.()
   })
   const add = () => {
-    if (busy || picked === undefined) return
-    void replace([...entries, { userId: picked, modules: [NOTICE_MODULE] }], '已加入默认抄送', () => setPicked(undefined))
+    if (busy || picked === undefined || pickedModules.length === 0) return
+    void replace([...entries, { userId: picked, modules: pickedModules }], '已加入默认抄送', () => {
+      setPicked(undefined); setPickedModules(['OUTSOURCE_NOTICE'])
+    })
   }
 
   const columns: TableColumnProps<CcUser>[] = [
     { title: '姓名', dataIndex: 'realName', width: 140, ellipsis: true },
     { title: '账号', dataIndex: 'employeeNo', width: 140, ellipsis: true },
     { title: '邮箱', dataIndex: 'email', width: 260, align: 'left', ellipsis: true },
+    {
+      title: '适用模块', width: 240, align: 'left',
+      render: (_, row) => <div role="group" aria-label={`${row.realName}的适用模块`}>
+        <Space>
+          {DEFAULT_CC_MODULES.map(({ label, value }) => {
+            const checked = row.modules.includes(value)
+            return <Checkbox key={value} checked={checked}
+              disabled={busy || (checked && row.modules.length === 1)}
+              onChange={(enabled) => {
+                const modules = enabled ? [...row.modules, value] : row.modules.filter((module) => module !== value)
+                if (modules.length === 0) return
+                void replace(entries.map((entry) => entry.userId === row.userId ? { ...entry, modules } : entry), '已保存适用模块')
+              }}>{label}</Checkbox>
+          })}
+        </Space>
+      </div>,
+    },
     { title: '状态', width: 90, align: 'center' as const, render: (_: unknown, row: CcUser) => <StatusTag status={row.status} /> },
     {
       title: '操作', width: 100, align: 'center' as const, render: (_: unknown, row: CcUser) => actionSlots([
@@ -138,11 +161,14 @@ function DefaultCcTab({ cc: configured, loading, onChange }: { cc: CcUser[]; loa
               label: `${option.realName} · ${option.employeeNo} · ${option.email || '未填写邮箱'}`,
               value: option.userId, disabled: !option.email,
             }))} />
-        <Button type="primary" icon={<IconPlus />} disabled={busy || picked === undefined} onClick={add}>加入</Button>
+        <div role="group" aria-label="新增人员的适用模块">
+          <Checkbox.Group options={DEFAULT_CC_MODULES} value={pickedModules} disabled={busy} onChange={setPickedModules} />
+        </div>
+        <Button type="primary" icon={<IconPlus />} disabled={busy || picked === undefined || pickedModules.length === 0} onClick={add}>加入</Button>
       </Space>
     </div>
     <ResizableTable<CcUser> tableId="outsource-default-cc" className="page-table" rowKey="userId" loading={loading} data={cc} pagination={false}
-      noDataElement={loading ? <span /> : <Empty description="暂无默认抄送人员" />} scroll={{ x: 730, y: 'var(--page-table-scroll-y)' }}
+      noDataElement={loading ? <span /> : <Empty description="暂无默认抄送人员" />} scroll={{ x: 970, y: 'var(--page-table-scroll-y)' }}
       columns={columns} />
   </>
 }

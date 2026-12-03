@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
 using Yf.Api.Infrastructure.Entities;
@@ -9,17 +10,20 @@ namespace Yf.Api.Modules.Outsource;
 /// <summary>One column of the vendor list and export.</summary>
 public sealed record OutsourceVendorColumn(string Key, string Title);
 
-/// <summary>One outsourcing record as its vendor sees it, with its configured display values.</summary>
-public sealed record OutsourceVendorRow(ulong Id, string Status, bool Closed,
+/// <summary>One outsourcing record as its vendor sees it, with display values and the handoff state.</summary>
+public sealed record OutsourceVendorRow(ulong Id, string Status, bool Closed, bool ElectricalHandoff, bool CanElectricalHandoff,
     IReadOnlyDictionary<string, string?> Values, int FileCount = 0, int PurgedFileCount = 0);
 
 public sealed record OutsourceVendorPageResponse(
     OutsourceVendorColumn[] Columns, IReadOnlyList<OutsourceVendorRow> List, ulong Total, ulong Page, uint PageSize);
 
+public sealed record OutsourceElectricalHandoffRequest(
+    [property: JsonRequired] bool Handoff, [property: JsonRequired] bool Expected, string? SignerName);
+
 /// <summary>
-/// The outsourcing list in the ODM/OEMA portal. Vendors access records assigned to their company.
+/// The outsourcing list and electrical handoff action in the ODM/OEMA portal. Vendors access records assigned to their company.
 /// </summary>
-public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> dbFactory)
+public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> dbFactory, OemAuditWriter audit, OutsourceMailSignal mailSignal)
 {
     internal const string SerialKey = "serialNo";
 
@@ -60,9 +64,57 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
         var rows = await items.OrderBy(x => x.SerialNo).ThenBy(x => x.Id).ToArrayAsync(ct);
         await reference.LoadValuesAsync(db, rows, ct);
         var content = OutsourceWorkbook.Build(rows.Select(reference.Json).ToArray(), null,
-            reference.Layout.WorkbookFields(vendor: true), OutsourceWorkbook.Purpose.VendorExport);
+            reference.Layout.WorkbookFields(vendor: true).Select(field => field.Key == OutsourceBuiltInFields.ElectricalHandoffKey
+                ? field with { Value = item => HandoffAvailable(reference, item) ? field.Value(item) : null }
+                : field).ToArray(), OutsourceWorkbook.Purpose.VendorExport);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         return new(content, $"外协清单_{today}.xlsx");
+    }
+
+    public async Task<OutsourceVendorRow> SetElectricalHandoffAsync(
+        OemActor actor, ulong id, OutsourceElectricalHandoffRequest request, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
+        if (await OemAuthorizer.RecheckAsync(uow, actor, ct) is not OemAccountActor account)
+            throw ApiException.Forbidden("仅外发厂商可以操作");
+
+        var db = uow.Db;
+        var item = await db.OutsourceItems
+            .FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={id} AND vendor_id={account.CompanyId} FOR UPDATE")
+            .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("外协记录不存在或已被删除");
+        if (item.ClosedAt is not null) throw ApiException.BadRequest("已完成的记录不能操作");
+        if (item.ElectricalHandoff != request.Expected)
+            throw ApiException.VersionConflict("数据已被他人修改，请刷新后重试");
+        if (request.Handoff == request.Expected) throw ApiException.BadRequest("请选择不同的转交状态");
+
+        var reference = await OutsourceReference.LoadAsync(db, ct);
+        if (request.Handoff && !reference.AllowsElectricalHandoff(account.CompanyId))
+            throw ApiException.BadRequest("该厂商未开通转迅得电控");
+
+        var signer = request.SignerName?.Trim();
+        if (string.IsNullOrEmpty(signer)) throw ApiException.BadRequest("请填写签名（操作人姓名）");
+        if (signer.EnumerateRunes().Count() > 32) throw ApiException.BadRequest("签名不能超过 32 个字符");
+
+        var now = await uow.RefreshNowAsync(ct);
+        var change = new AuditChange(OutsourceBuiltInFields.ElectricalHandoffKey, OutsourceBuiltInFields.ElectricalHandoffLabel,
+            OutsourceBuiltInFields.YesNo(item.ElectricalHandoff), OutsourceBuiltInFields.YesNo(request.Handoff));
+        item.ElectricalHandoff = request.Handoff;
+        item.ElectricalHandoffAt = now;
+        item.ElectricalHandoffSigner = signer;
+        OutsourceHistory.Add(db, item.Id, [change], OutsourceHistory.Vendor, null, account.AccountId, signer);
+        await db.SaveChangesAsync(ct);
+
+        await reference.LoadValuesAsync(db, [item], ct);
+        var updated = reference.Json(item);
+        var counts = await OutsourceFiles.CountsAsync(db, [item.Id], account.CompanyId, ct);
+        var response = Row(reference, updated, counts.GetValueOrDefault(item.Id));
+        var mailQueued = await OutsourceMailService.QueueElectricalHandoffAsync(db, updated, account.AccountId, signer, now, ct);
+        await audit.WriteAsync(uow, account,
+            request.Handoff ? "OUTSOURCE_ELECTRICAL_HANDOFF" : "OUTSOURCE_ELECTRICAL_HANDOFF_WITHDRAW",
+            "outsource_item", item.Id, new { targetName = item.WorkOrderNo, signerName = signer, mailQueued, changes = new[] { change } }, ct);
+        await uow.CommitAsync(ct);
+        if (mailQueued) mailSignal.Wake();
+        return response;
     }
 
     private static async Task<OemAccountActor> RequireVendorAsync(OemUnitOfWork uow, OemActor actor, CancellationToken ct) =>
@@ -92,12 +144,18 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
         return (db, reference, items, account.CompanyId);
     }
 
+    /// <summary>Handing off is offered (and its state shown) unless the vendor has not been switched on for it and the item is not already handed off.</summary>
+    private static bool HandoffAvailable(OutsourceReference reference, OutsourceItemResponse item) =>
+        item.ElectricalHandoff || reference.AllowsElectricalHandoff(item.VendorId);
+
     private static OutsourceVendorRow Row(OutsourceReference reference, OutsourceItemResponse item, (int FileCount, int PurgedFileCount) counts)
     {
+        var handoffAvailable = HandoffAvailable(reference, item);
         var values = new Dictionary<string, string?>(StringComparer.Ordinal)
             { [SerialKey] = item.SerialNo.ToString(CultureInfo.InvariantCulture) };
         foreach (var column in reference.Layout.VendorColumns)
-            values[column.Key] = column.Value(item);
-        return new(item.Id, item.Status, item.Closed, values, counts.FileCount, counts.PurgedFileCount);
+            values[column.Key] = column.Key == OutsourceBuiltInFields.ElectricalHandoffKey && !handoffAvailable ? null : column.Value(item);
+        return new(item.Id, item.Status, item.Closed, item.ElectricalHandoff, !item.Closed && handoffAvailable,
+            values, counts.FileCount, counts.PurgedFileCount);
     }
 }

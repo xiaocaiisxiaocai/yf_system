@@ -81,11 +81,9 @@ public sealed class OutsourceMailTests
         await OutsourceTestVendors.AddContactAsync(factory, dingya.Id, "ODM窗口", "odm@vendor.invalid", ct, sortNo: 1);
         var oema = await settings.CreateTypeAsync(buyer, new("OEMA", "进料+制造", 1), ct);
         await settings.UpdateTypeSettingsAsync(buyer, oema, ct, vendorIds: [dingya.Id, duopu.Id]);
-        await settings.SetDefaultCcAsync(buyer, new([new(9913, [OutsourceDefaultCcModules.Notice])]), ct);
-        await database.ExecuteAsync("""
-            INSERT INTO outsource_default_cc(user_id,sort_no) VALUES(9914,1);
-            INSERT INTO outsource_default_cc_modules(user_id,module) VALUES(9913,'ELECTRICAL_HANDOFF'),(9914,'ELECTRICAL_HANDOFF');
-            """, ct);
+        await settings.SetDefaultCcAsync(buyer, new([
+            new(9913, [OutsourceDefaultCcModules.Notice, OutsourceDefaultCcModules.ElectricalHandoff]),
+            new(9914, [OutsourceDefaultCcModules.ElectricalHandoff])]), ct);
         foreach (var (no, customer) in new[] { ("A1", "客户甲"), ("B1", "客户乙"), ("C1", "客户甲") })
             ipms.Orders[no] = new(no, customer, "ST-201L", null, null, null, 1, new DateOnly(2026, 12, 31), false);
         await items.ImportAsync(buyer, new([new(2, "2026-11-04", "A1", "鼎亚", "OEMA"), new(3, "2026-11-04", "B1", "鼎亚", "OEMA"), new(4, "2026-11-04", "C1", "多普", "OEMA")]), ct);
@@ -230,50 +228,6 @@ public sealed class OutsourceMailTests
         Assert.True(emojiResult.Length <= OutsourceMailContent.MaximumAttachmentNameLength);
         Assert.EndsWith("_20261125.xlsx", emojiResult, StringComparison.Ordinal);
         Assert.DoesNotContain('\uFFFD', emojiResult);
-    }
-
-    [Fact(Timeout = 180_000)]
-    public async Task RetiredMailCannotBeDeliveredOrRetriedAndKeepsItsHistory()
-    {
-        var ct = TestContext.Current.CancellationToken;
-        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_retired_mail", ct);
-        await database.InitializeAsync(ct);
-        await database.ExecuteAsync("UPDATE users SET must_change_password=0 WHERE employee_no='admin'", ct);
-        var factory = EfTestSupport.DbContextFactory(database.Options);
-        var vendor = await OutsourceTestVendors.CreateAsync(factory, "退役邮件测试厂", ct);
-        await database.ExecuteAsync($"""
-            INSERT INTO outsource_mail_batches(request_key,created_by) VALUES ('mail-upgrade',1);
-            INSERT INTO outsource_mails(batch_key,kind,vendor_id,subject,body_html,body_text,status,attempts,next_attempt_at,updated_at)
-            VALUES
-              ('mail-upgrade','ELECTRICAL_HANDOFF',{vendor.Id},'旧排队','内容','内容','QUEUED',0,NULL,UTC_TIMESTAMP(3)),
-              ('mail-upgrade','ELECTRICAL_HANDOFF_WITHDRAW',{vendor.Id},'旧重试','内容','内容','QUEUED',2,UTC_TIMESTAMP(3)+INTERVAL 1 DAY,UTC_TIMESTAMP(3)),
-              ('mail-upgrade','ELECTRICAL_HANDOFF',{vendor.Id},'旧发送中','内容','内容','SENDING',1,NULL,UTC_TIMESTAMP(3)-INTERVAL 20 MINUTE),
-              ('mail-upgrade','ELECTRICAL_HANDOFF',{vendor.Id},'历史送达','原文','原文','SENT',1,NULL,UTC_TIMESTAMP(3)),
-              ('mail-upgrade','NOTICE',{vendor.Id},'外发通知','内容','内容','QUEUED',0,NULL,UTC_TIMESTAMP(3)),
-              ('mail-upgrade','WITHDRAW',{vendor.Id},'外发撤回','内容','内容','QUEUED',0,NULL,UTC_TIMESTAMP(3));
-            INSERT INTO outsource_mail_recipients(mail_id,kind,email,source)
-              SELECT id,'TO','test@example.invalid','VENDOR' FROM outsource_mails WHERE batch_key='mail-upgrade';
-            """, ct);
-        var audit = new AuditService([]);
-        var signal = new OutsourceMailSignal();
-        var transport = new FakeTransport();
-        var options = new AppOptions { Smtp = new() { Host = "smtp.example.invalid", Username = "test", Password = "test", From = "noreply@example.invalid" } };
-        using var worker = new OutsourceMailWorker(factory, new SmtpSettingsService(database.Database, options, audit),
-            transport, signal, options, audit, NullLogger<OutsourceMailWorker>.Instance);
-        Assert.Equal(2, await worker.RunOnceAsync(ct));
-        Assert.Equal(["外发通知", "外发撤回"], transport.Sent.Select(message => message.Subject));
-        var mails = new OutsourceMailService(factory, audit, signal);
-        var admin = new CurrentUser(1, "admin", "INTERNAL", null);
-        var records = (await mails.ListAsync(admin, vendor.Id, null, 1, 20, 0, ct)).List.ToDictionary(x => x.Subject);
-        Assert.Equal(("SENT", 1), (records["历史送达"].Status, records["历史送达"].Attempts));
-        Assert.Equal("test@example.invalid", Assert.Single(records["历史送达"].Recipients).Email);
-        Assert.All(new[] { "旧排队", "旧重试", "旧发送中" }, subject => Assert.Equal("FAILED", records[subject].Status));
-        Assert.Contains("已停止发送", records["旧排队"].LastError, StringComparison.Ordinal);
-        Assert.Contains("上次发送结果未知", records["旧发送中"].LastError, StringComparison.Ordinal);
-        Assert.Equal((0, 2, 1), (records["旧排队"].Attempts, records["旧重试"].Attempts, records["旧发送中"].Attempts));
-        foreach (var subject in new[] { "旧排队", "旧重试" })
-            Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => mails.RetryAsync(admin, records[subject].Id, ct))).Status);
-        Assert.Equal(0, await worker.RunOnceAsync(ct));
     }
 
     [Fact(Timeout = 180_000)]

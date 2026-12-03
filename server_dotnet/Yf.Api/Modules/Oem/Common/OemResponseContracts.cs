@@ -20,7 +20,8 @@ public sealed record OemCompanyListItemResponse(
     DateTime UpdatedAt,
     long AccountCount,
     long ActiveAccountCount,
-    long ContactCount);
+    long ContactCount,
+    bool AllowElectricalHandoff);
 
 /// <summary>A person a vendor may choose to notify when sending files: name only, no employee number.</summary>
 public sealed record OemRecipientChoiceResponse(ulong UserId, string RealName);
@@ -45,7 +46,8 @@ public sealed record OemCompanyResponse(
     string? Remark,
     string Status,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    bool AllowElectricalHandoff);
 
 public sealed record OemAccountResponse(
     ulong Id,

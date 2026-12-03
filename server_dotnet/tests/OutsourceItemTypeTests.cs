@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json.Nodes;
 using Dapper;
@@ -70,6 +71,40 @@ public sealed class OutsourceItemTypeTests
         new(rows.Select((row, index) => new OutsourceImportRow(index + 2, "2026-11-04", row.No, row.Vendor, row.Type)).ToArray());
 
     [Fact(Timeout = 180_000)]
+    public async Task ElectricalHandoffVendorSwitchDefaultsOffNeedsAnActiveVendorAndAuditsChanges()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "外协厂商", "switch_vendor", ct);
+        var id = await host.CompanyIdOfAsync("switch_vendor", ct);
+        var path = $"/api/v1/oem/companies/{id}";
+
+        var detail = await admin.GetAsync(path, ct).Ok();
+        Assert.Equal(false, detail["allowElectricalHandoff"]?.GetValue<bool>());
+
+        var on = await admin.PutAsync($"{path}/electrical-handoff", new { allow = true }, ct).Ok();
+        Assert.Equal(true, on["allowElectricalHandoff"]?.GetValue<bool>());
+        var listed = Assert.Single((await admin.GetAsync("/api/v1/oem/companies?keyword=%E5%A4%96%E5%8D%8F", ct).Ok())["list"]!.AsArray(), row => row!.Id() == id)!;
+        Assert.Equal(true, listed["allowElectricalHandoff"]?.GetValue<bool>());
+
+        // Disabling the vendor switches it off; it cannot be switched on again while the vendor is disabled.
+        var disabled = await admin.PutAsync($"{path}/status", new { status = "DISABLED" }, ct).Ok();
+        Assert.Equal(false, disabled["allowElectricalHandoff"]?.GetValue<bool>());
+        var refused = await admin.PutAsync($"{path}/electrical-handoff", new { allow = true }, ct).Status(HttpStatusCode.BadRequest);
+        Assert.Equal("只有启用的厂商才能开启转迅得电控", refused.Json!["message"]!.GetValue<string>());
+
+        await using var connection = await host.OpenAsync(ct);
+        var audits = await connection.QueryAsync<(string Action, string Detail)>("""
+            SELECT action,detail FROM audit_logs WHERE target_type='oem_company' AND target_id=@targetId ORDER BY id
+            """, new { targetId = id.ToString(CultureInfo.InvariantCulture) });
+        var changes = audits.SelectMany(audit => (JsonNode.Parse(audit.Detail)!["changes"]?.AsArray() ?? [])
+            .Where(change => change!["field"]!.GetValue<string>() == "allowElectricalHandoff")
+            .Select(change => (change!["before"]?.GetValue<string>(), change["after"]?.GetValue<string>()))).ToArray();
+        Assert.Equal([((string?)"关闭", (string?)"开启")], changes);
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task TypeUpsertsSaveFieldsVendorsAndStatusAtomicallyAndAuditTheChanges()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -91,7 +126,6 @@ public sealed class OutsourceItemTypeTests
             new { code = typeCode, name = "原名称", sortNo = 1, vendorIds = new[] { dingya, dingya } }, ct).Ok();
         var id = created.Id();
         Assert.Equal("ACTIVE", created["status"]?.GetValue<string>());
-        Assert.False(created.AsObject().ContainsKey("allowElectricalHandoff"));
         Assert.Equal([dingya], VendorIds(created));
 
         var updatePath = $"{path}/{id}";
@@ -106,12 +140,10 @@ public sealed class OutsourceItemTypeTests
 
         var updated = await admin.PutAsync(updatePath, new
         {
-            code = typeCode, name = "新名称", sortNo = 2, allowElectricalHandoff = false,
+            code = typeCode, name = "新名称", sortNo = 2,
             vendorIds = new[] { yuankong }, status = "DISABLED",
         }, ct).Ok();
-        Assert.Equal(("新名称", 2, "DISABLED"), (updated["name"]!.GetValue<string>(), updated["sortNo"]!.GetValue<int>(),
-            updated["status"]!.GetValue<string>()));
-        Assert.False(updated.AsObject().ContainsKey("allowElectricalHandoff"));
+        Assert.Equal(("新名称", 2, "DISABLED"), (updated["name"]!.GetValue<string>(), updated["sortNo"]!.GetValue<int>(), updated["status"]!.GetValue<string>()));
         Assert.Equal([yuankong], VendorIds(updated));
 
         var preserved = await admin.PutAsync(updatePath, new
@@ -130,8 +162,6 @@ public sealed class OutsourceItemTypeTests
             """)).ToArray();
         Assert.Equal(["OUTSOURCE_TYPE_CREATE", "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_TYPE_UPDATE"],
             audits.Select(audit => audit.Action));
-        Assert.All(audits, entry => Assert.DoesNotContain("allowElectricalHandoff", entry.Detail, StringComparison.Ordinal));
-        Assert.True(await connection.QuerySingleAsync<bool>("SELECT allow_electrical_handoff FROM outsource_types WHERE id=@id", new { id }));
         Assert.Equal(("", "鼎亚"), Change(audits[0].Detail, "vendors"));
         Assert.Equal(("鼎亚", "元控"), Change(audits[1].Detail, "vendors"));
         Assert.Equal(("ACTIVE", "DISABLED"), Change(audits[1].Detail, "status"));

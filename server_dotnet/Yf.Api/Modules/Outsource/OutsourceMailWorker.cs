@@ -108,11 +108,6 @@ public sealed class OutsourceMailWorker(
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
-        // Old installations can still have queued mail for a retired feature, including deferred retries.
-        await context.OutsourceMails.Where(x => x.Status == OutsourceMailStatuses.Queued && !OutsourceMailKinds.Deliverable.Contains(x.Kind))
-            .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastError, "该邮件类型已停用，已停止发送")
-                .SetProperty(x => x.NextAttemptAt, (DateTime?)null)
-                .SetProperty(x => x.Status, OutsourceMailStatuses.Failed), ct);
         // A worker that died mid-send leaves SENDING behind. Whether the vendor got the mail is unknown, so it is not sent
         // again by itself: it fails with that explanation and purchasing resends after checking.
         var stale = await context.OutsourceMails.AsNoTracking()
@@ -130,21 +125,19 @@ public sealed class OutsourceMailWorker(
                 await transaction.RollbackAsync(ct);
                 continue;
             }
-            var message = OutsourceMailKinds.Deliverable.Contains(locked.Kind)
-                ? "发送中断，不确定厂商是否已收到；请确认后再重新发送"
-                : "该邮件类型已停用，上次发送结果未知";
+            var message = OutsourceMailKinds.IsElectricalHandoff(locked.Kind)
+                ? "发送中断，不确定收件人是否已收到；请确认后再重新发送"
+                : "发送中断，不确定厂商是否已收到；请确认后再重新发送";
             // Reopen items before updating outsource_mails so item.UpdatedAt <= mail.UpdatedAt holds for RetryAsync.
             if (locked.Kind == OutsourceMailKinds.Notice)
                 await ReopenItemsAsync(context, locked.Id, locked.VendorId, ct);
             await context.OutsourceMails.Where(x => x.Id == locked.Id && x.Status == OutsourceMailStatuses.Sending)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, OutsourceMailStatuses.Failed)
-                    .SetProperty(x => x.NextAttemptAt, (DateTime?)null)
                     .SetProperty(x => x.LastError, message), ct);
             await transaction.CommitAsync(ct);
         }
         var due = await context.OutsourceMails.AsNoTracking()
-            .Where(x => OutsourceMailKinds.Deliverable.Contains(x.Kind) && x.Status == OutsourceMailStatuses.Queued
-                && (x.NextAttemptAt == null || x.NextAttemptAt <= now))
+            .Where(x => x.Status == OutsourceMailStatuses.Queued && (x.NextAttemptAt == null || x.NextAttemptAt <= now))
             .OrderBy(x => x.Id).Select(x => x.Id).Take(20).ToArrayAsync(ct);
         if (due.Length == 0) return 0;
         var smtp = await smtpSettings.ResolveAsync(context.Database.Connection(), null, ct);
@@ -185,7 +178,7 @@ public sealed class OutsourceMailWorker(
                 : rejectedSet.Count > 0 ? OutsourceMailStatuses.Partial : OutsourceMailStatuses.Sent;
             if (!primaryAccepted)
             {
-                error = "厂商收件地址全部被拒收";
+                error = OutsourceMailKinds.IsElectricalHandoff(mail.Kind) ? "内部收件地址全部被拒收" : "厂商收件地址全部被拒收";
                 if (recipients.Any(x => x.Kind == "CC" && !rejectedSet.Contains(x.Email)))
                     error += "（抄送人已收到此邮件，重新发送会再抄送一次）";
             }

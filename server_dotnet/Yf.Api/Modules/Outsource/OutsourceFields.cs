@@ -56,10 +56,11 @@ internal sealed record OutsourceBuiltInField(string Key, string Category, double
 
 internal static class OutsourceBuiltInFields
 {
-    // Kept in existing databases for history only, including installations with older field metadata.
-    internal const string RetiredHandoffKey = "electricalHandoff";
+    internal const string ElectricalHandoffKey = "electricalHandoff";
+    internal const string ElectricalHandoffLabel = "转迅得研发电控设计";
     internal const string FilesKey = "files";
     internal const string FilesLabel = "档案";
+    internal static string YesNo(bool value) => value ? "是" : "否";
 
     private static string? Date(DateOnly? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
@@ -68,6 +69,7 @@ internal static class OutsourceBuiltInFields
     [
         new("outsourceDate", OutsourceFieldCategories.Process, 12, x => Date(x.OutsourceDate), Pinned: true),
         new("status", OutsourceFieldCategories.Process, 8, x => OutsourceItemStatuses.Label(x.Status), Pinned: true, AlwaysVendorVisible: true),
+        new(ElectricalHandoffKey, OutsourceFieldCategories.Fixed, 18, x => YesNo(x.ElectricalHandoff), Pinned: true, AlwaysVendorVisible: true),
         new("workOrderNo", OutsourceFieldCategories.Fixed, 12, x => x.WorkOrderNo, Pinned: true, AlwaysVendorVisible: true),
         new(FilesKey, OutsourceFieldCategories.Fixed, 12, _ => null, AlwaysVendorVisible: true),
         new("customer", OutsourceFieldCategories.Ipms, 18, x => x.Customer),
@@ -87,9 +89,6 @@ internal static class OutsourceBuiltInFields
     ];
 
     internal static readonly IReadOnlyDictionary<string, OutsourceBuiltInField> ByKey = All.ToDictionary(x => x.Key, StringComparer.Ordinal);
-
-    internal static bool IsSupported(OutsourceField field) => !string.Equals(field.FieldKey, RetiredHandoffKey, StringComparison.OrdinalIgnoreCase)
-        && (!field.BuiltIn || ByKey.ContainsKey(field.FieldKey));
 }
 
 /// <summary>Parsing and display of custom field values (stored as text, at most 500 characters).</summary>
@@ -134,7 +133,8 @@ internal static class OutsourceFieldValues
 
 /// <summary>
 /// The columns of the outsourcing list as configured on the field settings page, loaded once per request: their order,
-/// labels, who may fill each in, and which ones vendors see. The outsourcing notice and its sent snapshot use mail columns.
+/// labels, who may fill each in, and which ones vendors see. The portal includes the handoff column, while
+/// the outsourcing notice and its sent snapshot use mail columns.
 /// </summary>
 internal sealed class OutsourceFieldLayout
 {
@@ -172,7 +172,7 @@ internal sealed class OutsourceFieldLayout
         Everything = everything;
         Columns = everything.Where(x => x.Active).ToArray();
         VendorColumns = Columns.Where(x => x.VendorVisible).ToArray();
-        MailColumns = VendorColumns.Where(x => x.Key != OutsourceBuiltInFields.FilesKey).ToArray();
+        MailColumns = VendorColumns.Where(x => x.Key is not (OutsourceBuiltInFields.ElectricalHandoffKey or OutsourceBuiltInFields.FilesKey)).ToArray();
         byKey = everything.ToDictionary(x => x.Key, StringComparer.Ordinal);
     }
 
@@ -220,9 +220,11 @@ internal sealed class OutsourceFieldLayout
         var editors = (await context.OutsourceFieldEditorRoles.AsNoTracking().ToArrayAsync(ct)).ToLookup(x => x.FieldId, x => x.RoleId);
         var editorUsers = (await context.OutsourceFieldEditorUsers.AsNoTracking().ToArrayAsync(ct)).ToLookup(x => x.FieldId, x => x.UserId);
         var columns = new List<Column>(fields.Length);
-        foreach (var field in fields.Where(OutsourceBuiltInFields.IsSupported))
+        foreach (var field in fields)
         {
-            var builtIn = field.BuiltIn ? OutsourceBuiltInFields.ByKey[field.FieldKey] : null;
+            OutsourceBuiltInField? builtIn = null;
+            // A built-in row whose key this version does not know is skipped rather than shown without a value.
+            if (field.BuiltIn && !OutsourceBuiltInFields.ByKey.TryGetValue(field.FieldKey, out builtIn)) continue;
             columns.Add(new(field, builtIn, editors[field.Id].ToHashSet(), editorUsers[field.Id].ToHashSet(), Options(field.Options)));
         }
         // Defensive: a built-in column always exists, even when its row is missing (it is then shown and internal).
@@ -323,7 +325,6 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
         var fields = await context.OutsourceFields.FromSqlRaw("SELECT * FROM outsource_fields FOR UPDATE").ToListAsync(ct);
         var field = fields.SingleOrDefault(x => x.Id == id) ?? throw ApiException.NotFound("栏位不存在");
-        if (!OutsourceBuiltInFields.IsSupported(field)) throw ApiException.NotFound("栏位不存在");
         var builtIn = field.BuiltIn ? OutsourceBuiltInFields.ByKey.GetValueOrDefault(field.FieldKey) : null;
         var category = builtIn?.Category ?? OutsourceFieldCategories.Custom;
         var before = await DescribeAsync(context, field, ct);
@@ -417,7 +418,6 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
         var field = await context.OutsourceFields.FromSqlInterpolated($"SELECT * FROM outsource_fields WHERE id={id} FOR UPDATE")
             .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("栏位不存在");
-        if (!OutsourceBuiltInFields.IsSupported(field)) throw ApiException.NotFound("栏位不存在");
         if (field.BuiltIn) throw ApiException.BadRequest("系统栏位不能停用");
         if (field.Status != status)
         {
@@ -443,7 +443,6 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
         var fields = await context.OutsourceFields.FromSqlRaw("SELECT * FROM outsource_fields FOR UPDATE").ToListAsync(ct);
-        fields.RemoveAll(field => !OutsourceBuiltInFields.IsSupported(field));
         static bool IsPinned(OutsourceField field) => field.BuiltIn && OutsourceBuiltInFields.ByKey.TryGetValue(field.FieldKey, out var builtIn) && builtIn.Pinned;
         var movable = fields.Where(x => !IsPinned(x)).ToArray();
         if (ids.Length != movable.Length || ids.Distinct().Count() != ids.Length || !ids.ToHashSet().SetEquals(movable.Select(x => x.Id)))

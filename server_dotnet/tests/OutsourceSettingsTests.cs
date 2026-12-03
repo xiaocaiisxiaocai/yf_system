@@ -59,24 +59,20 @@ public sealed class OutsourceSettingsTests
         Assert.Equal(AccountStatuses.Disabled, odm.Status);
         Assert.Equal([yuankong.Id], odm.VendorIds);
 
-        // Legacy membership never promotes a recipient to ordinary vendor mail.
-        await database.ExecuteAsync("""
-            INSERT INTO outsource_default_cc(user_id,sort_no) VALUES(9611,0),(9612,1),(9613,2);
-            INSERT INTO outsource_default_cc_modules(user_id,module) VALUES
-              (9611,'ELECTRICAL_HANDOFF'),(9612,'OUTSOURCE_NOTICE'),(9612,'ELECTRICAL_HANDOFF'),(9613,'ELECTRICAL_HANDOFF');
-            """, ct);
-        Assert.Equal([9612UL], (await service.DefaultCcAsync(buyer, ct)).Select(x => x.UserId));
+        // Default copy list: active internal accounts with email and at least one known module.
         string[] notice = [OutsourceDefaultCcModules.Notice];
+        string[] handoff = [OutsourceDefaultCcModules.ElectricalHandoff];
         Assert.Equal("所选人员没有填写邮箱，无法接收抄送", (await Assert.ThrowsAsync<ApiException>(() =>
             service.SetDefaultCcAsync(buyer, new([new(9614, notice)]), ct))).Message);
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => service.SetDefaultCcAsync(buyer, new([new(9615, notice)]), ct))).Status);
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => service.SetDefaultCcAsync(buyer, new([new(9616, notice)]), ct))).Status);
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => service.SetDefaultCcAsync(buyer, new([new(9613, [])]), ct))).Status);
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => service.SetDefaultCcAsync(buyer, new([new(9613, ["UNKNOWN"])]), ct))).Status);
-        var cc = await service.SetDefaultCcAsync(buyer, new([new(9613, notice), new(9612, notice)]), ct);
+        var cc = await service.SetDefaultCcAsync(buyer, new([new(9613, [.. notice, .. handoff]), new(9612, notice)]), ct);
         Assert.Equal([9613UL, 9612UL], cc.Select(x => x.UserId));
-        Assert.All(cc, user => Assert.Equal(notice, user.Modules));
-        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => service.SetDefaultCcAsync(buyer, new([new(9613, ["ELECTRICAL_HANDOFF"])]), ct))).Status);
+        Assert.Equal(new[] { OutsourceDefaultCcModules.ElectricalHandoff, OutsourceDefaultCcModules.Notice }, cc[0].Modules.Order(StringComparer.Ordinal));
+        Assert.Equal(notice, cc[1].Modules);
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => service.SetDefaultCcAsync(buyer, new([new(9613, handoff), new(9612, [])]), ct))).Status);
         Assert.Equal([9613UL, 9612UL], (await service.DefaultCcAsync(buyer, ct)).Select(x => x.UserId));
         var options = await service.CcUserOptionsAsync(buyer, "主管", ct);
         Assert.Equal([9612UL], options.Select(x => x.UserId));
@@ -98,18 +94,14 @@ public sealed class OutsourceSettingsTests
         // Deleting an internal account drops it from the copy list.
         await database.ExecuteAsync("DELETE FROM user_roles WHERE user_id=9613; DELETE FROM users WHERE id=9613;", ct);
         Assert.Equal([9612UL], (await service.DefaultCcAsync(buyer, ct)).Select(x => x.UserId));
-        Assert.Empty(await service.SetDefaultCcAsync(buyer, new([]), ct));
 
         await using var connection = await database.Database.OpenAsync(ct);
         Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_default_cc_modules WHERE user_id=9613"));
-        Assert.Equal([9611UL, 9612UL], await connection.QueryAsync<ulong>(
-            "SELECT user_id FROM outsource_default_cc_modules WHERE module='ELECTRICAL_HANDOFF' ORDER BY user_id"));
-        Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_default_cc_modules WHERE module='OUTSOURCE_NOTICE'"));
         var actions = (await connection.QueryAsync<string>(
             "SELECT action FROM audit_logs WHERE action LIKE 'OUTSOURCE_%' ORDER BY id")).ToArray();
         Assert.Equal(
             ["OUTSOURCE_TYPE_CREATE", "OUTSOURCE_TYPE_CREATE",
-             "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_DEFAULT_CC", "OUTSOURCE_DEFAULT_CC"],
+             "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_DEFAULT_CC"],
             actions);
     }
 

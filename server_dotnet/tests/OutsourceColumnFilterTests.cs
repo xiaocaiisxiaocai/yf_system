@@ -115,8 +115,5 @@ public sealed class OutsourceColumnFilterTests
         var unknownColumn = Columns(new { obsoleteColumn = "unavailable" });
         await admin.GetAsync($"{Items}?{unknownColumn}", ct).Status(HttpStatusCode.BadRequest);
         await admin.GetAsync($"{Items}/export?{unknownColumn}", ct).Status(HttpStatusCode.BadRequest);
-        var retiredColumn = Columns(new { electricalHandoff = "true" });
-        await admin.GetAsync($"{Items}?{retiredColumn}", ct).Status(HttpStatusCode.BadRequest);
-        await admin.GetAsync($"{Items}/export?{retiredColumn}", ct).Status(HttpStatusCode.BadRequest);
     }
 }

@@ -24,6 +24,7 @@ function company(overrides: Partial<Company> = {}): Company {
     name: '精工制造有限公司',
     remark: null,
     status: 'ACTIVE',
+    allowElectricalHandoff: false,
     accountCount: 1,
     activeAccountCount: 1,
     contactCount: 1,
@@ -103,6 +104,7 @@ function baseApi(overrides: Partial<OemApi> = {}): Partial<OemApi> {
     createCompany: vi.fn(),
     updateCompany: vi.fn(),
     setCompanyStatus: vi.fn(),
+    setCompanyElectricalHandoff: vi.fn(),
     deleteCompany: vi.fn(),
     createAccount: vi.fn(),
     setAccountStatus: vi.fn(),
@@ -483,6 +485,27 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent(`停用失败：${backendReason}`)
     expect(accounts).toHaveBeenCalledTimes(1)
     expect(within(accountRow).getByRole('button', { name: '停用' })).toBeVisible()
+  })
+
+  it('转迅得电控开关：启用厂商可开启并刷新列表，停用厂商的开关不可勾选', async () => {
+    const user = userEvent.setup()
+    let allowed = false
+    const companies = vi.fn().mockImplementation(async () => page([company({ allowElectricalHandoff: allowed })]))
+    const setCompanyElectricalHandoff = vi.fn().mockImplementation(async (_id: number, allow: boolean) => { allowed = allow; return company({ allowElectricalHandoff: allow }) })
+    const view = renderDirectory(baseApi({ companies, setCompanyElectricalHandoff }), ['oem:company_manage', 'oem:account_manage'])
+    await within(vendorPanel()).findByText('精工制造有限公司')
+
+    const toggle = within(summarySection()).getByRole('switch', { name: '转迅得电控' })
+    expect(toggle).not.toBeChecked()
+    await user.click(toggle)
+    expect(setCompanyElectricalHandoff).toHaveBeenCalledWith(7, true)
+    await waitFor(() => expect(within(summarySection()).getByRole('switch', { name: '转迅得电控' })).toBeChecked())
+    view.unmount()
+
+    const disabledCompanies = vi.fn().mockResolvedValue(page([company({ status: 'DISABLED', allowElectricalHandoff: false })]))
+    renderDirectory(baseApi({ companies: disabledCompanies }), ['oem:company_manage', 'oem:account_manage'])
+    await within(vendorPanel()).findByText('精工制造有限公司')
+    expect(within(summarySection()).getByRole('switch', { name: '转迅得电控' })).toBeDisabled()
   })
 
   it('厂商停用被拒绝时显示进行中传递单的原因，成功后刷新列表', async () => {

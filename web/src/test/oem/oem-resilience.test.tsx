@@ -362,7 +362,7 @@ describe('ODM/OEMA 厂商门户登录页跳转', () => {
 describe('ODM/OEMA 管理列表的过期响应', () => {
   function company(id: number, name: string): Company {
     return {
-      id, name, remark: null, status: 'ACTIVE',
+      id, name, remark: null, status: 'ACTIVE', allowElectricalHandoff: false,
       accountCount: 0, activeAccountCount: 0, createdAt: '2026-10-05T00:00:00Z', updatedAt: '2026-10-05T00:00:00Z',
     }
   }

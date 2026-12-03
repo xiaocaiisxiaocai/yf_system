@@ -252,6 +252,12 @@
   overflow-wrap: anywhere;
 }
 
+.oem-company-summary-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .supplier-summary-actions,
 .oem-company-summary-actions {
   flex-shrink: 0;

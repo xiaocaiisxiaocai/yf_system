@@ -19,7 +19,8 @@ public sealed class OemValidationMigrationTests
         var migrator = db.GetService<IMigrator>();
         await migrator.MigrateAsync("20261006015013_RestoreOemPlatform", ct);
         var now = DateTime.UtcNow;
-        db.OemCompanies.Add(new OemCompany { Id = 1, Name = "Migration fixture", Status = "ACTIVE", CreatedAt = now, UpdatedAt = now });
+        // Raw SQL: the current model has columns this older schema does not have yet.
+        await database.ExecuteAsync("INSERT INTO oem_companies(id, name, status, created_at, updated_at) VALUES (1, 'Migration fixture', 'ACTIVE', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))", ct);
         db.OemRetentionTemplates.Add(new OemRetentionTemplate { Id = 1, Name = "Keep", Mode = "KEEP", Status = "ACTIVE", CreatedAt = now, UpdatedAt = now });
         db.OemFlowTemplates.Add(new OemFlowTemplate { Id = 1, Name = "Approval", Status = "ACTIVE", CreatedAt = now, UpdatedAt = now });
         db.SystemConfigs.AddRange(

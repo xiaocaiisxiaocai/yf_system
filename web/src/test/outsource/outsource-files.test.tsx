@@ -21,7 +21,8 @@ function item(id: number, fileCount: number, purgedFileCount = 0): OutsourceItem
     customer: null, machineModel: null, supervisor: null, mechanicalOwner: null, electricalOwner: null,
     workOrderIssuedOn: null, bomOn: null, drawingReleasedOn: null, typeCode: 'OEMA', typeId: 5, typeLabel: 'OEMA',
     quantity: 1, originalDueDate: null, latestDueDate: null, remark: null, status: 'NORMAL', sendStatus: 'SENT',
-    matchState: 'OK', closed: false, ipmsSyncedAt: null, updatedAt: available.sentAt, changedFields: ['files'], importedBy: null, importedAt: null,
+    matchState: 'OK', closed: false, ipmsSyncedAt: null, updatedAt: available.sentAt, electricalHandoff: false,
+    electricalHandoffAt: null, electricalHandoffSigner: null, changedFields: ['files'], importedBy: null, importedAt: null,
     modifiedBy: null, modifiedAt: null, customerFullName: null, customValues: null, fileCount, purgedFileCount,
   }
 }

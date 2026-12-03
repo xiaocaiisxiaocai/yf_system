@@ -32,6 +32,14 @@ internal static class OutsourcePermissions
 internal static class OutsourceDefaultCcModules
 {
     internal const string Notice = "OUTSOURCE_NOTICE";
+    internal const string ElectricalHandoff = "ELECTRICAL_HANDOFF";
+
+    internal static string Label(string module) => module switch
+    {
+        Notice => "外发邮件",
+        ElectricalHandoff => "转迅得电控",
+        _ => module,
+    };
 }
 
 /// <summary>
@@ -387,12 +395,15 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     {
         var entries = request.Entries ?? throw ApiException.BadRequest("请提供默认抄送名单");
         if (entries.Count > MaximumDefaultCc) throw ApiException.BadRequest($"默认抄送最多 {MaximumDefaultCc} 人");
+        var modulesByUser = new Dictionary<ulong, string[]>();
         var userIds = new List<ulong>(entries.Count);
         foreach (var entry in entries)
         {
-            if (entry?.Modules is not { Count: > 0 } modules || modules.Any(x => x != OutsourceDefaultCcModules.Notice))
+            if (entry?.Modules is not { Count: > 0 } modules)
+                throw ApiException.BadRequest("每位默认抄送人员至少选择一个模块");
+            if (modules.Any(x => x is not (OutsourceDefaultCcModules.Notice or OutsourceDefaultCcModules.ElectricalHandoff)))
                 throw ApiException.BadRequest("默认抄送模块无效");
-            if (userIds.Contains(entry.UserId))
+            if (!modulesByUser.TryAdd(entry.UserId, modules.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()))
                 throw ApiException.BadRequest("默认抄送人员不能重复");
             userIds.Add(entry.UserId);
         }
@@ -409,35 +420,23 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         if (users.Any(x => string.IsNullOrWhiteSpace(x.Email)))
             throw ApiException.BadRequest("所选人员没有填写邮箱，无法接收抄送");
         var before = await ReadDefaultCcAsync(context, ct);
-        var changed = !before.Select(x => x.UserId).SequenceEqual(userIds);
+        var changed = !before.Select(x => x.UserId).SequenceEqual(userIds)
+            || before.Any(x => !x.Modules.SequenceEqual(modulesByUser[x.UserId]));
         if (changed)
         {
-            // Replace only notice memberships. A parent row can also own a retired subscription.
-            var removed = before.Select(x => x.UserId).Except(userIds).ToArray();
-            if (removed.Length > 0)
-            {
-                await context.OutsourceDefaultCcModules.Where(x => removed.Contains(x.UserId) && x.Module == OutsourceDefaultCcModules.Notice)
-                    .ExecuteDeleteAsync(ct);
-                await context.OutsourceDefaultCc.Where(x => removed.Contains(x.UserId)
-                    && !context.OutsourceDefaultCcModules.Any(module => module.UserId == x.UserId)).ExecuteDeleteAsync(ct);
-            }
-            var existing = await context.OutsourceDefaultCc.Where(x => userIds.Contains(x.UserId)).ToDictionaryAsync(x => x.UserId, ct);
-            var noticeMembers = before.Select(x => x.UserId).ToHashSet();
-            for (var index = 0; index < userIds.Count; index++)
-            {
-                var userId = userIds[index];
-                if (existing.TryGetValue(userId, out var cc)) cc.SortNo = index;
-                else context.OutsourceDefaultCc.Add(new OutsourceDefaultCc { UserId = userId, SortNo = index });
-                if (!noticeMembers.Contains(userId))
-                    context.OutsourceDefaultCcModules.Add(new OutsourceDefaultCcModuleRow { UserId = userId, Module = OutsourceDefaultCcModules.Notice });
-            }
+            await context.OutsourceDefaultCc.ExecuteDeleteAsync(ct);
+            context.OutsourceDefaultCc.AddRange(userIds.Select((userId, index) => new OutsourceDefaultCc { UserId = userId, SortNo = index }));
+            context.OutsourceDefaultCcModules.AddRange(userIds.SelectMany(userId => modulesByUser[userId]
+                .Select(module => new OutsourceDefaultCcModuleRow { UserId = userId, Module = module })));
             await context.SaveChangesAsync(ct);
             var byId = users.ToDictionary(x => x.Id, x => x.RealName);
+            static string Display(string name, IEnumerable<string> modules) => $"{name}（{string.Join("、", modules.Select(OutsourceDefaultCcModules.Label))}）";
             await WriteAuditAsync(context, actor, "OUTSOURCE_DEFAULT_CC", "outsource_settings", null, new
             {
                 targetName = "默认抄送",
                 changes = AuditChange.OnlyChanged(new AuditChange("defaultCc", "默认抄送",
-                    string.Join("、", before.Select(x => x.RealName)), string.Join("、", userIds.Select(id => byId[id])))),
+                    string.Join("、", before.Select(x => Display(x.RealName, x.Modules))),
+                    string.Join("、", userIds.Select(x => Display(byId[x], modulesByUser[x]))))),
             }, ct);
         }
         var result = changed ? await ReadDefaultCcAsync(context, ct) : before;
@@ -492,14 +491,17 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
 
     private static async Task<OutsourceDefaultCcResponse[]> ReadDefaultCcAsync(YfDbContext context, CancellationToken ct)
     {
-        return await (from cc in context.OutsourceDefaultCc.AsNoTracking()
+        var rows = await (from cc in context.OutsourceDefaultCc.AsNoTracking()
                           join user in context.Users on cc.UserId equals user.Id
-                          join module in context.OutsourceDefaultCcModules on cc.UserId equals module.UserId
-                          where module.Module == OutsourceDefaultCcModules.Notice
+                          join module in context.OutsourceDefaultCcModules on cc.UserId equals module.UserId into modules
+                          from module in modules.DefaultIfEmpty()
                           orderby cc.SortNo, cc.UserId
-                          select new OutsourceDefaultCcResponse(user.Id, user.EmployeeNo, user.RealName, user.Email,
-                              user.Status, new[] { OutsourceDefaultCcModules.Notice }))
+                          select new { user.Id, user.EmployeeNo, user.RealName, user.Email, user.Status, Module = (string?)module.Module })
             .ToArrayAsync(ct);
+        return rows.GroupBy(x => new { x.Id, x.EmployeeNo, x.RealName, x.Email, x.Status })
+            .Select(group => new OutsourceDefaultCcResponse(group.Key.Id, group.Key.EmployeeNo, group.Key.RealName, group.Key.Email,
+                group.Key.Status, group.Select(x => x.Module).OfType<string>().Order(StringComparer.Ordinal).ToArray()))
+            .ToArray();
     }
 
     private static async Task<OutsourceType> LockTypeAsync(YfDbContext context, ulong id, CancellationToken ct) =>

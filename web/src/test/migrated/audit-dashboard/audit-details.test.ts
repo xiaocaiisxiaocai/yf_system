@@ -1,5 +1,4 @@
 import { describe, expect, it, vi } from 'vitest'
-import { OEM_AUDIT_PRESENTER } from '../../../oem/pages/admin/oemAuditDetails'
 import {
   ACTIONS,
   actionForCategory,
@@ -28,13 +27,6 @@ const baseRow: AuditLogRow = {
 }
 
 describe('审计详情生产契约', () => {
-  it.each([
-    ['OUTSOURCE_ELECTRICAL_HANDOFF', '转迅得电控'],
-    ['OUTSOURCE_ELECTRICAL_HANDOFF_WITHDRAW', '撤回转迅得电控'],
-  ])('仍能显示已停用操作 %s 的历史审计名称', (action, label) => {
-    expect(OEM_AUDIT_PRESENTER.meta({ ...baseRow, action })).toMatchObject({ label, categoryCode: 'OUTSOURCE' })
-  })
-
   it('operation-time identity snapshots take priority over current lookup names', () => {
     const row: AuditLogRow = {
       ...baseRow,

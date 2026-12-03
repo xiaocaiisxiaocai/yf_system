@@ -68,6 +68,7 @@ function company(): Company {
     name: '精工制造有限公司',
     remark: null,
     status: 'ACTIVE',
+    allowElectricalHandoff: false,
     accountCount: 1,
     activeAccountCount: 1,
     createdAt: '2026-10-05T00:00:00Z',

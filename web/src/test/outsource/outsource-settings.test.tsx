@@ -237,35 +237,47 @@ describe('工令协作入口与外发工令设定', () => {
     expect(get).toHaveBeenCalledWith('/outsource/settings/cc-user-options')
   })
 
-  it('默认抄送从内部账号加入人员，只为外发邮件保存抄送', async () => {
+  it('默认抄送新增和修改时按人员保存多个模块，每人至少一个', async () => {
     const user = userEvent.setup()
     setInternalSession(['outsource:settings'])
     const option = { userId: 22, employeeNo: 'ee', realName: '电控甲', email: 'ee@example.test', status: 'ACTIVE' }
-    const previous = [
-      { ...cc[0], modules: ['OUTSOURCE_NOTICE', 'ELECTRICAL_HANDOFF'] },
-      { ...option, userId: 23, realName: '仅接收旧电控通知', modules: ['ELECTRICAL_HANDOFF'] },
-    ]
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
-      data: url.endsWith('/cc-user-options') ? [option] : url.endsWith('/default-cc') ? previous : [],
+      data: url.endsWith('/cc-user-options') ? [option] : url.endsWith('/default-cc') ? cc : [],
     } as never))
-    const noticeModules = ['OUTSOURCE_NOTICE']
-    const put = vi.spyOn(http, 'put').mockResolvedValue({ data: [...cc, { ...option, modules: noticeModules }] })
+    const both = ['OUTSOURCE_NOTICE', 'ELECTRICAL_HANDOFF']
+    const put = vi.spyOn(http, 'put').mockResolvedValueOnce({ data: [...cc, { ...option, modules: both }] } as never)
+      .mockResolvedValueOnce({ data: [...cc, { ...option, modules: ['ELECTRICAL_HANDOFF'] }] } as never)
     render(<MemoryRouter><OutsourceSettingsPage /></MemoryRouter>)
     await user.click(await screen.findByRole('tab', { name: '默认抄送' }))
     await screen.findByText('生管甲')
 
-    expect(screen.queryByRole('columnheader', { name: /适用模块/ })).not.toBeInTheDocument()
-    expect(screen.queryByRole('checkbox', { name: '转迅得电控' })).not.toBeInTheDocument()
-    expect(screen.queryByText('仅接收旧电控通知')).not.toBeInTheDocument()
-    const add = screen.getByRole('button', { name: '加入' })
-    expect(add).toBeDisabled()
+    const modules = within(screen.getByRole('group', { name: '新增人员的适用模块' }))
+    const notice = modules.getByRole('checkbox', { name: '外发邮件' })
+    await user.click(notice)
     await user.click(screen.getByRole('combobox', { name: '选择抄送人员' }))
     fireEvent.click(await screen.findByRole('option', { name: /电控甲/ }))
+    const add = screen.getByRole('button', { name: '加入' })
+    expect(add).toBeDisabled()
+    expect(put).not.toHaveBeenCalled()
+    await user.click(notice)
+    await user.click(modules.getByRole('checkbox', { name: '转迅得电控' }))
     await user.click(add)
-    expect(put).toHaveBeenCalledExactlyOnceWith('/outsource/settings/default-cc', {
-      entries: [{ userId: 21, modules: noticeModules }, { userId: 22, modules: noticeModules }],
+    const existing = { userId: 21, modules: ['OUTSOURCE_NOTICE'] }
+    expect(put).toHaveBeenLastCalledWith('/outsource/settings/default-cc', { entries: [existing, { userId: 22, modules: both }] })
+
+    const added = within(await screen.findByRole('group', { name: '电控甲的适用模块' }))
+    const addedNotice = added.getByRole('checkbox', { name: '外发邮件' })
+    const addedHandoff = added.getByRole('checkbox', { name: '转迅得电控' })
+    expect(addedNotice).toBeChecked()
+    expect(addedHandoff).toBeChecked()
+    await user.click(addedNotice)
+    expect(put).toHaveBeenLastCalledWith('/outsource/settings/default-cc', {
+      entries: [existing, { userId: 22, modules: ['ELECTRICAL_HANDOFF'] }],
     })
-    expect(await screen.findByText(option.email)).toBeVisible()
+    await waitFor(() => expect(addedHandoff).toBeDisabled())
+    expect(addedHandoff).toBeChecked()
+    await user.click(addedHandoff)
+    expect(put).toHaveBeenCalledTimes(2)
   })
 
   it('更新外发工令的定时同步可以停止和开启', async () => {
@@ -417,7 +429,10 @@ describe('工令协作入口与外发工令设定', () => {
 
     await user.click(await screen.findByRole('tab', { name: '栏位设定' }))
     expect(await screen.findByRole('switch', { name: '工令 厂商可见' })).toBeDisabled()
-    expect(screen.queryByText('转迅得研发电控设计')).not.toBeInTheDocument()
+    const handoff = within(screen.getByText('转迅得研发电控设计').closest('tr')!)
+    expect(handoff.getByRole('button', { name: '编辑' })).toBeDisabled()
+    expect(handoff.getByRole('switch')).toBeDisabled()
+    expect(handoff.getByRole('switch')).toBeChecked()
     expect(screen.queryByRole('button', { name: /新增栏位/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('switch', { name: '是否有RobotV 厂商可见' }))

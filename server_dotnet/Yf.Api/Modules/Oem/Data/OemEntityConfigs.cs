@@ -50,6 +50,7 @@ public sealed class OemCompanyConfig : IEntityTypeConfiguration<OemCompany>
         b.Property(x => x.Name).Text("name", 128);
         b.Property(x => x.Remark).OptionalText("remark", 512);
         b.Property(x => x.Status).Text("status", 16).HasDefaultValue("ACTIVE");
+        b.Property(x => x.AllowElectricalHandoff).HasColumnName("allow_electrical_handoff").HasDefaultValue(false);
         b.Property(x => x.CreatedBy).HasColumnName("created_by");
         b.Property(x => x.CreatedAt).Clock("created_at");
         b.Property(x => x.UpdatedAt).Clock("updated_at");
