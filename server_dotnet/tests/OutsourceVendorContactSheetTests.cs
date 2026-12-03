@@ -213,4 +213,98 @@ public sealed class OutsourceVendorContactSheetTests
         Assert.Equal("1.先对图\n2.再试做", after["handoffText"]!.GetValue<string>());
     }
 
+    [Fact(Timeout = 240_000)]
+    public async Task SpreadsheetEditsSaveCellsMergeCellsAndKeepTheHeaderNote()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        var vendor = await host.CreateVendorAsync(admin, "表格厂商", "vc_v", ct);
+        var company = await host.CompanyIdOfAsync("vc_v", ct);
+        await host.CreateInternalUserAsync("vc_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vc_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var reader = await host.LoginInternalAsync("vc_reader", "Reader#2026", ct);
+        var manager = await host.LoginInternalAsync("vc_mgr", "Manager#2026", ct);
+        var r1 = await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "甲" }, ct).Ok();
+        var r2 = await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "乙" }, ct).Ok();
+
+        // 表头说明 is one text for the sheet; only managers write it.
+        await reader.PutAsync($"{Base}/vendors/{company}/header-note", new { headerNote = "x" }, ct).Status(HttpStatusCode.Forbidden);
+        var noted = await manager.PutAsync($"{Base}/vendors/{company}/header-note", new { headerNote = "网址：http://example.invalid\n部门主管：周" }, ct).Ok();
+        Assert.Equal("网址：http://example.invalid\n部门主管：周", noted["headerNote"]!.GetValue<string>());
+        Assert.Equal("", noted["handoffText"]!.GetValue<string>());
+
+        object Edit(JsonNode row, string field, string? text = null, ulong[]? ids = null, bool? merge = null) =>
+            new { rowId = row.Id(), expectedVersion = row["version"]!.GetValue<uint>(), field, text, personIds = ids, merge };
+
+        // Text cells: the second row repeating the cell above merges with it automatically; the first never merges upwards.
+        await reader.PostAsync($"{Base}/vendors/{company}/cells", new { edits = new[] { Edit(r1, "groupChat", "同一个群") } }, ct).Status(HttpStatusCode.Forbidden);
+        var sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells",
+            new { edits = new[] { Edit(r1, "groupChat", "同一个群"), Edit(r2, "groupChat", "同一个群") } }, ct).Ok();
+        var rows = sheet["rows"]!.AsArray();
+        Assert.Equal("同一个群", rows[1]!["groupChat"]!.GetValue<string>());
+        Assert.Equal(0, rows[0]!["mergeUp"]!.GetValue<int>() & 8);
+        Assert.Equal(8, rows[1]!["mergeUp"]!.GetValue<int>() & 8);
+        r1 = rows[0]!;
+        r2 = rows[1]!;
+
+        // A stale row version conflicts; so do unknown columns, a blank project and the same cell twice.
+        await manager.PostAsync($"{Base}/vendors/{company}/cells",
+            new { edits = new[] { new { rowId = r1.Id(), expectedVersion = 1u, field = "remark", text = "旧" } } }, ct).Status(HttpStatusCode.Conflict);
+        await manager.PostAsync($"{Base}/vendors/{company}/cells", new { edits = new[] { Edit(r1, "nope", "x") } }, ct).Status(HttpStatusCode.BadRequest);
+        await manager.PostAsync($"{Base}/vendors/{company}/cells", new { edits = new[] { Edit(r1, "project", "  ") } }, ct).Status(HttpStatusCode.BadRequest);
+        await manager.PostAsync($"{Base}/vendors/{company}/cells",
+            new { edits = new[] { Edit(r1, "remark", "a"), Edit(r1, "remark", "b") } }, ct).Status(HttpStatusCode.BadRequest);
+
+        // People cells take the exported text: names are matched, new people created, and a cell that spells out other contact
+        // data updates the shared profile. Another person's phone is refused.
+        sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[]
+            {
+                Edit(r1, "internalWindow", "新人\n电话：13800000100"),
+                Edit(r1, "vendorWindow", "厂商人\n电话：13900000100"),
+            },
+        }, ct).Ok();
+        rows = sheet["rows"]!.AsArray();
+        r1 = rows[0]!;
+        var person = r1["internalWindow"]![0]!;
+        Assert.Equal("新人", person["name"]!.GetValue<string>());
+        Assert.Equal("VENDOR", r1["vendorWindow"]![0]!["scopeType"]!.GetValue<string>());
+        sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells",
+            new { edits = new[] { Edit(rows[1]!, "internalWindow", "新人\n电话：13800000100\n邮箱：n@example.com") } }, ct).Ok();
+        rows = sheet["rows"]!.AsArray();
+        Assert.Equal(person["personId"]!.GetValue<ulong>(), rows[1]!["internalWindow"]![0]!["personId"]!.GetValue<ulong>());
+        Assert.Equal("n@example.com", rows[0]!["internalWindow"]![0]!["email"]!.GetValue<string>());
+        await manager.PostAsync($"{Base}/vendors/{company}/cells",
+            new { edits = new[] { Edit(rows[1]!, "internalManager", "另一人\n电话：13800000100") } }, ct).Status(HttpStatusCode.BadRequest);
+
+        // Merging people cells fills the lower cell with the same people and marks it merged; clearing the mark unmerges.
+        sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { Edit(rows[1]!, "internalWindow", ids: [person["personId"]!.GetValue<ulong>()], merge: true) },
+        }, ct).Ok();
+        rows = sheet["rows"]!.AsArray();
+        Assert.Equal(2, rows[1]!["mergeUp"]!.GetValue<int>() & 2);
+        sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells", new { edits = new[] { Edit(rows[1]!, "internalWindow", merge: false) } }, ct).Ok();
+        Assert.Equal(0, sheet["rows"]![1]!["mergeUp"]!.GetValue<int>() & 2);
+        using var export = await manager.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+
+        // Import carries the header note and merges repeated text cells.
+        var imported = await manager.PostAsync($"{Base}/vendors/{company}/import", new
+        {
+            rows = new object[]
+            {
+                new { rowNumber = 3, project = "丙", groupChat = "群" },
+                new { rowNumber = 4, project = "丁", groupChat = "群", mergeUp = 0 },
+            },
+            replaceRows = true, headerNote = "导入的表头说明",
+        }, ct).Ok();
+        Assert.Equal(2, imported["created"]!.GetValue<int>());
+        var after = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Equal("导入的表头说明", after["headerNote"]!.GetValue<string>());
+        Assert.Equal(8, after["rows"]![1]!["mergeUp"]!.GetValue<int>() & 8);
+        Assert.Equal("导入的表头说明", (await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok())["headerNote"]!.GetValue<string>());
+    }
 }

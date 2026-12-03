@@ -100,6 +100,7 @@ public sealed class SchemaShapeTests
         "20261129120000_SplitOutsourceItemPermissions",
         "20261202090221_AddOemTransferOutsourceItems",
         "20261202110701_AddVendorContactSheets",
+        "20261203001019_AddContactSheetHeaderNoteAndMerge",
     ];
 
     [Fact]

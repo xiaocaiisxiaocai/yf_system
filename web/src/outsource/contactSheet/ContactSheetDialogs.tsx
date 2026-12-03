@@ -4,10 +4,9 @@ import ResizableTable from '../../components/ResizableTable'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import StatusTag from '../../components/StatusTag'
 import {
-  sheetApi, type ContactPerson, type PersonReference, type RowDraft, type SlotKey, type VendorSheet, type VendorSheetRow,
+  sheetApi, type ContactPerson, type PersonReference,
 } from './sheetApi'
 
-const personLabel = (p: ContactPerson) => `${p.name}${p.kind === 'DEPARTMENT' ? '（部门/岗位）' : ''}${p.phone ? ` ${p.phone}` : ''}${p.status === 'DISABLED' ? ' · 已停用' : ''}`
 
 /** 新建或编辑一个人员 / 部门·岗位；归属（我司或本厂商）由调用处决定。 */
 export function PersonDialog({ person, scope, vendorId, onClose, onSaved }: {
@@ -57,95 +56,6 @@ export function PersonDialog({ person, scope, vendorId, onClose, onSaved }: {
   )
 }
 
-const SLOTS: { key: SlotKey; label: string; scope: 'INTERNAL' | 'VENDOR' }[] = [
-  { key: 'internalWindow', label: '我司窗口', scope: 'INTERNAL' },
-  { key: 'internalManager', label: '我司主管', scope: 'INTERNAL' },
-  { key: 'vendorWindow', label: '厂商窗口', scope: 'VENDOR' },
-  { key: 'vendorManager', label: '厂商主管', scope: 'VENDOR' },
-]
-
-/** 新增 / 编辑一行：四个位置从人员库里选（引用），选项里没有时就地新建。 */
-export function RowDialog({ vendorId, row, draft: initial, people, onPeopleChanged, onClose, onSaved }: {
-  vendorId: number
-  row: VendorSheetRow | null
-  draft: RowDraft
-  people: ContactPerson[]
-  onPeopleChanged: () => Promise<void>
-  onClose: () => void
-  onSaved: () => Promise<void>
-}) {
-  const [draft, setDraft] = useState(initial)
-  const [saving, setSaving] = useState(false)
-  const [creating, setCreating] = useState<{ slot: SlotKey; scope: 'INTERNAL' | 'VENDOR' } | null>(null)
-  const used = new Set(row ? SLOTS.flatMap((slot) => row[slot.key].map((p) => p.personId)) : [])
-  const optionsOf = (scope: 'INTERNAL' | 'VENDOR') => people.filter((p) => p.scopeType === scope && (p.status === 'ACTIVE' || used.has(p.id)))
-  const save = async () => {
-    if (saving) return
-    if (!draft.project.trim()) { Message.warning('请填写项目'); return }
-    setSaving(true)
-    try {
-      if (row) await sheetApi.updateRow(vendorId, row.id, draft, row.version)
-      else await sheetApi.createRow(vendorId, draft)
-      await onSaved()
-    } catch { /* 请求层已提示 */ } finally { setSaving(false) }
-  }
-  return (
-    <>
-      <Modal className="form-dialog" title={row ? '编辑联络行' : '新增联络行'} visible confirmLoading={saving} style={{ width: 640 }}
-        closable={!saving} maskClosable={false} escToExit={!saving} onOk={() => void save()} onCancel={() => { if (!saving) onClose() }} unmountOnExit>
-        <Space direction="vertical" size="medium" style={{ width: '100%' }}>
-          <Input autoFocus addBefore="项目" value={draft.project} maxLength={64} onChange={(project) => setDraft({ ...draft, project })} />
-          {SLOTS.map((slot) => (
-            <div key={slot.key} style={{ display: 'flex', gap: 8 }}>
-              <Select mode="multiple" showSearch allowClear style={{ flex: 1 }} placeholder={slot.label} value={draft[slot.key]}
-                filterOption={(input, option) => String(option.props.children).toLowerCase().includes(input.toLowerCase())}
-                onChange={(value) => setDraft({ ...draft, [slot.key]: value as number[] })}>
-                {optionsOf(slot.scope).map((p) => <Select.Option key={p.id} value={p.id}>{personLabel(p)}</Select.Option>)}
-              </Select>
-              <Button onClick={() => setCreating({ slot: slot.key, scope: slot.scope })}>新建人员</Button>
-            </div>
-          ))}
-          <Input addBefore="群聊名" value={draft.groupChat} maxLength={200} onChange={(groupChat) => setDraft({ ...draft, groupChat })} />
-          <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} placeholder="备注（厂商可见）" value={draft.remark} maxLength={1000} onChange={(remark) => setDraft({ ...draft, remark })} />
-          <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} placeholder="内部备注（厂商看不到）" value={draft.internalNote} maxLength={1000} onChange={(internalNote) => setDraft({ ...draft, internalNote })} />
-        </Space>
-      </Modal>
-      {creating && (
-        <PersonDialog person={null} scope={creating.scope} vendorId={vendorId} onClose={() => setCreating(null)}
-          onSaved={async (saved) => {
-            const slot = creating.slot
-            setCreating(null)
-            await onPeopleChanged()
-            setDraft((current) => ({ ...current, [slot]: [...current[slot], saved.id] }))
-          }} />
-      )}
-    </>
-  )
-}
-
-/** 串接工作：每家厂商一份文字，可直接编辑，或整段复制自其他厂商后再改。 */
-export function HandoffDialog({ vendorId, sheet, onClose, onSaved }: {
-  vendorId: number
-  sheet: VendorSheet
-  onClose: () => void
-  onSaved: () => Promise<void>
-}) {
-  const [text, setText] = useState(sheet.handoffText)
-  const [saving, setSaving] = useState(false)
-  const save = async () => {
-    if (saving) return
-    setSaving(true)
-    try { await sheetApi.saveHandoff(vendorId, text, sheet.handoffVersion); await onSaved() } catch { /* 请求层已提示 */ } finally { setSaving(false) }
-  }
-  return (
-    <Modal className="form-dialog" title="编辑串接工作" visible confirmLoading={saving} style={{ width: 640 }} closable={!saving}
-      maskClosable={false} escToExit={!saving} onOk={() => void save()} onCancel={() => { if (!saving) onClose() }} unmountOnExit>
-      <Input.TextArea autoFocus autoSize={{ minRows: 10, maxRows: 22 }} maxLength={4000} showWordLimit value={text} onChange={setText} />
-    </Modal>
-  )
-}
-
-/** 从其他厂商复制：串接工作与我司一侧的联络行；厂商一侧的人员和备注属于各自厂商，不复制。 */
 export function CopyDialog({ vendorId, vendors, onClose, onSaved }: {
   vendorId: number
   vendors: { id: number; name: string }[]

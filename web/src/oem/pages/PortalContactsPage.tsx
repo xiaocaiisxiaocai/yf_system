@@ -58,7 +58,7 @@ export default function PortalContactsPage() {
       </Space>
       {error && <LoadError message="对接联络表加载失败" onRetry={() => void load()} />}
       {loading && !data && <Spin style={{ display: 'block', margin: '40px auto' }} />}
-      {data && <ContactSheetTable rows={data.rows} handoffText={data.handoffText} vendorName={data.vendorName} />}
+      {data && <ContactSheetTable rows={data.rows} handoffText={data.handoffText} headerNote={data.headerNote} vendorName={data.vendorName} />}
     </Card>
   )
 }

@@ -1,10 +1,17 @@
 import { type ExcelImportRow, type ExcelWorkbookSheet } from '../../utils/excelWorkbook'
+import { FIELD_BITS, type CellField } from './sheetMerge'
 
 /** 与「导出联络表」同一版式：第 1 行表头，之后每行一个项目；窗口/主管格里多人之间空一行。 */
 export const SHEET_HEADERS = ['项目', '窗口', '主管', '群聊名', '串接工作', '窗口', '主管', '备注', '内部备注'] as const
 export const FIELD_KEYS = ['项目', '内部窗口', '内部主管', '群聊名', '串接工作', '厂商窗口', '厂商主管', '备注', '内部备注'] as const
 export const MAX_ROWS = 200
 const MAX_BYTES = 5 * 1024 * 1024
+/** 导出文件里表头说明那一行的开头；导入时据此认出它。 */
+export const HEADER_NOTE_PREFIX = '表头说明：'
+const NOTE_KEY = '表头说明'
+const MERGE_KEY = '合并标记'
+/** 每个数据列（按位置）对应的字段；第 5 列是整张表共用的串接工作，不参与行间合并。 */
+const COLUMN_FIELDS: (CellField | null)[] = ['project', 'internalWindow', 'internalManager', 'groupChat', null, 'vendorWindow', 'vendorManager', 'remark', 'internalNote']
 
 export interface SheetImportRow {
   rowNumber: number
@@ -16,6 +23,7 @@ export interface SheetImportRow {
   internalNote: string
   vendorWindow: string
   vendorManager: string
+  mergeUp: number
 }
 
 export const TEMPLATE: ExcelWorkbookSheet[] = [{
@@ -42,14 +50,37 @@ export async function readContactSheetTable(file: File): Promise<ExcelImportRow[
   const range = XLSX.utils.decode_range(sheet['!ref'])
   const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: false, defval: '' })
   const headerAt = matrix.slice(0, 5).findIndex((row) => cellText(row[0]) === '项目' && cellText(row[4]) === '串接工作')
-  if (headerAt < 0) throw new Error('找不到表头，请使用「导出联络表」或本窗口的模板（第一列项目、第五列串接工作）')
+  if (headerAt < 0) throw new Error('找不到表头，请使用导出的联络表或本窗口的模板（第一列项目、第五列串接工作）')
 
+  // Excel 里纵向合并的格子只有第一格有值：向下补齐，并记下哪些格与上一行合并。
+  const mergeBits = new Map<number, number>()
+  for (const merge of sheet['!merges'] ?? []) {
+    const field = merge.s.c === merge.e.c ? COLUMN_FIELDS[merge.s.c] : null
+    if (!field || merge.e.r <= merge.s.r) continue
+    const head = matrix[merge.s.r - range.s.r]?.[merge.s.c]
+    for (let r = merge.s.r + 1; r <= merge.e.r; r++) {
+      const line = matrix[r - range.s.r]
+      if (!line) continue
+      line[merge.s.c] = head
+      mergeBits.set(r - range.s.r, (mergeBits.get(r - range.s.r) ?? 0) | FIELD_BITS[field])
+    }
+  }
+
+  let first = headerAt + 1
+  let note = ''
+  const firstCell = cellText(matrix[first]?.[0])
+  if (firstCell.startsWith(HEADER_NOTE_PREFIX) || firstCell.startsWith('表头说明:')) {
+    note = String(matrix[first][0] ?? '').replace(/\r\n?/g, '\n').trim().slice(HEADER_NOTE_PREFIX.length).trim()
+    first++
+  }
   const rows: ExcelImportRow[] = []
-  for (let index = headerAt + 1; index < matrix.length; index++) {
+  for (let index = first; index < matrix.length; index++) {
     const cells = matrix[index] ?? []
     if (FIELD_KEYS.every((_, column) => cellText(cells[column]) === '')) continue
     const values: Record<string, string> = Object.create(null)
     FIELD_KEYS.forEach((key, column) => { values[key] = String(cells[column] ?? '').replace(/\r\n?/g, '\n').trim() })
+    values[MERGE_KEY] = String(mergeBits.get(index) ?? 0)
+    if (rows.length === 0 && note) values[NOTE_KEY] = note
     rows.push({ rowNumber: range.s.r + index + 1, values, numericCells: new Set() })
   }
   if (rows.length === 0) throw new Error('没有可导入的数据行')
@@ -63,6 +94,9 @@ export function handoffOf(rows: readonly ExcelImportRow[]): string {
   return [...new Set(texts)].join('\n')
 }
 
+/** 表头说明只有一份，随首行带过来。 */
+export const headerNoteOf = (rows: readonly ExcelImportRow[]): string => rows.find((row) => row.values[NOTE_KEY])?.values[NOTE_KEY] ?? ''
+
 export const toPayload = (row: ExcelImportRow): SheetImportRow => ({
   rowNumber: row.rowNumber,
   project: row.values['项目'],
@@ -73,5 +107,6 @@ export const toPayload = (row: ExcelImportRow): SheetImportRow => ({
   internalNote: row.values['内部备注'],
   vendorWindow: row.values['厂商窗口'],
   vendorManager: row.values['厂商主管'],
+  mergeUp: Number(row.values[MERGE_KEY] ?? 0) || 0,
 })
 

@@ -293,6 +293,8 @@
   "GET /api/v1/outsource/contacts/vendors/{}/sheet",
   "GET /api/v1/outsource/contacts/vendors/{}/export",
   "PUT /api/v1/outsource/contacts/vendors/{}/handoff",
+  "PUT /api/v1/outsource/contacts/vendors/{}/header-note",
+  "POST /api/v1/outsource/contacts/vendors/{}/cells",
   "POST /api/v1/outsource/contacts/vendors/{}/copy",
   "POST /api/v1/outsource/contacts/vendors/{}/import/preview",
   "POST /api/v1/outsource/contacts/vendors/{}/import",

@@ -62,6 +62,7 @@ public sealed partial class OutsourceContactService
         public RowFields? Fields { get; set; }
         public string? Error { get; set; }
         public string? Warning { get; set; }
+        public int MergeUp { get; set; }
         public Dictionary<string, List<PlannedPerson>> Slots { get; } = new();
         public List<string> NewPeople { get; } = [];
         public List<string> ReusedPeople { get; } = [];
@@ -78,7 +79,27 @@ public sealed partial class OutsourceContactService
         public required string Kind { get; init; }
     }
 
-    private sealed record ImportPlan(ImportPlanRow[] Rows, Dictionary<string, PlannedPerson> NewPeople, string? Handoff);
+    private sealed record ImportPlan(ImportPlanRow[] Rows, Dictionary<string, PlannedPerson> NewPeople, string? Handoff, string? HeaderNote);
+
+    /// <summary>Creates the people an import or a cell edit introduces (names are unique within a side, so reuse was already decided).</summary>
+    private async Task CreatePlannedPeopleAsync(
+        YfDbContext context, ulong vendorId, ulong actorId, IEnumerable<PlannedPerson> people, DateTime now, string source, CancellationToken ct)
+    {
+        foreach (var person in people)
+        {
+            var entity = new OutsourceContactPerson
+            {
+                ScopeType = person.Scope, VendorId = person.Scope == ContactPersonScopes.Vendor ? vendorId : null,
+                Kind = person.Kind, Name = person.Data.Name, Phone = person.Data.Phone, Email = person.Data.Email,
+                Wechat = person.Data.Wechat, Status = AccountStatuses.Active, UpdatedBy = actorId, CreatedAt = now, UpdatedAt = now,
+            };
+            context.OutsourceContactPeople.Add(entity);
+            await SavePersonChangesAsync(context, ct);
+            person.CreatedId = entity.Id;
+            await WriteAuditAsync(context, actorId, "OUTSOURCE_CONTACT_PERSON", "outsource_contact_person", entity.Id,
+                new { targetName = entity.Name, operation = "CREATE", source, entity.ScopeType, entity.VendorId, entity.Kind }, ct);
+        }
+    }
 
     private static readonly (string Slot, Func<OutsourceSheetImportRow, string?> Text)[] ImportSlots =
     [
@@ -127,20 +148,8 @@ public sealed partial class OutsourceContactService
                 await context.OutsourceVendorContactRows.Where(r => r.VendorId == vendorId).ExecuteDeleteAsync(ct);
                 current.Clear();
             }
-            foreach (var person in plan.NewPeople.Values.Where(p => valid.Any(r => r.Slots.Values.Any(list => list.Contains(p)))))
-            {
-                var entity = new OutsourceContactPerson
-                {
-                    ScopeType = person.Scope, VendorId = person.Scope == ContactPersonScopes.Vendor ? vendorId : null,
-                    Kind = person.Kind, Name = person.Data.Name, Phone = person.Data.Phone, Email = person.Data.Email,
-                    Wechat = person.Data.Wechat, Status = AccountStatuses.Active, UpdatedBy = actor.Id, CreatedAt = now, UpdatedAt = now,
-                };
-                context.OutsourceContactPeople.Add(entity);
-                await SavePersonChangesAsync(context, ct);
-                person.CreatedId = entity.Id;
-                await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_PERSON", "outsource_contact_person", entity.Id,
-                    new { targetName = entity.Name, operation = "CREATE", source = "IMPORT", entity.ScopeType, entity.VendorId, entity.Kind }, ct);
-            }
+            await CreatePlannedPeopleAsync(context, vendorId, actor.Id,
+                plan.NewPeople.Values.Where(p => valid.Any(r => r.Slots.Values.Any(list => list.Contains(p)))), now, "IMPORT", ct);
             var sort = current.Select(r => r.SortNo).DefaultIfEmpty(0).Max();
             foreach (var row in valid)
             {
@@ -148,7 +157,8 @@ public sealed partial class OutsourceContactService
                 var entity = new OutsourceVendorContactRow
                 {
                     VendorId = vendorId, SortNo = sort, Project = row.Fields!.Project, InternalNote = row.Fields.InternalNote,
-                    GroupChat = row.Fields.GroupChat, Remark = row.Fields.Remark, Version = 1, UpdatedBy = actor.Id, CreatedAt = now, UpdatedAt = now,
+                    GroupChat = row.Fields.GroupChat, Remark = row.Fields.Remark, MergeUp = row.MergeUp,
+                    Version = 1, UpdatedBy = actor.Id, CreatedAt = now, UpdatedAt = now,
                 };
                 context.OutsourceVendorContactRows.Add(entity);
                 await context.SaveChangesAsync(ct);
@@ -158,17 +168,21 @@ public sealed partial class OutsourceContactService
             }
         }
 
-        if (plan.Handoff is { } handoff && valid.Length > 0)
+        if ((plan.Handoff is not null || plan.HeaderNote is not null) && valid.Length > 0)
         {
             var sheet = await context.OutsourceVendorContactSheets
                 .FromSqlInterpolated($"SELECT * FROM outsource_vendor_contact_sheets WHERE vendor_id={vendorId} FOR UPDATE")
                 .SingleOrDefaultAsync(ct);
             if (sheet is null)
                 context.OutsourceVendorContactSheets.Add(new OutsourceVendorContactSheet
-                { VendorId = vendorId, HandoffText = handoff, Version = 1, UpdatedBy = actor.Id, UpdatedAt = now });
+                {
+                    VendorId = vendorId, HandoffText = plan.Handoff ?? "", HeaderNote = plan.HeaderNote ?? "",
+                    Version = 1, UpdatedBy = actor.Id, UpdatedAt = now,
+                });
             else
             {
-                sheet.HandoffText = handoff;
+                if (plan.Handoff is { } handoff) sheet.HandoffText = handoff;
+                if (plan.HeaderNote is { } headerNote) sheet.HeaderNote = headerNote;
                 sheet.Version += 1;
                 sheet.UpdatedBy = actor.Id;
                 sheet.UpdatedAt = now;
@@ -211,6 +225,7 @@ public sealed partial class OutsourceContactService
             {
                 row.Fields = ValidateRowFields(new OutsourceSheetRowUpsert(
                     source.Project, source.InternalNote, source.GroupChat, source.Remark));
+                row.MergeUp = ImportMergeBits(source, row.Fields, plan.Count >= 2 ? plan[^2] : null);
                 foreach (var (slot, text) in ImportSlots)
                 {
                     var vendorSide = ContactSlots.IsVendorSide(slot);
@@ -239,14 +254,31 @@ public sealed partial class OutsourceContactService
             else accepted++;
         }
         var handoff = string.IsNullOrWhiteSpace(request.HandoffText) ? null : NormalizeHandoff(request.HandoffText);
-        return new(plan.ToArray(), newPeople, handoff);
+        var headerNote = string.IsNullOrWhiteSpace(request.HeaderNote) ? null : NormalizeText(request.HeaderNote, MaximumHeaderNoteLength, "表头说明");
+        return new(plan.ToArray(), newPeople, handoff, headerNote);
+    }
+
+    /// <summary>Merge marks from the file (cells merged in Excel) plus the automatic ones: a text cell repeating the cell above merges with it.</summary>
+    private static int ImportMergeBits(OutsourceSheetImportRow source, RowFields fields, ImportPlanRow? previous)
+    {
+        if (previous?.Fields is not { } above) return 0;
+        var bits = source.MergeUp & ContactCells.AllBits;
+        void Auto(string field, string now, string before)
+        {
+            if (now.Length > 0 && string.Equals(now, before, StringComparison.Ordinal)) bits |= ContactCells.Bit(field);
+        }
+        Auto("project", fields.Project, above.Project);
+        Auto("groupChat", fields.GroupChat, above.GroupChat);
+        Auto("remark", fields.Remark, above.Remark);
+        Auto("internalNote", fields.InternalNote, above.InternalNote);
+        return bits;
     }
 
     private static string NormalizeHandoff(string text) => NormalizeText(text, MaximumHandoffLength, "串接工作");
 
     private static PlannedPerson ResolvePerson(
         ParsedPerson parsed, string scope, OutsourceContactPerson[] existing,
-        Dictionary<string, PlannedPerson> newPeople, ImportPlanRow row)
+        Dictionary<string, PlannedPerson> newPeople, ImportPlanRow row, IReadOnlySet<ulong>? keepDisabled = null)
     {
         var name = parsed.Name.Trim();
         if (name.Length == 0 || name.EnumerateRunes().Count() > 64) throw ApiException.BadRequest("姓名不能为空且不超过 64 个字符");
@@ -257,7 +289,7 @@ public sealed partial class OutsourceContactService
         var match = existing.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
         if (match is not null)
         {
-            if (match.Status != AccountStatuses.Active) throw ApiException.BadRequest($"「{match.Name}」已停用，不能导入到联络行");
+            if (match.Status != AccountStatuses.Active && keepDisabled?.Contains(match.Id) != true) throw ApiException.BadRequest($"「{match.Name}」已停用，不能导入到联络行");
             var differs = (parsed.Phone.Length > 0 && !string.Equals(parsed.Phone, match.Phone, StringComparison.Ordinal))
                 || (parsed.Email is not null && !string.Equals(parsed.Email, match.Email, StringComparison.OrdinalIgnoreCase))
                 || (parsed.Wechat is not null && !string.Equals(parsed.Wechat, match.Wechat, StringComparison.Ordinal));

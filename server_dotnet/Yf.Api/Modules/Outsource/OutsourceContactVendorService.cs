@@ -24,9 +24,9 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
         var account = await RequireVendorAsync(uow, actor, ct);
         var sheet = await LoadAsync(uow.Db, account.CompanyId, ct);
         var lines = sheet.Rows.Select(r => new OutsourceSheetExport.Line(
-            r.Project, "", r.GroupChat, r.Remark,
+            r.Project, "", r.GroupChat, r.Remark, r.MergeUp,
             ToExport(r.InternalWindow), ToExport(r.InternalManager), ToExport(r.VendorWindow), ToExport(r.VendorManager))).ToArray();
-        var bytes = OutsourceSheetExport.Build(sheet.VendorName, sheet.HandoffText, lines, includeInternalNote: false);
+        var bytes = OutsourceSheetExport.Build(sheet.VendorName, sheet.HandoffText, sheet.HeaderNote, lines, includeInternalNote: false);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");
         return new(bytes, $"对接联络表_{today}.xlsx");
     }
@@ -43,11 +43,13 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
         // Name, text, rows and people must come from one read view.
         await using var snapshot = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var vendorName = await db.OemCompanies.AsNoTracking().Where(c => c.Id == companyId).Select(c => c.Name).SingleAsync(ct);
-        var handoff = await db.OutsourceVendorContactSheets.AsNoTracking()
-            .Where(s => s.VendorId == companyId).Select(s => s.HandoffText).SingleOrDefaultAsync(ct) ?? "";
+        var texts = await db.OutsourceVendorContactSheets.AsNoTracking()
+            .Where(s => s.VendorId == companyId).Select(s => new { s.HandoffText, s.HeaderNote }).SingleOrDefaultAsync(ct);
+        var handoff = texts?.HandoffText ?? "";
+        var headerNote = texts?.HeaderNote ?? "";
         var rows = await db.OutsourceVendorContactRows.AsNoTracking()
             .Where(r => r.VendorId == companyId).OrderBy(r => r.SortNo).ThenBy(r => r.Id).ToArrayAsync(ct);
-        if (rows.Length == 0) return new(vendorName, handoff, []);
+        if (rows.Length == 0) return new(vendorName, handoff, headerNote, []);
 
         var rowIds = rows.Select(r => r.Id).ToArray();
         var links = await (
@@ -64,8 +66,8 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
         OemSheetPersonResponse[] Slot(ulong rowId, string slot) =>
             links.Where(x => x.RowId == rowId && x.Slot == slot).Select(x => x.Person).ToArray();
 
-        return new(vendorName, handoff, rows.Select(r => new OemSheetRowResponse(
-            r.Id, r.Project, r.GroupChat, r.Remark,
+        return new(vendorName, handoff, headerNote, rows.Select(r => new OemSheetRowResponse(
+            r.Id, r.Project, r.GroupChat, r.Remark, r.MergeUp,
             Slot(r.Id, ContactSlots.InternalWindow), Slot(r.Id, ContactSlots.InternalManager),
             Slot(r.Id, ContactSlots.VendorWindow), Slot(r.Id, ContactSlots.VendorManager))).ToArray());
     }

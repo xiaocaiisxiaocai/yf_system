@@ -58,6 +58,8 @@ public sealed class OutsourceVendorContactSheet
 {
     public ulong VendorId { get; set; }
     public string HandoffText { get; set; } = "";
+    /// <summary>Free text shown as one merged line above the rows (e.g. the vendor's web address and department managers).</summary>
+    public string HeaderNote { get; set; } = "";
     public uint Version { get; set; } = 1;
     public ulong? UpdatedBy { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -72,6 +74,7 @@ public sealed class OutsourceVendorContactSheetConfig : IEntityTypeConfiguration
         b.HasKey(x => x.VendorId);
         b.Property(x => x.VendorId).HasColumnName("vendor_id").ValueGeneratedNever();
         b.Property(x => x.HandoffText).HasColumnName("handoff_text").HasColumnType("text").IsRequired();
+        b.Property(x => x.HeaderNote).HasColumnName("header_note").HasColumnType("text").IsRequired();
         b.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1u);
         b.Property(x => x.UpdatedBy).HasColumnName("updated_by");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)").ValueGeneratedOnAddOrUpdate();
@@ -89,6 +92,8 @@ public sealed class OutsourceVendorContactRow
     public string InternalNote { get; set; } = "";
     public string GroupChat { get; set; } = "";
     public string Remark { get; set; } = "";
+    /// <summary>Bit per column (<see cref="Yf.Api.Modules.Outsource.ContactCells.Bit"/>): the cell is merged with the cell above it.</summary>
+    public int MergeUp { get; set; }
     public uint Version { get; set; } = 1;
     public ulong? UpdatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -108,6 +113,7 @@ public sealed class OutsourceVendorContactRowConfig : IEntityTypeConfiguration<O
         b.Property(x => x.InternalNote).HasColumnName("internal_note").HasMaxLength(1000).IsRequired();
         b.Property(x => x.GroupChat).HasColumnName("group_chat").HasMaxLength(200).IsRequired();
         b.Property(x => x.Remark).HasColumnName("remark").HasMaxLength(1000).IsRequired();
+        b.Property(x => x.MergeUp).HasColumnName("merge_up").HasDefaultValue(0);
         b.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1u);
         b.Property(x => x.UpdatedBy).HasColumnName("updated_by");
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)");

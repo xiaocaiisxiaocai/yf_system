@@ -916,6 +916,7 @@ export interface OemCompanyUpsert {
 export interface OemContactSheetResponse {
   vendorName: string
   handoffText: string
+  headerNote: string
   rows: Array<OemSheetRowResponse>
 }
 
@@ -1198,6 +1199,7 @@ export interface OemSheetRowResponse {
   project: string
   groupChat: string
   remark: string
+  mergeUp: number
   internalWindow: Array<OemSheetPersonResponse>
   internalManager: Array<OemSheetPersonResponse>
   vendorWindow: Array<OemSheetPersonResponse>
@@ -1358,6 +1360,19 @@ export interface OutsourceCcUserResponse {
   realName: string
   email: string
   status: string
+}
+
+export interface OutsourceCellEdit {
+  rowId: number
+  expectedVersion: number
+  field?: string | null
+  text?: string | null
+  personIds?: Array<number> | null
+  merge?: boolean | null
+}
+
+export interface OutsourceCellEditRequest {
+  edits?: Array<OutsourceCellEdit> | null
 }
 
 export interface OutsourceCompletionRequest {
@@ -1800,6 +1815,11 @@ export interface OutsourceSheetHandoffUpdate {
   expectedVersion?: number | null
 }
 
+export interface OutsourceSheetHeaderNoteUpdate {
+  headerNote?: string | null
+  expectedVersion?: number | null
+}
+
 export interface OutsourceSheetImportPreviewResponse {
   ready: number
   skipped: number
@@ -1819,6 +1839,7 @@ export interface OutsourceSheetImportRequest {
   rows?: Array<OutsourceSheetImportRow> | null
   handoffText?: string | null
   replaceRows: boolean
+  headerNote?: string | null
 }
 
 export interface OutsourceSheetImportRow {
@@ -1831,6 +1852,7 @@ export interface OutsourceSheetImportRow {
   internalNote?: string | null
   vendorWindow?: string | null
   vendorManager?: string | null
+  mergeUp: number
 }
 
 export interface OutsourceSheetPersonResponse {
@@ -1856,6 +1878,7 @@ export interface OutsourceSheetRowResponse {
   groupChat: string
   remark: string
   version: number
+  mergeUp: number
   internalWindow: Array<OutsourceSheetPersonResponse>
   internalManager: Array<OutsourceSheetPersonResponse>
   vendorWindow: Array<OutsourceSheetPersonResponse>
@@ -1985,6 +2008,7 @@ export interface OutsourceVendorSheetResponse {
   vendorId: number
   vendorName: string
   handoffText: string
+  headerNote: string
   handoffVersion: number
   rows: Array<OutsourceSheetRowResponse>
   canManage: boolean
@@ -2920,9 +2944,11 @@ export interface ApiResponses {
   "GET /outsource/contacts/people/{id}/references": Array<OutsourceContactPersonReferenceResponse>
   "PUT /outsource/contacts/people/{id}/status": OutsourceContactPersonResponse
   "GET /outsource/contacts/user-options": Array<OutsourceContactUserOption>
+  "POST /outsource/contacts/vendors/{vendorId}/cells": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/copy": OutsourceVendorSheetResponse
   "GET /outsource/contacts/vendors/{vendorId}/export": Blob
   "PUT /outsource/contacts/vendors/{vendorId}/handoff": OutsourceVendorSheetResponse
+  "PUT /outsource/contacts/vendors/{vendorId}/header-note": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/import": AdminImportResponse
   "POST /outsource/contacts/vendors/{vendorId}/import/preview": OutsourceSheetImportPreviewResponse
   "POST /outsource/contacts/vendors/{vendorId}/rows": OutsourceSheetRowResponse
