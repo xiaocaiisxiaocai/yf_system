@@ -101,8 +101,8 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
           <Typography.Text type="secondary">共 {rows.length} 个项目</Typography.Text>
         </div>
         <Space size={8} wrap>
-          {canManage && <Button size="small" onClick={() => setDialog('import')}>导入</Button>}
-          <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出</Button>
+          {canManage && <Button size="small" onClick={() => setDialog('import')}>导入联络表</Button>}
+          <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出联络表</Button>
         </Space>
       </div>
       <div className="oem-subpanel-body">
