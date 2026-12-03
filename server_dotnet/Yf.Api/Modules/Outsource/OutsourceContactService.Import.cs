@@ -25,20 +25,35 @@ public sealed partial class OutsourceContactService
         if (normalized.Length == 0) return result;
         foreach (var block in System.Text.RegularExpressions.Regex.Split(normalized, @"\n\s*\n"))
         {
-            var lines = block.Split('\n').Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+            // 从 Excel 直接粘贴时姓名和电话之间是制表符（同一行），且多人之间没有空行：按制表符拆成独立的行，
+            // 已有电话/邮箱/微信的人后面再出现的非字段行，视为下一个人的姓名。
+            var lines = block.Split('\n').SelectMany(l => l.Split('\t')).Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
             if (lines.Length == 0) continue;
-            var name = lines[0];
+            string? name = null;
             string phone = "", email = "", wechat = "";
-            foreach (var line in lines.Skip(1))
+            var hasDetail = false;
+            void Flush()
             {
-                if (TryField(line, "电话", out var p)) phone = p;
-                else if (TryField(line, "邮箱", out var e)) email = e;
-                else if (TryField(line, "微信", out var w)) wechat = w;
-                else throw ApiException.BadRequest($"无法识别「{Shorten(line)}」，请按「姓名 / 电话： / 邮箱： / 微信：」逐行填写，多人之间空一行");
+                if (name is not null) result.Add(new ParsedPerson(name, phone, email.Length == 0 ? null : email, wechat.Length == 0 ? null : wechat));
+                name = null; phone = ""; email = ""; wechat = ""; hasDetail = false;
             }
-            if (TryField(name, "电话", out _) || TryField(name, "邮箱", out _) || TryField(name, "微信", out _))
-                throw ApiException.BadRequest($"「{Shorten(name)}」前缺少姓名，姓名应写在每个人的第一行");
-            result.Add(new ParsedPerson(name, phone, email.Length == 0 ? null : email, wechat.Length == 0 ? null : wechat));
+            foreach (var line in lines)
+            {
+                var isField = TryField(line, "电话", out var p) | TryField(line, "邮箱", out var e) | TryField(line, "微信", out var w);
+                if (!isField)
+                {
+                    if (name is not null && !hasDetail) throw ApiException.BadRequest($"无法识别「{Shorten(line)}」，请按「姓名 / 电话： / 邮箱： / 微信：」逐行填写，多人之间空一行");
+                    Flush();
+                    name = line;
+                    continue;
+                }
+                if (name is null) throw ApiException.BadRequest($"「{Shorten(line)}」前缺少姓名，姓名应写在每个人的第一行");
+                hasDetail = true;
+                if (TryField(line, "电话", out p)) phone = p;
+                else if (TryField(line, "邮箱", out e)) email = e;
+                else if (TryField(line, "微信", out w)) wechat = w;
+            }
+            Flush();
         }
         return result;
     }

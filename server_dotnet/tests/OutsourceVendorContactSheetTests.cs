@@ -147,6 +147,18 @@ public sealed class OutsourceVendorContactSheetTests
         Assert.Throws<Yf.Api.Infrastructure.ApiException>(() => Yf.Api.Modules.Outsource.OutsourceContactService.ParsePeopleText("王小明\n随便写的一行"));
     }
 
+    [Fact]
+    public void PeopleTextAcceptsCellsPastedStraightFromExcel()
+    {
+        var people = Yf.Api.Modules.Outsource.OutsourceContactService.ParsePeopleText(
+            "黄玉兰\t电话：15928334696\n\t邮箱：yulan@example.com\n\t微信：\n李飞\t电话：1832784327\n\t邮箱：\n\t微信：");
+        Assert.Equal(["黄玉兰", "李飞"], people.Select(p => p.Name));
+        Assert.Equal("15928334696", people[0].Phone);
+        Assert.Equal("yulan@example.com", people[0].Email);
+        Assert.Equal("1832784327", people[1].Phone);
+        Assert.Null(people[1].Email);
+    }
+
     [Fact(Timeout = 240_000)]
     public async Task ExcelImportPlansReusesAndCreatesPeopleAndIsPermissionChecked()
     {
