@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261203053807_MoveContactHandoffToRows";
+    private const string Latest = "20261203061820_MoveElectricalHandoffSwitchToVendors";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -213,7 +213,7 @@ public sealed class MigrationRoundTripTests
             """, ct);
         var before = await SchemaAsync(database, ct);
 
-        await migrator.MigrateAsync(Latest, ct);
+        await migrator.MigrateAsync("20261125015533_AddOutsourceTypeElectricalHandoff", ct);
         await database.ExecuteAsync("INSERT INTO outsource_types(code, name) VALUES ('NEW-TYPE', '新增类型')", ct);
         await using (var connection = await database.Database.OpenAsync(ct))
         {
@@ -244,6 +244,30 @@ public sealed class MigrationRoundTripTests
 
         await migrator.MigrateAsync(before, ct);
         Assert.Equal("是否转迅得电控", await HandoffLabelAsync(database, ct));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task MoveElectricalHandoffSwitchToVendorsAddsAVendorColumnDefaultingToOffAndRollsBack()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("handoff_vendor_switch", ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        const string before = "20261203053807_MoveContactHandoffToRows";
+        await migrator.MigrateAsync(before, ct);
+        await database.ExecuteAsync("INSERT INTO oem_companies(id, name, status, created_at, updated_at) VALUES (922001, '开关厂商', 'ACTIVE', UTC_TIMESTAMP(3), UTC_TIMESTAMP(3))", ct);
+        var schemaBefore = await SchemaAsync(database, ct);
+
+        await migrator.MigrateAsync(Latest, ct);
+        await using (var connection = await database.Database.OpenAsync(ct))
+        {
+            Assert.False(await connection.ExecuteScalarAsync<bool>(new CommandDefinition(
+                "SELECT allow_electrical_handoff FROM oem_companies WHERE id=922001", cancellationToken: ct)));
+        }
+        Assert.DoesNotContain(await SchemaAsync(database, ct), line => line.StartsWith("column|outsource_types|allow_electrical_handoff|", StringComparison.Ordinal));
+
+        await migrator.MigrateAsync(before, ct);
+        Assert.Equal(schemaBefore, await SchemaAsync(database, ct));
     }
 
     [Fact(Timeout = 180_000)]

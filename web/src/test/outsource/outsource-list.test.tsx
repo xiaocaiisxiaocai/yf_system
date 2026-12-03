@@ -23,13 +23,14 @@ const base = {
   outsourceDate: '2026-11-04', customer: '超穎(泰國)', machineModel: 'ST-201L', supervisor: '王家琦',
   mechanicalOwner: null, electricalOwner: null, workOrderIssuedOn: '2026-09-30', bomOn: null, drawingReleasedOn: null,
   quantity: 1, originalDueDate: '2026-12-31', latestDueDate: '2026-12-31', remark: null, closed: false,
-  ipmsSyncedAt: '2026-11-10T00:00:00Z',
+  ipmsSyncedAt: '2026-11-10T00:00:00Z', electricalHandoff: false, electricalHandoffAt: null, electricalHandoffSigner: null,
 }
 const items = [
   { ...base, id: 1, serialNo: 71, workOrderNo: '21089901', ipmsSyncedAt: null, vendorId: 1, vendorName: '鼎亚', typeCode: 'OEMA', typeId: 5, typeLabel: 'OEMA【进料+制造】',
     status: 'PAUSED', sendStatus: 'UNSENT', matchState: 'OK', updatedAt: '2026-11-10T01:02:03.456Z' },
   { ...base, id: 2, serialNo: 69, workOrderNo: '21089961', vendorId: 2, vendorName: '元控', typeCode: 'OEMA', typeId: 5, typeLabel: 'OEMA【进料+制造】',
-    status: 'NORMAL', sendStatus: 'SENT', matchState: 'VENDOR_MISMATCH', updatedAt: '2026-11-10T01:02:03.456Z' },
+    status: 'NORMAL', sendStatus: 'SENT', matchState: 'VENDOR_MISMATCH', updatedAt: '2026-11-10T01:02:03.456Z',
+    electricalHandoff: true, electricalHandoffAt: '2026-11-24T01:02:03Z', electricalHandoffSigner: '王小明' },
 ]
 const vendors = [
   { id: 1, name: '鼎亚', remark: null, status: 'ACTIVE', sortNo: 1, contacts: [] },
@@ -47,7 +48,7 @@ const syncStatus = {
 }
 
 const FIELD_ORDER: [string, string, string, boolean][] = [
-  ['outsourceDate', '外发日期', 'PROCESS', true], ['status', '状态', 'PROCESS', true],
+  ['outsourceDate', '外发日期', 'PROCESS', true], ['status', '状态', 'PROCESS', true], ['electricalHandoff', '转迅得研发电控设计', 'FIXED', false],
   ['workOrderNo', '工令', 'FIXED', false],
   ['customer', '客户', 'IPMS', false], ['machineModel', '机型', 'IPMS', false], ['type', '外发类型', 'PROCESS', true],
   ['vendor', '外发厂商', 'PROCESS', true], ['supervisor', '机构课别', 'IPMS', false], ['mechanicalOwner', '机构执行人', 'IPMS', false],
@@ -58,8 +59,8 @@ const FIELD_ORDER: [string, string, string, boolean][] = [
 /** The default columns (外协清单契约 → 栏位设定): today's built-in columns, each one an editor may fill in marked canEdit. */
 const fieldLayout = {
   fields: FIELD_ORDER.map(([key, label, category, canEdit]) => ({
-    key, label, dataType: 'TEXT', options: [] as string[], category,
-    pinned: ['outsourceDate', 'status', 'workOrderNo'].includes(key),
+    key, label, dataType: key === 'electricalHandoff' ? 'BOOLEAN' : 'TEXT', options: [] as string[], category,
+    pinned: ['outsourceDate', 'status', 'electricalHandoff', 'workOrderNo'].includes(key),
     vendorVisible: true, vendorEditable: false, canEdit,
   })),
 }
@@ -459,16 +460,23 @@ describe('外发工令页面', () => {
     }))
   })
 
-  it('管理员查看、编辑和批量修改时均不再出现旧的转迅得电控栏位', async () => {
+  it('转迅得电控列紧跟状态，显示签名与时间，管理员也没有编辑入口', async () => {
     const user = userEvent.setup()
     setSession(['outsource:manage', 'outsource:settings'])
     useAuth.setState({ user: { ...useAuth.getState().user!, isSystemAdmin: true } })
-    const oldField = { ...fieldLayout.fields[0], key: 'electricalHandoff', label: '转迅得研发电控设计', category: 'FIXED', dataType: 'BOOLEAN', canEdit: false }
-    mockApi({ fields: [...fieldLayout.fields, oldField] })
+    mockApi()
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
 
-    const first = within((await screen.findByText('21089901')).closest('tr')!)
-    expect(screen.queryByRole('columnheader', { name: /转迅得研发电控设计/ })).not.toBeInTheDocument()
+    const handoff = await screen.findByRole('columnheader', { name: /转迅得研发电控设计/ })
+    expect(handoff.previousElementSibling).toHaveTextContent('状态')
+    expect(handoff.nextElementSibling).toHaveTextContent('工令')
+    const first = within(screen.getByText('21089901').closest('tr')!)
+    const second = within(screen.getByText('21089961').closest('tr')!)
+    expect(first.getByText('否')).toBeInTheDocument()
+    expect(first.getByText('否').closest('td')).not.toHaveClass('outsource-cell-handed-off')
+    expect(second.getByText('是').closest('td')).toHaveClass('outsource-cell-handed-off')
+    await user.hover(second.getByText('是'))
+    expect(await screen.findByText(/签名：王小明.*时间：/)).toHaveTextContent(fmtTime(items[1].electricalHandoffAt))
 
     await user.click(first.getByRole('button', { name: '编辑工令 21089901' }))
     const dialog = await screen.findByRole('dialog', { name: /编辑工令/ })
@@ -638,7 +646,7 @@ describe('外发工令页面', () => {
     const book = XLSX.read(await save.mock.calls[0][0].arrayBuffer(), { type: 'array' })
     const sheet = book.Sheets['数据']
     const [headers] = XLSX.utils.sheet_to_json<string[]>(sheet, { header: 1 })
-    expect(headers).toEqual(['序号', ...layout.fields.map(field => field.label).filter(label => !['状态', '档案'].includes(label))])
+    expect(headers).toEqual(['序号', ...layout.fields.map(field => field.label).filter(label => !['状态', '转迅得研发电控设计', '档案'].includes(label))])
     const rules = XLSX.utils.sheet_to_json<string[]>(book.Sheets['说明'], { header: 1 })
     expect(rules.slice(1).map(([label]) => label)).toEqual(headers)
     expect(rules.filter(([, rule]) => rule?.includes('必填')).map(([label]) => label).sort()).toEqual(
@@ -647,12 +655,10 @@ describe('外发工令页面', () => {
     const values: Record<string, string> = {
       外发日期: '2026-11-04', 工令: 'WO-FULL', 外发类型: 'OEMA', 外发厂商: '鼎亚',
       客户: 'Excel客户', 机型: 'Excel机型', 备注: '留样', 加工阶段: '一阶段', BOM时间: '2026-11-08',
-      序号: '239', 档案: '2', 状态: '暂停', 转迅得研发电控设计: '是', 是否转迅得电控: '是', 是否转迅得研发电控设计: '否',
-      发送状态: '已发送', 导入人: '旧导入人',
+      序号: '239', 档案: '2', 状态: '暂停', 转迅得研发电控设计: '是', 发送状态: '已发送', 导入人: '旧导入人',
       导入时间: '2026-11-03', 修改人: '旧修改人', 修改时间: '2026-11-04',
     }
-    const previousHeaders = [...headers, '状态', '转迅得研发电控设计', '是否转迅得电控', '是否转迅得研发电控设计',
-      '档案', '发送状态', '导入人', '导入时间', '修改人', '修改时间']
+    const previousHeaders = [...headers, '状态', '转迅得研发电控设计', '档案', '发送状态', '导入人', '导入时间', '修改人', '修改时间']
     XLSX.utils.sheet_add_aoa(sheet, [previousHeaders], { origin: 'A1' })
     XLSX.utils.sheet_add_aoa(sheet, [previousHeaders.map(header => values[header] ?? '')], { origin: 'A4' })
     const bytes = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
@@ -951,11 +957,11 @@ describe('外发工令页面', () => {
     }))
   })
 
-  it('仍然高亮与上次发送快照不同的普通栏位', async () => {
+  it('转迅得电控单元格同时有变更时，保留黄色变更高亮与电控标记', async () => {
     setSession([])
-    const changed = { ...items[1], changedFields: ['remark'], remark: '更新后的备注' }
+    const changedHandoff = { ...items[1], changedFields: ['electricalHandoff'] }
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
-      data: url === '/outsource/items' ? { list: [changed], total: 1, page: 1, pageSize: 20 }
+      data: url === '/outsource/items' ? { list: [changedHandoff], total: 1, page: 1, pageSize: 20 }
         : url === '/outsource/fields' ? readOnlyLayout : url === '/outsource/sync-status' ? syncStatus
           : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
@@ -963,7 +969,9 @@ describe('外发工令页面', () => {
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
 
     const row = within((await screen.findByText('21089961')).closest('tr')!)
-    expect(row.getByText('更新后的备注').closest('td')).toHaveClass('outsource-cell-changed')
-    expect(row.getByText('21089961').closest('td')).not.toHaveClass('outsource-cell-changed')
+    const td = row.getByText('是').closest('td')!
+    expect(td).toHaveClass('outsource-cell-changed')
+    expect(td).toHaveClass('outsource-cell-handed-off')
+    expect(td).toHaveClass('outsource-cell-handed-off--changed')
   })
 })

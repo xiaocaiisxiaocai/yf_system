@@ -215,7 +215,7 @@ export default function OutsourceMailsPage() {
           onClick={() => void download(mail)}>附件</Button>,
         canSend && <Button key="retry" type="text" size="mini"
           loading={busy?.id === mail.id && busy.kind === 'retry'}
-          disabled={mail.status !== 'FAILED' || !['NOTICE', 'WITHDRAW'].includes(mail.kind) || (busy?.id === mail.id && busy.kind === 'download')}
+          disabled={mail.status !== 'FAILED' || (busy?.id === mail.id && busy.kind === 'download')}
           onClick={() => void retry(mail)}>重新发送</Button>,
       ], 'outsource-mail'),
     },

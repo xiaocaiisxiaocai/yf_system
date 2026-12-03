@@ -890,6 +890,7 @@ export interface OemCompanyListItemResponse {
   accountCount: number
   activeAccountCount: number
   contactCount: number
+  allowElectricalHandoff: boolean
 }
 
 export interface OemCompanyOptionResponse {
@@ -906,6 +907,7 @@ export interface OemCompanyResponse {
   status: string
   createdAt: string
   updatedAt: string
+  allowElectricalHandoff: boolean
 }
 
 export interface OemCompanyUpsert {
@@ -936,6 +938,10 @@ export interface OemDownloadStatusResponse {
   completedAt: string | null
   expectedSize: number
   deliveredBytes: number
+}
+
+export interface OemElectricalHandoffSwitchRequest {
+  allow: boolean
 }
 
 export interface OemFileValidationStatusResponse {
@@ -1464,6 +1470,12 @@ export interface OutsourceDefaultCcResponse {
   modules: Array<string>
 }
 
+export interface OutsourceElectricalHandoffRequest {
+  handoff: boolean
+  expected: boolean
+  signerName?: string | null
+}
+
 export interface OutsourceExtraCc {
   key?: string | null
   userIds?: Array<number> | null
@@ -1647,6 +1659,9 @@ export interface OutsourceItemResponse {
   closed: boolean
   ipmsSyncedAt: string | null
   updatedAt: string
+  electricalHandoff: boolean
+  electricalHandoffAt: string | null
+  electricalHandoffSigner: string | null
   changedFields: Array<string> | null
   importedBy: string | null
   importedAt: string | null
@@ -1933,6 +1948,8 @@ export interface OutsourceVendorRow {
   id: number
   status: string
   closed: boolean
+  electricalHandoff: boolean
+  canElectricalHandoff: boolean
   values: Record<string, string | null>
   fileCount: number
   purgedFileCount: number
@@ -2819,6 +2836,7 @@ export interface ApiResponses {
   "GET /oem/companies/{id}/contacts": Array<OemCompanyContactResponse>
   "POST /oem/companies/{id}/contacts": OemCompanyContactResponse
   "POST /oem/companies/{id}/contacts/import": OemImportResponse
+  "PUT /oem/companies/{id}/electrical-handoff": OemCompanyResponse
   "PUT /oem/companies/{id}/status": OemCompanyResponse
   "PUT /oem/company-contacts/{id}": OemCompanyContactResponse
   "PUT /oem/company-contacts/{id}/status": OemCompanyContactResponse
@@ -2851,6 +2869,7 @@ export interface ApiResponses {
   "PUT /oem/notify-policies": Array<OemSettingResponse>
   "GET /oem/outsource-items": OutsourceVendorPageResponse
   "GET /oem/outsource-items/export": Blob
+  "POST /oem/outsource-items/{id}/electrical-handoff": OutsourceVendorRow
   "GET /oem/outsource-items/{id}/files": OutsourceItemFilesResponse
   "GET /oem/retention-template-options": Array<OemRetentionTemplateResponse>
   "GET /oem/retention-templates": Array<OemRetentionTemplateResponse>

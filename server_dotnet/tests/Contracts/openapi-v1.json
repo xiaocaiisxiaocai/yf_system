@@ -5856,6 +5856,56 @@
         }
       }
     },
+    "/api/v1/oem/companies/{id}/electrical-handoff": {
+      "put": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OemElectricalHandoffSwitchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OemCompanyResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/oem/companies/{id}/accounts": {
       "get": {
         "tags": [
@@ -8330,6 +8380,56 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/OutsourceItemFilesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oem/outsource-items/{id}/electrical-handoff": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceElectricalHandoffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsourceVendorRow"
                 }
               }
             }
@@ -15898,6 +15998,7 @@
         "required": [
           "accountCount",
           "activeAccountCount",
+          "allowElectricalHandoff",
           "contactCount",
           "createdAt",
           "id",
@@ -15941,6 +16042,9 @@
           "contactCount": {
             "type": "integer",
             "format": "int64"
+          },
+          "allowElectricalHandoff": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -15973,6 +16077,7 @@
       },
       "OemCompanyResponse": {
         "required": [
+          "allowElectricalHandoff",
           "createdAt",
           "id",
           "name",
@@ -16003,6 +16108,9 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "allowElectricalHandoff": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -16118,6 +16226,18 @@
           "deliveredBytes": {
             "type": "integer",
             "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OemElectricalHandoffSwitchRequest": {
+        "required": [
+          "allow"
+        ],
+        "type": "object",
+        "properties": {
+          "allow": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -18262,6 +18382,27 @@
         },
         "additionalProperties": false
       },
+      "OutsourceElectricalHandoffRequest": {
+        "required": [
+          "expected",
+          "handoff",
+          "signerName"
+        ],
+        "type": "object",
+        "properties": {
+          "handoff": {
+            "type": "boolean"
+          },
+          "expected": {
+            "type": "boolean"
+          },
+          "signerName": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "OutsourceExtraCc": {
         "required": [
           "emails",
@@ -18951,6 +19092,9 @@
           "customer",
           "customerFullName",
           "drawingReleasedOn",
+          "electricalHandoff",
+          "electricalHandoffAt",
+          "electricalHandoffSigner",
           "electricalOwner",
           "fileCount",
           "id",
@@ -19092,6 +19236,18 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "electricalHandoff": {
+            "type": "boolean"
+          },
+          "electricalHandoffAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "electricalHandoffSigner": {
+            "type": "string",
+            "nullable": true
           },
           "changedFields": {
             "type": "array",
@@ -20278,7 +20434,9 @@
       },
       "OutsourceVendorRow": {
         "required": [
+          "canElectricalHandoff",
           "closed",
+          "electricalHandoff",
           "fileCount",
           "id",
           "purgedFileCount",
@@ -20295,6 +20453,12 @@
             "type": "string"
           },
           "closed": {
+            "type": "boolean"
+          },
+          "electricalHandoff": {
+            "type": "boolean"
+          },
+          "canElectricalHandoff": {
             "type": "boolean"
           },
           "values": {

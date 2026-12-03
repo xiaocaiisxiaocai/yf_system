@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Input, Message, Modal, Select, Space, Typography } from '@arco-design/web-react'
+import { Alert, Button, Empty, Input, Message, Modal, Select, Space, Switch, Typography } from '@arco-design/web-react'
 import { DEFAULT_PAGE_SIZE } from '../../../components/tablePagination'
 import { IconPlus } from '@arco-design/web-react/icon'
 import http from '../../../api/client'
@@ -135,6 +135,18 @@ export default function CompaniesPage() {
       Message.success(disabling ? '厂商已停用' : '厂商已启用')
     } catch (error) {
       setActionError(`${disabling ? '停用' : '启用'}失败：${oemRequestError(error, '操作失败，请稍后重试')}`)
+      return
+    }
+    await load()
+  }
+
+  const toggleElectricalHandoff = async (company: Company, allow: boolean) => {
+    setActionError('')
+    try {
+      await api.setCompanyElectricalHandoff(company.id, allow)
+      Message.success(allow ? '已开启转迅得电控' : '已关闭转迅得电控')
+    } catch (error) {
+      setActionError(`设置转迅得电控失败：${oemRequestError(error, '操作失败，请稍后重试')}`)
       return
     }
     await load()
@@ -284,6 +296,12 @@ export default function CompaniesPage() {
                   <div className="oem-company-summary-meta">
                     <span>创建时间：{fmtTime(selectedCompany.createdAt)}</span>
                     {selectedCompany.remark && <span className="oem-company-summary-remark">备注：{selectedCompany.remark}</span>}
+                    <span className="oem-company-summary-switch">
+                      转迅得电控
+                      <Switch size="small" aria-label="转迅得电控" checked={selectedCompany.allowElectricalHandoff}
+                        disabled={!can.manageCompanies || (!selectedCompany.allowElectricalHandoff && selectedCompany.status !== 'ACTIVE')}
+                        onChange={(checked) => void toggleElectricalHandoff(selectedCompany, checked)} />
+                    </span>
                   </div>
                 </div>
                 {can.manageCompanies && (

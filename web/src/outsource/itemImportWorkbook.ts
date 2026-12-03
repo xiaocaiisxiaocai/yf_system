@@ -1,4 +1,3 @@
-import { isCurrentOutsourceField } from './fieldLayout'
 import type { ApiResponses } from '../api/types'
 import type { ExcelImportRow, ExcelWorkbookSheet } from '../utils/excelWorkbook'
 import { normalizeImportDate } from './importDate'
@@ -16,12 +15,11 @@ export const ITEM_IMPORT_HEADERS = requiredFields.map(field => field.label)
 
 const dateKeys = new Set(['workOrderIssuedOn', 'bomOn', 'drawingReleasedOn', 'originalDueDate', 'latestDueDate'])
 const referenceRule = '系统生成，仅供参考，填入的值不会导入。'
-const retiredHeaders = ['转迅得研发电控设计', '是否转迅得电控', '是否转迅得研发电控设计']
 
 /** A single field map drives the downloaded headers, reader and preview. */
 export function itemImportTemplate(layout: Field[], canImportDates: boolean) {
   const requiredByKey = new Map(requiredFields.map(field => [field.key, field]))
-  const columns: Column[] = layout.filter(isCurrentOutsourceField).map(field => {
+  const columns: Column[] = layout.map(field => {
     const required = requiredByKey.get(field.key)
     if (required) return { ...required, rule: '必填。' }
     if (field.key === 'supervisor' || field.category === 'FIXED') return { ...field, rule: referenceRule }
@@ -38,21 +36,17 @@ export function itemImportTemplate(layout: Field[], canImportDates: boolean) {
     if (!columns.some(column => column.key === field.key)) columns.push({ ...field, rule: '必填。' })
   }
   const labels = new Set(columns.map(column => column.label))
-  const uniqueLabel = (title: string, suffix = '（系统）') => {
+  const systemLabel = (title: string) => {
     let label = title
-    while (labels.has(label)) label += suffix
+    while (labels.has(label)) label += '（系统）'
     labels.add(label)
     return label
   }
-  // Reserve old headers for read-only compatibility, even if a custom field now uses the same label.
-  for (const column of columns) {
-    if (retiredHeaders.includes(column.label)) column.label = uniqueLabel(column.label, '（自定义）')
-  }
-  columns.unshift({ key: 'serialNo', label: uniqueLabel('序号'), rule: referenceRule })
-  const templateColumns = columns.filter(column => !['status', 'files'].includes(column.key))
+  columns.unshift({ key: 'serialNo', label: systemLabel('序号'), rule: referenceRule })
+  const templateColumns = columns.filter(column => !['electricalHandoff', 'status', 'files'].includes(column.key))
   // Accept omitted columns in older workbooks, without adding their values to the import.
   const optionalHeaders = columns.filter(column => !requiredByKey.has(column.key)).map(column => column.label)
-  optionalHeaders.push(...retiredHeaders, ...['发送状态', '导入人', '导入时间', '修改人', '修改时间'].map(label => uniqueLabel(label)))
+  optionalHeaders.push(...['发送状态', '导入人', '导入时间', '修改人', '修改时间'].map(systemLabel))
   const sheets: ExcelWorkbookSheet[] = [
     { name: '数据', headers: templateColumns.map(column => column.label), rows: [templateColumns.map(column => requiredByKey.get(column.key)?.example ?? '')] },
     { name: '说明', headers: ['栏位', '填写规则'], rows: templateColumns.map(column => [column.label, column.rule]) },

@@ -105,6 +105,7 @@ public sealed class SchemaShapeTests
         "20261203031923_AddContactRowVendorProject",
         "20261203033724_AddContactSheetVendorHeaderNote",
         "20261203053807_MoveContactHandoffToRows",
+        "20261203061820_MoveElectricalHandoffSwitchToVendors",
     ];
 
     [Fact]

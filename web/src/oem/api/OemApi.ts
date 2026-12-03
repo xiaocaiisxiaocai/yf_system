@@ -80,6 +80,8 @@ export class OemApi {
     this.get<'GET /oem/outsource-items', ApiResponses['GET /oem/outsource-items']>('/oem/outsource-items',
       { ...query, keyword: query.keyword || undefined, includeClosed: query.includeClosed ? 'true' : undefined })
   itemFiles = (id: number) => this.get<'GET /oem/outsource-items/{id}/files', Api.OutsourceItemFilesResponse>(`/oem/outsource-items/${id}/files`)
+  setOutsourceElectricalHandoff = (id: number, body: Api.OutsourceElectricalHandoffRequest) =>
+    this.post<'POST /oem/outsource-items/{id}/electrical-handoff', Api.OutsourceVendorRow>(`/oem/outsource-items/${id}/electrical-handoff`, body)
   outsourceExport = async (query: { keyword?: string; includeClosed?: boolean }) =>
     (await this.http.get<ApiResponses['GET /oem/outsource-items/export']>('/oem/outsource-items/export', {
       params: { keyword: query.keyword || undefined, includeClosed: query.includeClosed ? 'true' : undefined },
@@ -185,6 +187,8 @@ export class OemApi {
   updateCompany = (id: number, body: CompanyUpsert) => this.put<'PUT /oem/companies/{id}', Company>(`/oem/companies/${id}`, body)
   setCompanyStatus = (id: number, status: ActiveStatus) =>
     this.put<'PUT /oem/companies/{id}/status', Company>(`/oem/companies/${id}/status`, { status } satisfies Api.OemStatusRequest)
+  setCompanyElectricalHandoff = (id: number, allow: boolean) =>
+    this.put<'PUT /oem/companies/{id}/electrical-handoff', Company>(`/oem/companies/${id}/electrical-handoff`, { allow } satisfies Api.OemElectricalHandoffSwitchRequest)
   deleteCompany = (id: number) => this.delete<'DELETE /oem/companies/{id}'>(`/oem/companies/${id}`)
   accounts = (companyId: number) => this.get<'GET /oem/companies/{id}/accounts', VendorAccount[]>(`/oem/companies/${companyId}/accounts`)
   importAccounts = (companyId: number, rows: Api.OemAccountImportRow[]) =>

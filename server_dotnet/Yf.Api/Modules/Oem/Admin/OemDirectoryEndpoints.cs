@@ -24,6 +24,8 @@ internal static class OemDirectoryEndpoints
             s.UpdateCompanyAsync(OemActorAccessor.Get(c), id, r, ct)).Produces<OemCompanyResponse>();
         oem.MapPut("/companies/{id:long}/status", (ulong id, OemStatusRequest r, HttpContext c, OemDirectoryService s, CancellationToken ct) =>
             s.SetCompanyStatusAsync(OemActorAccessor.Get(c), id, r.Status, ct)).Produces<OemCompanyResponse>();
+        oem.MapPut("/companies/{id:long}/electrical-handoff", (ulong id, OemElectricalHandoffSwitchRequest r, HttpContext c, OemDirectoryService s, CancellationToken ct) =>
+            s.SetCompanyElectricalHandoffAsync(OemActorAccessor.Get(c), id, r.Allow, ct)).Produces<OemCompanyResponse>();
         oem.MapDelete("/companies/{id:long}", async (ulong id, HttpContext c, OemDirectoryService s, CancellationToken ct) =>
         {
             await s.DeleteCompanyAsync(OemActorAccessor.Get(c), id, ct);

@@ -125,7 +125,7 @@ describe('外协邮件发送', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/mails/5/retry'))
   })
 
-  it('已停用的电控邮件仍能查看历史记录与签名，但不能重新发送', async () => {
+  it('显示厂商发起的两种转迅得电控邮件，失败可重发', async () => {
     const user = userEvent.setup()
     setSession(['outsource:send'])
     const handoff = {
@@ -140,7 +140,7 @@ describe('外协邮件发送', () => {
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/mails' ? { list: [handoff, withdrawn], total: 2, page: 1, pageSize: 20 } : [],
     } as never))
-    const post = vi.spyOn(http, 'post')
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { ...withdrawn, status: 'QUEUED' } } as never)
     render(<MemoryRouter><OutsourceMailsPage /></MemoryRouter>)
 
     const sent = within((await screen.findByText(handoff.subject)).closest('tr')!)
@@ -153,10 +153,8 @@ describe('外协邮件发送', () => {
     const dialog = within(await screen.findByRole('dialog', { name: '邮件发送详情' }))
     expect(dialog.getByText(withdrawn.createdByName)).toBeInTheDocument()
     expect(dialog.getByText('无附件')).toBeInTheDocument()
-    const retry = failed.getByRole('button', { name: '重新发送' })
-    expect(retry).toBeDisabled()
-    await user.click(retry)
-    expect(post).not.toHaveBeenCalled()
+    await user.click(failed.getByRole('button', { name: '重新发送' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/mails/7/retry'))
   })
 
   it('另加内部抄送禁用未填写邮箱的人员并标注提示，有邮箱人员可选', async () => {
