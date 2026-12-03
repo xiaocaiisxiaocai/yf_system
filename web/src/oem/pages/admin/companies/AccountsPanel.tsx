@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Form, Input, Message, Modal, Space, Tooltip, Typography } from '@arco-design/web-react'
+import { Alert, Button, Form, Input, Message, Modal, Space, Tooltip, Typography } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
-import ResizableTable from '../../../../components/ResizableTable'
 import EnterSubmit from '../../../../components/EnterSubmit'
 import PasswordInput from '../../../../components/PasswordInput'
 import StatusTag from '../../../../components/StatusTag'
@@ -18,13 +17,14 @@ import { EllipsisText } from './shared'
 
 interface AccountsPanelProps {
   company: Company
+  enabled: boolean
   refreshVersion: number
   onAccountCreated: (company: Company) => Promise<void>
   onAccountStatusToggled: (company: Company, account: VendorAccount, nextStatus: 'ACTIVE' | 'DISABLED') => void
   onAccountDeleted: (company: Company, account: VendorAccount) => Promise<void>
 }
 
-export default function AccountsPanel({ company, refreshVersion, onAccountCreated, onAccountStatusToggled, onAccountDeleted }: AccountsPanelProps) {
+export function useAccountsSection({ company, enabled, refreshVersion, onAccountCreated, onAccountStatusToggled, onAccountDeleted }: AccountsPanelProps) {
   const { api } = useOem()
   const can = useCan()
   const [rows, setRows] = useState<VendorAccount[]>([])
@@ -45,6 +45,7 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
   useEffect(() => () => confirmation.current?.close(), [])
 
   const load = useCallback(async () => {
+    if (!enabled) { setAccountsLoading(false); return }
     const isLatest = beginAccountRequest()
     setAccountsLoading(true)
     try {
@@ -57,7 +58,7 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
     } finally {
       if (isLatest()) setAccountsLoading(false)
     }
-  }, [api, companyId, beginAccountRequest])
+  }, [api, companyId, enabled, beginAccountRequest])
   useLoadEffect(load)
 
   const appliedRefreshRef = useRef(refreshVersion)
@@ -167,7 +168,7 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
   }
 
   const accountColumns = [
-    { key: 'employeeNo', title: '账号', dataIndex: 'employeeNo', width: 160, ellipsis: true, render: (value: string) => <EllipsisText value={value} /> },
+    { key: 'employeeNo', title: '账号', width: 160, ellipsis: true, render: (_: unknown, row: VendorAccount) => <EllipsisText value={row.employeeNo} /> },
     {
       key: 'status', title: '状态', width: 72, align: 'center' as const,
       render: (_: unknown, row: VendorAccount) => (
@@ -178,7 +179,7 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
     },
     { key: 'lastLoginAt', title: '最近登录', width: 168, render: (_: unknown, row: VendorAccount) => (row.lastLoginAt ? fmtTime(row.lastLoginAt) : '-') },
     {
-      key: 'actions', title: '操作', width: 204, fixed: 'right' as const,
+      key: 'actions', title: '操作', width: 204,
       render: (_: unknown, row: VendorAccount) => (can.manageAccounts ? (
         <Space size={4}>
           <Button size="mini" type="text" onClick={() => reset(row)}>重置密码</Button>
@@ -206,20 +207,19 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
     },
   ]
 
-  return (
-    <section className="oem-subpanel oem-accounts-panel" aria-label="账号管理">
-      <div className="oem-subpanel-head">
-        <div className="oem-subpanel-title">
-          <h3>账号管理</h3>
-          <Typography.Text type="secondary">共 {rows.length} 个账号</Typography.Text>
-        </div>
-        <Tooltip content={!can.manageAccounts ? '没有账号管理权限' : '厂商已停用，请先启用'} disabled={can.manageAccounts && company.status === 'ACTIVE'}>
-          <Button type="primary" size="small" icon={<IconPlus />}
-            onClick={() => { form.resetFields(); setAdding(true) }}
-            disabled={!can.manageAccounts || company.status !== 'ACTIVE'}>新增账号</Button>
-        </Tooltip>
-      </div>
-      <div className="oem-subpanel-body">
+  const title = (
+    <div className="oem-subpanel-title">
+      <h3>账号管理</h3>
+      <Typography.Text type="secondary">共 {rows.length} 个账号</Typography.Text>
+      <Tooltip content={!can.manageAccounts ? '没有账号管理权限' : '厂商已停用，请先启用'} disabled={can.manageAccounts && company.status === 'ACTIVE'}>
+        <Button type="primary" size="mini" icon={<IconPlus />}
+          onClick={() => { form.resetFields(); setAdding(true) }}
+          disabled={!can.manageAccounts || company.status !== 'ACTIVE'}>新增账号</Button>
+      </Tooltip>
+    </div>
+  )
+  const notices = (
+    <>
         {loadError && (
           <Alert type="error" style={{ marginBottom: 12 }} content={loadError}
             action={<Button size="small" loading={accountsLoading} onClick={() => void load()}>重试</Button>} />
@@ -228,15 +228,9 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
           <Alert type="warning" style={{ marginBottom: 12 }} content="该厂商所有账号均已停用，暂时无法登录门户接收或回传文件。" />
         )}
         {actionError && <Typography.Text className="oem-delete-error" type="error" role="alert">{actionError}</Typography.Text>}
-        <ResizableTable tableId="oem-company-accounts"
-          className="account-table oem-account-table" size="small" loading={accountsLoading}
-          rowKey="id"
-          data={rows}
-          pagination={false}
-          scroll={{ x: 604 }}
-          noDataElement={<Empty description="暂无账号" />}
-          columns={accountColumns}
-        />
+    </>
+  )
+  const modal = (
         <Modal
           className="form-dialog"
           title="新增账号"
@@ -259,7 +253,7 @@ export default function AccountsPanel({ company, refreshVersion, onAccountCreate
             <EnterSubmit />
           </Form>
         </Modal>
-      </div>
-    </section>
   )
+
+  return { rows, loading: accountsLoading, title, notices, modal, columns: accountColumns }
 }

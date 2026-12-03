@@ -19097,6 +19097,7 @@
           "electricalHandoffSigner",
           "electricalOwner",
           "fileCount",
+          "handoffNotOpened",
           "id",
           "importedAt",
           "importedBy",
@@ -19293,6 +19294,9 @@
           "purgedFileCount": {
             "type": "integer",
             "format": "int32"
+          },
+          "handoffNotOpened": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

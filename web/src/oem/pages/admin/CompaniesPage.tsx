@@ -17,9 +17,8 @@ import '../../../styles/directory-workspace.css'
 import './CompaniesPage.css'
 import ToolbarMenuButton from '../../../components/ToolbarMenuButton'
 import StatusTag from '../../../components/StatusTag'
-import AccountsPanel from './companies/AccountsPanel'
+import DirectoryPanel from './companies/DirectoryPanel'
 import CompanyFormDialog from './companies/CompanyFormDialog'
-import ContactsPanel from './companies/ContactsPanel'
 import ContactSheetPanel from '../../../outsource/contactSheet/ContactSheetPanel'
 import InternalRecipientsDrawer from './companies/InternalRecipientsDrawer'
 import VendorListPanel from './companies/VendorListPanel'
@@ -185,6 +184,18 @@ export default function CompaniesPage() {
     }
   }
 
+  // Turning it off is confirmed; the vendor's open handoffs stay in place and only their column display changes.
+  const confirmCloseElectricalHandoff = (company: Company) => {
+    Modal.confirm({
+      title: `关闭“${company.name}”的转迅得电控`,
+      content: '关闭后该厂商不能再发起转迅得电控，外发工令的该列将显示“-”。已转交的记录保留，确定关闭？',
+      okText: '确定关闭',
+      cancelText: '取消',
+      okButtonProps: { status: 'danger' },
+      onOk: () => toggleElectricalHandoff(company, false),
+    })
+  }
+
   const confirmToggleCompanyStatus = (company: Company) => {
     const disabling = company.status === 'ACTIVE'
     Modal.confirm({
@@ -300,7 +311,7 @@ export default function CompaniesPage() {
                       转迅得电控
                       <Switch size="small" aria-label="转迅得电控" checked={selectedCompany.allowElectricalHandoff}
                         disabled={!can.manageCompanies || (!selectedCompany.allowElectricalHandoff && selectedCompany.status !== 'ACTIVE')}
-                        onChange={(checked) => void toggleElectricalHandoff(selectedCompany, checked)} />
+                        onChange={(checked) => (checked ? void toggleElectricalHandoff(selectedCompany, true) : confirmCloseElectricalHandoff(selectedCompany))} />
                     </span>
                   </div>
                 </div>
@@ -329,23 +340,18 @@ export default function CompaniesPage() {
                 )}
               </section>
 
-              {can.viewAccounts && (
-                <AccountsPanel
-                  key={`${selectedCompany.id}-${can.manageAccounts}-${can.deleteAccounts}`}
+              {(can.viewAccounts || can.manageCompanies) && (
+                <DirectoryPanel
+                  key={`${selectedCompany.id}-${can.viewAccounts}-${can.manageAccounts}-${can.deleteAccounts}-${can.manageCompanies}`}
                   company={selectedCompany}
-                  refreshVersion={accountsRefreshVersion}
+                  showAccounts={can.viewAccounts}
+                  showContacts={can.manageCompanies}
+                  accountsRefreshVersion={accountsRefreshVersion}
+                  contactsRefreshVersion={contactsRefreshVersion}
                   onAccountCreated={handleAccountCreated}
                   onAccountStatusToggled={handleAccountStatusToggled}
                   onAccountDeleted={handleAccountDeleted}
-                />
-              )}
-
-              {can.manageCompanies && (
-                <ContactsPanel
-                  key={selectedCompany.id}
-                  company={selectedCompany}
-                  refreshVersion={contactsRefreshVersion}
-                  onChanged={() => void load().catch(() => undefined)}
+                  onContactsChanged={() => void load().catch(() => undefined)}
                 />
               )}
 

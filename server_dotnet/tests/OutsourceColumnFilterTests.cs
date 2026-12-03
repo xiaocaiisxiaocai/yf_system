@@ -116,4 +116,45 @@ public sealed class OutsourceColumnFilterTests
         await admin.GetAsync($"{Items}?{unknownColumn}", ct).Status(HttpStatusCode.BadRequest);
         await admin.GetAsync($"{Items}/export?{unknownColumn}", ct).Status(HttpStatusCode.BadRequest);
     }
+
+    [Fact(Timeout = 180_000)]
+    public async Task VendorWithoutElectricalHandoffShowsDashWithoutChangingStoredValues()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        var off = (await admin.PostAsync("/api/v1/oem/companies", new { name = "未开通厂商" }, ct).Ok()).Id();
+        var on = (await admin.PostAsync("/api/v1/oem/companies", new { name = "已开通厂商" }, ct).Ok()).Id();
+        await admin.PutAsync($"/api/v1/oem/companies/{on}/electrical-handoff", new { allow = true }, ct).Ok();
+        await using (var db = await host.OpenAsync(ct))
+        {
+            await db.ExecuteAsync(new CommandDefinition("""
+                INSERT INTO outsource_items(work_order_no,serial_no,outsource_date,vendor_id,status,electrical_handoff) VALUES
+                  ('HO-OFF',1,'2026-11-03',@off,'NORMAL',0),
+                  ('HO-ON-NO',2,'2026-11-03',@on,'NORMAL',0),
+                  ('HO-ON-YES',3,'2026-11-03',@on,'NORMAL',1);
+                """, new { off, on }, cancellationToken: ct));
+        }
+
+        async Task<JsonNode> Listed(string handoff)
+        {
+            var filter = "columnFilters=" + Uri.EscapeDataString(JsonSerializer.Serialize(new { electricalHandoff = handoff }));
+            return await admin.GetAsync($"{Items}?{filter}", ct).Ok();
+        }
+        static string[] WorkOrders(JsonNode page) =>
+            page["list"]!.AsArray().Select(row => row!["workOrderNo"]!.GetValue<string>()).Order().ToArray();
+
+        var all = (await admin.GetAsync(Items, ct).Ok())["list"]!.AsArray().ToDictionary(row => row!["workOrderNo"]!.GetValue<string>());
+        Assert.True(all["HO-OFF"]!["handoffNotOpened"]!.GetValue<bool>());
+        Assert.False(all["HO-OFF"]!["electricalHandoff"]!.GetValue<bool>());
+        Assert.False(all["HO-ON-NO"]!["handoffNotOpened"]!.GetValue<bool>());
+        Assert.Equal(["HO-ON-YES"], WorkOrders(await Listed("true")));
+        Assert.Equal(["HO-ON-NO"], WorkOrders(await Listed("false")));
+
+        // Switching the vendor on shows the row's own stored value (否) instead of "-".
+        await admin.PutAsync($"/api/v1/oem/companies/{off}/electrical-handoff", new { allow = true }, ct).Ok();
+        Assert.Equal(["HO-ON-YES"], WorkOrders(await Listed("true")));
+        Assert.Equal(["HO-OFF", "HO-ON-NO"], WorkOrders(await Listed("false")));
+    }
+
 }

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Form, Input, Message, Modal, Popconfirm, Space, Tooltip, Typography } from '@arco-design/web-react'
+import { Alert, Button, Form, Input, Message, Modal, Popconfirm, Space, Tooltip, Typography } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
-import ResizableTable from '../../../../components/ResizableTable'
 import EnterSubmit from '../../../../components/EnterSubmit'
 import StatusTag from '../../../../components/StatusTag'
 import DangerPopconfirm from '../../../../components/DangerPopconfirm'
@@ -13,11 +12,12 @@ import { EllipsisText } from './shared'
 
 interface ContactsPanelProps {
   company: Company
+  enabled: boolean
   refreshVersion: number
   onChanged: () => void
 }
 
-export default function ContactsPanel({ company, refreshVersion, onChanged }: ContactsPanelProps) {
+export function useContactsSection({ company, enabled, refreshVersion, onChanged }: ContactsPanelProps) {
   const { api } = useOem()
   const [rows, setRows] = useState<CompanyContact[]>([])
   const [loading, setLoading] = useState(true)
@@ -31,6 +31,7 @@ export default function ContactsPanel({ company, refreshVersion, onChanged }: Co
   const companyId = company.id
 
   const load = useCallback(async () => {
+    if (!enabled) { setLoading(false); return }
     const isLatest = beginContactRequest()
     setLoading(true)
     try {
@@ -43,7 +44,7 @@ export default function ContactsPanel({ company, refreshVersion, onChanged }: Co
     } finally {
       if (isLatest()) setLoading(false)
     }
-  }, [api, companyId, beginContactRequest])
+  }, [api, companyId, enabled, beginContactRequest])
   useLoadEffect(load)
 
   const appliedRefreshRef = useRef(refreshVersion)
@@ -78,29 +79,29 @@ export default function ContactsPanel({ company, refreshVersion, onChanged }: Co
     }
   }
 
-  return (
-    <section className="oem-subpanel oem-contacts-panel" aria-label="联络人">
-      <div className="oem-subpanel-head">
-        <div className="oem-subpanel-title">
-          <h3>联络人</h3>
-          <Typography.Text type="secondary">共 {rows.length} 位联络人</Typography.Text>
-        </div>
-        <Tooltip content="厂商已停用，请先启用" disabled={company.status === 'ACTIVE'}>
-          <Button type="primary" size="small" icon={<IconPlus />} disabled={company.status !== 'ACTIVE'}
-            onClick={() => { setEditingContact(null); form.resetFields(); setAdding(true) }}>新增联络人</Button>
-        </Tooltip>
-      </div>
-      <div className="oem-subpanel-body">
+  const title = (
+    <div className="oem-subpanel-title">
+      <h3>联络人</h3>
+      <Typography.Text type="secondary">共 {rows.length} 位联络人</Typography.Text>
+      <Tooltip content="厂商已停用，请先启用" disabled={company.status === 'ACTIVE'}>
+        <Button type="primary" size="mini" icon={<IconPlus />} disabled={company.status !== 'ACTIVE'}
+          onClick={() => { setEditingContact(null); form.resetFields(); setAdding(true) }}>新增联络人</Button>
+      </Tooltip>
+    </div>
+  )
+  const notices = (
+    <>
         {failed && <Alert type="error" style={{ marginBottom: 12 }} content="联络人列表加载失败，请重试。" action={<Button size="small" loading={loading} onClick={() => void load()}>重试</Button>} />}
         {!loading && !failed && rows.length > 0 && rows.every((item) => item.status !== 'ACTIVE') && (
           <Alert type="warning" style={{ marginBottom: 12 }} content="该厂商所有联络人均已停用，传递单发布后将不会收到邮件通知。" />
         )}
-        <ResizableTable tableId="oem-company-contacts" className="oem-contact-table" rowKey="id" size="small" loading={loading} data={rows}
-          pagination={false} scroll={{ x: 536 }} noDataElement={<Empty description="暂无联络人" />} columns={[
-            { title: '姓名', dataIndex: 'name', width: 140, ellipsis: true, render: (value: string) => <EllipsisText value={value} /> },
-            { title: '邮箱', dataIndex: 'email', width: 220, ellipsis: true, render: (value: string | null) => <EllipsisText value={value} /> },
-            { title: '状态', width: 68, align: 'center' as const, render: (_: unknown, row: CompanyContact) => <StatusTag status={row.status} size="small" /> },
-            { title: '操作', width: 124, fixed: 'right' as const, render: (_: unknown, row: CompanyContact) => <Space size={4}>
+    </>
+  )
+  const columns = [
+            { key: 'contactName', title: '姓名', width: 140, ellipsis: true, render: (_: unknown, row: CompanyContact) => <EllipsisText value={row.name} /> },
+            { key: 'contactEmail', title: '邮箱', width: 220, ellipsis: true, render: (_: unknown, row: CompanyContact) => <EllipsisText value={row.email} /> },
+            { key: 'contactStatus', title: '状态', width: 68, align: 'center' as const, render: (_: unknown, row: CompanyContact) => <StatusTag status={row.status} size="small" /> },
+            { key: 'contactActions', title: '操作', width: 124, render: (_: unknown, row: CompanyContact) => <Space size={4}>
               <Button size="mini" type="text" onClick={() => { setEditingContact(row); form.resetFields(); form.setFieldsValue(row); setAdding(true) }}>编辑</Button>
               {row.status === 'ACTIVE' ? (
                 <DangerPopconfirm title="确认停用该联络人？" onOk={async () => { await api.setContactStatus(row.id, 'DISABLED'); Message.success('联络人已停用'); await load(); onChanged() }}>
@@ -112,7 +113,8 @@ export default function ContactsPanel({ company, refreshVersion, onChanged }: Co
                 </Popconfirm>
               )}
             </Space> },
-          ]} />
+  ]
+  const modal = (
         <Modal className="form-dialog" title={editingContact ? '编辑联络人' : '新增联络人'} visible={adding} confirmLoading={saving}
           closable={!saving} maskClosable={!saving} escToExit={!saving} cancelButtonProps={{ disabled: saving }}
           onCancel={() => { if (!saving) confirmDiscard(() => setAdding(false)) }} onOk={() => void createContact()} unmountOnExit>
@@ -122,7 +124,7 @@ export default function ContactsPanel({ company, refreshVersion, onChanged }: Co
             <EnterSubmit />
           </Form>
         </Modal>
-      </div>
-    </section>
   )
+
+  return { rows, loading, title, notices, modal, columns }
 }

@@ -523,9 +523,10 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     status: { width: 80, align: 'center', render: (_, item) => <Tag color={STATUS_TAG[item.status]?.color}>{STATUS_TAG[item.status]?.label ?? item.status}</Tag> },
     electricalHandoff: {
       width: 150, align: 'center',
+      // A vendor without the 转迅得电控 switch shows "-" (stored value untouched; 是 still shows a real handoff).
       render: (_, item) => item.electricalHandoff
         ? <Tooltip content={`签名：${item.electricalHandoffSigner ?? '-'}　时间：${fmtTime(item.electricalHandoffAt)}`}><span tabIndex={0}>是</span></Tooltip>
-        : '否',
+        : item.handoffNotOpened ? '-' : '否',
     },
     workOrderNo: {
       dataIndex: 'workOrderNo', width: 110,

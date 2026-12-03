@@ -126,11 +126,11 @@ function summarySection() {
 }
 
 function findAccountsPanel() {
-  return screen.findByRole('region', { name: '账号管理' })
+  return screen.findByRole('region', { name: '账号与联络人' })
 }
 
 function findContactsPanel() {
-  return screen.findByRole('region', { name: '联络人' })
+  return screen.findByRole('region', { name: '账号与联络人' })
 }
 
 describe('ODM/OEMA 厂商与账号目录', () => {
@@ -140,7 +140,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(await within(vendorPanel()).findByText('精工制造有限公司')).toBeVisible()
     const contacts = await findContactsPanel()
     expect(await within(contacts).findByText('陈志明')).toBeVisible()
-    expect(screen.queryByRole('region', { name: '账号管理' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     expect(api.accounts).not.toHaveBeenCalled()
   })
 
@@ -150,20 +150,20 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const accounts = await findAccountsPanel()
     expect(await within(accounts).findByText('OEM_0031')).toBeVisible()
     expect(within(accounts).getByRole('button', { name: '新增账号' }).hasAttribute('disabled')).toBe(permission === 'oem:directory_view')
-    expect(screen.queryByRole('region', { name: '联络人' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '联络人' })).not.toBeInTheDocument()
     expect(api.accounts).toHaveBeenCalledWith(7)
     expect(api.contacts).not.toHaveBeenCalled()
 
     view.rerender(directoryElement(api, ['oem:company_manage']))
     expect(screen.queryByText('OEM_0031')).not.toBeInTheDocument()
-    expect(screen.queryByRole('region', { name: '账号管理' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     const contacts = await findContactsPanel()
     expect(await within(contacts).findByText('陈志明')).toBeVisible()
 
     view.rerender(directoryElement(api, [permission]))
     const restoredAccounts = await findAccountsPanel()
     expect(await within(restoredAccounts).findByText('OEM_0031')).toBeVisible()
-    expect(screen.queryByRole('region', { name: '联络人' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '联络人' })).not.toBeInTheDocument()
   })
 
   it('撤回账号查看权限时同时关闭已打开的删除确认框', async () => {
@@ -176,7 +176,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(await screen.findByText(title)).toBeVisible()
 
     view.rerender(directoryElement(api, ['oem:company_manage']))
-    expect(screen.queryByRole('region', { name: '账号管理' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument())
     expect(api.deleteAccount).not.toHaveBeenCalled()
   })
@@ -212,6 +212,16 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(within(dialog).queryByLabelText('联系人')).not.toBeInTheDocument()
     expect(within(dialog).queryByLabelText('联系电话')).not.toBeInTheDocument()
     expect(within(dialog).queryByLabelText('联系邮箱')).not.toBeInTheDocument()
+  })
+
+  it('一个账号对应多位联络人时，账号各格纵向合并为一格', async () => {
+    const api = baseApi({ contacts: vi.fn().mockResolvedValue([contact(), contact({ id: 42, name: '李小华', email: 'xh.li@example.test' })]) })
+    renderDirectory(api, ['oem:company_manage', 'oem:account_manage'])
+    const panel = await findAccountsPanel()
+    expect(await within(panel).findByText('李小华')).toBeVisible()
+    expect(within(panel).getAllByText('OEM_0031')).toHaveLength(1)
+    expect(within(panel).getByText('OEM_0031').closest('td')).toHaveAttribute('rowspan', '2')
+    expect(within(panel).getAllByRole('button', { name: '重置密码' })).toHaveLength(1)
   })
 
   it('切换左侧厂商时右侧账号管理与联络人同步切换', async () => {
@@ -479,12 +489,12 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(await within(panel).findByText('OEM_0031')).toBeVisible()
     const accountRow = within(panel).getByText('OEM_0031').closest('tr')!
 
-    await user.click(within(accountRow).getByRole('button', { name: '停用' }))
+    await user.click(within(accountRow).getAllByRole('button', { name: '停用' })[0])
     fireEvent.click(await screen.findByRole('button', { name: /确\s*定/ }))
     await waitFor(() => expect(setAccountStatus).toHaveBeenCalledWith(31, 'DISABLED'))
     expect(await within(panel).findByRole('alert')).toHaveTextContent(`停用失败：${backendReason}`)
     expect(accounts).toHaveBeenCalledTimes(1)
-    expect(within(accountRow).getByRole('button', { name: '停用' })).toBeVisible()
+    expect(within(accountRow).getAllByRole('button', { name: '停用' })[0]).toBeVisible()
   })
 
   it('转迅得电控开关：启用厂商可开启并刷新列表，停用厂商的开关不可勾选', async () => {
@@ -502,6 +512,16 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(setCompanyElectricalHandoff).toHaveBeenCalledWith(7, true)
     await waitFor(() => expect(within(summarySection()).getByRole('switch', { name: '转迅得电控' })).toBeChecked())
     expect(within(vendorPanel()).getByRole('img', { name: '已开通转迅得电控' })).toBeInTheDocument()
+
+    // Turning it off needs a second confirmation; cancelling leaves it on.
+    await user.click(within(summarySection()).getByRole('switch', { name: '转迅得电控' }))
+    await user.click(await screen.findByRole('button', { name: '取消' }))
+    expect(setCompanyElectricalHandoff).toHaveBeenCalledTimes(1)
+    expect(within(summarySection()).getByRole('switch', { name: '转迅得电控' })).toBeChecked()
+    await user.click(within(summarySection()).getByRole('switch', { name: '转迅得电控' }))
+    await user.click(await screen.findByRole('button', { name: '确定关闭' }))
+    await waitFor(() => expect(setCompanyElectricalHandoff).toHaveBeenLastCalledWith(7, false))
+    await waitFor(() => expect(within(summarySection()).getByRole('switch', { name: '转迅得电控' })).not.toBeChecked())
     view.unmount()
 
     const disabledCompanies = vi.fn().mockResolvedValue(page([company({ status: 'DISABLED', allowElectricalHandoff: false })]))
