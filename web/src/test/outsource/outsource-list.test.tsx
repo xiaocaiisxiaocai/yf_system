@@ -23,7 +23,7 @@ const base = {
   outsourceDate: '2026-11-04', customer: '超穎(泰國)', machineModel: 'ST-201L', supervisor: '王家琦',
   mechanicalOwner: null, electricalOwner: null, workOrderIssuedOn: '2026-09-30', bomOn: null, drawingReleasedOn: null,
   quantity: 1, originalDueDate: '2026-12-31', latestDueDate: '2026-12-31', remark: null, closed: false,
-  ipmsSyncedAt: '2026-11-10T00:00:00Z', electricalHandoff: false, electricalHandoffAt: null, electricalHandoffSigner: null,
+  ipmsSyncedAt: '2026-11-10T00:00:00Z', electricalHandoff: false, handoffNotOpened: false, electricalHandoffAt: null, electricalHandoffSigner: null,
 }
 const items = [
   { ...base, id: 1, serialNo: 71, workOrderNo: '21089901', ipmsSyncedAt: null, vendorId: 1, vendorName: '鼎亚', typeCode: 'OEMA', typeId: 5, typeLabel: 'OEMA【进料+制造】',

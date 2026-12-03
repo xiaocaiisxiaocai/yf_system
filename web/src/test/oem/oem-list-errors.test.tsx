@@ -179,7 +179,7 @@ describe('ODM/OEMA 列表加载失败', () => {
       setAccountStatus: vi.fn().mockResolvedValue(undefined),
     }, ['oem:company_manage', 'oem:account_manage'])
 
-    const panel = await screen.findByRole('region', { name: '账号管理' })
+    const panel = await screen.findByRole('region', { name: '账号与联络人' })
     expect(await within(panel).findByRole('button', { name: '重试' })).toBeVisible()
     expect(within(panel).getByRole('alert')).toHaveTextContent('账号列表加载失败，请重试')
     expect(within(panel).queryByText('OEM_0031')).not.toBeInTheDocument()

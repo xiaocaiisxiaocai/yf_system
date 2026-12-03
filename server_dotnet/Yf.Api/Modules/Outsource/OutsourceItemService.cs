@@ -336,7 +336,9 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         var responses = await reference.JsonMarkedAsync(context, rows, ct);
         var changed = responses.Where(x => x.ChangedFields is { Length: > 0 })
             .ToDictionary(x => x.Id, x => (IReadOnlySet<string>)x.ChangedFields!.ToHashSet(StringComparer.Ordinal));
-        var content = OutsourceWorkbook.Build(responses, changed, reference.Layout.WorkbookFields(vendor: false));
+        var content = OutsourceWorkbook.Build(responses, changed, reference.Layout.WorkbookFields(vendor: false).Select(field => field.Key == OutsourceBuiltInFields.ElectricalHandoffKey
+                ? field with { Value = item => item.ElectricalHandoff ? "是" : item.HandoffNotOpened ? "-" : "否" }
+                : field).ToArray());
         var vendorPart = query.VendorId is { } vendorId && reference.VendorNames.TryGetValue(vendorId, out var name) ? "_" + name : "";
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         return new(content, $"外协清单{vendorPart}_{today}.xlsx");
@@ -924,6 +926,9 @@ internal sealed class OutsourceReference
 
     public bool AllowsElectricalHandoff(ulong vendorId) => electricalHandoffVendorIds.Contains(vendorId);
 
+    /// <summary>The vendors with the 转迅得电控 switch on (an array so an EF filter can translate Contains).</summary>
+    public ulong[] HandoffVendorIds => [.. electricalHandoffVendorIds];
+
     public string Match(string? rawType, ulong vendorId) => Find(rawType) is not { } type
         ? OutsourceMatchStates.UnknownType
         : mapping.Contains((type.Id, vendorId)) ? OutsourceMatchStates.Ok : OutsourceMatchStates.VendorMismatch;
@@ -981,7 +986,7 @@ internal sealed class OutsourceReference
         item.IpmsSyncedAt, item.UpdatedAt, item.ElectricalHandoff,
         item.ElectricalHandoffAt is { } handoffAt ? DateTime.SpecifyKind(handoffAt, DateTimeKind.Utc) : null, item.ElectricalHandoffSigner,
         null, null, CreatedAtOf(item), null, item.ModifiedAt, item.Customer,
-        custom);
+        custom, HandoffNotOpened: !AllowsElectricalHandoff(item.VendorId));
 
     private static DateTime? CreatedAtOf(OutsourceItem item) => item.CreatedBy is null ? null : item.CreatedAt;
 }

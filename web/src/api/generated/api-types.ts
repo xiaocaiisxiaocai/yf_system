@@ -1671,6 +1671,7 @@ export interface OutsourceItemResponse {
   customValues: Record<string, string | null> | null
   fileCount: number
   purgedFileCount: number
+  handoffNotOpened: boolean
 }
 
 export interface OutsourceItemUpdate {

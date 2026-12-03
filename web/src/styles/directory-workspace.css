@@ -352,3 +352,8 @@
     max-height: 36dvh;
   }
 }
+
+.oem-directory-panel .oem-subpanel-head {
+  justify-content: flex-start;
+  gap: 8px 32px;
+}

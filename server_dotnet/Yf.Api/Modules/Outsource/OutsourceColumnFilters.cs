@@ -54,7 +54,10 @@ internal static class OutsourceColumnFilters
                     break;
                 case "electricalHandoff":
                     var handoff = Boolean(value, key);
-                    items = items.Where(x => x.ElectricalHandoff == handoff);
+                    // A vendor without the switch shows "-" (OutsourceItemResponse.HandoffNotOpened), so it matches 是 only through a real handoff and never 否.
+                    items = handoff
+                        ? items.Where(x => x.ElectricalHandoff)
+                        : items.Where(x => !x.ElectricalHandoff && reference.HandoffVendorIds.Contains(x.VendorId));
                     break;
                 case "files":
                     items = OutsourceFiles.FilterItems(db, items, value, await reference.ArchiveTimeAsync(db, ct));
