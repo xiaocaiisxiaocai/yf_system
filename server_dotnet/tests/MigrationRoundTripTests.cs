@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261203001019_AddContactSheetHeaderNoteAndMerge";
+    private const string Latest = "20261203053807_MoveContactHandoffToRows";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -940,17 +940,17 @@ public sealed class MigrationRoundTripTests
 
         await migrator.MigrateAsync(Latest, ct);
         var afterSchema = await SchemaAsync(database, ct);
-        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_people|", StringComparison.Ordinal));
+        Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_contact_people|", StringComparison.Ordinal));
         Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_sheets|", StringComparison.Ordinal));
         Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_rows|", StringComparison.Ordinal));
-        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_row_people|", StringComparison.Ordinal));
+        Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_row_people|", StringComparison.Ordinal));
+        Assert.Contains(afterSchema, line => line.StartsWith("column|outsource_vendor_contact_rows|internal_window|", StringComparison.Ordinal));
         Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_contact_columns|", StringComparison.Ordinal));
         Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_contact_rows|", StringComparison.Ordinal));
 
         await using (var conn = await database.Database.OpenAsync(ct))
         {
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_vendor_contact_rows"));
-            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_people"));
             Assert.Equal(1, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions p JOIN permissions parent ON parent.id=p.parent_id
                 WHERE parent.code='outsource' AND p.code IN ('outsource:contact_manage','outsource:contact_settings')
@@ -962,6 +962,74 @@ public sealed class MigrationRoundTripTests
 
         await migrator.MigrateAsync(Latest, ct);
         Assert.Equal(afterSchema, await SchemaAsync(database, ct));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task RemoveContactPeopleMasterKeepsEachPeopleCellAsText()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("contact_people_text_rt", ct);
+        await database.InitializeWithMigrationsAsync(ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261203001019_AddContactSheetHeaderNoteAndMerge", ct);
+        await using (var conn = await database.Database.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO oem_companies(id,name,status,created_by,created_at,updated_at) VALUES(920001,'人员转文字厂商','ACTIVE',1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+                INSERT INTO outsource_vendor_contact_rows(id,vendor_id,sort_no,project,internal_note,group_chat,remark,merge_up,version)
+                VALUES(930001,920001,10,'电控','',CONCAT(CHAR(34),'甲',CHAR(10),'乙',CHAR(34)),'',0,1);
+                INSERT INTO outsource_contact_people(id,scope_type,vendor_id,name,phone,email,wechat,kind,status) VALUES
+                  (940001,'INTERNAL',NULL,'黄玉兰','15928334696','yulan@example.com',NULL,'PERSON','ACTIVE'),
+                  (940002,'INTERNAL',NULL,'电控课','',NULL,NULL,'DEPARTMENT','ACTIVE'),
+                  (940003,'VENDOR',920001,'张定','13800000009',NULL,'zd','PERSON','ACTIVE');
+                INSERT INTO outsource_vendor_contact_row_people(row_id,slot,person_id,sort_no) VALUES
+                  (930001,'INTERNAL_WINDOW',940001,0),(930001,'INTERNAL_WINDOW',940002,1),(930001,'VENDOR_MANAGER',940003,0);
+                """);
+
+        await migrator.MigrateAsync(Latest, ct);
+
+        await using var after = await database.Database.OpenAsync(ct);
+        var row = await after.QuerySingleAsync<(string InternalWindow, string InternalManager, string VendorWindow, string VendorManager)>(
+            "SELECT internal_window, internal_manager, vendor_window, vendor_manager FROM outsource_vendor_contact_rows WHERE id=930001");
+        Assert.Equal("黄玉兰\n电话：15928334696\n邮箱：yulan@example.com\n\n电控课", row.InternalWindow);
+        Assert.Equal("", row.InternalManager);
+        Assert.Equal("", row.VendorWindow);
+        Assert.Equal("甲\n乙", await after.ExecuteScalarAsync<string>("SELECT group_chat FROM outsource_vendor_contact_rows WHERE id=930001"));
+        Assert.Equal("张定\n电话：13800000009\n微信：zd", row.VendorManager);
+        Assert.Equal("", await after.ExecuteScalarAsync<string>("SELECT vendor_project FROM outsource_vendor_contact_rows WHERE id=930001"));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task MoveContactHandoffToRowsCopiesTheSheetTextToEveryRowAndMergesThem()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("contact_handoff_rows_rt", ct);
+        await database.InitializeWithMigrationsAsync(ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261203033724_AddContactSheetVendorHeaderNote", ct);
+        await using (var conn = await database.Database.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO oem_companies(id,name,status,created_by,created_at,updated_at) VALUES
+                  (921001,'有串接工作','ACTIVE',1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),(921002,'没有串接工作','ACTIVE',1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+                INSERT INTO outsource_vendor_contact_sheets(vendor_id,handoff_text,header_note,vendor_header_note,version,updated_at)
+                  VALUES(921001,'先对图',' ','',1,UTC_TIMESTAMP(3)),(921002,'','','',1,UTC_TIMESTAMP(3));
+                INSERT INTO outsource_vendor_contact_rows(id,vendor_id,sort_no,project,internal_note,group_chat,remark,merge_up,version,internal_window,internal_manager,vendor_window,vendor_manager) VALUES
+                  (931001,921001,20,'乙','','','',1,1,'','','',''),(931002,921001,10,'甲','','','',0,1,'','','',''),(931003,921001,30,'丙','','','',0,1,'','','',''),
+                  (931004,921002,10,'丁','','','',0,1,'','','','');
+                """);
+
+        await migrator.MigrateAsync(Latest, ct);
+
+        await using var after = await database.Database.OpenAsync(ct);
+        var rows = (await after.QueryAsync<(ulong Id, string Handoff, int MergeUp)>(
+            "SELECT id, handoff, merge_up FROM outsource_vendor_contact_rows ORDER BY id")).ToDictionary(r => r.Id);
+        Assert.Equal(("先对图", 1 | 512), (rows[931001UL].Handoff, rows[931001UL].MergeUp));
+        Assert.Equal(("先对图", 0), (rows[931002UL].Handoff, rows[931002UL].MergeUp));   // the first row by sort_no keeps the cell open
+        Assert.Equal(("先对图", 512), (rows[931003UL].Handoff, rows[931003UL].MergeUp));
+        Assert.Equal(("", 0), (rows[931004UL].Handoff, rows[931004UL].MergeUp));
+        Assert.Equal(0L, await after.ExecuteScalarAsync<long>(
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='outsource_vendor_contact_sheets' AND column_name='handoff_text'"));
     }
 
     private static async Task<string> LastMigrationAsync(SchemaShapeTests.SchemaDatabaseScope database, CancellationToken ct) =>

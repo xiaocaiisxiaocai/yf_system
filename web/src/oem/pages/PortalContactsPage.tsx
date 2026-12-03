@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Card, Space, Spin } from '@arco-design/web-react'
 import { IconDownload } from '@arco-design/web-react/icon'
 import type { ApiResponses } from '../../api/types'
@@ -9,7 +9,7 @@ import { useOem } from '../OemContext'
 
 type PortalSheet = ApiResponses['GET /oem/contacts']
 
-/** 厂商门户：只读查看本公司的对接联络表。 */
+/** 厂商门户：查看本公司的对接联络表，其中表头说明（网址、主管等）可由厂商自行修改。 */
 export default function PortalContactsPage() {
   const { api } = useOem()
   const [data, setData] = useState<PortalSheet | null>(null)
@@ -38,6 +38,26 @@ export default function PortalContactsPage() {
     return () => { active = false; seqRef.current += 1 }
   }, [load])
 
+  const saveHeaderNote = async (text: string) => {
+    if (!data) return
+    try {
+      setData(await api.saveContactHeaderNote(text, data.version))
+    } catch {
+      // 请求层已提示；版本冲突等失败后重新读取最新内容
+      await load()
+    }
+  }
+
+  // 厂商看到自己的项目名；没有单独设定时沿用厂内的项目名
+  const rows = useMemo(() => (data?.rows ?? []).map((row) => ({ ...row, internalProject: row.project, project: row.vendorProject || row.project })), [data])
+  const saveProject = async (targets: { id: number; version: number }[], text: string) => {
+    try {
+      setData(await api.saveContactVendorProject(targets.map((row) => ({ rowId: row.id, expectedVersion: row.version })), text))
+    } catch {
+      await load()
+    }
+  }
+
   const exportExcel = async () => {
     if (exporting) return
     setExporting(true)
@@ -58,7 +78,7 @@ export default function PortalContactsPage() {
       </Space>
       {error && <LoadError message="对接联络表加载失败" onRetry={() => void load()} />}
       {loading && !data && <Spin style={{ display: 'block', margin: '40px auto' }} />}
-      {data && <ContactSheetTable rows={data.rows} handoffText={data.handoffText} headerNote={data.headerNote} vendorName={data.vendorName} />}
+      {data && <ContactSheetTable rows={rows} vendorView onEditProject={saveProject} headerNote={data.headerNote} vendorHeaderNote={data.vendorHeaderNote} vendorName={data.vendorName} onSaveHeaderNote={saveHeaderNote} />}
     </Card>
   )
 }

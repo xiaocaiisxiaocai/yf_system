@@ -118,6 +118,10 @@ public static class OemModule
         });
         secured.MapGet("/contacts", (HttpContext c, Outsource.OutsourceContactVendorService s, CancellationToken ct) =>
             s.GetAsync(OemActorAccessor.Get(c), ct)).Produces<Outsource.OemContactSheetResponse>();
+        secured.MapPut("/contacts/header-note", (Outsource.OutsourceSheetHeaderNoteUpdate r, HttpContext c, Outsource.OutsourceContactVendorService s, CancellationToken ct) =>
+            s.SaveHeaderNoteAsync(OemActorAccessor.Get(c), r, ct)).Produces<Outsource.OemContactSheetResponse>();
+        secured.MapPut("/contacts/vendor-projects", (Outsource.OemVendorProjectUpdate r, HttpContext c, Outsource.OutsourceContactVendorService s, CancellationToken ct) =>
+            s.SaveVendorProjectAsync(OemActorAccessor.Get(c), r, ct)).Produces<Outsource.OemContactSheetResponse>();
         secured.MapGet("/contacts/export", async (HttpContext c, Outsource.OutsourceContactVendorService s, CancellationToken ct) =>
         {
             var export = await s.ExportAsync(OemActorAccessor.Get(c), ct);

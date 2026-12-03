@@ -3,16 +3,15 @@ import { Alert, Button, Message, Modal, Space, Typography } from '@arco-design/w
 import { requestErrorMessage } from '../../api/requestError'
 import { useLoadEffect } from '../../oem/useLoadEffect'
 import ContactSheetTable, { type SheetEditor } from './ContactSheetTable'
-import { CopyDialog, PeopleManagerDialog } from './ContactSheetDialogs'
+import { CopyDialog } from './ContactSheetDialogs'
 import ContactSheetImportDialog from './sheetImport'
-import { draftOf, sheetApi, type ContactPerson, type VendorSheet, type VendorSheetRow } from './sheetApi'
+import { draftOf, sheetApi, type VendorSheet, type VendorSheetRow } from './sheetApi'
 
-type DialogKind = 'copy' | 'people' | 'import'
+type DialogKind = 'copy' | 'import'
 
 /** 厂商与账号页里的「对接联络表」：每家厂商一张，格式统一，有权限的人可增删改行。 */
 export default function ContactSheetPanel({ vendorId, vendorName, canManage }: { vendorId: number; vendorName: string; canManage: boolean }) {
   const [sheet, setSheet] = useState<VendorSheet | null>(null)
-  const [people, setPeople] = useState<ContactPerson[]>([])
   const [vendors, setVendors] = useState<{ id: number; name: string }[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -34,18 +33,14 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
       if (ticket === latest.current) setLoading(false)
     }
   }, [vendorId])
-  const loadPeople = useCallback(async () => {
+  const loadVendors = useCallback(async () => {
     if (!canManage) return
-    try {
-      const result = await sheetApi.people(vendorId)
-      setPeople(result.people)
-      setVendors(result.vendors)
-    } catch { /* 请求层已提示；选人列表为空时仍可新建 */ }
-  }, [vendorId, canManage])
+    try { setVendors(await sheetApi.vendors()) } catch { /* 请求层已提示；列表为空时复制对话框无可选厂商 */ }
+  }, [canManage])
   useLoadEffect(load)
-  useLoadEffect(loadPeople)
+  useLoadEffect(loadVendors)
 
-  const afterChange = async () => { setDialog(null); await Promise.all([load(), loadPeople()]) }
+  const afterChange = async () => { setDialog(null); await load() }
   const run = async (task: () => Promise<unknown>, done?: string) => {
     if (busy) return
     setBusy(true)
@@ -70,25 +65,31 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
     try { setSheet(await task()); setError('') } catch { await load() } finally { setBusy(false) }
   }
   const editor: SheetEditor<VendorSheetRow> | undefined = canManage && sheet ? {
-    saveCells: async (edits) => { await saveSheet(() => sheetApi.applyCells(vendorId, edits)); void loadPeople() },
-    saveHandoff: (text) => saveSheet(() => sheetApi.saveHandoff(vendorId, text, sheet.handoffVersion)),
-    addRow: (project) => run(() => sheetApi.createRow(vendorId, { ...draftOf(), project })),
+    saveCells: (edits) => saveSheet(() => sheetApi.applyCells(vendorId, edits)),
+    addRow: (project) => run(() => sheetApi.createRow(vendorId, draftOf(project))),
     addRows: async (projects) => {
       setBusy(true)
       try {
-        for (const project of projects) await sheetApi.createRow(vendorId, { ...draftOf(), project })
+        for (const project of projects) await sheetApi.createRow(vendorId, draftOf(project))
         const next = await sheetApi.get(vendorId)
         setSheet(next)
         return next.rows
       } catch { await load(); return null } finally { setBusy(false) }
     },
-    saveHeaderNote: (text) => saveSheet(() => sheetApi.saveHeaderNote(vendorId, text, sheet.handoffVersion)),
+    saveHeaderNote: (text) => saveSheet(() => sheetApi.saveHeaderNote(vendorId, text, sheet.version)),
+    saveVendorHeaderNote: (text) => saveSheet(() => sheetApi.saveHeaderNote(vendorId, text, sheet.version, true)),
+    deleteRows: (targets) => new Promise<void>((resolve) => {
+      Modal.confirm({
+        title: `删除 ${targets.length} 个项目`, content: `将删除：${targets.map((row) => row.project).join('、')}。人员库里的人员不受影响。`, okText: '删除', okButtonProps: { status: 'danger' },
+        onOk: async () => { await run(async () => { for (const row of targets) await sheetApi.deleteRow(vendorId, row) }, '已删除'); resolve() },
+        onCancel: () => resolve(),
+      })
+    }),
     rowItems: (row, index) => [
       { key: 'duplicate', label: '复制此行', disabled: busy, run: () => void run(() => sheetApi.duplicateRow(vendorId, row.id), '已复制') },
       { key: 'up', label: '上移', disabled: busy || index === 0, run: () => move(index, -1) },
       { key: 'down', label: '下移', disabled: busy || index === rows.length - 1, run: () => move(index, 1) },
       { key: 'delete', label: '删除此行', danger: true, disabled: busy, run: () => confirmDelete(row) },
-      { key: 'people', label: '人员与部门…', run: () => setDialog('people') },
       { key: 'copy', label: '从其他厂商复制…', run: () => setDialog('copy') },
     ],
   } : undefined
@@ -108,15 +109,13 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
       <div className="oem-subpanel-body">
         {error && <Alert type="error" style={{ marginBottom: 12 }} content={error} action={<Button size="small" loading={loading} onClick={() => void load()}>重试</Button>} />}
         {sheet && (
-          <ContactSheetTable rows={rows} handoffText={sheet.handoffText} headerNote={sheet.headerNote} vendorName={vendorName} showInternalNote
+          <ContactSheetTable rows={rows} headerNote={sheet.headerNote} vendorHeaderNote={sheet.vendorHeaderNote} vendorName={vendorName} showInternalNote
             editor={editor}
           />
         )}
       </div>
       {dialog === 'import' && <ContactSheetImportDialog vendorId={vendorId} onClose={() => setDialog(null)} onImported={() => { void afterChange() }} />}
       {dialog === 'copy' && <CopyDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
-      {dialog === 'people' && <PeopleManagerDialog vendorId={vendorId} vendorName={vendorName} people={people}
-        onChanged={async () => { await Promise.all([loadPeople(), load()]) }} onClose={() => setDialog(null)} />}
     </section>
   )
 }

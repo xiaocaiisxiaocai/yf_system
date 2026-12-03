@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
-  FIELD_BITS, editsForCell, mergeEdits, mergeGroup, mergesWithAbove, parseClipboardText, parseExcelBlock, peopleText, rowSpans, splitEdits, toClipboardText,
+  FIELD_BITS, editsForCell, mergeEdits, mergeGroup, mergesWithAbove, parseClipboardText, normalizePeopleText, parseExcelBlock, parsePeople, rowSpans, splitEdits, stripExcelQuotes, toClipboardText,
   type MergeRow,
 } from '../../outsource/contactSheet/sheetMerge'
 
-const person = (id: number, name: string, phone = '') => ({ personId: id, kind: 'PERSON', name, phone })
 const row = (id: number, project: string, patch: Partial<MergeRow> = {}): MergeRow => ({
   id, version: id * 10, mergeUp: 0, project, groupChat: '', remark: '', internalNote: '',
-  internalWindow: [], internalManager: [], vendorWindow: [], vendorManager: [], ...patch,
+  internalWindow: '', internalManager: '', vendorWindow: '', vendorManager: '', ...patch,
 })
 
 describe('merged cells', () => {
@@ -36,13 +35,13 @@ describe('merged cells', () => {
     expect(editsForCell(rows, 'project', 3, '新')).toEqual([{ rowId: 4, expectedVersion: 40, field: 'project', text: '新', merge: undefined }])
   })
 
-  it('merges a selection by filling the top cell down (people by id) and splits by clearing the marks', () => {
+  it('merges a selection by filling the top cell down and splits by clearing the marks', () => {
     const people = [
-      row(1, '甲', { internalWindow: [person(7, '窗口')] }),
+      row(1, '甲', { internalWindow: '窗口' }),
       row(2, '乙'),
     ]
     expect(mergeEdits(people, 'internalWindow', 0, 1)).toEqual([
-      { rowId: 2, expectedVersion: 20, field: 'internalWindow', personIds: [7], merge: true },
+      { rowId: 2, expectedVersion: 20, field: 'internalWindow', text: '窗口', merge: true },
     ])
     expect(mergeEdits(rows, 'remark', 1, 2)).toEqual([
       { rowId: 3, expectedVersion: 30, field: 'remark', text: '', merge: true },
@@ -55,12 +54,26 @@ describe('merged cells', () => {
     ])
     expect(splitEdits(rows, 'project', 0)).toEqual([])
   })
+})
 
-  it('writes people in the export format', () => {
-    expect(peopleText([
-      { name: '王小明', phone: '1', email: 'a@b.c', wechat: 'wx' },
-      { name: '电控课', phone: '' },
-    ])).toBe('王小明\n电话：1\n邮箱：a@b.c\n微信：wx\n\n电控课')
+describe('people text', () => {
+  it('splits people into name and detail lines and writes the canonical format back', () => {
+    expect(parsePeople('王小明\n电话：1\n邮箱：a@b.c\n\n电控课')).toEqual([
+      { name: '王小明', notes: [], phone: '1', email: 'a@b.c', wechat: '' },
+      { name: '电控课', notes: [], phone: '', email: '', wechat: '' },
+    ])
+    expect(normalizePeopleText('王小明\n电话：1\n邮箱：a@b.c\n\n电控课')).toBe('王小明\n电话：1\n邮箱：a@b.c\n\n电控课')
+  })
+
+  it('accepts cells pasted straight from Excel (name and phone on one line, no blank line between people, empty detail lines)', () => {
+    const pasted = '黄玉兰\t电话：15928334696\n\t邮箱：yulan@example.com\n\t微信：\n李飞\t电话：1832784327\n\t邮箱：\n\t微信：'
+    expect(normalizePeopleText(pasted)).toBe('黄玉兰\n电话：15928334696\n邮箱：yulan@example.com\n\n李飞\n电话：1832784327')
+  })
+
+  it('strips the quotes Excel wraps around multi-line cells, and only those', () => {
+    expect(stripExcelQuotes('"甲\n乙"')).toBe('甲\n乙')
+    expect(stripExcelQuotes('"单行"')).toBe('"单行"')
+    expect(stripExcelQuotes('"甲\n"乙"\n丙"')).toBe('"甲\n"乙"\n丙"')
   })
 })
 

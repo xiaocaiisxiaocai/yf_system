@@ -177,6 +177,8 @@ public static class OutsourceModule
             s.TestAsync(AccessService.GetCurrent(c), r, ct));
 
         var contacts = endpoints.MapGroup("/api/v1/outsource/contacts");
+        contacts.MapGet("/vendors", (HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.ListVendorsAsync(AccessService.GetCurrent(c), ct));
         contacts.MapGet("/vendors/{vendorId:long}/sheet", (ulong vendorId, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.GetSheetAsync(AccessService.GetCurrent(c), vendorId, ct));
         contacts.MapGet("/vendors/{vendorId:long}/export", async (ulong vendorId, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
@@ -184,8 +186,6 @@ public static class OutsourceModule
             var export = await s.ExportAsync(AccessService.GetCurrent(c), vendorId, ct);
             return Results.File(export.Content, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", export.FileName);
         });
-        contacts.MapPut("/vendors/{vendorId:long}/handoff", (ulong vendorId, OutsourceSheetHandoffUpdate r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
-            s.SaveHandoffAsync(AccessService.GetCurrent(c), vendorId, r, ct));
         contacts.MapPut("/vendors/{vendorId:long}/header-note", (ulong vendorId, OutsourceSheetHeaderNoteUpdate r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.SaveHeaderNoteAsync(AccessService.GetCurrent(c), vendorId, r, ct));
         contacts.MapPost("/vendors/{vendorId:long}/cells", (ulong vendorId, OutsourceCellEditRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
@@ -206,21 +206,6 @@ public static class OutsourceModule
             s.DeleteRowAsync(AccessService.GetCurrent(c), vendorId, id, expectedVersion, ct));
         contacts.MapPost("/vendors/{vendorId:long}/rows/{id:long}/duplicate", (ulong vendorId, ulong id, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.DuplicateRowAsync(AccessService.GetCurrent(c), vendorId, id, ct));
-        contacts.MapGet("/people", (HttpContext c, OutsourceContactService s, CancellationToken ct) =>
-            s.ListPeopleAsync(AccessService.GetCurrent(c), c.Request.Query["scopeType"],
-                QueryValues.OptionalUInt64(c.Request, "vendorId"), c.Request.Query["keyword"], c.Request.Query["status"], ct));
-        contacts.MapGet("/user-options", (HttpContext c, OutsourceContactService s, CancellationToken ct) =>
-            s.ListUserOptionsAsync(AccessService.GetCurrent(c), c.Request.Query["keyword"], ct));
-        contacts.MapPost("/people", (OutsourceContactPersonUpsert r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
-            s.CreatePersonAsync(AccessService.GetCurrent(c), r, ct));
-        contacts.MapPut("/people/{id:long}", (ulong id, OutsourceContactPersonUpsert r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
-            s.UpdatePersonAsync(AccessService.GetCurrent(c), id, r, ct));
-        contacts.MapPut("/people/{id:long}/status", (ulong id, StatusRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
-            s.SetPersonStatusAsync(AccessService.GetCurrent(c), id, r.Status, ct));
-        contacts.MapGet("/people/{id:long}/references", (ulong id, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
-            s.GetPersonReferencesAsync(AccessService.GetCurrent(c), id, ct));
-        contacts.MapPost("/people/{id:long}/handover", (ulong id, OutsourceContactHandoverRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
-            s.HandoverPersonAsync(AccessService.GetCurrent(c), id, r, ct));
         return endpoints;
     }
 

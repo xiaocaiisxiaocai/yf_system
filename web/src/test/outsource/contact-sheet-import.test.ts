@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createExcelWorkbook } from '../../utils/excelWorkbook'
 import * as XLSX from 'xlsx'
-import { SHEET_HEADERS, handoffOf, headerNoteOf, readContactSheetTable } from '../../outsource/contactSheet/sheetImportReader'
+import { SHEET_HEADERS, headerNoteOf, readContactSheetTable } from '../../outsource/contactSheet/sheetImportReader'
 
 const file = async (rows: string[][], headers: readonly string[] = SHEET_HEADERS, name = '联络表.xlsx') => {
   const buffer = await createExcelWorkbook([{ name: '厂商甲', headers, rows }])
@@ -20,7 +20,7 @@ describe('readContactSheetTable', () => {
       项目: '机台A', 内部窗口: '王小明\n电话：13800000001', 内部主管: '电控课', 群聊名: '专案群', 串接工作: '1.先对图',
       厂商窗口: '厂商窗口\n电话：13900000001', 厂商主管: '', 备注: '备注', 内部备注: '内部',
     })
-    expect(handoffOf(rows)).toBe('1.先对图')
+    expect(rows[0].values['串接工作']).toBe('1.先对图')
   })
 
   it('takes a file without the optional 内部备注 column and skips empty rows', async () => {
@@ -53,19 +53,14 @@ describe('readContactSheetTable', () => {
       ['机台B', '', '', '', '', '', '', '', ''],
       ['机台C', '', '', '', '', '', '', '', ''],
     ])
-    // 群聊名 merged over the first two data rows; 串接工作 over all three (it never counts as a row merge).
+    // 群聊名 merged over the first two data rows; 串接工作 over all three.
     sheet['!merges'] = [{ s: { r: 1, c: 3 }, e: { r: 2, c: 3 } }, { s: { r: 1, c: 4 }, e: { r: 3, c: 4 } }]
     const workbook = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(workbook, sheet, '厂商甲')
     const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
     const rows = await readContactSheetTable(new File([buffer], '合并.xlsx'))
     expect(rows.map((row) => row.values['群聊名'])).toEqual(['同一个群', '同一个群', ''])
-    expect(rows.map((row) => row.values['合并标记'])).toEqual(['0', '8', '0'])
-    expect(handoffOf(rows)).toBe('1.先对图')
-  })
-
-  it('merges handoff text from several rows without repeating it', () => {
-    const row = (text: string) => ({ rowNumber: 1, values: { 串接工作: text }, numericCells: new Set<string>() })
-    expect(handoffOf([row('A'), row(''), row('A'), row('B')])).toBe('A\nB')
+    expect(rows.map((row) => row.values['合并标记'])).toEqual(['0', String(8 | 512), '512'])
+    expect(rows.map((row) => row.values['串接工作'])).toEqual(['1.先对图', '1.先对图', '1.先对图'])
   })
 })

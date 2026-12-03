@@ -1,21 +1,13 @@
 /** 联络表的表格视图：合并单元格、剪贴板文本和单元格修改的纯逻辑（不依赖 React）。 */
 
-export type CellField = 'project' | 'internalWindow' | 'internalManager' | 'groupChat' | 'vendorWindow' | 'vendorManager' | 'remark' | 'internalNote'
+export type CellField = 'project' | 'internalWindow' | 'internalManager' | 'groupChat' | 'vendorWindow' | 'vendorManager' | 'remark' | 'internalNote' | 'vendorProject' | 'handoff'
 
 /** 与后端 `ContactCells` 一致：merge_up 里每列一位，表示该格与上一行同列的格合并。 */
 export const FIELD_BITS: Record<CellField, number> = {
-  project: 1, internalWindow: 2, internalManager: 4, groupChat: 8, vendorWindow: 16, vendorManager: 32, remark: 64, internalNote: 128,
+  project: 1, internalWindow: 2, internalManager: 4, groupChat: 8, vendorWindow: 16, vendorManager: 32, remark: 64, internalNote: 128, vendorProject: 256, handoff: 512,
 }
 export const PEOPLE_FIELDS: ReadonlySet<CellField> = new Set(['internalWindow', 'internalManager', 'vendorWindow', 'vendorManager'])
 export const isPeopleField = (field: CellField) => PEOPLE_FIELDS.has(field)
-
-export interface MergePerson {
-  personId?: number
-  name: string
-  phone: string
-  email?: string | null
-  wechat?: string | null
-}
 
 export interface MergeRow {
   id: number
@@ -25,31 +17,16 @@ export interface MergeRow {
   groupChat: string
   remark: string
   internalNote?: string
-  internalWindow: MergePerson[]
-  internalManager: MergePerson[]
-  vendorWindow: MergePerson[]
-  vendorManager: MergePerson[]
-}
-
-/** 与导出、导入同一格式：姓名一行，其后 电话：/邮箱：/微信：，多人之间空一行。 */
-export function peopleText(people: readonly MergePerson[]): string {
-  return people.map((person) => {
-    const lines = [person.name]
-    if (person.phone) lines.push(`电话：${person.phone}`)
-    if (person.email) lines.push(`邮箱：${person.email}`)
-    if (person.wechat) lines.push(`微信：${person.wechat}`)
-    return lines.join('\n')
-  }).join('\n\n')
+  vendorProject?: string
+  handoff?: string
+  internalWindow: string
+  internalManager: string
+  vendorWindow: string
+  vendorManager: string
 }
 
 export function cellText(row: MergeRow, field: CellField): string {
-  switch (field) {
-    case 'project': return row.project
-    case 'groupChat': return row.groupChat
-    case 'remark': return row.remark
-    case 'internalNote': return row.internalNote ?? ''
-    default: return peopleText(row[field])
-  }
+  return field === 'internalNote' || field === 'vendorProject' || field === 'handoff' ? row[field] ?? '' : row[field]
 }
 
 /** 第 index 行的该列格是否与上一行合并：已标记合并，且两格内容仍然相同。 */
@@ -83,7 +60,6 @@ export interface CellEdit {
   expectedVersion: number
   field: CellField
   text?: string | null
-  personIds?: number[] | null
   merge?: boolean | null
 }
 
@@ -105,10 +81,7 @@ export function mergeEdits(rows: readonly MergeRow[], field: CellField, from: nu
   const head = rows[start]
   const edits: CellEdit[] = []
   for (let i = start + 1; i <= end; i++) {
-    const base = { rowId: rows[i].id, expectedVersion: rows[i].version ?? 0, field, merge: true as const }
-    edits.push(isPeopleField(field)
-      ? { ...base, personIds: head[field as 'internalWindow'].map((person) => person.personId ?? 0) }
-      : { ...base, text: cellText(head, field) })
+    edits.push({ rowId: rows[i].id, expectedVersion: rows[i].version ?? 0, field, text: cellText(head, field), merge: true as const })
   }
   return edits
 }
@@ -124,6 +97,62 @@ export function splitEdits(rows: readonly MergeRow[], field: CellField, index: n
 /** 剪贴板文本（Excel 的制表符分隔，含换行的格子用引号包起来）。 */
 export function toClipboardText(matrix: readonly (readonly string[])[]): string {
   return matrix.map((line) => line.map((cell) => /[\t\n\r"]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell).join('\t')).join('\n')
+}
+
+export interface ParsedPerson { name: string; notes: string[]; phone: string; email: string; wechat: string }
+
+const FIELD_LINE = /^(电话|邮箱|微信)\s*[:：]\s*(.*)$/
+
+/**
+ * 人员格的文字拆成一个个人：姓名一行，其后 电话：/邮箱：/微信：，多人之间空一行。
+ * 宽松解析：Excel 粘贴来的「姓名<制表符>电话：…」同行、多人之间没有空行、空的「电话：」行都能识别；
+ * 已有电话/邮箱/微信的人后面再出现的无标签行视为下一个人的姓名。
+ */
+export function parsePeople(text: string): ParsedPerson[] {
+  const people: ParsedPerson[] = []
+  let current: ParsedPerson | null = null
+  let hasDetail = false
+  const blocks = text.replace(/\r\n?/g, '\n').split(/\n\s*\n/)
+  for (const block of blocks) {
+    current = null
+    hasDetail = false
+    for (const line of block.split('\n').flatMap((part) => part.split('\t')).map((part) => part.trim()).filter((part) => part !== '')) {
+      const match = FIELD_LINE.exec(line)
+      if (!match) {
+        if (current && !hasDetail) { current.notes.push(line); continue }
+        current = { name: line, notes: [], phone: '', email: '', wechat: '' }
+        people.push(current)
+        hasDetail = false
+        continue
+      }
+      if (!current) { current = { name: '', notes: [], phone: '', email: '', wechat: '' }; people.push(current) }
+      hasDetail = true
+      const value = match[2].trim()
+      if (match[1] === '电话') current.phone = value
+      else if (match[1] === '邮箱') current.email = value
+      else current.wechat = value
+    }
+  }
+  return people
+}
+
+/** 存成统一格式：姓名、备注行，其后只写有内容的 电话：/邮箱：/微信：；人与人之间空一行。已经是这个格式的文字原样返回。 */
+export function normalizePeopleText(text: string): string {
+  return parsePeople(text).map((person) => {
+    const lines = [person.name, ...person.notes].filter((line) => line !== '')
+    if (person.phone) lines.push(`电话：${person.phone}`)
+    if (person.email) lines.push(`邮箱：${person.email}`)
+    if (person.wechat) lines.push(`微信：${person.wechat}`)
+    return lines.join('\n')
+  }).join('\n\n')
+}
+
+/** Excel 复制含换行的格子时会在外面加一层引号；存下来的文本不该带它。只处理「整段被一对引号包住、里面没有别的引号、且有换行」的情形。 */
+export function stripExcelQuotes(text: string): string {
+  const trimmed = text.trim()
+  const inner = trimmed.slice(1, -1)
+  if (trimmed.length >= 2 && trimmed.startsWith('"') && trimmed.endsWith('"') && inner.includes('\n') && !inner.includes('"')) return inner
+  return text
 }
 
 export function parseClipboardText(text: string): string[][] {

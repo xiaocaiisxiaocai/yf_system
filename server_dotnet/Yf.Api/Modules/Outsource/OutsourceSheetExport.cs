@@ -5,11 +5,9 @@ namespace Yf.Api.Modules.Outsource;
 /// <summary>Builds the per-vendor contact sheet workbook in the Excel layout: 项目 | 内部窗口 | 内部主管 | 群聊名 | 串接工作 | 厂商窗口 | 厂商主管 | 备注.</summary>
 internal static class OutsourceSheetExport
 {
-    internal sealed record Person(string Name, string Phone, string? Email, string? Wechat);
-
     internal sealed record Line(
         string Project, string InternalNote, string GroupChat, string Remark, int MergeUp,
-        Person[] InternalWindow, Person[] InternalManager, Person[] VendorWindow, Person[] VendorManager);
+        string InternalWindow, string InternalManager, string VendorWindow, string VendorManager, string VendorProject = "", string Handoff = "");
 
     /// <summary>The prefix that marks the 表头说明 row (the line right under the header); the import reads it back.</summary>
     internal const string HeaderNotePrefix = "表头说明：";
@@ -17,19 +15,21 @@ internal static class OutsourceSheetExport
     private static readonly (string Field, int Column, Func<Line, string> Text)[] MergeColumns =
     [
         ("project", 0, l => l.Project),
-        ("internalWindow", 1, l => Render(l.InternalWindow)),
-        ("internalManager", 2, l => Render(l.InternalManager)),
+        ("internalWindow", 1, l => l.InternalWindow),
+        ("internalManager", 2, l => l.InternalManager),
         ("groupChat", 3, l => l.GroupChat),
-        ("vendorWindow", 5, l => Render(l.VendorWindow)),
-        ("vendorManager", 6, l => Render(l.VendorManager)),
+        ("handoff", 4, l => l.Handoff),
+        ("vendorWindow", 5, l => l.VendorWindow),
+        ("vendorManager", 6, l => l.VendorManager),
         ("remark", 7, l => l.Remark),
         ("internalNote", 8, l => l.InternalNote),
+        ("vendorProject", 9, l => l.VendorProject),
     ];
 
-    internal static byte[] Build(string vendorName, string handoff, string headerNote, IReadOnlyList<Line> lines, bool includeInternalNote)
+    internal static byte[] Build(string vendorName, string headerNote, IReadOnlyList<Line> lines, bool includeInternalNote)
     {
         string[] headers = includeInternalNote
-            ? ["项目", "窗口", "主管", "群聊名", "串接工作", "窗口", "主管", "备注", "内部备注"]
+            ? ["项目", "窗口", "主管", "群聊名", "串接工作", "窗口", "主管", "备注", "内部备注", "厂商项目名"]
             : ["项目", "窗口", "主管", "群聊名", "串接工作", "窗口", "主管", "备注"];
         var rows = new List<XlsxRow>(lines.Count + 1);
         var merges = new List<XlsxMerge>();
@@ -47,17 +47,16 @@ internal static class OutsourceSheetExport
             var l = lines[i];
             string?[] cells = [
                 l.Project,
-                Render(l.InternalWindow),
-                Render(l.InternalManager),
+                l.InternalWindow,
+                l.InternalManager,
                 l.GroupChat,
-                i == 0 ? handoff : null,
-                Render(l.VendorWindow),
-                Render(l.VendorManager),
+                l.Handoff,
+                l.VendorWindow,
+                l.VendorManager,
                 l.Remark,
             ];
-            rows.Add(new XlsxRow(includeInternalNote ? [.. cells, l.InternalNote] : cells));
+            rows.Add(new XlsxRow(includeInternalNote ? [.. cells, l.InternalNote, l.VendorProject] : cells));
         }
-        if (lines.Count > 1) merges.Add(new XlsxMerge(first, 4, first + lines.Count - 1, 4));
         foreach (var (field, column, text) in MergeColumns)
         {
             if (column >= headers.Length) continue;
@@ -71,7 +70,7 @@ internal static class OutsourceSheetExport
                 start = i;
             }
         }
-        double[] widths = includeInternalNote ? [14, 24, 24, 20, 56, 24, 24, 28, 28] : [14, 24, 24, 20, 56, 24, 24, 28];
+        double[] widths = includeInternalNote ? [14, 24, 24, 20, 56, 24, 24, 28, 28, 18] : [14, 24, 24, 20, 56, 24, 24, 28];
         return SimpleXlsx.Write(SheetName(vendorName), headers, rows, widths, merges, gridBorders: true,
             centeredColumns: new HashSet<int> { 0 });
     }
@@ -83,14 +82,4 @@ internal static class OutsourceSheetExport
         if (cleaned.Length == 0) cleaned = "对接联络表";
         return cleaned.Length > 31 ? cleaned[..31] : cleaned;
     }
-
-    internal static string Render(IEnumerable<Person> people) =>
-        string.Join("\n\n", people.Select(p =>
-        {
-            var lines = new List<string> { p.Name };
-            if (!string.IsNullOrWhiteSpace(p.Phone)) lines.Add("电话：" + p.Phone);
-            if (!string.IsNullOrWhiteSpace(p.Email)) lines.Add("邮箱：" + p.Email);
-            if (!string.IsNullOrWhiteSpace(p.Wechat)) lines.Add("微信：" + p.Wechat);
-            return string.Join("\n", lines);
-        }));
 }
