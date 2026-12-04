@@ -2,6 +2,9 @@ using System.Net;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Dapper;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Yf.Api.Tests.Oem;
 
 namespace Yf.Api.Tests;
@@ -12,6 +15,14 @@ public sealed class OutsourceVendorContactSheetTests
     private static readonly JsonSerializerOptions Unescaped = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
     private static string Json(JsonNode node) => node.ToJsonString(Unescaped);
     private const string Base = "/api/v1/outsource/contacts";
+
+    private static async Task<JsonNode> EnsureDepartmentAsync(ApiClient client, ulong company, string name, CancellationToken ct)
+    {
+        var sheet = await client.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        if (sheet["departments"]!.AsArray().Any(d => d!["name"]!.GetValue<string>() == name)) return sheet;
+        return await client.PostAsync($"{Base}/vendors/{company}/departments",
+            new { name, expectedSheetVersion = sheet["version"]!.GetValue<uint>() }, ct).Ok();
+    }
 
     [Fact(Timeout = 240_000)]
     public async Task SheetsAreIsolatedPerVendorAndEnforcePermissionRules()
@@ -301,5 +312,512 @@ public sealed class OutsourceVendorContactSheetTests
         await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects",
             new { rows = new[] { new { rowId = fresh["id"]!.GetValue<ulong>(), expectedVersion = fresh["version"]!.GetValue<uint>() } }, vendorProject = new string('长', 65) }, ct)
             .Status(HttpStatusCode.BadRequest);
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task MigrationDoesNotCreateAnyDepartment()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("contact_dept_mig", ct);
+        await database.InitializeWithMigrationsAsync(ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261203071504_MoveElectricalHandoffColumnAfterVendor", ct);
+        await using (var conn = await database.Database.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO oem_companies(id,name,status,created_by,created_at,updated_at)
+                  VALUES(922001,'培训厂商','ACTIVE',1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+                """);
+
+        await migrator.MigrateAsync(targetMigration: null, ct);
+
+        await using var after = await database.Database.OpenAsync(ct);
+        Assert.Equal(0, await after.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_departments"));
+        Assert.Equal(0, await after.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_contact_columns"));
+    }
+
+
+    [Fact(Timeout = 240_000)]
+    public async Task EmptyVendorReadStaysEmpty()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "空表厂商", "vs_empty", ct);
+        var company = await host.CompanyIdOfAsync("vs_empty", ct);
+        await host.CreateInternalUserAsync("vs_empty_reader", "Reader#2026", ["outsource"], null, ct);
+        var reader = await host.LoginInternalAsync("vs_empty_reader", "Reader#2026", ct);
+
+        var first = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Empty(first["departments"]!.AsArray());
+        Assert.Empty(first["rows"]!.AsArray());
+
+        var second = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Empty(second["departments"]!.AsArray());
+        await using var conn = await host.OpenAsync(ct);
+        Assert.Equal(0, await conn.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM outsource_contact_departments WHERE vendor_id = @company", new { company }));
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task DepartmentsCanBeAddedRenamedReorderedAndDeletedPerVendor()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "部门厂商", "vs_dept", ct);
+        var company = await host.CompanyIdOfAsync("vs_dept", ct);
+        await host.CreateInternalUserAsync("vs_dept_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var manager = await host.LoginInternalAsync("vs_dept_mgr", "Manager#2026", ct);
+
+        var sheet = await EnsureDepartmentAsync(manager, company, "电控", ct);
+        var electrical = Assert.Single(sheet["departments"]!.AsArray())!;
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                UPDATE outsource_contact_columns c
+                JOIN outsource_contact_departments d ON d.id = c.department_id
+                SET c.name = '窗口甲'
+                WHERE d.vendor_id = @company AND c.side = 'INTERNAL' AND c.name = '窗口'
+                """, new { company });
+
+        var created = await manager.PostAsync($"{Base}/vendors/{company}/departments",
+            new { name = "机构", expectedSheetVersion = sheet["version"]!.GetValue<uint>() }, ct).Ok();
+        var mechanism = created["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "机构")!;
+        Assert.Empty(mechanism["rows"]!.AsArray());
+        Assert.Equal("窗口", mechanism["internalColumns"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "people" && c["sortNo"]!.GetValue<int>() == 20)!["name"]!.GetValue<string>());
+        Assert.Equal("窗口甲", created["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!
+            ["internalColumns"]!.AsArray().Single(c => c!["sortNo"]!.GetValue<int>() == 20)!["name"]!.GetValue<string>());
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            var detail = await conn.ExecuteScalarAsync<string>(
+                "SELECT detail FROM audit_logs WHERE action = 'OUTSOURCE_CONTACT_DEPARTMENT' AND target_id = @company ORDER BY id DESC LIMIT 1",
+                new { company });
+            Assert.Contains("机构", detail, StringComparison.Ordinal);
+            Assert.Contains("add", detail, StringComparison.Ordinal);
+        }
+
+        var renamed = await manager.PutAsync($"{Base}/vendors/{company}/departments/{mechanism["id"]!.GetValue<ulong>()}", new
+        {
+            name = "机构",
+            internalTitle = "迅得机构窗口",
+            vendorTitle = "机构厂商窗口",
+            headerNote = "机构说明",
+            vendorHeaderNote = "厂商机构说明",
+            expectedVersion = mechanism["version"]!.GetValue<uint>(),
+        }, ct).Ok();
+        var renamedDepartment = renamed["departments"]!.AsArray().Single(d => d!["id"]!.GetValue<ulong>() == mechanism["id"]!.GetValue<ulong>())!;
+        Assert.Equal("迅得机构窗口", renamedDepartment["internalTitle"]!.GetValue<string>());
+
+        var ordered = await manager.PutAsync($"{Base}/vendors/{company}/departments/order",
+            new { departmentIds = new[] { mechanism["id"]!.GetValue<ulong>(), electrical["id"]!.GetValue<ulong>() } }, ct).Ok();
+        Assert.Equal("机构", ordered["departments"]![0]!["name"]!.GetValue<string>());
+
+        ulong rowId;
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            rowId = await conn.ExecuteScalarAsync<ulong>("""
+                INSERT INTO outsource_vendor_contact_rows
+                  (vendor_id, department_id, sort_no, project, internal_note, internal_window, internal_manager, vendor_window, vendor_manager, vendor_project, handoff, group_chat, remark, merge_up, version, created_at, updated_at)
+                VALUES (@company, @departmentId, 10, '机构项目', '', '', '', '', '', '', '', '', '', 0, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));
+                SELECT LAST_INSERT_ID();
+                """, new { company, departmentId = mechanism["id"]!.GetValue<ulong>() });
+            await conn.ExecuteAsync("""
+                INSERT INTO outsource_contact_cells (row_id, column_id, text, merge_up)
+                SELECT @rowId, c.id, '机构项目', 0
+                FROM outsource_contact_columns c
+                WHERE c.department_id = @departmentId AND c.kind = 'project'
+                """, new { rowId, departmentId = mechanism["id"]!.GetValue<ulong>() });
+        }
+
+        await manager.SendAsync(HttpMethod.Delete, $"{Base}/vendors/{company}/departments/{mechanism["id"]!.GetValue<ulong>()}",
+            new { expectedVersion = renamedDepartment["version"]!.GetValue<uint>() }, ct).Status(HttpStatusCode.BadRequest);
+        await using (var conn = await host.OpenAsync(ct))
+            Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_vendor_contact_rows WHERE id = @rowId", new { rowId }));
+        var removed = await manager.SendAsync(HttpMethod.Delete, $"{Base}/vendors/{company}/departments/{mechanism["id"]!.GetValue<ulong>()}",
+            new { expectedVersion = renamedDepartment["version"]!.GetValue<uint>(), confirm = true }, ct).Ok();
+        Assert.Single(removed["departments"]!.AsArray());
+        await using (var conn = await host.OpenAsync(ct))
+            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_vendor_contact_rows WHERE id = @rowId", new { rowId }));
+
+        var last = removed["departments"]![0]!;
+        var cleared = await manager.SendAsync(HttpMethod.Delete, $"{Base}/vendors/{company}/departments/{last["id"]!.GetValue<ulong>()}",
+            new { expectedVersion = last["version"]!.GetValue<uint>(), confirm = true }, ct).Ok();
+        Assert.Empty(cleared["departments"]!.AsArray());
+
+        var version = cleared["version"]!.GetValue<uint>();
+        for (var n = 1; n <= 20; n++)
+        {
+            var added = await manager.PostAsync($"{Base}/vendors/{company}/departments",
+                new { name = "部门" + n.ToString(System.Globalization.CultureInfo.InvariantCulture), expectedSheetVersion = version }, ct).Ok();
+            version = added["version"]!.GetValue<uint>();
+        }
+        await manager.PostAsync($"{Base}/vendors/{company}/departments",
+            new { name = "超限", expectedSheetVersion = version }, ct).Status(HttpStatusCode.BadRequest);
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task ColumnsCanBeAddedRenamedMovedAndDeletedPerDepartment()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "列厂商甲", "vs_col_a", ct);
+        await host.CreateVendorAsync(admin, "列厂商乙", "vs_col_b", ct);
+        var companyA = await host.CompanyIdOfAsync("vs_col_a", ct);
+        var companyB = await host.CompanyIdOfAsync("vs_col_b", ct);
+        await host.CreateInternalUserAsync("vs_col_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var manager = await host.LoginInternalAsync("vs_col_mgr", "Manager#2026", ct);
+
+        var sheetA = await EnsureDepartmentAsync(manager, companyA, "电控", ct);
+        var sheetB = await EnsureDepartmentAsync(manager, companyB, "电控", ct);
+        var electrical = sheetA["departments"]![0]!;
+        var mechanism = (await manager.PostAsync($"{Base}/vendors/{companyA}/departments",
+            new { name = "机构", expectedSheetVersion = sheetA["version"]!.GetValue<uint>() }, ct).Ok())["departments"]!
+            .AsArray().Single(d => d!["name"]!.GetValue<string>() == "机构")!;
+        var beforeMechanism = mechanism["internalColumns"]!.AsArray().Select(c => c!["name"]!.GetValue<string>()).ToArray();
+        var beforeOther = sheetB["departments"]![0]!["internalColumns"]!.AsArray().Select(c => c!["id"]!.GetValue<ulong>()).ToArray();
+
+        var added = await manager.PostAsync($"{Base}/vendors/{companyA}/departments/{electrical["id"]!.GetValue<ulong>()}/columns",
+            new { side = "INTERNAL", expectedVersion = electrical["version"]!.GetValue<uint>() }, ct).Ok();
+        var electricalAfter = added["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        var created = electricalAfter["internalColumns"]!.AsArray().Last()!;
+        Assert.Equal("people", created["kind"]!.GetValue<string>());
+        Assert.Equal("窗口2", created["name"]!.GetValue<string>());
+        Assert.Equal(beforeMechanism, added["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "机构")!
+            ["internalColumns"]!.AsArray().Select(c => c!["name"]!.GetValue<string>()).ToArray());
+        var other = await manager.GetAsync($"{Base}/vendors/{companyB}/sheet", ct).Ok();
+        Assert.Equal(beforeOther, other["departments"]![0]!["internalColumns"]!.AsArray().Select(c => c!["id"]!.GetValue<ulong>()).ToArray());
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            var detail = await conn.ExecuteScalarAsync<string>(
+                "SELECT detail FROM audit_logs WHERE action = 'OUTSOURCE_CONTACT_COLUMN' AND target_id = @companyA ORDER BY id DESC LIMIT 1",
+                new { companyA });
+            Assert.Contains("add", detail, StringComparison.Ordinal);
+            Assert.Contains("窗口2", detail, StringComparison.Ordinal);
+        }
+
+        var project = electricalAfter["internalColumns"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "project")!;
+        await manager.SendAsync(HttpMethod.Delete, $"{Base}/vendors/{companyA}/columns/{project["id"]!.GetValue<ulong>()}",
+            new { expectedVersion = electricalAfter["version"]!.GetValue<uint>(), confirm = true }, ct).Status(HttpStatusCode.BadRequest);
+
+        var renamed = await manager.PutAsync($"{Base}/vendors/{companyA}/columns/{created["id"]!.GetValue<ulong>()}",
+            new { name = "值班窗口", expectedVersion = electricalAfter["version"]!.GetValue<uint>() }, ct).Ok();
+        var renamedElectrical = renamed["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        Assert.Equal("值班窗口", renamedElectrical["internalColumns"]!.AsArray().Single(c => c!["id"]!.GetValue<ulong>() == created["id"]!.GetValue<ulong>())!["name"]!.GetValue<string>());
+
+        var ids = renamedElectrical["internalColumns"]!.AsArray().Select(c => c!["id"]!.GetValue<ulong>()).ToArray();
+        var moved = await manager.PutAsync($"{Base}/vendors/{companyA}/departments/{electrical["id"]!.GetValue<ulong>()}/columns/order",
+            new { side = "INTERNAL", columnIds = ids.Reverse().ToArray(), expectedVersion = renamedElectrical["version"]!.GetValue<uint>() }, ct).Ok();
+        var movedElectrical = moved["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        Assert.Equal(ids.Reverse().ToArray(), movedElectrical["internalColumns"]!.AsArray().Select(c => c!["id"]!.GetValue<ulong>()).ToArray());
+
+        ulong rowId;
+        var chat = movedElectrical["internalColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "群聊名")!;
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            rowId = await conn.ExecuteScalarAsync<ulong>("""
+                INSERT INTO outsource_vendor_contact_rows
+                  (vendor_id, department_id, sort_no, project, internal_note, internal_window, internal_manager, vendor_window, vendor_manager, vendor_project, handoff, group_chat, remark, merge_up, version, created_at, updated_at)
+                VALUES (@companyA, @departmentId, 10, '甲', '', '', '', '', '', '', '', '群', '', 0, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3));
+                SELECT LAST_INSERT_ID();
+                """, new { companyA, departmentId = electrical["id"]!.GetValue<ulong>() });
+            await conn.ExecuteAsync(
+                "INSERT INTO outsource_contact_cells (row_id, column_id, text, merge_up) VALUES (@rowId, @columnId, '群', 0)",
+                new { rowId, columnId = chat["id"]!.GetValue<ulong>() });
+        }
+        var deleted = await manager.SendAsync(HttpMethod.Delete, $"{Base}/vendors/{companyA}/columns/{chat["id"]!.GetValue<ulong>()}",
+            new { expectedVersion = movedElectrical["version"]!.GetValue<uint>(), confirm = true }, ct).Ok();
+        var afterDelete = deleted["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        Assert.DoesNotContain(afterDelete["internalColumns"]!.AsArray(), c => c!["name"]!.GetValue<string>() == "群聊名");
+        var row = Assert.Single(afterDelete["rows"]!.AsArray())!;
+        Assert.DoesNotContain(row["cells"]!.AsArray(), c => c!["columnId"]!.GetValue<ulong>() == chat["id"]!.GetValue<ulong>());
+
+        var version = afterDelete["version"]!.GetValue<uint>();
+        for (var n = afterDelete["internalColumns"]!.AsArray().Count; n < 20; n++)
+        {
+            var more = await manager.PostAsync($"{Base}/vendors/{companyA}/departments/{electrical["id"]!.GetValue<ulong>()}/columns",
+                new { side = "INTERNAL", expectedVersion = version }, ct).Ok();
+            var current = more["departments"]!.AsArray().Single(d => d!["id"]!.GetValue<ulong>() == electrical["id"]!.GetValue<ulong>())!;
+            version = current["version"]!.GetValue<uint>();
+        }
+        await manager.PostAsync($"{Base}/vendors/{companyA}/departments/{electrical["id"]!.GetValue<ulong>()}/columns",
+            new { side = "INTERNAL", expectedVersion = version }, ct).Status(HttpStatusCode.BadRequest);
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task CellsSaveByColumnAndRowsAppearOnBothSides()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "格子厂商", "vs_cell", ct);
+        var company = await host.CompanyIdOfAsync("vs_cell", ct);
+        await host.CreateInternalUserAsync("vs_cell_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var manager = await host.LoginInternalAsync("vs_cell_mgr", "Manager#2026", ct);
+        var sheet = await EnsureDepartmentAsync(manager, company, "电控", ct);
+        var department = sheet["departments"]![0]!;
+        var departmentId = department["id"]!.GetValue<ulong>();
+        var created = await manager.PostAsync($"{Base}/vendors/{company}/departments/{departmentId}/rows",
+            new { project = "BOM" }, ct).Ok();
+        var row = Assert.Single(created["departments"]![0]!["rows"]!.AsArray())!;
+        var columns = created["departments"]![0]!;
+        string Cell(string side, string name) =>
+            row["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == columns[side]!.AsArray().Single(col => col!["name"]!.GetValue<string>() == name)!["id"]!.GetValue<ulong>())!["text"]!.GetValue<string>();
+        Assert.Equal("BOM", Cell("internalColumns", "项目"));
+        Assert.Equal("", Cell("vendorColumns", "窗口"));
+        Assert.Equal("", Cell("vendorColumns", "主管"));
+
+        var windowId = columns["internalColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "窗口")!["id"]!.GetValue<ulong>();
+        var text = "曹士兰\n电话：15928346006\n邮箱：cao@example.invalid\n微信：cao";
+        var saved = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = row["id"]!.GetValue<ulong>(), columnId = windowId, expectedVersion = row["version"]!.GetValue<uint>(), text } },
+        }, ct).Ok();
+        var savedRow = saved["departments"]![0]!["rows"]![0]!;
+        Assert.Equal(text, savedRow["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == windowId)!["text"]!.GetValue<string>());
+        await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = row["id"]!.GetValue<ulong>(), columnId = windowId, expectedVersion = row["version"]!.GetValue<uint>(), text = "过期" } },
+        }, ct).Status(HttpStatusCode.Conflict, 40903);
+        var unchanged = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Equal(text, unchanged["departments"]![0]!["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == windowId)!["text"]!.GetValue<string>());
+
+        var chatId = columns["internalColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "群聊名")!["id"]!.GetValue<ulong>();
+        var withSecond = await manager.PostAsync($"{Base}/vendors/{company}/departments/{departmentId}/rows", new { project = "机构" }, ct).Ok();
+        var second = withSecond["departments"]![0]!["rows"]!.AsArray().Single(r => r!["id"]!.GetValue<ulong>() != row["id"]!.GetValue<ulong>())!;
+        var merged = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = second["id"]!.GetValue<ulong>(), columnId = chatId, expectedVersion = second["version"]!.GetValue<uint>(), text = "甲群", merge = true } },
+        }, ct).Ok();
+        var mergedRow = merged["departments"]![0]!["rows"]!.AsArray().Single(r => r!["id"]!.GetValue<ulong>() == second["id"]!.GetValue<ulong>())!;
+        Assert.True(mergedRow["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == chatId)!["mergeUp"]!.GetValue<bool>());
+        var split = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = second["id"]!.GetValue<ulong>(), columnId = chatId, expectedVersion = mergedRow["version"]!.GetValue<uint>(), merge = false } },
+        }, ct).Ok();
+        var splitCell = split["departments"]![0]!["rows"]!.AsArray().Single(r => r!["id"]!.GetValue<ulong>() == second["id"]!.GetValue<ulong>())!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == chatId)!;
+        Assert.False(splitCell["mergeUp"]!.GetValue<bool>());
+        Assert.Equal("甲群", splitCell["text"]!.GetValue<string>());
+
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO outsource_vendor_contact_rows
+                  (vendor_id, department_id, sort_no, project, internal_note, internal_window, internal_manager, vendor_window, vendor_manager, vendor_project, handoff, group_chat, remark, merge_up, version, created_at, updated_at)
+                SELECT @company, @departmentId, 1000 + n.n, CONCAT('填充', n.n), '', '', '', '', '', '', '', '', '', 0, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)
+                FROM (
+                  SELECT a.n + b.n * 10 AS n FROM
+                    (SELECT 0 AS n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+                    JOIN (SELECT 0 AS n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9 UNION SELECT 10 UNION SELECT 11 UNION SELECT 12 UNION SELECT 13 UNION SELECT 14 UNION SELECT 15 UNION SELECT 16 UNION SELECT 17 UNION SELECT 18 UNION SELECT 19) b
+                ) n
+                WHERE n.n < 199
+                """, new { company, departmentId });
+        await manager.PostAsync($"{Base}/vendors/{company}/departments/{departmentId}/rows",
+            new { project = "超限" }, ct).Status(HttpStatusCode.BadRequest);
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task CopyToVendorsFillsMissingOrReplacesAndRollsBackTogether()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "复制来源", "vs_copy_src", ct);
+        await host.CreateVendorAsync(admin, "复制补齐", "vs_copy_fill", ct);
+        await host.CreateVendorAsync(admin, "复制溢出", "vs_copy_full", ct);
+        await host.CreateVendorAsync(admin, "复制替换", "vs_copy_replace", ct);
+        var source = await host.CompanyIdOfAsync("vs_copy_src", ct);
+        var fill = await host.CompanyIdOfAsync("vs_copy_fill", ct);
+        var full = await host.CompanyIdOfAsync("vs_copy_full", ct);
+        var replace = await host.CompanyIdOfAsync("vs_copy_replace", ct);
+        await host.CreateInternalUserAsync("vs_copy_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var manager = await host.LoginInternalAsync("vs_copy_mgr", "Manager#2026", ct);
+
+        var sourceSheet = await EnsureDepartmentAsync(manager, source, "电控", ct);
+        var sourceElectrical = sourceSheet["departments"]![0]!;
+        await manager.PutAsync($"{Base}/vendors/{source}/departments/{sourceElectrical["id"]!.GetValue<ulong>()}", new
+        {
+            name = "电控", internalTitle = "来源迅得", vendorTitle = "来源厂商", headerNote = "来源说明", vendorHeaderNote = "来源厂商说明",
+            expectedVersion = sourceElectrical["version"]!.GetValue<uint>(),
+        }, ct).Ok();
+        var window = sourceElectrical["internalColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "窗口")!;
+        await manager.PutAsync($"{Base}/vendors/{source}/columns/{window["id"]!.GetValue<ulong>()}",
+            new { name = "窗口甲", expectedVersion = sourceElectrical["version"]!.GetValue<uint>() + 1 }, ct).Ok();
+        var sourceRow = (await manager.PostAsync($"{Base}/vendors/{source}/departments/{sourceElectrical["id"]!.GetValue<ulong>()}/rows",
+            new { project = "电控项目" }, ct).Ok())["departments"]![0]!["rows"]![0]!;
+        await manager.PostAsync($"{Base}/vendors/{source}/cells", new
+        {
+            edits = new[]
+            {
+                new { rowId = sourceRow["id"]!.GetValue<ulong>(), columnId = window["id"]!.GetValue<ulong>(), expectedVersion = sourceRow["version"]!.GetValue<uint>(), text = "曹士兰\n电话：15900000001" },
+            },
+        }, ct).Ok();
+        var sourceVersion = (await manager.GetAsync($"{Base}/vendors/{source}/sheet", ct).Ok())["version"]!.GetValue<uint>();
+        var withMechanism = await manager.PostAsync($"{Base}/vendors/{source}/departments",
+            new { name = "机构", expectedSheetVersion = sourceVersion }, ct).Ok();
+        var mechanism = withMechanism["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "机构")!;
+        await manager.PostAsync($"{Base}/vendors/{source}/departments/{mechanism["id"]!.GetValue<ulong>()}/rows",
+            new { project = "机构项目" }, ct).Ok();
+
+        var fillSheet = await EnsureDepartmentAsync(manager, fill, "电控", ct);
+        var fillElectrical = fillSheet["departments"]![0]!;
+        var fillWindow = fillElectrical["vendorColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "窗口")!;
+        var fillInternalWindow = fillElectrical["internalColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "窗口")!;
+        await manager.PutAsync($"{Base}/vendors/{fill}/columns/{fillInternalWindow["id"]!.GetValue<ulong>()}",
+            new { name = "窗口乙", expectedVersion = fillElectrical["version"]!.GetValue<uint>() }, ct).Ok();
+        var fillRow = (await manager.PostAsync($"{Base}/vendors/{fill}/departments/{fillElectrical["id"]!.GetValue<ulong>()}/rows",
+            new { project = "原项目" }, ct).Ok())["departments"]![0]!["rows"]![0]!;
+        await manager.PostAsync($"{Base}/vendors/{fill}/cells", new
+        {
+            edits = new[] { new { rowId = fillRow["id"]!.GetValue<ulong>(), columnId = fillWindow["id"]!.GetValue<ulong>(), expectedVersion = fillRow["version"]!.GetValue<uint>(), text = "保留人员\n电话：13900000001" } },
+        }, ct).Ok();
+        await EnsureDepartmentAsync(manager, full, "电控", ct);
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO outsource_vendor_contact_rows
+                  (vendor_id, department_id, sort_no, project, internal_note, internal_window, internal_manager, vendor_window, vendor_manager, vendor_project, handoff, group_chat, remark, merge_up, version, created_at, updated_at)
+                SELECT @full, d.id, n.n, CONCAT('满', n.n), '', '', '', '', '', '', '', '', '', 0, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)
+                FROM outsource_contact_departments d
+                JOIN (
+                  SELECT a.n + b.n * 10 AS n FROM
+                    (SELECT 0 AS n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+                    JOIN (SELECT 0 AS n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9 UNION SELECT 10 UNION SELECT 11 UNION SELECT 12 UNION SELECT 13 UNION SELECT 14 UNION SELECT 15 UNION SELECT 16 UNION SELECT 17 UNION SELECT 18 UNION SELECT 19) b
+                ) n ON n.n < 200
+                WHERE d.vendor_id = @full
+                """, new { full });
+
+        await manager.PostAsync($"{Base}/vendors/{source}/copy-to",
+            new { targetVendorIds = new[] { fill, full }, mode = "fillMissing" }, ct).Status(HttpStatusCode.BadRequest);
+        var untouched = await manager.GetAsync($"{Base}/vendors/{fill}/sheet", ct).Ok();
+        Assert.Single(untouched["departments"]!.AsArray());
+        Assert.Equal("窗口乙", untouched["departments"]![0]!["internalColumns"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "people" && c["sortNo"]!.GetValue<int>() == 20)!["name"]!.GetValue<string>());
+        Assert.Contains(untouched["departments"]![0]!["rows"]![0]!["cells"]!.AsArray(), c => c!["text"]!.GetValue<string>().Contains("保留人员", StringComparison.Ordinal));
+
+        var filled = await manager.PostAsync($"{Base}/vendors/{source}/copy-to",
+            new { targetVendorIds = new[] { fill }, mode = "fillMissing" }, ct).Ok();
+        Assert.Contains(fill, filled["copiedVendorIds"]!.AsArray().Select(id => id!.GetValue<ulong>()));
+        var filledSheet = await manager.GetAsync($"{Base}/vendors/{fill}/sheet", ct).Ok();
+        var filledElectrical = filledSheet["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        Assert.Equal("窗口乙", filledElectrical["internalColumns"]!.AsArray().Single(c => c!["sortNo"]!.GetValue<int>() == 20 && c["kind"]!.GetValue<string>() == "people")!["name"]!.GetValue<string>());
+        Assert.Contains(filledElectrical["rows"]![0]!["cells"]!.AsArray(), c => c!["text"]!.GetValue<string>().Contains("保留人员", StringComparison.Ordinal));
+        var filledMechanism = filledSheet["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "机构")!;
+        Assert.Equal("机构项目", filledMechanism["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == filledMechanism["internalColumns"]!.AsArray().Single(col => col!["kind"]!.GetValue<string>() == "project")!["id"]!.GetValue<ulong>())!["text"]!.GetValue<string>());
+        Assert.Equal("", filledMechanism["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == filledMechanism["vendorColumns"]!.AsArray().Single(col => col!["name"]!.GetValue<string>() == "窗口")!["id"]!.GetValue<ulong>())!["text"]!.GetValue<string>());
+
+        await manager.GetAsync($"{Base}/vendors/{replace}/sheet", ct).Ok();
+        var replaced = await manager.PostAsync($"{Base}/vendors/{source}/copy-to",
+            new { targetVendorIds = new[] { replace }, mode = "replace" }, ct).Ok();
+        Assert.Contains(replace, replaced["copiedVendorIds"]!.AsArray().Select(id => id!.GetValue<ulong>()));
+        var replacedSheet = await manager.GetAsync($"{Base}/vendors/{replace}/sheet", ct).Ok();
+        var replacedElectrical = replacedSheet["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        Assert.Equal("来源迅得", replacedElectrical["internalTitle"]!.GetValue<string>());
+        Assert.Equal("来源说明", replacedElectrical["headerNote"]!.GetValue<string>());
+        Assert.Equal("", replacedElectrical["vendorHeaderNote"]!.GetValue<string>());
+        Assert.Equal("窗口甲", replacedElectrical["internalColumns"]!.AsArray().Single(c => c!["sortNo"]!.GetValue<int>() == 20 && c["kind"]!.GetValue<string>() == "people")!["name"]!.GetValue<string>());
+        Assert.Contains(replacedElectrical["rows"]![0]!["cells"]!.AsArray(), c => c!["text"]!.GetValue<string>().Contains("曹士兰", StringComparison.Ordinal));
+        Assert.Equal("", replacedElectrical["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == replacedElectrical["vendorColumns"]!.AsArray().Single(col => col!["name"]!.GetValue<string>() == "窗口")!["id"]!.GetValue<ulong>())!["text"]!.GetValue<string>());
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task DepartmentWorkbookExportsEachDepartmentAndImportRejectsABadHeader()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "导入厂商", "vs_book", ct);
+        var company = await host.CompanyIdOfAsync("vs_book", ct);
+        await host.CreateInternalUserAsync("vs_book_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var manager = await host.LoginInternalAsync("vs_book_mgr", "Manager#2026", ct);
+        var sheet = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        await manager.PostAsync($"{Base}/vendors/{company}/departments",
+            new { name = "机构", expectedSheetVersion = sheet["version"]!.GetValue<uint>() }, ct).Ok();
+        using var export = await manager.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+        var bytes = await export.Content.ReadAsByteArrayAsync(ct);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(bytes), System.IO.Compression.ZipArchiveMode.Read);
+        var workbook = await new StreamReader(zip.GetEntry("xl/workbook.xml")!.Open()).ReadToEndAsync(ct);
+        Assert.DoesNotContain("name=\"电控\"", workbook, StringComparison.Ordinal);
+        Assert.Contains("name=\"机构\"", workbook, StringComparison.Ordinal);
+        foreach (var entry in zip.Entries.Where(entry => entry.FullName.StartsWith("xl/worksheets/", StringComparison.Ordinal)))
+        {
+            var xml = await new StreamReader(entry.Open()).ReadToEndAsync(ct);
+            Assert.DoesNotContain("内部备注", xml, StringComparison.Ordinal);
+        }
+
+        var preview = await manager.PostAsync($"{Base}/vendors/{company}/import/preview", new
+        {
+            sheets = new[] { new { name = "电控", headers = new[] { "错了" }, rows = new[] { new[] { "不会写入" } } } },
+        }, ct).Ok();
+        Assert.Equal("INVALID", preview["rows"]![0]!["status"]!.GetValue<string>());
+        var still = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.DoesNotContain(still["departments"]!.AsArray(), d => d!["name"]!.GetValue<string>() == "电控");
+        Assert.Empty(still["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "机构")!["rows"]!.AsArray());
+
+        string[] headers = ["项目", "窗口", "主管", "群聊名", "串接工作", "", "厂商项目名", "窗口", "主管", "备注"];
+        await manager.PostAsync($"{Base}/vendors/{company}/import", new
+        {
+            sheets = new[] { new { name = "生产", headers, rows = new[] { new[] { "生产项目", "", "", "", "", "", "", "", "", "" } } } },
+        }, ct).Ok();
+        var imported = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        var production = imported["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "生产")!;
+        Assert.Equal("生产项目", production["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == production["internalColumns"]!.AsArray().Single(col => col!["kind"]!.GetValue<string>() == "project")!["id"]!.GetValue<ulong>())!["text"]!.GetValue<string>());
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task PortalReadsBothSidesAndCannotWritePeopleCells()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        var vendor = await host.CreateVendorAsync(admin, "门户厂商", "vs_portal", ct);
+        var company = await host.CompanyIdOfAsync("vs_portal", ct);
+        await host.CreateInternalUserAsync("vs_portal_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var manager = await host.LoginInternalAsync("vs_portal_mgr", "Manager#2026", ct);
+        var sheet = await EnsureDepartmentAsync(manager, company, "电控", ct);
+        var department = sheet["departments"]![0]!;
+        var row = (await manager.PostAsync($"{Base}/vendors/{company}/departments/{department["id"]!.GetValue<ulong>()}/rows",
+            new { project = "门户项目" }, ct).Ok())["departments"]![0]!["rows"]![0]!;
+        var windowId = department["internalColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "窗口")!["id"]!.GetValue<ulong>();
+        await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = row["id"]!.GetValue<ulong>(), columnId = windowId, expectedVersion = row["version"]!.GetValue<uint>(), text = "曹士兰\n电话：15900000009" } },
+        }, ct).Ok();
+
+        var portal = await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok();
+        var portalDepartment = Assert.Single(portal["departments"]!.AsArray())!;
+        Assert.Equal("电控", portalDepartment["name"]!.GetValue<string>());
+        Assert.Contains(portalDepartment["internalColumns"]!.AsArray(), c => c!["name"]!.GetValue<string>() == "项目");
+        Assert.Contains(portalDepartment["vendorColumns"]!.AsArray(), c => c!["name"]!.GetValue<string>() == "厂商项目名");
+        Assert.DoesNotContain(portalDepartment["internalColumns"]!.AsArray().Concat(portalDepartment["vendorColumns"]!.AsArray()), c => c!["name"]!.GetValue<string>() == "内部备注");
+
+        var noted = await vendor.PutAsync("/api/v1/oem/contacts/header-note", new
+        {
+            headerNote = "门户说明", departmentId = department["id"]!.GetValue<ulong>(), expectedVersion = portalDepartment["version"]!.GetValue<uint>(),
+        }, ct).Ok();
+        Assert.Equal("门户说明", noted["departments"]![0]!["vendorHeaderNote"]!.GetValue<string>());
+
+        await vendor.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = row["id"]!.GetValue<ulong>(), columnId = windowId, expectedVersion = 2u, text = "越权" } },
+        }, ct).Status(HttpStatusCode.Forbidden);
+        var unchanged = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Contains(unchanged["departments"]![0]!["rows"]![0]!["cells"]!.AsArray(), c => c!["text"]!.GetValue<string>().Contains("曹士兰", StringComparison.Ordinal));
+
+        var people = department["vendorColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "窗口")!;
+        await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects", new
+        {
+            columnId = people["id"]!.GetValue<ulong>(),
+            rows = new[] { new { rowId = row["id"]!.GetValue<ulong>(), expectedVersion = 2u } },
+            vendorProject = "不能写窗口",
+        }, ct).Status(HttpStatusCode.BadRequest);
+
+        var projectColumn = department["vendorColumns"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "vendorProject")!;
+        await manager.SendAsync(HttpMethod.Delete, $"{Base}/vendors/{company}/columns/{projectColumn["id"]!.GetValue<ulong>()}",
+            new { expectedVersion = noted["departments"]![0]!["version"]!.GetValue<uint>(), confirm = true }, ct).Ok();
+        var fresh = await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok();
+        await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects", new
+        {
+            rows = new[] { new { rowId = fresh["departments"]![0]!["rows"]![0]!["id"]!.GetValue<ulong>(), expectedVersion = fresh["departments"]![0]!["rows"]![0]!["version"]!.GetValue<uint>() } },
+            vendorProject = "没有这一列",
+        }, ct).Status(HttpStatusCode.BadRequest);
     }
 }

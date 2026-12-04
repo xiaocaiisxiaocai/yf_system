@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { OemApi } from '../../oem/api/OemApi'
 import { OemProvider } from '../../oem/OemContext'
 import PortalContactsPage from '../../oem/pages/PortalContactsPage'
+import type { ApiResponses } from '../../api/types'
 import * as downloads from '../../utils/saveBlob'
 
+// A response from before departments existed: the page falls back to the plain table when the field is absent.
 const sheet = {
   vendorName: '甲厂商',
   handoffText: '1.先对图\n2.再试做',
@@ -17,7 +19,7 @@ const sheet = {
     { id: 1, mergeUp: 0, project: '电控', groupChat: 'A群', remark: '厂商备注', internalWindow: '窗口甲\n电话：13800000001\n微信：wx_a', internalManager: '电控课', vendorWindow: '厂商窗口\n电话：13900000001', vendorManager: '', vendorProject: 'E-Ctrl', version: 7, handoff: '1.先对图\n2.再试做' },
     { id: 2, mergeUp: 512, project: '机构', groupChat: '', remark: '', internalWindow: '', internalManager: '', vendorWindow: '', vendorManager: '', vendorProject: '', version: 2, handoff: '1.先对图\n2.再试做' },
   ],
-}
+} as unknown as ApiResponses['GET /oem/contacts']
 
 describe('PortalContactsPage', () => {
   it('shows the vendor sheet read-only with the shared 串接工作 cell and exports it', async () => {
@@ -80,6 +82,33 @@ describe('PortalContactsPage', () => {
     await user.tab()
     await waitFor(() => expect(saveContactHeaderNote).toHaveBeenCalledWith('网址：http://new.invalid', 3))
     expect(await screen.findByText('网址：http://new.invalid')).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
+  it('shows both sides and does not open a window cell for editing', async () => {
+    const user = userEvent.setup()
+    const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue({
+      ...sheet,
+      departments: [{
+        id: 3, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '我司说明：周主管', vendorHeaderNote: '网址：http://example.invalid',
+        internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
+        vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }, { id: 10, name: '窗口', kind: 'people', sortNo: 20 }],
+        rows: [{ id: 11, version: 2, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 2, text: '窗口甲\n电话：13800000001', mergeUp: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false }, { columnId: 10, text: '厂商窗口', mergeUp: false }] }],
+      }],
+    })
+    render(
+      <MemoryRouter>
+        <OemProvider value={{
+          api: { contactMatrix } as unknown as OemApi,
+          realm: 'oem', base: '/oem-portal', permissions: new Set(), userId: 5, queryScope: ['portal', 5],
+        }}>
+          <PortalContactsPage />
+        </OemProvider>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('tab', { name: '总表' })).toBeInTheDocument()
+    expect(screen.getAllByRole('table')).toHaveLength(2)
+    await user.dblClick(screen.getByText('窗口甲'))
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 

@@ -35,6 +35,24 @@ public sealed record OutsourceSheetRowResponse(
     string VendorProject,
     string Handoff);
 
+public sealed record OutsourceContactColumnResponse(ulong Id, string Name, string Kind, int SortNo);
+
+public sealed record OutsourceContactCellResponse(ulong ColumnId, string Text, bool MergeUp);
+
+public sealed record OutsourceContactDepartmentRowResponse(ulong Id, uint Version, OutsourceContactCellResponse[] Cells);
+
+public sealed record OutsourceContactDepartmentResponse(
+    ulong Id,
+    string Name,
+    uint Version,
+    string InternalTitle,
+    string VendorTitle,
+    string HeaderNote,
+    string VendorHeaderNote,
+    OutsourceContactColumnResponse[] InternalColumns,
+    OutsourceContactColumnResponse[] VendorColumns,
+    OutsourceContactDepartmentRowResponse[] Rows);
+
 public sealed record OutsourceVendorSheetResponse(
     ulong VendorId,
     string VendorName,
@@ -42,7 +60,8 @@ public sealed record OutsourceVendorSheetResponse(
     string VendorHeaderNote,
     uint Version,
     OutsourceSheetRowResponse[] Rows,
-    bool CanManage);
+    bool CanManage,
+    OutsourceContactDepartmentResponse[] Departments);
 
 public sealed record OutsourceSheetRowUpsert(
     string? Project,
@@ -57,7 +76,29 @@ public sealed record OutsourceSheetRowUpsert(
     string? VendorProject = null,
     string? Handoff = null);
 
-public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null, bool VendorSide = false);
+public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null, bool VendorSide = false, ulong? DepartmentId = null);
+
+public sealed record OutsourceDepartmentCreate(string? Name, uint? ExpectedSheetVersion);
+
+public sealed record OutsourceDepartmentUpdate(
+    string? Name,
+    string? InternalTitle,
+    string? VendorTitle,
+    string? HeaderNote,
+    string? VendorHeaderNote,
+    uint? ExpectedVersion);
+
+public sealed record OutsourceDepartmentOrder(ulong[]? DepartmentIds);
+
+public sealed record OutsourceDepartmentDelete(uint? ExpectedVersion, bool Confirm = false);
+
+public sealed record OutsourceColumnCreate(string? Side, uint? ExpectedVersion);
+
+public sealed record OutsourceColumnRename(string? Name, uint? ExpectedVersion);
+
+public sealed record OutsourceColumnOrder(string? Side, ulong[]? ColumnIds, uint? ExpectedVersion);
+
+public sealed record OutsourceColumnDelete(uint? ExpectedVersion, bool Confirm = false);
 
 /// <summary>
 /// One cell change from the spreadsheet view. <paramref name="Text"/> sets the cell's text. <paramref name="Merge"/> sets or clears
@@ -68,7 +109,10 @@ public sealed record OutsourceCellEdit(
     uint ExpectedVersion,
     string? Field,
     string? Text = null,
-    bool? Merge = null);
+    bool? Merge = null,
+    ulong? ColumnId = null);
+
+public sealed record OutsourceDepartmentRowCreate(string? Project);
 
 public sealed record OutsourceCellEditRequest(OutsourceCellEdit[]? Edits);
 
@@ -78,6 +122,10 @@ public sealed record OutsourceSheetRowOrderRequest(ulong[]? RowIds);
 public sealed record OutsourceSheetCopyRequest(
     ulong SourceVendorId,
     bool ReplaceRows = false);
+
+public sealed record OutsourceSheetCopyToRequest(ulong[]? TargetVendorIds, string? Mode);
+
+public sealed record OutsourceSheetCopyToResponse(ulong[] CopiedVendorIds);
 
 /// <summary>The vendor portal view: the vendor's own sheet only; no internal ids or employee numbers.</summary>
 public sealed record OemSheetRowResponse(
@@ -97,9 +145,11 @@ public sealed record OemSheetRowResponse(
 /// <summary>Vendor portal: set the vendor-side project name of one or more rows (a merged cell covers several), each with its row version.</summary>
 public sealed record OemVendorProjectEdit(ulong RowId, uint ExpectedVersion);
 
-public sealed record OemVendorProjectUpdate(OemVendorProjectEdit[]? Rows, string? VendorProject);
+public sealed record OemVendorProjectUpdate(OemVendorProjectEdit[]? Rows, string? VendorProject, ulong? ColumnId = null);
 
-public sealed record OemContactSheetResponse(string VendorName, string HeaderNote, string VendorHeaderNote, uint Version, OemSheetRowResponse[] Rows);
+public sealed record OemContactSheetResponse(
+    string VendorName, string HeaderNote, string VendorHeaderNote, uint Version, OemSheetRowResponse[] Rows,
+    OutsourceContactDepartmentResponse[] Departments);
 
 /// <summary>One sheet row of an Excel import; the people columns hold the exported text (name, 电话：, 邮箱：, 微信：).</summary>
 public sealed record OutsourceSheetImportRow(
@@ -117,10 +167,18 @@ public sealed record OutsourceSheetImportRow(
     string? Handoff = null);
 
 /// <summary>An Excel import into one vendor's sheet: the rows are appended (or replace the current rows); a non-empty 串接工作 or 表头说明 overwrites the stored text.</summary>
+public sealed record OutsourceContactImportSheet(
+    string? Name,
+    string[]? Headers,
+    string? HeaderNote,
+    string? VendorHeaderNote,
+    string[][]? Rows);
+
 public sealed record OutsourceSheetImportRequest(
     OutsourceSheetImportRow[]? Rows,
     bool ReplaceRows = false,
-    string? HeaderNote = null);
+    string? HeaderNote = null,
+    OutsourceContactImportSheet[]? Sheets = null);
 
 public sealed record OutsourceSheetImportPreviewRow(int RowNumber, string Project, string Status, string? Message, string Detail);
 

@@ -26,6 +26,21 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
         await using (var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct))
         {
             var account = await RequireVendorAsync(uow, actor, ct);
+            if (request.DepartmentId is ulong departmentId)
+            {
+                var department = await uow.Db.OutsourceContactDepartments
+                    .FromSqlInterpolated($"SELECT * FROM outsource_contact_departments WHERE id={departmentId} AND vendor_id={account.CompanyId} FOR UPDATE")
+                    .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("部门不存在");
+                if (request.ExpectedVersion is { } expected && expected != department.Version)
+                    throw ApiException.VersionConflict("联络表数据已被他人修改，请刷新后重试");
+                department.VendorHeaderNote = text;
+                department.Version++;
+                await uow.Db.SaveChangesAsync(ct);
+                await audit.WriteAsync(uow, account, "OUTSOURCE_CONTACT_SHEET", "oem_company", account.CompanyId,
+                    new { targetName = "厂商表头说明", operation = "VENDOR_HEADER_NOTE", side = "VENDOR", departmentId, length = text.Length }, ct);
+                await uow.CommitAsync(ct);
+                return await GetAsync(actor, ct);
+            }
             var sheet = await uow.Db.OutsourceVendorContactSheets
                 .FromSqlInterpolated($"SELECT * FROM outsource_vendor_contact_sheets WHERE vendor_id={account.CompanyId} FOR UPDATE")
                 .SingleOrDefaultAsync(ct);
@@ -82,10 +97,32 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
             var rows = await uow.Db.OutsourceVendorContactRows
                 .Where(r => r.VendorId == account.CompanyId && ids.Contains(r.Id)).ToListAsync(ct);
             if (rows.Count != ids.Length) throw ApiException.VersionConflict("联络表数据已被他人修改，请刷新后重试");
+            OutsourceContactColumn? requested = null;
+            if (request.ColumnId is ulong columnId)
+            {
+                requested = await uow.Db.OutsourceContactColumns.SingleOrDefaultAsync(c => c.Id == columnId, ct)
+                    ?? throw ApiException.BadRequest("该列已不在");
+                if (requested.Kind != "vendorProject") throw ApiException.BadRequest("厂商只能修改自己的项目名");
+            }
             foreach (var row in rows)
             {
                 if (row.Version != edits.Single(e => e.RowId == row.Id).ExpectedVersion)
                     throw ApiException.VersionConflict("联络表数据已被他人修改，请刷新后重试");
+                if (requested is null && row.DepartmentId is null)
+                {
+                    row.VendorProject = text;
+                    row.Version += 1;
+                    row.UpdatedBy = null;
+                    row.UpdatedAt = uow.Now;
+                    continue;
+                }
+                var column = requested ?? await uow.Db.OutsourceContactColumns.FirstOrDefaultAsync(
+                    c => c.DepartmentId == row.DepartmentId && c.Kind == "vendorProject", ct)
+                    ?? throw ApiException.BadRequest("该列已不在");
+                if (column.Kind != "vendorProject") throw ApiException.BadRequest("厂商只能修改自己的项目名");
+                var cell = await uow.Db.OutsourceContactCells.SingleOrDefaultAsync(c => c.RowId == row.Id && c.ColumnId == column.Id, ct)
+                    ?? uow.Db.OutsourceContactCells.Add(new OutsourceContactCell { RowId = row.Id, ColumnId = column.Id }).Entity;
+                cell.Text = text;
                 row.VendorProject = text;
                 row.Version += 1;
                 row.UpdatedBy = null;
@@ -104,10 +141,9 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         var account = await RequireVendorAsync(uow, actor, ct);
         var sheet = await LoadAsync(uow.Db, account.CompanyId, ct);
-        var lines = sheet.Rows.Select(r => new OutsourceSheetExport.Line(
-            r.VendorProject.Length > 0 ? r.VendorProject : r.Project, "", r.GroupChat, r.Remark, r.MergeUp,
-            r.InternalWindow, r.InternalManager, r.VendorWindow, r.VendorManager, "", r.Handoff)).ToArray();
-        var bytes = OutsourceSheetExport.Build(sheet.VendorName, sheet.VendorHeaderNote, lines, includeInternalNote: false);
+        var bytes = OutsourceSheetExport.BuildDepartments(new OutsourceVendorSheetResponse(
+            account.CompanyId, sheet.VendorName, sheet.HeaderNote, sheet.VendorHeaderNote, sheet.Version, [], false, sheet.Departments),
+            preferVendorProject: true);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");
         return new(bytes, $"对接联络表_{today}.xlsx");
     }
@@ -128,10 +164,29 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
         var version = texts?.Version ?? 0u;
         var rows = await db.OutsourceVendorContactRows.AsNoTracking()
             .Where(r => r.VendorId == companyId).OrderBy(r => r.SortNo).ThenBy(r => r.Id).ToArrayAsync(ct);
-        if (rows.Length == 0) return new(vendorName, headerNote, vendorHeaderNote, version, []);
-
-        return new(vendorName, headerNote, vendorHeaderNote, version, rows.Select(r => new OemSheetRowResponse(
+        var departments = await db.OutsourceContactDepartments.AsNoTracking()
+            .Where(d => d.VendorId == companyId).OrderBy(d => d.SortNo).ThenBy(d => d.Id).ToArrayAsync(ct);
+        var departmentIds = departments.Select(d => d.Id).ToArray();
+        var columns = departmentIds.Length == 0 ? [] : await db.OutsourceContactColumns.AsNoTracking()
+            .Where(c => departmentIds.Contains(c.DepartmentId)).OrderBy(c => c.SortNo).ThenBy(c => c.Id).ToArrayAsync(ct);
+        var rowIds = rows.Select(r => r.Id).ToArray();
+        var cells = rowIds.Length == 0 ? [] : await db.OutsourceContactCells.AsNoTracking().Where(c => rowIds.Contains(c.RowId)).ToArrayAsync(ct);
+        var departmentResponses = departments.Select(d =>
+        {
+            var own = columns.Where(c => c.DepartmentId == d.Id).ToArray();
+            var ownIds = own.Select(c => c.Id).ToHashSet();
+            return new OutsourceContactDepartmentResponse(
+                d.Id, d.Name, d.Version, d.InternalTitle, d.VendorTitle, d.HeaderNote, d.VendorHeaderNote,
+                own.Where(c => c.Side == "INTERNAL").Select(c => new OutsourceContactColumnResponse(c.Id, c.Name, c.Kind, c.SortNo)).ToArray(),
+                own.Where(c => c.Side == "VENDOR").Select(c => new OutsourceContactColumnResponse(c.Id, c.Name, c.Kind, c.SortNo)).ToArray(),
+                rows.Where(r => r.DepartmentId == d.Id).Select(r => new OutsourceContactDepartmentRowResponse(
+                    r.Id, r.Version,
+                    cells.Where(c => c.RowId == r.Id && ownIds.Contains(c.ColumnId))
+                        .Select(c => new OutsourceContactCellResponse(c.ColumnId, c.Text, c.MergeUp != 0)).ToArray())).ToArray());
+        }).ToArray();
+        var flat = rows.Select(r => new OemSheetRowResponse(
             r.Id, r.Project, r.GroupChat, r.Remark, r.MergeUp,
-            r.InternalWindow, r.InternalManager, r.VendorWindow, r.VendorManager, r.VendorProject, r.Version, r.Handoff)).ToArray());
+            r.InternalWindow, r.InternalManager, r.VendorWindow, r.VendorManager, r.VendorProject, r.Version, r.Handoff)).ToArray();
+        return new(vendorName, headerNote, vendorHeaderNote, version, flat, departmentResponses);
     }
 }

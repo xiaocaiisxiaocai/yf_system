@@ -82,4 +82,76 @@ internal static class OutsourceSheetExport
         if (cleaned.Length == 0) cleaned = "对接联络表";
         return cleaned.Length > 31 ? cleaned[..31] : cleaned;
     }
+
+    internal static string[] SheetNames(IReadOnlyList<string> names)
+    {
+        var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var result = new string[names.Count];
+        for (var i = 0; i < names.Count; i++)
+        {
+            var cleaned = SheetName(names[i]);
+            var candidate = cleaned;
+            var n = 2;
+            while (!used.Add(candidate))
+            {
+                var suffix = n.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var stem = cleaned.Length + suffix.Length > 31 ? cleaned[..(31 - suffix.Length)] : cleaned;
+                candidate = stem + suffix;
+                n++;
+            }
+            result[i] = candidate;
+        }
+        return result;
+    }
+
+    internal static byte[] BuildDepartments(OutsourceVendorSheetResponse sheet, bool preferVendorProject = false)
+    {
+        var departments = sheet.Departments;
+        if (departments.Length == 0)
+            return SimpleXlsx.WriteMany([new SimpleXlsx.XlsxSheet(SheetName(sheet.VendorName), ["对接联络表"], [])], gridBorders: true);
+        var names = SheetNames(departments.Select(d => d.Name).ToArray());
+        var pages = new SimpleXlsx.XlsxSheet[departments.Length];
+        for (var i = 0; i < departments.Length; i++)
+            pages[i] = DepartmentSheet(names[i], departments[i], preferVendorProject);
+        return SimpleXlsx.WriteMany(pages, gridBorders: true);
+    }
+
+    private static SimpleXlsx.XlsxSheet DepartmentSheet(string name, OutsourceContactDepartmentResponse department, bool preferVendorProject)
+    {
+        var internalColumns = department.InternalColumns;
+        var vendorColumns = department.VendorColumns;
+        var width = internalColumns.Length + 1 + vendorColumns.Length;
+        var titles = new string[width];
+        titles[0] = department.InternalTitle;
+        if (vendorColumns.Length > 0) titles[internalColumns.Length + 1] = department.VendorTitle;
+        var names = new string?[width];
+        for (var i = 0; i < internalColumns.Length; i++) names[i] = internalColumns[i].Name;
+        for (var i = 0; i < vendorColumns.Length; i++) names[internalColumns.Length + 1 + i] = vendorColumns[i].Name;
+        var note = new string?[width];
+        note[0] = HeaderNotePrefix + department.HeaderNote.Trim();
+        if (vendorColumns.Length > 0) note[internalColumns.Length + 1] = HeaderNotePrefix + department.VendorHeaderNote.Trim();
+        var rows = new List<XlsxRow> { new(names), new(note) };
+        foreach (var row in department.Rows)
+        {
+            var cells = new string?[width];
+            for (var i = 0; i < internalColumns.Length; i++)
+            {
+                var text = row.Cells.SingleOrDefault(c => c.ColumnId == internalColumns[i].Id)?.Text ?? "";
+                if (preferVendorProject && internalColumns[i].Kind == "project")
+                {
+                    var vendorProject = vendorColumns.FirstOrDefault(c => c.Kind == "vendorProject");
+                    var vendorText = vendorProject is null ? "" : row.Cells.SingleOrDefault(c => c.ColumnId == vendorProject.Id)?.Text ?? "";
+                    if (vendorText.Length > 0) text = vendorText;
+                }
+                cells[i] = text;
+            }
+            for (var i = 0; i < vendorColumns.Length; i++)
+                cells[internalColumns.Length + 1 + i] = row.Cells.SingleOrDefault(c => c.ColumnId == vendorColumns[i].Id)?.Text ?? "";
+            rows.Add(new XlsxRow(cells));
+        }
+        var merges = new List<XlsxMerge>();
+        if (internalColumns.Length > 1) merges.Add(new XlsxMerge(1, 0, 1, internalColumns.Length - 1));
+        if (vendorColumns.Length > 1) merges.Add(new XlsxMerge(1, internalColumns.Length + 1, 1, width - 1));
+        return new SimpleXlsx.XlsxSheet(name, titles, rows, null, merges);
+    }
 }

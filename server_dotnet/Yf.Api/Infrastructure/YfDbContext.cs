@@ -105,6 +105,9 @@ public sealed class YfDbContext(DbContextOptions<YfDbContext> options) : DbConte
     public DbSet<OutsourceMailItem> OutsourceMailItems => Set<OutsourceMailItem>();
     public DbSet<OutsourceVendorContactSheet> OutsourceVendorContactSheets => Set<OutsourceVendorContactSheet>();
     public DbSet<OutsourceVendorContactRow> OutsourceVendorContactRows => Set<OutsourceVendorContactRow>();
+    public DbSet<OutsourceContactDepartment> OutsourceContactDepartments => Set<OutsourceContactDepartment>();
+    public DbSet<OutsourceContactColumn> OutsourceContactColumns => Set<OutsourceContactColumn>();
+    public DbSet<OutsourceContactCell> OutsourceContactCells => Set<OutsourceContactCell>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

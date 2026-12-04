@@ -921,6 +921,7 @@ export interface OemContactSheetResponse {
   vendorHeaderNote: string
   version: number
   rows: Array<OemSheetRowResponse>
+  departments: Array<OutsourceContactDepartmentResponse>
 }
 
 export interface OemDownloadSessionResponse {
@@ -1345,6 +1346,7 @@ export interface OemVendorProjectEdit {
 export interface OemVendorProjectUpdate {
   rows?: Array<OemVendorProjectEdit> | null
   vendorProject?: string | null
+  columnId?: number | null
 }
 
 export interface OutsourceBatchDelete {
@@ -1380,15 +1382,77 @@ export interface OutsourceCellEdit {
   field?: string | null
   text?: string | null
   merge?: boolean | null
+  columnId?: number | null
 }
 
 export interface OutsourceCellEditRequest {
   edits?: Array<OutsourceCellEdit> | null
 }
 
+export interface OutsourceColumnCreate {
+  side?: string | null
+  expectedVersion?: number | null
+}
+
+export interface OutsourceColumnDelete {
+  expectedVersion?: number | null
+  confirm: boolean
+}
+
+export interface OutsourceColumnOrder {
+  side?: string | null
+  columnIds?: Array<number> | null
+  expectedVersion?: number | null
+}
+
+export interface OutsourceColumnRename {
+  name?: string | null
+  expectedVersion?: number | null
+}
+
 export interface OutsourceCompletionRequest {
   items?: Array<OutsourceItemVersion> | null
   completed?: boolean | null
+}
+
+export interface OutsourceContactCellResponse {
+  columnId: number
+  text: string
+  mergeUp: boolean
+}
+
+export interface OutsourceContactColumnResponse {
+  id: number
+  name: string
+  kind: string
+  sortNo: number
+}
+
+export interface OutsourceContactDepartmentResponse {
+  id: number
+  name: string
+  version: number
+  internalTitle: string
+  vendorTitle: string
+  headerNote: string
+  vendorHeaderNote: string
+  internalColumns: Array<OutsourceContactColumnResponse>
+  vendorColumns: Array<OutsourceContactColumnResponse>
+  rows: Array<OutsourceContactDepartmentRowResponse>
+}
+
+export interface OutsourceContactDepartmentRowResponse {
+  id: number
+  version: number
+  cells: Array<OutsourceContactCellResponse>
+}
+
+export interface OutsourceContactImportSheet {
+  name?: string | null
+  headers?: Array<string> | null
+  headerNote?: string | null
+  vendorHeaderNote?: string | null
+  rows?: Array<Array<string>> | null
 }
 
 export interface OutsourceContactVendorOption {
@@ -1468,6 +1532,33 @@ export interface OutsourceDefaultCcResponse {
   email: string
   status: string
   modules: Array<string>
+}
+
+export interface OutsourceDepartmentCreate {
+  name?: string | null
+  expectedSheetVersion?: number | null
+}
+
+export interface OutsourceDepartmentDelete {
+  expectedVersion?: number | null
+  confirm: boolean
+}
+
+export interface OutsourceDepartmentOrder {
+  departmentIds?: Array<number> | null
+}
+
+export interface OutsourceDepartmentRowCreate {
+  project?: string | null
+}
+
+export interface OutsourceDepartmentUpdate {
+  name?: string | null
+  internalTitle?: string | null
+  vendorTitle?: string | null
+  headerNote?: string | null
+  vendorHeaderNote?: string | null
+  expectedVersion?: number | null
 }
 
 export interface OutsourceElectricalHandoffRequest {
@@ -1770,10 +1861,20 @@ export interface OutsourceSheetCopyRequest {
   replaceRows: boolean
 }
 
+export interface OutsourceSheetCopyToRequest {
+  targetVendorIds?: Array<number> | null
+  mode?: string | null
+}
+
+export interface OutsourceSheetCopyToResponse {
+  copiedVendorIds: Array<number>
+}
+
 export interface OutsourceSheetHeaderNoteUpdate {
   headerNote?: string | null
   expectedVersion?: number | null
   vendorSide: boolean
+  departmentId?: number | null
 }
 
 export interface OutsourceSheetImportPreviewResponse {
@@ -1795,6 +1896,7 @@ export interface OutsourceSheetImportRequest {
   rows?: Array<OutsourceSheetImportRow> | null
   replaceRows: boolean
   headerNote?: string | null
+  sheets?: Array<OutsourceContactImportSheet> | null
 }
 
 export interface OutsourceSheetImportRow {
@@ -1964,6 +2066,7 @@ export interface OutsourceVendorSheetResponse {
   version: number
   rows: Array<OutsourceSheetRowResponse>
   canManage: boolean
+  departments: Array<OutsourceContactDepartmentResponse>
 }
 
 export interface PageResponseOfAnnouncementManagementRow {
@@ -2895,7 +2998,17 @@ export interface ApiResponses {
   "POST /oem/uploads/{sessionId}/merge": OemUploadedFileResponse
   "GET /outsource/contacts/vendors": Array<OutsourceContactVendorOption>
   "POST /outsource/contacts/vendors/{vendorId}/cells": OutsourceVendorSheetResponse
+  "DELETE /outsource/contacts/vendors/{vendorId}/columns/{columnId}": OutsourceVendorSheetResponse
+  "PUT /outsource/contacts/vendors/{vendorId}/columns/{columnId}": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/copy": OutsourceVendorSheetResponse
+  "POST /outsource/contacts/vendors/{vendorId}/copy-to": OutsourceSheetCopyToResponse
+  "POST /outsource/contacts/vendors/{vendorId}/departments": OutsourceVendorSheetResponse
+  "PUT /outsource/contacts/vendors/{vendorId}/departments/order": OutsourceVendorSheetResponse
+  "DELETE /outsource/contacts/vendors/{vendorId}/departments/{departmentId}": OutsourceVendorSheetResponse
+  "PUT /outsource/contacts/vendors/{vendorId}/departments/{departmentId}": OutsourceVendorSheetResponse
+  "POST /outsource/contacts/vendors/{vendorId}/departments/{departmentId}/columns": OutsourceVendorSheetResponse
+  "PUT /outsource/contacts/vendors/{vendorId}/departments/{departmentId}/columns/order": OutsourceVendorSheetResponse
+  "POST /outsource/contacts/vendors/{vendorId}/departments/{departmentId}/rows": OutsourceVendorSheetResponse
   "GET /outsource/contacts/vendors/{vendorId}/export": Blob
   "PUT /outsource/contacts/vendors/{vendorId}/header-note": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/import": AdminImportResponse

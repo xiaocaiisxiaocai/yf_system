@@ -3,11 +3,12 @@ import { Alert, Button, Message, Modal, Space, Typography } from '@arco-design/w
 import { requestErrorMessage } from '../../api/requestError'
 import { useLoadEffect } from '../../oem/useLoadEffect'
 import ContactSheetTable, { type SheetEditor } from './ContactSheetTable'
-import { CopyDialog } from './ContactSheetDialogs'
+import ContactSheetSides from './ContactSheetSides'
+import { CopyDialog, CopyToDialog } from './ContactSheetDialogs'
 import ContactSheetImportDialog from './sheetImport'
-import { draftOf, sheetApi, type VendorSheet, type VendorSheetRow } from './sheetApi'
+import { departmentsOf, draftOf, sheetApi, type VendorSheet, type VendorSheetRow } from './sheetApi'
 
-type DialogKind = 'copy' | 'import'
+type DialogKind = 'copy' | 'copyTo' | 'import'
 
 /** 厂商与账号页里的「对接联络表」：每家厂商一张，格式统一，有权限的人可增删改行。 */
 export default function ContactSheetPanel({ vendorId, vendorName, canManage }: { vendorId: number; vendorName: string; canManage: boolean }) {
@@ -46,7 +47,9 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
     setBusy(true)
     try { await task(); if (done) Message.success(done); await load() } catch { await load() } finally { setBusy(false) }
   }
+  const departments = departmentsOf(sheet)
   const rows = sheet?.rows ?? []
+  const projectCount = departments ? departments.reduce((count, item) => count + item.rows.length, 0) : rows.length
   const move = (index: number, delta: number) => {
     const ids = rows.map((r) => r.id)
     const target = index + delta
@@ -99,16 +102,20 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
       <div className="oem-subpanel-head">
         <div className="oem-subpanel-title">
           <h3>对接联络表</h3>
-          <Typography.Text type="secondary">共 {rows.length} 个项目</Typography.Text>
+          <Typography.Text type="secondary">共 {projectCount} 个项目</Typography.Text>
         </div>
         <Space size={8} wrap>
+          {canManage && departments && departments.length > 0 && <Button size="small" onClick={() => setDialog('copyTo')}>复制到其他厂商</Button>}
           {canManage && <Button size="small" onClick={() => setDialog('import')}>导入联络表</Button>}
           <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出联络表</Button>
         </Space>
       </div>
       <div className="oem-subpanel-body">
         {error && <Alert type="error" style={{ marginBottom: 12 }} content={error} action={<Button size="small" loading={loading} onClick={() => void load()}>重试</Button>} />}
-        {sheet && (
+        {sheet && departments && (
+          <ContactSheetSides vendorId={vendorId} vendorName={vendorName} departments={departments} sheetVersion={sheet.version} canManage={canManage} onReload={load} />
+        )}
+        {sheet && !departments && (
           <ContactSheetTable rows={rows} headerNote={sheet.headerNote} vendorHeaderNote={sheet.vendorHeaderNote} vendorName={vendorName}
             editor={editor}
           />
@@ -116,6 +123,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
       </div>
       {dialog === 'import' && <ContactSheetImportDialog vendorId={vendorId} onClose={() => setDialog(null)} onImported={() => { void afterChange() }} />}
       {dialog === 'copy' && <CopyDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
+      {dialog === 'copyTo' && <CopyToDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
     </section>
   )
 }

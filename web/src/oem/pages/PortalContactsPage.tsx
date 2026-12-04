@@ -4,6 +4,8 @@ import { IconDownload } from '@arco-design/web-react/icon'
 import type { ApiResponses } from '../../api/types'
 import LoadError from '../../components/LoadError'
 import ContactSheetTable from '../../outsource/contactSheet/ContactSheetTable'
+import ContactSheetSides from '../../outsource/contactSheet/ContactSheetSides'
+import { departmentsOf } from '../../outsource/contactSheet/sheetApi'
 import { saveBlob } from '../../utils/saveBlob'
 import { useOem } from '../OemContext'
 
@@ -78,7 +80,16 @@ export default function PortalContactsPage() {
       </Space>
       {error && <LoadError message="对接联络表加载失败" onRetry={() => void load()} />}
       {loading && !data && <Spin style={{ display: 'block', margin: '40px auto' }} />}
-      {data && <ContactSheetTable rows={rows} vendorView onEditProject={saveProject} headerNote={data.headerNote} vendorHeaderNote={data.vendorHeaderNote} vendorName={data.vendorName} onSaveHeaderNote={saveHeaderNote} />}
+      {data && departmentsOf(data) && (
+        <ContactSheetSides vendorName={data.vendorName} departments={departmentsOf(data) ?? []} vendorMode
+          onSaveVendorNote={async (departmentId, version, text) => {
+            try { setData(await api.saveContactHeaderNote(text, version, departmentId)) } catch { await load() }
+          }}
+          onEditVendorProject={async (row, columnId, text) => {
+            try { setData(await api.saveContactVendorProject([{ rowId: row.id, expectedVersion: row.version }], text, columnId)) } catch { await load() }
+          }} />
+      )}
+      {data && !departmentsOf(data) && <ContactSheetTable rows={rows} vendorView onEditProject={saveProject} headerNote={data.headerNote} vendorHeaderNote={data.vendorHeaderNote} vendorName={data.vendorName} onSaveHeaderNote={saveHeaderNote} />}
     </Card>
   )
 }

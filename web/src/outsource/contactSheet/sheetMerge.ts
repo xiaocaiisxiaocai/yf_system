@@ -86,6 +86,36 @@ export function mergeEdits(rows: readonly MergeRow[], field: CellField, from: nu
   return edits
 }
 
+export interface ColumnMergeRow { id: number; version: number; text: string; mergeUp: boolean }
+
+/** 按列的合并组。mergeUp 表示这一格并进上一行。 */
+export function columnGroup(rows: readonly { mergeUp: boolean }[], index: number): { start: number; end: number } {
+  let start = index
+  while (start > 0 && rows[start]?.mergeUp) start -= 1
+  let end = index
+  while (end + 1 < rows.length && rows[end + 1]?.mergeUp) end += 1
+  return { start, end }
+}
+
+/** 合并 from..to 行的同一列：其余行写成首行的文字并标记合并。 */
+export function columnMergeEdits(rows: readonly ColumnMergeRow[], from: number, to: number): { rowId: number; expectedVersion: number; text: string; merge: true }[] {
+  const start = columnGroup(rows, Math.min(from, to)).start
+  const end = columnGroup(rows, Math.max(from, to)).end
+  if (end <= start) return []
+  const head = rows[start]?.text ?? ''
+  const edits: { rowId: number; expectedVersion: number; text: string; merge: true }[] = []
+  for (let index = start + 1; index <= end; index += 1) edits.push({ rowId: rows[index].id, expectedVersion: rows[index].version, text: head, merge: true })
+  return edits
+}
+
+/** 拆分：去掉组内第二行起的合并标记，文字原样写回。 */
+export function columnSplitEdits(rows: readonly ColumnMergeRow[], index: number): { rowId: number; expectedVersion: number; text: string; merge: false }[] {
+  const { start, end } = columnGroup(rows, index)
+  const edits: { rowId: number; expectedVersion: number; text: string; merge: false }[] = []
+  for (let row = start + 1; row <= end; row += 1) edits.push({ rowId: rows[row].id, expectedVersion: rows[row].version, text: rows[row].text, merge: false })
+  return edits
+}
+
 /** 拆分：去掉组内第二行起的合并标记，内容保留。 */
 export function splitEdits(rows: readonly MergeRow[], field: CellField, index: number): CellEdit[] {
   const { start, end } = mergeGroup(rows, field, index)

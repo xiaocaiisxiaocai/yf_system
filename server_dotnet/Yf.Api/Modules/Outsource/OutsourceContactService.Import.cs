@@ -26,6 +26,7 @@ public sealed partial class OutsourceContactService
     public async Task<OutsourceSheetImportPreviewResponse> PreviewImportAsync(
         CurrentUser actor, ulong vendorId, OutsourceSheetImportRequest request, CancellationToken ct)
     {
+        if (request.Sheets is not null) return await PreviewSheetsAsync(actor, vendorId, request.Sheets, ct);
         var rows = ValidateImportRequest(request);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactManage);
@@ -40,6 +41,7 @@ public sealed partial class OutsourceContactService
     public async Task<AdminImportResponse> ImportAsync(
         CurrentUser actor, ulong vendorId, OutsourceSheetImportRequest request, CancellationToken ct)
     {
+        if (request.Sheets is not null) return await ImportSheetsAsync(actor, vendorId, request.Sheets, ct);
         var rows = ValidateImportRequest(request);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
@@ -164,5 +166,133 @@ public sealed partial class OutsourceContactService
         Auto("vendorProject", fields.VendorProject, above.VendorProject);
         Auto("handoff", fields.Handoff, above.Handoff);
         return bits;
+    }
+
+    private async Task<OutsourceSheetImportPreviewResponse> PreviewSheetsAsync(
+        CurrentUser actor, ulong vendorId, OutsourceContactImportSheet[] sheets, CancellationToken ct)
+    {
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        await RequireVendorAsync(context, vendorId, ct);
+        var judged = await JudgeSheetsAsync(context, vendorId, sheets, ct);
+        var preview = judged.Select((item, index) => new OutsourceSheetImportPreviewRow(
+            index + 1, item.Name, item.Error is null ? "READY" : "INVALID", item.Error, "")).ToArray();
+        return new(preview.Count(p => p.Status == "READY"), 0, preview.Count(p => p.Status == "INVALID"), preview);
+    }
+
+    private async Task<AdminImportResponse> ImportSheetsAsync(
+        CurrentUser actor, ulong vendorId, OutsourceContactImportSheet[] sheets, CancellationToken ct)
+    {
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
+        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        await RequireVendorAsync(context, vendorId, ct);
+        var judged = await JudgeSheetsAsync(context, vendorId, sheets, ct);
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var created = 0;
+        foreach (var item in judged.Where(item => item.Error is null))
+        {
+            var department = item.Department;
+            if (department is null)
+            {
+                var vendorName = await context.OemCompanies.AsNoTracking().Where(v => v.Id == vendorId).Select(v => v.Name).SingleAsync(ct);
+                var title = vendorName + "窗口";
+                department = new OutsourceContactDepartment
+                {
+                    VendorId = vendorId,
+                    Name = item.Name,
+                    SortNo = (await context.OutsourceContactDepartments.Where(d => d.VendorId == vendorId).Select(d => (int?)d.SortNo).MaxAsync(ct) ?? 0) + 10,
+                    InternalTitle = "迅得研发窗口",
+                    VendorTitle = title.Length <= 64 ? title : title[..64],
+                    HeaderNote = item.HeaderNote,
+                    VendorHeaderNote = item.VendorHeaderNote,
+                    Version = 1,
+                };
+                context.OutsourceContactDepartments.Add(department);
+                await context.SaveChangesAsync(ct);
+                foreach (var column in StandardColumns)
+                    context.OutsourceContactColumns.Add(new OutsourceContactColumn
+                    {
+                        DepartmentId = department.Id, Side = column.Side, Name = column.Name, Kind = column.Kind, SortNo = column.SortNo,
+                    });
+                await context.SaveChangesAsync(ct);
+            }
+            else
+            {
+                department.HeaderNote = item.HeaderNote;
+                department.VendorHeaderNote = item.VendorHeaderNote;
+                department.Version++;
+                var columnIds = await context.OutsourceContactColumns.Where(c => c.DepartmentId == department.Id).Select(c => c.Id).ToListAsync(ct);
+                if (columnIds.Count > 0)
+                    await context.OutsourceContactCells.Where(c => columnIds.Contains(c.ColumnId)).ExecuteDeleteAsync(ct);
+                await context.OutsourceVendorContactRows.Where(r => r.DepartmentId == department.Id).ExecuteDeleteAsync(ct);
+            }
+            var columns = await context.OutsourceContactColumns.Where(c => c.DepartmentId == department.Id).OrderBy(c => c.Side).ThenBy(c => c.SortNo).ToListAsync(ct);
+            var ordered = columns.Where(c => c.Side == "INTERNAL").OrderBy(c => c.SortNo).Concat(columns.Where(c => c.Side == "VENDOR").OrderBy(c => c.SortNo)).ToList();
+            var sort = 0;
+            foreach (var values in item.Rows)
+            {
+                sort += 10;
+                var project = values.ElementAtOrDefault(0) ?? "";
+                var row = new OutsourceVendorContactRow
+                {
+                    VendorId = vendorId, DepartmentId = department.Id, SortNo = sort, Project = project,
+                    InternalNote = "", InternalWindow = "", InternalManager = "", VendorWindow = "", VendorManager = "",
+                    VendorProject = "", Handoff = "", GroupChat = "", Remark = "", Version = 1,
+                    UpdatedBy = actor.Id, CreatedAt = now, UpdatedAt = now,
+                };
+                context.OutsourceVendorContactRows.Add(row);
+                await context.SaveChangesAsync(ct);
+                for (var i = 0; i < ordered.Count; i++)
+                {
+                    var sourceIndex = i < columns.Count(c => c.Side == "INTERNAL") ? i : i + 1;
+                    context.OutsourceContactCells.Add(new OutsourceContactCell
+                    {
+                        RowId = row.Id, ColumnId = ordered[i].Id, Text = values.ElementAtOrDefault(sourceIndex) ?? "",
+                    });
+                }
+                created++;
+            }
+        }
+        await context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        var invalid = judged.Count(item => item.Error is not null);
+        return new AdminImportResponse(created, 0, invalid, Array.Empty<AdminImportRowResult>());
+    }
+
+    private sealed record JudgedSheet(string Name, string? Error, OutsourceContactDepartment? Department, string HeaderNote, string VendorHeaderNote, string[][] Rows);
+
+    private static async Task<List<JudgedSheet>> JudgeSheetsAsync(
+        YfDbContext context, ulong vendorId, OutsourceContactImportSheet[] sheets, CancellationToken ct)
+    {
+        var departments = await context.OutsourceContactDepartments.Where(d => d.VendorId == vendorId).ToListAsync(ct);
+        var result = new List<JudgedSheet>();
+        foreach (var sheet in sheets)
+        {
+            var name = (sheet.Name ?? "").Trim();
+            if (name.Length is < 1 or > 32)
+            {
+                result.Add(new JudgedSheet(name, "部门名称需为 1 到 32 个字", null, "", "", []));
+                continue;
+            }
+            var department = departments.SingleOrDefault(d => d.Name.Trim() == name);
+            var headers = (sheet.Headers ?? []).Select(header => (header ?? "").Trim()).ToArray();
+            var expected = department is null
+                ? StandardColumns.Where(c => c.Side == "INTERNAL").Select(c => c.Name).Append("").Concat(StandardColumns.Where(c => c.Side == "VENDOR").Select(c => c.Name)).ToArray()
+                : await ExpectedHeadersAsync(context, department.Id, ct);
+            var error = headers.SequenceEqual(expected) ? null : "表头与部门的列不一致";
+            var note = NormalizeText(sheet.HeaderNote, MaximumHeaderNoteLength, "表头说明");
+            var vendorNote = NormalizeText(sheet.VendorHeaderNote, MaximumHeaderNoteLength, "厂商表头说明");
+            result.Add(new JudgedSheet(name, error, department, note, vendorNote, sheet.Rows ?? []));
+        }
+        return result;
+    }
+
+    private static async Task<string[]> ExpectedHeadersAsync(YfDbContext context, ulong departmentId, CancellationToken ct)
+    {
+        var columns = await context.OutsourceContactColumns.AsNoTracking().Where(c => c.DepartmentId == departmentId).ToListAsync(ct);
+        return columns.Where(c => c.Side == "INTERNAL").OrderBy(c => c.SortNo).Select(c => c.Name).Append("")
+            .Concat(columns.Where(c => c.Side == "VENDOR").OrderBy(c => c.SortNo).Select(c => c.Name)).ToArray();
     }
 }
