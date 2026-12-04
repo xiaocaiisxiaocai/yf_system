@@ -1,15 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { parseOutsourceFilters, serializeOutsourceFilters } from '../outsource/outsourceFiltersUrl'
+import { parseOutsourceFilters, serializeOutsourceFilters, type OutsourceFilters } from '../outsource/outsourceFiltersUrl'
 
 describe('外发工令筛选与网址互转', () => {
   it('无筛选时不写网址，写出再读回得到同样的筛选', () => {
     expect(serializeOutsourceFilters({ includeClosed: false, sendQueue: false })).toBe('')
-    const filters = {
-      workOrders: 'WO-1', vendorId: 3, typeIds: [2, 3], status: 'PAUSED', sendStatus: 'UNSENT',
-      dateRange: ['2026-11-01', '2026-11-30'] as [string, string], includeClosed: true, sendQueue: false,
-      columnFilters: { remark: '急' },
+    const filters: OutsourceFilters = {
+      workOrders: 'WO-1', vendorIds: [3, 5], typeIds: [2, 3], statuses: ['NORMAL', 'PAUSED'],
+      sendStatuses: ['UNSENT', 'PENDING_NOTICE'], dateRange: ['2026-11-01', '2026-11-30'],
+      includeClosed: true, sendQueue: false, sortField: 'vendor', sortOrder: 'desc', columnFilters: { remark: '急' },
     }
     expect(parseOutsourceFilters(serializeOutsourceFilters(filters))).toEqual(filters)
+  })
+
+  it('旧链接的单选条件读取为多选列表', () => {
+    const legacy = JSON.stringify({ vendorId: 3, typeId: 2, status: 'PAUSED', sendStatus: 'UNSENT' })
+    expect(parseOutsourceFilters(legacy)).toEqual({
+      vendorIds: [3], typeIds: [2], statuses: ['PAUSED'], sendStatuses: ['UNSENT'], includeClosed: false, sendQueue: false,
+    })
   })
 
   it('网址里的坏数据被丢弃，不抛错', () => {

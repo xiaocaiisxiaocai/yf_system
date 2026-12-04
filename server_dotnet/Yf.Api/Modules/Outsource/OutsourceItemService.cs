@@ -52,12 +52,13 @@ public sealed record OutsourceItemQuery(
     ulong? VendorId, IReadOnlyList<ulong>? TypeIds, string? Status, string? SendStatus, DateOnly? DateFrom, DateOnly? DateTo,
     string? Keyword, bool IncludeClosed, bool SendQueue = false, IReadOnlyList<string>? WorkOrders = null,
     IReadOnlyDictionary<string, string>? ColumnFilters = null, string? ColumnFilterTimeZone = null,
-    string? SortField = null, bool SortDescending = false)
+    string? SortField = null, bool SortDescending = false, IReadOnlyList<ulong>? VendorIds = null,
+    IReadOnlyList<string>? Statuses = null, IReadOnlyList<string>? SendStatuses = null)
 {
     /// <summary>Columns the list can be ordered by; anything else is rejected.</summary>
     internal static readonly string[] SortableFields =
         ["outsourceDate", "workOrderNo", "workOrderIssuedOn", "bomOn", "drawingReleasedOn", "originalDueDate", "latestDueDate",
-            "quantity", "importedAt", "modifiedAt"];
+            "quantity", "importedAt", "modifiedAt", "machineModel", "vendor"];
 
     public static OutsourceItemQuery From(HttpRequest request) => From(request.Query);
 
@@ -70,10 +71,21 @@ public sealed record OutsourceItemQuery(
             return DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
                 ? date : throw ApiException.BadRequest("请求参数错误: " + name);
         }
-        var status = query["status"].ToString();
-        var sendStatus = query["sendStatus"].ToString();
-        if (status.Length > 0 && !OutsourceItemStatuses.IsValid(status)) throw ApiException.BadRequest("请求参数错误: status");
-        if (sendStatus.Length > 0 && !OutsourceSendStatuses.IsValid(sendStatus)) throw ApiException.BadRequest("请求参数错误: sendStatus");
+        static string[] Choices(IQueryCollection query, string name, int limit, Func<string, bool> isValid)
+        {
+            var value = query[name].ToString();
+            if (value.Length == 0) return [];
+            var parts = value.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0 || parts.Length > limit || parts.Any(part => !isValid(part)))
+                throw ApiException.BadRequest("请求参数错误: " + name);
+            return parts.Distinct(StringComparer.Ordinal).ToArray();
+        }
+        static ulong[] Ids(IQueryCollection query, string name, int limit) => Choices(query, name, limit,
+            part => ulong.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out _))
+            .Select(part => ulong.Parse(part, CultureInfo.InvariantCulture)).Distinct().ToArray();
+
+        var statuses = Choices(query, "status", 3, OutsourceItemStatuses.IsValid);
+        var sendStatuses = Choices(query, "sendStatus", 4, OutsourceSendStatuses.IsValid);
         var includeClosed = query["includeClosed"].ToString() switch
         {
             "" or "false" => false,
@@ -91,16 +103,8 @@ public sealed record OutsourceItemQuery(
             .Distinct(StringComparer.OrdinalIgnoreCase).Take(101).ToArray();
         if (workOrders.Length > 100 || workOrders.Any(term => term.Length > 64))
             throw ApiException.BadRequest("请求参数错误: workOrders");
-        // Several types may be picked: typeId carries a comma-separated list of ids.
-        var typeText = query["typeId"].ToString();
-        ulong[]? typeIds = null;
-        if (typeText.Length > 0)
-        {
-            var parts = typeText.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-            if (parts.Length is 0 or > 50 || parts.Any(part => !ulong.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out _)))
-                throw ApiException.BadRequest("请求参数错误: typeId");
-            typeIds = parts.Select(part => ulong.Parse(part, CultureInfo.InvariantCulture)).Distinct().ToArray();
-        }
+        var vendorIds = Ids(query, "vendorId", 100);
+        var typeIds = Ids(query, "typeId", 50);
         var sortField = query["sortField"].ToString();
         if (sortField.Length > 0 && !SortableFields.Contains(sortField)) throw ApiException.BadRequest("请求参数错误: sortField");
         var sortDescending = query["sortOrder"].ToString() switch
@@ -109,11 +113,13 @@ public sealed record OutsourceItemQuery(
             "desc" => true,
             _ => throw ApiException.BadRequest("请求参数错误: sortOrder"),
         };
-        return new(QueryValues.OptionalUInt64(query, "vendorId"), typeIds,
-            status.Length == 0 ? null : status, sendStatus.Length == 0 ? null : sendStatus,
+        return new(vendorIds.Length == 1 ? vendorIds[0] : null, typeIds.Length > 0 ? typeIds : null,
+            statuses.Length == 1 ? statuses[0] : null, sendStatuses.Length == 1 ? sendStatuses[0] : null,
             Date(query, "dateFrom"), Date(query, "dateTo"), keyword.Length == 0 ? null : keyword[..Math.Min(keyword.Length, 64)],
             includeClosed, sendQueue, workOrders, OutsourceColumnFilters.Parse(query["columnFilters"].ToString()),
-            query["columnFilterTimeZone"].ToString(), sortField.Length == 0 ? null : sortField, sortDescending);
+            query["columnFilterTimeZone"].ToString(), sortField.Length == 0 ? null : sortField, sortDescending,
+            vendorIds.Length > 1 ? vendorIds : null, statuses.Length > 1 ? statuses : null,
+            sendStatuses.Length > 1 ? sendStatuses : null);
     }
 }
 
@@ -396,11 +402,14 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
                 : items.OrderBy(x => x.LatestDueDate == null).ThenBy(x => x.LatestDueDate),
             "importedAt" => desc ? items.OrderByDescending(x => x.CreatedAt) : items.OrderBy(x => x.CreatedAt),
             "modifiedAt" => desc ? items.OrderByDescending(x => x.ModifiedAt) : items.OrderBy(x => x.ModifiedAt),
+            "machineModel" => desc ? items.OrderBy(x => x.MachineModel == null || x.MachineModel == "").ThenByDescending(x => x.MachineModel)
+                : items.OrderBy(x => x.MachineModel == null || x.MachineModel == "").ThenBy(x => x.MachineModel),
             _ => null,
         };
         var vendorName = (Expression<Func<OutsourceItem, string?>>)(x =>
             context.OemCompanies.Where(c => c.Id == x.VendorId).Select(c => c.Name).FirstOrDefault());
-        var ordered = sorted is null ? items.OrderBy(vendorName) : sorted.ThenBy(vendorName);
+        var ordered = query.SortField == "vendor" && desc ? items.OrderByDescending(vendorName)
+            : sorted is null ? items.OrderBy(vendorName) : sorted.ThenBy(vendorName);
         return ordered.ThenBy(x => x.VendorId).ThenByDescending(x => x.OutsourceDate).ThenBy(x => x.WorkOrderNo).ThenBy(x => x.Id);
     }
 
@@ -410,6 +419,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         var items = context.OutsourceItems.AsNoTracking();
         if (!query.IncludeClosed) items = items.Where(x => x.ClosedAt == null);
         if (query.VendorId is { } vendorId) items = items.Where(x => x.VendorId == vendorId);
+        if (query.VendorIds is { Count: > 0 } vendorIds) items = items.Where(x => vendorIds.Contains(x.VendorId));
         if (query.TypeIds is { Count: > 0 } typeIds)
         {
             // Retired types still identify historical rows, although they can no longer be assigned.
@@ -426,6 +436,8 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         }
         if (query.Status is { } status) items = items.Where(x => x.Status == status);
         if (query.SendStatus is { } sendStatus) items = items.Where(x => x.SendStatus == sendStatus);
+        if (query.Statuses is { Count: > 0 } statuses) items = items.Where(x => statuses.Contains(x.Status));
+        if (query.SendStatuses is { Count: > 0 } sendStatuses) items = items.Where(x => sendStatuses.Contains(x.SendStatus));
         // What waits for a sender (外协清单契约 → 待发送提醒): open, never mailed or changed since the last mail.
         if (query.SendQueue)
             items = items.Where(x => x.ClosedAt == null

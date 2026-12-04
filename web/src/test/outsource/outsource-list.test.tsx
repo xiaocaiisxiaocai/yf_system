@@ -71,8 +71,9 @@ const readOnlyLayout = { fields: fieldLayout.fields.map((field) => ({ ...field, 
 function mockApi(layout: typeof fieldLayout = fieldLayout, total = items.length, list = items) {
   return vi.spyOn(http, 'get').mockImplementation(async (url: string, config) => {
     if (url === '/outsource/items') {
-      const { vendorId, page = 1 } = (config?.params ?? {}) as { vendorId?: number; page?: number }
-      const visible = vendorId ? list.filter(item => item.vendorId === vendorId) : list
+      const { vendorId, page = 1 } = (config?.params ?? {}) as { vendorId?: number | string; page?: number }
+      const vendorIds = vendorId ? String(vendorId).split(',').map(Number) : []
+      const visible = vendorIds.length ? list.filter(item => vendorIds.includes(item.vendorId)) : list
       return { data: { list: visible, total: vendorId ? visible.length : total, page, pageSize: 100 } } as never
     }
     return { data: url === '/outsource/items/export' ? new Blob()
@@ -336,8 +337,8 @@ describe('外发工令页面', () => {
     expect(screen.queryByPlaceholderText('外发日期止')).not.toBeInTheDocument()
 
     await user.click(filter('外发厂商'))
-    await user.click(await readyForPointer(await screen.findByRole('combobox', { name: '筛选外发厂商' })))
-    await user.click(await readyForPointer(await screen.findByRole('option', { name: '元控' })))
+    await user.click(await readyForPointer(await screen.findByRole('checkbox', { name: '元控' })))
+    await user.click(screen.getByRole('button', { name: /^筛选$/ }))
     expect(await screen.findByRole('tab', { name: '元控', selected: true })).toBeVisible()
     expect(within(row).getByRole('checkbox')).not.toBeChecked()
 
@@ -410,8 +411,8 @@ describe('外发工令页面', () => {
     // 列头的筛选也列在标签里，点关闭只取消这一项。
     const title = await screen.findByText('状态', { selector: '.arco-table-th-item-title' })
     await user.click(title.closest('th')!.querySelector<HTMLElement>('.arco-table-filters')!)
-    await user.click(await readyForPointer(await screen.findByRole('combobox', { name: '筛选状态' })))
-    await user.click(await readyForPointer(await screen.findByRole('option', { name: '暂停' })))
+    await user.click(await readyForPointer(await screen.findByRole('checkbox', { name: '暂停' })))
+    await user.click(screen.getByRole('button', { name: /^筛选$/ }))
     const region = await screen.findByRole('region', { name: '已启用筛选' })
     expect(within(region).getByText('状态：暂停')).toBeInTheDocument()
     get.mockClear()
@@ -419,6 +420,42 @@ describe('外发工令页面', () => {
     await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
       params: expect.objectContaining({ status: undefined, workOrders: '21089901' }),
     })))
+  })
+
+  it('同列多选可用于列表和导出，重置排序回到第一页并保留筛选', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:export'])
+    const get = mockApi(readOnlyLayout)
+    vi.spyOn(downloads, 'saveBlob').mockImplementation(() => undefined)
+    const legacy = encodeURIComponent(JSON.stringify({ status: 'NORMAL', sortField: 'outsourceDate', sortOrder: 'desc' }))
+    render(<MemoryRouter initialEntries={[`/?f=${legacy}&page=2`]}><OutsourceListPage /></MemoryRouter>)
+    const date = await screen.findByRole('columnheader', { name: /外发日期/ })
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
+      params: expect.objectContaining({ status: 'NORMAL', sortField: 'outsourceDate', sortOrder: 'desc' }),
+    })))
+    expect(date).toHaveAttribute('aria-sort', 'descending')
+    await user.click(screen.getByRole('button', { name: '重置排序' }))
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
+      params: expect.objectContaining({ status: 'NORMAL', sortField: undefined, sortOrder: undefined, page: 1 }),
+    })))
+    expect(date).not.toHaveAttribute('aria-sort')
+    expect(date.querySelector('.arco-table-sorter-icon-active')).toBeNull()
+
+    await user.click(screen.getByRole('button', { name: '外发厂商列筛选' }))
+    await user.click(await readyForPointer(await screen.findByRole('checkbox', { name: '鼎亚' })))
+    await user.click(await readyForPointer(await screen.findByRole('checkbox', { name: '元控' })))
+    await user.click(screen.getByRole('button', { name: /^筛选$/ }))
+    expect(await screen.findByRole('tab', { name: '已选厂商 (2)', selected: true })).toBeVisible()
+
+    const vendor = screen.getByRole('columnheader', { name: /外发厂商/ })
+    await user.dblClick(vendor.querySelector<HTMLElement>('.arco-table-cell-with-sorter')!)
+    expect(vendor).toHaveAttribute('aria-sort', 'ascending')
+    fireEvent.keyDown(vendor, { key: 'Enter' })
+    expect(vendor).toHaveAttribute('aria-sort', 'descending')
+    await user.click(screen.getByRole('button', { name: /^导出$/ }))
+    expect(get).toHaveBeenCalledWith('/outsource/items/export', expect.objectContaining({
+      params: expect.objectContaining({ vendorId: '1,2', status: 'NORMAL', sortField: 'vendor', sortOrder: 'desc' }),
+    }))
   })
 
   it('勾选后出现已选记录栏，操作集中在栏内，可一键取消选择', async () => {

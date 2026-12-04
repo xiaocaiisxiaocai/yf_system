@@ -4,7 +4,19 @@
 
 .outsource-list-toolbar {
   flex: 0 0 auto;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  gap: 8px 16px;
+}
+
+.outsource-list-filters,
+.outsource-list-actions {
+  min-width: 0;
+}
+
+.outsource-list-actions {
+  margin-inline-start: auto;
+  justify-content: flex-end;
 }
 
 /* 状态底色与邮件、Excel 一致（浅色）：正常绿、暂停红、取消黄。 */
@@ -154,6 +166,7 @@
 
   .outsource-list-toolbar > .arco-space {
     width: 100%;
+    justify-content: flex-start;
   }
 }
 
@@ -238,16 +251,36 @@
   margin-inline-start: auto;
 }
 
-/* Keep the header filter inside the visible column and clear of the 10px resize handle. */
-.outsource-table .arco-table-filters { right: 10px; width: 22px; }
+/* Keep the label and sort indicator on one line, with a separate target for filtering. */
+.outsource-table .arco-table-filters { right: 8px; width: 22px; }
 .outsource-table .arco-table-th-item.arco-table-col-has-filter {
-  padding-inline-start: 6px;
-  padding-inline-end: 34px;
+  padding-inline-start: 8px;
+  padding-inline-end: 30px;
+}
+.outsource-table .arco-table-col-has-sorter.arco-table-col-has-filter .arco-table-cell-with-sorter {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding-inline: 0;
+}
+.outsource-table .arco-table-cell-with-sorter .arco-table-th-item-title {
+  flex: 0 1 auto;
+}
+.outsource-table .arco-table-cell-with-sorter .arco-table-sorter {
+  flex: none;
+  margin-inline-start: 0;
 }
 .outsource-table .arco-table-col-has-filter .arco-table-th-item-title {
   display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.outsource-table .arco-table-th[tabindex]:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: -2px;
 }
 
 .outsource-filter-trigger {

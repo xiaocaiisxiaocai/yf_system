@@ -13,6 +13,29 @@ namespace Yf.Api.Tests;
 /// <summary>Import, list, edit, delete and export of the outsourcing list (外协清单契约 → 汇入 / 采购编辑与删除 / 页面).</summary>
 public sealed class OutsourceItemTests
 {
+    [Fact]
+    public void ListQueryAcceptsMultipleChoicesAndKeepsLegacySingleChoices()
+    {
+        static OutsourceItemQuery Parse(params (string Name, string Value)[] values)
+        {
+            var request = new DefaultHttpContext().Request;
+            request.QueryString = QueryString.Create(values.Select(value => new KeyValuePair<string, string?>(value.Name, value.Value)));
+            return OutsourceItemQuery.From(request);
+        }
+
+        var multi = Parse(("vendorId", "1,2,1"), ("status", "NORMAL, PAUSED"), ("sendStatus", "UNSENT,SENT"),
+            ("sortField", "machineModel"), ("sortOrder", "desc"));
+        Assert.Equal([1UL, 2UL], multi.VendorIds);
+        Assert.Equal(["NORMAL", "PAUSED"], multi.Statuses);
+        Assert.Equal(["UNSENT", "SENT"], multi.SendStatuses);
+        Assert.Equal(("machineModel", true), (multi.SortField, multi.SortDescending));
+
+        var single = Parse(("vendorId", "2"), ("status", "NORMAL"), ("sendStatus", "UNSENT"));
+        Assert.Equal((2UL, "NORMAL", "UNSENT"), (single.VendorId, single.Status, single.SendStatus));
+        Assert.Null(single.SortField);
+        Assert.Equal(400, Assert.Throws<ApiException>(() => Parse(("status", "NORMAL,WRONG"))).Status);
+    }
+
     private sealed class StubIpms : IIpmsClient
     {
         public Dictionary<string, IpmsWorkOrder> Orders { get; } = new(StringComparer.Ordinal);
@@ -208,6 +231,16 @@ public sealed class OutsourceItemTests
         Assert.Equal(["21089901", "21089902"], (await service.ListAsync(viewer, bothTypes, 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
         Assert.Equal(["21089902", "21089901"], (await service.ListAsync(viewer, bothTypes with { SortDescending = true }, 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
         Assert.Equal(["21089901"], (await service.ListAsync(viewer, Parsed("typeId", $"{oema.Id},999999"), 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
+        var severalChoices = OutsourceItemQuery.From(new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
+        {
+            ["vendorId"] = $"{dingya.Id},{yuankong.Id}", ["status"] = "NORMAL,PAUSED", ["sendStatus"] = "UNSENT,SENT",
+            ["sortField"] = "vendor", ["sortOrder"] = "desc",
+        }));
+        var severalPage = await service.ListAsync(viewer, severalChoices, 1, 1, 0, ct);
+        Assert.Equal(2UL, severalPage.Total);
+        Assert.Equal("21089901", Assert.Single(severalPage.List).WorkOrderNo);
+        Assert.Equal("21089902", Assert.Single((await service.ListAsync(viewer, severalChoices, 2, 1, 1, ct)).List).WorkOrderNo);
+        Assert.Empty((await service.ListAsync(viewer, severalChoices with { Statuses = ["PAUSED", "CANCELLED"] }, 1, 20, 0, ct)).List);
         Assert.Equal(400, Assert.Throws<ApiException>(() => Parsed("sortField", "remark")).Status);
         Assert.Equal(400, Assert.Throws<ApiException>(() => Parsed("typeId", "1,x")).Status);
 
