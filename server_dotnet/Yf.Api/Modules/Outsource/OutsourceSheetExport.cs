@@ -104,7 +104,7 @@ internal static class OutsourceSheetExport
         return result;
     }
 
-    internal static byte[] BuildDepartments(OutsourceVendorSheetResponse sheet)
+    internal static byte[] BuildDepartments(OutsourceVendorSheetResponse sheet, bool preferVendorProject = false)
     {
         var departments = sheet.Departments;
         if (departments.Length == 0)
@@ -112,11 +112,11 @@ internal static class OutsourceSheetExport
         var names = SheetNames(departments.Select(d => d.Name).ToArray());
         var pages = new SimpleXlsx.XlsxSheet[departments.Length];
         for (var i = 0; i < departments.Length; i++)
-            pages[i] = DepartmentSheet(names[i], departments[i]);
+            pages[i] = DepartmentSheet(names[i], departments[i], preferVendorProject);
         return SimpleXlsx.WriteMany(pages, gridBorders: true);
     }
 
-    private static SimpleXlsx.XlsxSheet DepartmentSheet(string name, OutsourceContactDepartmentResponse department)
+    private static SimpleXlsx.XlsxSheet DepartmentSheet(string name, OutsourceContactDepartmentResponse department, bool preferVendorProject)
     {
         var internalColumns = department.InternalColumns;
         var vendorColumns = department.VendorColumns;
@@ -135,7 +135,16 @@ internal static class OutsourceSheetExport
         {
             var cells = new string?[width];
             for (var i = 0; i < internalColumns.Length; i++)
-                cells[i] = row.Cells.SingleOrDefault(c => c.ColumnId == internalColumns[i].Id)?.Text ?? "";
+            {
+                var text = row.Cells.SingleOrDefault(c => c.ColumnId == internalColumns[i].Id)?.Text ?? "";
+                if (preferVendorProject && internalColumns[i].Kind == "project")
+                {
+                    var vendorProject = vendorColumns.FirstOrDefault(c => c.Kind == "vendorProject");
+                    var vendorText = vendorProject is null ? "" : row.Cells.SingleOrDefault(c => c.ColumnId == vendorProject.Id)?.Text ?? "";
+                    if (vendorText.Length > 0) text = vendorText;
+                }
+                cells[i] = text;
+            }
             for (var i = 0; i < vendorColumns.Length; i++)
                 cells[internalColumns.Length + 1 + i] = row.Cells.SingleOrDefault(c => c.ColumnId == vendorColumns[i].Id)?.Text ?? "";
             rows.Add(new XlsxRow(cells));

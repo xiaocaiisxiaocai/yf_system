@@ -76,7 +76,7 @@ public sealed record OutsourceSheetRowUpsert(
     string? VendorProject = null,
     string? Handoff = null);
 
-public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null, bool VendorSide = false);
+public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null, bool VendorSide = false, ulong? DepartmentId = null);
 
 public sealed record OutsourceDepartmentCreate(string? Name, uint? ExpectedSheetVersion);
 
@@ -145,9 +145,11 @@ public sealed record OemSheetRowResponse(
 /// <summary>Vendor portal: set the vendor-side project name of one or more rows (a merged cell covers several), each with its row version.</summary>
 public sealed record OemVendorProjectEdit(ulong RowId, uint ExpectedVersion);
 
-public sealed record OemVendorProjectUpdate(OemVendorProjectEdit[]? Rows, string? VendorProject);
+public sealed record OemVendorProjectUpdate(OemVendorProjectEdit[]? Rows, string? VendorProject, ulong? ColumnId = null);
 
-public sealed record OemContactSheetResponse(string VendorName, string HeaderNote, string VendorHeaderNote, uint Version, OemSheetRowResponse[] Rows);
+public sealed record OemContactSheetResponse(
+    string VendorName, string HeaderNote, string VendorHeaderNote, uint Version, OemSheetRowResponse[] Rows,
+    OutsourceContactDepartmentResponse[] Departments);
 
 /// <summary>One sheet row of an Excel import; the people columns hold the exported text (name, 电话：, 邮箱：, 微信：).</summary>
 public sealed record OutsourceSheetImportRow(
