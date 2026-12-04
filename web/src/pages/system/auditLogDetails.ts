@@ -171,18 +171,61 @@ export const ACTIONS: Record<string, ActionMeta> = {
   EMAIL_RETRY_NOW: action('手动恢复邮件发送', 'SYSTEM', '系统', 'arcoblue'),
   EMAIL_SKIPPED_MISSING_EMAIL: action('邮件未入队（缺少邮箱）', 'SYSTEM', '系统', 'orange'),
   EMAIL_CANCELLED_STALE: action('已取消过期验收邮件', 'SYSTEM', '系统', 'orange'),
+  OUTSOURCE_ITEM_IMPORT: action('导入外发工令', 'OUTSOURCE', '外发工令', 'arcoblue'),
+  OUTSOURCE_ITEM_UPDATE: action('编辑外发工令', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_ITEM_DELETE: action('删除外发工令', 'OUTSOURCE', '外发工令', 'red'),
+  OUTSOURCE_ITEM_COMPLETE: action('标记外发工令完成', 'OUTSOURCE', '外发工令', 'green'),
+  OUTSOURCE_ITEM_REOPEN: action('重新开启外发工令', 'OUTSOURCE', '外发工令', 'orange'),
+  OUTSOURCE_ITEM_SKIP_NOTICE: action('外发工令无需通知', 'OUTSOURCE', '外发工令', 'gray'),
+  OUTSOURCE_ITEM_DATE_IMPORT: action('导入BOM与发图时间', 'OUTSOURCE', '外发工令', 'arcoblue'),
+  OUTSOURCE_IPMS_SYNC: action('IPMS 同步工令', 'OUTSOURCE', '外发工令', 'cyan'),
+  OUTSOURCE_MAIL_SEND: action('提交外发邮件', 'OUTSOURCE', '外发工令', 'arcoblue'),
+  OUTSOURCE_MAIL_SENT: action('外发邮件已发送', 'OUTSOURCE', '外发工令', 'green'),
+  OUTSOURCE_MAIL_FAILED: action('外发邮件失败', 'OUTSOURCE', '外发工令', 'red'),
+  OUTSOURCE_MAIL_RETRY: action('重试外发邮件', 'OUTSOURCE', '外发工令', 'orange'),
+  OUTSOURCE_NOTICE: action('通知厂商变更', 'OUTSOURCE', '外发工令', 'arcoblue'),
+  OUTSOURCE_TYPE_CREATE: action('创建外发类型', 'OUTSOURCE', '外发工令', 'arcoblue'),
+  OUTSOURCE_TYPE_UPDATE: action('更新外发类型', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_TYPE_STATUS: action('变更外发类型状态', 'OUTSOURCE', '外发工令', 'orange'),
+  OUTSOURCE_TYPE_VENDORS: action('调整类型对应厂商', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_DEFAULT_CC: action('更新默认抄送', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_VENDOR_EMAIL_CREATE: action('新增外协邮箱', 'OUTSOURCE', '外发工令', 'arcoblue'),
+  OUTSOURCE_VENDOR_EMAIL_UPDATE: action('更新外协邮箱', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_VENDOR_EMAIL_DELETE: action('删除外协邮箱', 'OUTSOURCE', '外发工令', 'red'),
+  OUTSOURCE_VENDOR_EMAIL_IMPORT: action('导入外协邮箱', 'OUTSOURCE', '外发工令', 'arcoblue'),
+  OUTSOURCE_CUSTOMER_SYNC: action('同步客户简称', 'OUTSOURCE', '外发工令', 'cyan'),
+  OUTSOURCE_CUSTOMER_ALIAS: action('更新客户简称', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_FIELD_UPDATE: action('更新栏位设定', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_FIELD_STATUS: action('变更栏位状态', 'OUTSOURCE', '外发工令', 'orange'),
+  OUTSOURCE_FIELD_ORDER: action('调整栏位顺序', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_SYNC_TIME: action('更新同步时间', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_SYNC_SCHEDULE: action('更新同步开关', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_MES_MIRROR: action('同步 IPMS 资料', 'OUTSOURCE', '外发工令', 'cyan'),
+  OUTSOURCE_MES_MIRROR_SETTINGS: action('更新 IPMS 连接设置', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_MES_MIRROR_SCHEDULE: action('更新 IPMS 资料同步计划', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_CONTACT_SHEET: action('更新对接联络表', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_CONTACT_ROW_EDIT: action('编辑联络行', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_CONTACT_DEPARTMENT: action('调整联络表部门', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_CONTACT_COLUMN: action('调整联络表列', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_CONTACT_VISIBILITY: action('调整联络表可见性', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_CONTACT_PERSON: action('维护联络人员', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_CONTACT_HANDOVER: action('交接联络表', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_CONTACT_IMPORT: action('导入联络表', 'OUTSOURCE', '外发工令', 'arcoblue'),
 }
 
 export const CATEGORY_OPTIONS = [
   ['ANNOUNCEMENT', '公告'],
   ['AUTH', '认证安全'], ['PROJECT', '项目协作'], ['FILE', '文件'], ['MESSAGE', '留言'],
-  ['ORG', '组织与权限'], ['SUPPLIER', '供应商'], ['SYSTEM', '系统'],
+  ['ORG', '组织与权限'], ['SUPPLIER', '供应商'], ['OUTSOURCE', '外发工令'], ['SYSTEM', '系统'],
 ] as const
 
 export const TARGET_LABELS: Record<string, string> = {
   announcement: '公告',
   user: '用户', role: '角色', department: '组织', supplier: '供应商', project: '项目', project_group: '主项目（已停用）',
   file: '文件', message: '留言', upload_session: '上传任务', audit_log: '操作日志',
+  outsource_item: '外发工令', outsource_settings: '外发工令设定', outsource_type: '外发类型', outsource_field: '外发栏位',
+  outsource_mail: '外发邮件', outsource_customer_alias: '客户简称', oem_company: '厂商', outsource_vendor_contact_row: '联络行',
+  mes_work_orders: 'IPMS 资料', mes_mirror_state: 'IPMS 资料同步',
   system_config: '系统参数', email_outbox: '邮件队列', project_dictionary: '数据字典', robot_part: 'Robot 料号',
 }
 
@@ -577,6 +620,10 @@ export function detailSummary(row: AuditLogRow): string {
     const changeText = `${first.label}：${formatChangeValue(first, 'before')} → ${formatChangeValue(first, 'after')}${changes.length > 1 ? `；另有 ${changes.length - 1} 项变化` : ''}`
     const reason = detailNotes(row).find((note) => note.label.includes('原因') || note.label.includes('说明'))
     return reason ? `${changeText}；${reason.label}：${reason.value}` : changeText
+  }
+  if (row.action.startsWith('OUTSOURCE_') && typeof detail?.count === 'number' && Array.isArray(detail.workOrders)) {
+    const orders = detail.workOrders.slice(0, 5).map(String).join('、')
+    return `${detail.count} 笔${orders ? `：${orders}${detail.count > detail.workOrders.slice(0, 5).length ? ' 等' : ''}` : ''}`
   }
   if (row.action === 'AUDIT_LOG_RETENTION' && typeof detail?.deleted === 'number') {
     return `已自动清理 ${detail.deleted} 条超过 ${formatAuditValue(detail.retentionDays)} 天的操作日志`

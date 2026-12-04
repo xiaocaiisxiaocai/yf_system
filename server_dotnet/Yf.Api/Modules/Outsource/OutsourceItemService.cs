@@ -160,6 +160,11 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
             foreach (var row in created)
                 foreach (var (fieldId, value) in row.StoredValues)
                     context.OutsourceItemValues.Add(new OutsourceItemValue { ItemId = row.Item!.Id, FieldId = fieldId, Value = value });
+            // A work order created with a latest due date that differs from the original one has no earlier change to show,
+            // so the difference is recorded as its first due-date change.
+            foreach (var row in created.Where(x => x.Item!.LatestDueDate != x.Item.OriginalDueDate))
+                OutsourceHistory.Add(context, row.Item!.Id,
+                    [new AuditChange("latestDueDate", "", row.Item.OriginalDueDate, row.Item.LatestDueDate)], OutsourceHistory.Edit, actor.Id);
             await context.SaveChangesAsync(ct);
             await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
                 "OUTSOURCE_ITEM_IMPORT", "outsource_item", null, new

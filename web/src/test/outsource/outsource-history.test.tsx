@@ -33,6 +33,16 @@ describe('外发工令变更履历', () => {
     expect(get).toHaveBeenCalledWith('/outsource/items/9/changes')
   })
 
+  it('交期不同却没有变更记录时，在原始交期后注明无变更记录', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(http, 'get').mockResolvedValue({ data: [] } as never)
+    render(<LatestDueCell item={{ id: 590, originalDueDate: '2027-03-12', latestDueDate: '2027-01-27' }} />)
+    await user.hover(screen.getByText('2027-01-27'))
+    const list = await screen.findByRole('list')
+    expect(within(list).getAllByRole('listitem').map((item) => item.textContent))
+      .toEqual(['2027-03-12原始交期', '2027-01-27无变更记录'])
+  })
+
   it('交期变过时键盘聚焦也可打开气泡并显示变更历史', async () => {
     const user = userEvent.setup()
     const get = vi.spyOn(http, 'get').mockResolvedValue({ data: changes } as never)

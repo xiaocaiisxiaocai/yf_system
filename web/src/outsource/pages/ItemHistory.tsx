@@ -63,7 +63,7 @@ export function ItemHistoryDrawer({ item, onClose }: { item: { id: number; workO
   </Drawer>
 }
 
-function DueHistory({ itemId, originalDueDate }: { itemId: number; originalDueDate?: string | null }) {
+function DueHistory({ itemId, originalDueDate, latestDueDate }: { itemId: number; originalDueDate?: string | null; latestDueDate?: string | null }) {
   const { changes, error } = useChanges(itemId)
   if (error) return <span>履历加载失败</span>
   if (changes === null) return <Spin size={16} />
@@ -74,6 +74,7 @@ function DueHistory({ itemId, originalDueDate }: { itemId: number; originalDueDa
       <span>{change.newValue || '-'}</span>
       <span className="outsource-due-history-note">{fmtTime(change.changedAt).slice(5, 16)} {SOURCE[change.source]?.label ?? change.source}</span>
     </li>)}
+    {due.length === 0 && <li><span>{latestDueDate || '-'}</span><span className="outsource-due-history-note">无变更记录</span></li>}
   </ol>
 }
 
@@ -81,7 +82,7 @@ function DueHistory({ itemId, originalDueDate }: { itemId: number; originalDueDa
 export function LatestDueCell({ item }: { item: { id: number; originalDueDate?: string | null; latestDueDate?: string | null } }) {
   const changed = (item.originalDueDate ?? null) !== (item.latestDueDate ?? null)
   if (!changed) return <span>{item.latestDueDate || '-'}</span>
-  return <Popover title="交期变更" trigger={['hover', 'focus', 'click']} content={<DueHistory itemId={item.id} originalDueDate={item.originalDueDate} />}>
+  return <Popover title="交期变更" trigger={['hover', 'focus', 'click']} content={<DueHistory itemId={item.id} originalDueDate={item.originalDueDate} latestDueDate={item.latestDueDate} />}>
     <span className="outsource-due-changed" tabIndex={0}>{item.latestDueDate || '-'}</span>
   </Popover>
 }

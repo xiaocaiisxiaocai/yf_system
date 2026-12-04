@@ -141,7 +141,11 @@ public sealed class OutsourceFieldTests
         Assert.Equal((new DateOnly(2026, 12, 31), "PAUSED", "提前备料", "送货"),
             (mixed.OriginalDueDate, mixed.Status, mixed.Remark, mixed.CustomValues!["deliveryMode"]));
         Assert.Null(mixed.BomOn);
+        // The latest due date differs from the original one from the start, so the first due-date change is on record.
+        var dueChange = Assert.Single(await f.Items.ChangesAsync(f.Buyer, mixed.Id, ct), x => x.Field == "latestDueDate");
+        Assert.Equal(("2026-12-31", "2027-01-05"), (dueChange.OldValue, dueChange.NewValue));
         var legacy = stored.Single(x => x.WorkOrderNo == "FOUR-COLS");
+        Assert.Empty(await f.Items.ChangesAsync(f.Buyer, legacy.Id, ct));
         Assert.Equal("NORMAL", legacy.Status);
         Assert.Null(legacy.Remark);
         Assert.Null(legacy.MachineModel);
