@@ -78,6 +78,20 @@ public sealed record OutsourceSheetRowUpsert(
 
 public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null, bool VendorSide = false);
 
+public sealed record OutsourceDepartmentCreate(string? Name, uint? ExpectedSheetVersion);
+
+public sealed record OutsourceDepartmentUpdate(
+    string? Name,
+    string? InternalTitle,
+    string? VendorTitle,
+    string? HeaderNote,
+    string? VendorHeaderNote,
+    uint? ExpectedVersion);
+
+public sealed record OutsourceDepartmentOrder(ulong[]? DepartmentIds);
+
+public sealed record OutsourceDepartmentDelete(uint? ExpectedVersion, bool Confirm = false);
+
 /// <summary>
 /// One cell change from the spreadsheet view. <paramref name="Text"/> sets the cell's text. <paramref name="Merge"/> sets or clears
 /// "merged with the cell above"; when omitted a text cell merges automatically if it repeats the cell above.

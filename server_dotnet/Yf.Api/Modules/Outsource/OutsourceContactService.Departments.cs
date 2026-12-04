@@ -1,0 +1,179 @@
+using System.Data;
+using Microsoft.EntityFrameworkCore;
+using Yf.Api.Infrastructure;
+using Yf.Api.Infrastructure.Entities;
+using Yf.Api.Modules.Identity;
+
+namespace Yf.Api.Modules.Outsource;
+
+public sealed partial class OutsourceContactService
+{
+    private const int MaximumDepartmentsPerVendor = 20;
+
+    public async Task<OutsourceVendorSheetResponse> CreateDepartmentAsync(
+        CurrentUser actor, ulong vendorId, OutsourceDepartmentCreate request, CancellationToken ct)
+    {
+        var name = NormalizeDepartmentName(request.Name);
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
+        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        await RequireVendorAsync(context, vendorId, ct);
+        var sheet = await LockSheetAsync(context, vendorId, ct);
+        var current = sheet?.Version ?? 0;
+        if (request.ExpectedSheetVersion != current) throw ApiException.VersionConflict(VersionConflictMessage);
+        var departments = await LockDepartmentsAsync(context, vendorId, ct);
+        if (departments.Count >= MaximumDepartmentsPerVendor)
+            throw ApiException.BadRequest($"每家厂商最多 {MaximumDepartmentsPerVendor} 个部门");
+        if (departments.Any(d => d.Name == name)) throw ApiException.BadRequest("已有同名部门");
+
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var vendorName = await context.OemCompanies.AsNoTracking().Where(v => v.Id == vendorId).Select(v => v.Name).SingleAsync(ct);
+        var title = vendorName + "窗口";
+        var department = new OutsourceContactDepartment
+        {
+            VendorId = vendorId,
+            Name = name,
+            SortNo = departments.Select(d => d.SortNo).DefaultIfEmpty(0).Max() + 10,
+            InternalTitle = "迅得研发窗口",
+            VendorTitle = title.Length <= 64 ? title : title[..64],
+            HeaderNote = "",
+            VendorHeaderNote = "",
+            Version = 1,
+        };
+        context.OutsourceContactDepartments.Add(department);
+        await context.SaveChangesAsync(ct);
+        foreach (var column in StandardColumns)
+            context.OutsourceContactColumns.Add(new OutsourceContactColumn
+            {
+                DepartmentId = department.Id,
+                Side = column.Side,
+                Name = column.Name,
+                Kind = column.Kind,
+                SortNo = column.SortNo,
+            });
+        TouchSheet(context, vendorId, sheet, actor.Id, now);
+        await context.SaveChangesAsync(ct);
+        await WriteDepartmentAuditAsync(context, actor.Id, vendorId, department.Id, name, "add", ct);
+        await tx.CommitAsync(ct);
+        return await LoadSheetAsync(context, vendorId, true, ct);
+    }
+
+    public async Task<OutsourceVendorSheetResponse> UpdateDepartmentAsync(
+        CurrentUser actor, ulong vendorId, ulong departmentId, OutsourceDepartmentUpdate request, CancellationToken ct)
+    {
+        var name = NormalizeDepartmentName(request.Name);
+        var internalTitle = NormalizeTitle(request.InternalTitle, "迅得表头");
+        var vendorTitle = NormalizeTitle(request.VendorTitle, "厂商表头");
+        var headerNote = NormalizeText(request.HeaderNote, MaximumHeaderNoteLength, "表头说明");
+        var vendorHeaderNote = NormalizeText(request.VendorHeaderNote, MaximumHeaderNoteLength, "厂商表头说明");
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
+        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        var departments = await LockDepartmentsAsync(context, vendorId, ct);
+        var department = departments.SingleOrDefault(d => d.Id == departmentId) ?? throw ApiException.NotFound("部门不存在");
+        if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
+        if (departments.Any(d => d.Id != departmentId && d.Name == name)) throw ApiException.BadRequest("已有同名部门");
+        department.Name = name;
+        department.InternalTitle = internalTitle;
+        department.VendorTitle = vendorTitle;
+        department.HeaderNote = headerNote;
+        department.VendorHeaderNote = vendorHeaderNote;
+        department.Version++;
+        await context.SaveChangesAsync(ct);
+        await WriteDepartmentAuditAsync(context, actor.Id, vendorId, department.Id, name, "rename", ct);
+        await tx.CommitAsync(ct);
+        return await LoadSheetAsync(context, vendorId, true, ct);
+    }
+
+    public async Task<OutsourceVendorSheetResponse> ReorderDepartmentsAsync(
+        CurrentUser actor, ulong vendorId, OutsourceDepartmentOrder request, CancellationToken ct)
+    {
+        var ids = request.DepartmentIds ?? throw ApiException.BadRequest("请提供部门顺序");
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
+        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        var departments = await LockDepartmentsAsync(context, vendorId, ct);
+        if (ids.Length != departments.Count || ids.Distinct().Count() != ids.Length || !ids.ToHashSet().SetEquals(departments.Select(d => d.Id)))
+            throw ApiException.VersionConflict(VersionConflictMessage);
+        for (var i = 0; i < ids.Length; i++)
+            departments.Single(d => d.Id == ids[i]).SortNo = (i + 1) * 10;
+        await context.SaveChangesAsync(ct);
+        await WriteDepartmentAuditAsync(context, actor.Id, vendorId, null, null, "order", ct);
+        await tx.CommitAsync(ct);
+        return await LoadSheetAsync(context, vendorId, true, ct);
+    }
+
+    public async Task<OutsourceVendorSheetResponse> DeleteDepartmentAsync(
+        CurrentUser actor, ulong vendorId, ulong departmentId, OutsourceDepartmentDelete request, CancellationToken ct)
+    {
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
+        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        var departments = await LockDepartmentsAsync(context, vendorId, ct);
+        var department = departments.SingleOrDefault(d => d.Id == departmentId) ?? throw ApiException.NotFound("部门不存在");
+        if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
+        if (departments.Count <= 1) throw ApiException.BadRequest("至少保留一个部门");
+        var rowIds = await context.OutsourceVendorContactRows.Where(r => r.DepartmentId == departmentId).Select(r => r.Id).ToListAsync(ct);
+        if (rowIds.Count > 0 && !request.Confirm) throw ApiException.BadRequest("该部门还有联络行，请确认后再删除");
+        var columnIds = await context.OutsourceContactColumns.Where(c => c.DepartmentId == departmentId).Select(c => c.Id).ToListAsync(ct);
+        if (columnIds.Count > 0)
+            await context.OutsourceContactCells.Where(c => columnIds.Contains(c.ColumnId)).ExecuteDeleteAsync(ct);
+        if (rowIds.Count > 0)
+            await context.OutsourceVendorContactRows.Where(r => rowIds.Contains(r.Id)).ExecuteDeleteAsync(ct);
+        await context.OutsourceContactColumns.Where(c => c.DepartmentId == departmentId).ExecuteDeleteAsync(ct);
+        context.OutsourceContactDepartments.Remove(department);
+        await context.SaveChangesAsync(ct);
+        await WriteDepartmentAuditAsync(context, actor.Id, vendorId, departmentId, department.Name, "delete", ct);
+        await tx.CommitAsync(ct);
+        return await LoadSheetAsync(context, vendorId, true, ct);
+    }
+
+    private static string NormalizeDepartmentName(string? name)
+    {
+        var text = (name ?? "").Trim();
+        if (text.Length is < 1 or > 32) throw ApiException.BadRequest("部门名称需为 1 到 32 个字");
+        return text;
+    }
+
+    private static string NormalizeTitle(string? title, string label)
+    {
+        var text = (title ?? "").Trim();
+        if (text.Length is < 1 or > 64) throw ApiException.BadRequest($"{label}需为 1 到 64 个字");
+        return text;
+    }
+
+    private static async Task<OutsourceVendorContactSheet?> LockSheetAsync(YfDbContext context, ulong vendorId, CancellationToken ct) =>
+        await context.OutsourceVendorContactSheets
+            .FromSqlInterpolated($"SELECT * FROM outsource_vendor_contact_sheets WHERE vendor_id={vendorId} FOR UPDATE")
+            .SingleOrDefaultAsync(ct);
+
+    private static async Task<List<OutsourceContactDepartment>> LockDepartmentsAsync(YfDbContext context, ulong vendorId, CancellationToken ct) =>
+        await context.OutsourceContactDepartments
+            .FromSqlInterpolated($"SELECT * FROM outsource_contact_departments WHERE vendor_id={vendorId} FOR UPDATE")
+            .ToListAsync(ct);
+
+    private static void TouchSheet(
+        YfDbContext context, ulong vendorId, OutsourceVendorContactSheet? sheet, ulong actorId, DateTime now)
+    {
+        if (sheet is null)
+        {
+            context.OutsourceVendorContactSheets.Add(new OutsourceVendorContactSheet
+            {
+                VendorId = vendorId, HeaderNote = "", VendorHeaderNote = "", Version = 1, UpdatedBy = actorId, UpdatedAt = now,
+            });
+            return;
+        }
+        sheet.Version++;
+        sheet.UpdatedBy = actorId;
+        sheet.UpdatedAt = now;
+    }
+
+    private Task WriteDepartmentAuditAsync(
+        YfDbContext context, ulong actorId, ulong vendorId, ulong? departmentId, string? department, string action, CancellationToken ct) =>
+        WriteAuditAsync(context, actorId, "OUTSOURCE_CONTACT_DEPARTMENT", "oem_company", vendorId,
+            new { vendorId, departmentId, department, action }, ct);
+}
