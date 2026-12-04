@@ -189,6 +189,14 @@ public static class OutsourceModule
             s.UpdateDepartmentAsync(AccessService.GetCurrent(c), vendorId, departmentId, r, ct));
         contacts.MapDelete("/vendors/{vendorId:long}/departments/{departmentId:long}", (ulong vendorId, ulong departmentId, [Microsoft.AspNetCore.Mvc.FromBody] OutsourceDepartmentDelete r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.DeleteDepartmentAsync(AccessService.GetCurrent(c), vendorId, departmentId, r, ct));
+        contacts.MapPost("/vendors/{vendorId:long}/departments/{departmentId:long}/columns", (ulong vendorId, ulong departmentId, OutsourceColumnCreate r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.CreateColumnAsync(AccessService.GetCurrent(c), vendorId, departmentId, r, ct));
+        contacts.MapPut("/vendors/{vendorId:long}/departments/{departmentId:long}/columns/order", (ulong vendorId, ulong departmentId, OutsourceColumnOrder r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.ReorderColumnsAsync(AccessService.GetCurrent(c), vendorId, departmentId, r, ct));
+        contacts.MapPut("/vendors/{vendorId:long}/columns/{columnId:long}", (ulong vendorId, ulong columnId, OutsourceColumnRename r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.RenameColumnAsync(AccessService.GetCurrent(c), vendorId, columnId, r, ct));
+        contacts.MapDelete("/vendors/{vendorId:long}/columns/{columnId:long}", (ulong vendorId, ulong columnId, [Microsoft.AspNetCore.Mvc.FromBody] OutsourceColumnDelete r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.DeleteColumnAsync(AccessService.GetCurrent(c), vendorId, columnId, r, ct));
         contacts.MapGet("/vendors/{vendorId:long}/export", async (ulong vendorId, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
         {
             var export = await s.ExportAsync(AccessService.GetCurrent(c), vendorId, ct);

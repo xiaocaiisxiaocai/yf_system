@@ -92,6 +92,14 @@ public sealed record OutsourceDepartmentOrder(ulong[]? DepartmentIds);
 
 public sealed record OutsourceDepartmentDelete(uint? ExpectedVersion, bool Confirm = false);
 
+public sealed record OutsourceColumnCreate(string? Side, uint? ExpectedVersion);
+
+public sealed record OutsourceColumnRename(string? Name, uint? ExpectedVersion);
+
+public sealed record OutsourceColumnOrder(string? Side, ulong[]? ColumnIds, uint? ExpectedVersion);
+
+public sealed record OutsourceColumnDelete(uint? ExpectedVersion, bool Confirm = false);
+
 /// <summary>
 /// One cell change from the spreadsheet view. <paramref name="Text"/> sets the cell's text. <paramref name="Merge"/> sets or clears
 /// "merged with the cell above"; when omitted a text cell merges automatically if it repeats the cell above.
