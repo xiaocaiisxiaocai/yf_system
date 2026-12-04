@@ -3,7 +3,7 @@ import { AutoComplete, Button, Input, Select } from '@arco-design/web-react'
 import { SmartDatePicker, SmartRangePicker } from '../../components/SmartDatePicker'
 import './ColumnFilterPanel.css'
 
-export type FilterControl = 'text' | 'number' | 'date' | 'range' | 'choice' | 'customer' | 'workOrders'
+export type FilterControl = 'text' | 'number' | 'date' | 'range' | 'choice' | 'multi' | 'customer' | 'workOrders'
 export type FilterOption = { label: string; value: string }
 export interface HeaderFilterProps {
   label: string
@@ -38,6 +38,10 @@ export default function ItemHeaderFilter({ label, control, values, options = [],
   } else if (control === 'choice') {
     input = <Select aria-label={name} placeholder="全部" allowClear showSearch options={options}
       value={value || undefined} onChange={pick} getPopupContainer={popupParent} />
+  } else if (control === 'multi') {
+    // Several options may be picked; the filter applies with the 筛选 button.
+    input = <Select aria-label={name} mode="multiple" placeholder="全部" allowClear showSearch options={options}
+      value={draft} onChange={(next: string[]) => setDraft(next)} getPopupContainer={popupParent} />
   } else if (control === 'customer') {
     input = <AutoComplete inputProps={{ 'aria-label': name }} placeholder="输入或选择客户" allowClear value={value}
       data={options.map(option => ({ name: option.label, value: option.value }))}

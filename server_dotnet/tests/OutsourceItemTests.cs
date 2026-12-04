@@ -196,6 +196,20 @@ public sealed class OutsourceItemTests
         Assert.Equal(["21089902"], (await service.ListAsync(viewer, Query(vendorId: yuankong.Id), 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
         Assert.Equal(["21089901"], (await service.ListAsync(viewer, Query(typeId: oema.Id), 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
         Assert.Equal(["21089902"], (await service.ListAsync(viewer, Query(keyword: "089902"), 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
+        // Several types at once, and a column sort (empty cells last, either way).
+        static OutsourceItemQuery Parsed(string name, string value)
+        {
+            var request = new DefaultHttpContext().Request;
+            request.QueryString = QueryString.Create(name, value);
+            return OutsourceItemQuery.From(request);
+        }
+        var bothTypes = OutsourceItemQuery.From(new QueryCollection(new Dictionary<string, Microsoft.Extensions.Primitives.StringValues>
+            { ["typeId"] = $"{oema.Id},{odm.Id}", ["sortField"] = "workOrderNo", ["sortOrder"] = "asc" }));
+        Assert.Equal(["21089901", "21089902"], (await service.ListAsync(viewer, bothTypes, 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
+        Assert.Equal(["21089902", "21089901"], (await service.ListAsync(viewer, bothTypes with { SortDescending = true }, 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
+        Assert.Equal(["21089901"], (await service.ListAsync(viewer, Parsed("typeId", $"{oema.Id},999999"), 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
+        Assert.Equal(400, Assert.Throws<ApiException>(() => Parsed("sortField", "remark")).Status);
+        Assert.Equal(400, Assert.Throws<ApiException>(() => Parsed("typeId", "1,x")).Status);
 
         // Purchasing edits: version check, type/vendor guard, and a sent row becomes "pending notice". Someone with no
         // column of theirs (no manage permission, not named on any column) cannot edit.
@@ -388,5 +402,5 @@ public sealed class OutsourceItemTests
     }
 
     private static OutsourceItemQuery Query(ulong? vendorId = null, ulong? typeId = null, string? keyword = null, bool includeClosed = false) =>
-        new(vendorId, typeId, null, null, null, null, keyword, includeClosed);
+        new(vendorId, typeId is { } id ? [id] : null, null, null, null, null, keyword, includeClosed);
 }

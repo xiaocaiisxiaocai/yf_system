@@ -5,7 +5,7 @@ describe('外发工令筛选与网址互转', () => {
   it('无筛选时不写网址，写出再读回得到同样的筛选', () => {
     expect(serializeOutsourceFilters({ includeClosed: false, sendQueue: false })).toBe('')
     const filters = {
-      workOrders: 'WO-1', vendorId: 3, typeId: 2, status: 'PAUSED', sendStatus: 'UNSENT',
+      workOrders: 'WO-1', vendorId: 3, typeIds: [2, 3], status: 'PAUSED', sendStatus: 'UNSENT',
       dateRange: ['2026-11-01', '2026-11-30'] as [string, string], includeClosed: true, sendQueue: false,
       columnFilters: { remark: '急' },
     }

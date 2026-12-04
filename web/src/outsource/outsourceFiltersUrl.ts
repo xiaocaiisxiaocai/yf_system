@@ -3,10 +3,14 @@ export interface OutsourceFilters {
   workOrders?: string
   columnFilters?: Record<string, string>
   vendorId?: number
-  typeId?: number
+  /** 外发类型可多选。 */
+  typeIds?: number[]
   status?: string
   sendStatus?: string
   dateRange?: [string, string]
+  /** 按哪一栏排序（双击栏位标题切换：升序、降序、取消）。 */
+  sortField?: string
+  sortOrder?: 'asc' | 'desc'
   includeClosed: boolean
   /** Only what waits for a sender (opened from the count on the outsourcing entry). */
   sendQueue: boolean
@@ -25,7 +29,15 @@ export function parseOutsourceFilters(raw: string | null, sendQueue = false): Ou
   const source = value as Record<string, unknown>
   if (isText(source.workOrders)) filters.workOrders = source.workOrders
   if (isId(source.vendorId)) filters.vendorId = source.vendorId
-  if (isId(source.typeId)) filters.typeId = source.typeId
+  // 旧网址只有单个 typeId。
+  if (isId(source.typeId)) filters.typeIds = [source.typeId]
+  if (Array.isArray(source.typeIds)) {
+    const ids = [...new Set(source.typeIds.filter(isId))].slice(0, 50)
+    if (ids.length) filters.typeIds = ids
+  }
+  if (isText(source.sortField) && source.sortField.length <= 64 && (source.sortOrder === 'asc' || source.sortOrder === 'desc')) {
+    filters.sortField = source.sortField; filters.sortOrder = source.sortOrder
+  }
   if (isText(source.status)) filters.status = source.status
   if (isText(source.sendStatus)) filters.sendStatus = source.sendStatus
   if (source.includeClosed === true) filters.includeClosed = true
@@ -44,7 +56,8 @@ export function serializeOutsourceFilters(filters: OutsourceFilters): string {
   const compact: Record<string, unknown> = {}
   if (filters.workOrders) compact.workOrders = filters.workOrders
   if (filters.vendorId !== undefined) compact.vendorId = filters.vendorId
-  if (filters.typeId !== undefined) compact.typeId = filters.typeId
+  if (filters.typeIds?.length) compact.typeIds = filters.typeIds
+  if (filters.sortField && filters.sortOrder) { compact.sortField = filters.sortField; compact.sortOrder = filters.sortOrder }
   if (filters.status) compact.status = filters.status
   if (filters.sendStatus) compact.sendStatus = filters.sendStatus
   if (filters.includeClosed) compact.includeClosed = true
