@@ -565,4 +565,58 @@ public sealed class OutsourceVendorContactSheetTests
         await manager.PostAsync($"{Base}/vendors/{companyA}/departments/{electrical["id"]!.GetValue<ulong>()}/columns",
             new { side = "INTERNAL", expectedVersion = version }, ct).Status(HttpStatusCode.BadRequest);
     }
+
+    [Fact(Timeout = 240_000)]
+    public async Task CellsSaveByColumnAndRowsAppearOnBothSides()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "格子厂商", "vs_cell", ct);
+        var company = await host.CompanyIdOfAsync("vs_cell", ct);
+        await host.CreateInternalUserAsync("vs_cell_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var manager = await host.LoginInternalAsync("vs_cell_mgr", "Manager#2026", ct);
+        var sheet = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        var department = sheet["departments"]![0]!;
+        var departmentId = department["id"]!.GetValue<ulong>();
+        var created = await manager.PostAsync($"{Base}/vendors/{company}/departments/{departmentId}/rows",
+            new { project = "BOM" }, ct).Ok();
+        var row = Assert.Single(created["departments"]![0]!["rows"]!.AsArray())!;
+        var columns = created["departments"]![0]!;
+        string Cell(string side, string name) =>
+            row["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == columns[side]!.AsArray().Single(col => col!["name"]!.GetValue<string>() == name)!["id"]!.GetValue<ulong>())!["text"]!.GetValue<string>();
+        Assert.Equal("BOM", Cell("internalColumns", "项目"));
+        Assert.Equal("", Cell("vendorColumns", "窗口"));
+        Assert.Equal("", Cell("vendorColumns", "主管"));
+
+        var windowId = columns["internalColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "窗口")!["id"]!.GetValue<ulong>();
+        var text = "曹士兰\n电话：15928346006\n邮箱：cao@example.invalid\n微信：cao";
+        var saved = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = row["id"]!.GetValue<ulong>(), columnId = windowId, expectedVersion = row["version"]!.GetValue<uint>(), text } },
+        }, ct).Ok();
+        var savedRow = saved["departments"]![0]!["rows"]![0]!;
+        Assert.Equal(text, savedRow["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == windowId)!["text"]!.GetValue<string>());
+        await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = row["id"]!.GetValue<ulong>(), columnId = windowId, expectedVersion = row["version"]!.GetValue<uint>(), text = "过期" } },
+        }, ct).Status(HttpStatusCode.Conflict, 40903);
+        var unchanged = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Equal(text, unchanged["departments"]![0]!["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == windowId)!["text"]!.GetValue<string>());
+
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO outsource_vendor_contact_rows
+                  (vendor_id, department_id, sort_no, project, internal_note, internal_window, internal_manager, vendor_window, vendor_manager, vendor_project, handoff, group_chat, remark, merge_up, version, created_at, updated_at)
+                SELECT @company, @departmentId, 1000 + n.n, CONCAT('填充', n.n), '', '', '', '', '', '', '', '', '', 0, 1, UTC_TIMESTAMP(3), UTC_TIMESTAMP(3)
+                FROM (
+                  SELECT a.n + b.n * 10 AS n FROM
+                    (SELECT 0 AS n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9) a
+                    JOIN (SELECT 0 AS n UNION SELECT 1 UNION SELECT 2 UNION SELECT 3 UNION SELECT 4 UNION SELECT 5 UNION SELECT 6 UNION SELECT 7 UNION SELECT 8 UNION SELECT 9 UNION SELECT 10 UNION SELECT 11 UNION SELECT 12 UNION SELECT 13 UNION SELECT 14 UNION SELECT 15 UNION SELECT 16 UNION SELECT 17 UNION SELECT 18 UNION SELECT 19) b
+                ) n
+                WHERE n.n < 199
+                """, new { company, departmentId });
+        await manager.PostAsync($"{Base}/vendors/{company}/departments/{departmentId}/rows",
+            new { project = "超限" }, ct).Status(HttpStatusCode.BadRequest);
+    }
 }

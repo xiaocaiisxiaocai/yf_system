@@ -214,6 +214,8 @@ public static class OutsourceModule
             s.ImportAsync(AccessService.GetCurrent(c), vendorId, r, ct)).Produces<AdminImportResponse>();
         contacts.MapPost("/vendors/{vendorId:long}/rows", (ulong vendorId, OutsourceSheetRowUpsert r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.CreateRowAsync(AccessService.GetCurrent(c), vendorId, r, ct));
+        contacts.MapPost("/vendors/{vendorId:long}/departments/{departmentId:long}/rows", (ulong vendorId, ulong departmentId, OutsourceDepartmentRowCreate r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.CreateDepartmentRowAsync(AccessService.GetCurrent(c), vendorId, departmentId, r, ct));
         contacts.MapPut("/vendors/{vendorId:long}/rows/order", (ulong vendorId, OutsourceSheetRowOrderRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.ReorderRowsAsync(AccessService.GetCurrent(c), vendorId, r, ct));
         contacts.MapPut("/vendors/{vendorId:long}/rows/{id:long}", (ulong vendorId, ulong id, OutsourceSheetRowUpsert r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>

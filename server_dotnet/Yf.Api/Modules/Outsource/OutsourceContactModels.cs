@@ -109,7 +109,10 @@ public sealed record OutsourceCellEdit(
     uint ExpectedVersion,
     string? Field,
     string? Text = null,
-    bool? Merge = null);
+    bool? Merge = null,
+    ulong? ColumnId = null);
+
+public sealed record OutsourceDepartmentRowCreate(string? Project);
 
 public sealed record OutsourceCellEditRequest(OutsourceCellEdit[]? Edits);
 

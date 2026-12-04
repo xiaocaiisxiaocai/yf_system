@@ -21,7 +21,7 @@ public sealed partial class OutsourceContactService
         if (edits.Length == 0) throw ApiException.BadRequest("没有要保存的修改");
         if (edits.Length > MaximumCellEdits) throw ApiException.BadRequest($"一次最多修改 {MaximumCellEdits} 个单元格");
         foreach (var edit in edits) ValidateCellEdit(edit);
-        if (edits.GroupBy(e => (e.RowId, e.Field)).Any(g => g.Count() > 1))
+        if (edits.GroupBy(e => (e.RowId, e.ColumnId, e.Field)).Any(g => g.Count() > 1))
             throw ApiException.BadRequest("同一个单元格不能在一次保存中修改两次");
 
         await using var context = await dbFactory.CreateDbContextAsync(ct);
@@ -45,12 +45,32 @@ public sealed partial class OutsourceContactService
         }
 
         var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var columnEdits = edits.Where(e => e.ColumnId is not null).ToArray();
+        var columns = columnEdits.Length == 0
+            ? new Dictionary<ulong, OutsourceContactColumn>()
+            : await context.OutsourceContactColumns.Where(c => columnEdits.Select(e => e.ColumnId!.Value).Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var departmentIds = columns.Values.Select(c => c.DepartmentId).Distinct().ToArray();
+        var departmentVendor = departmentIds.Length == 0
+            ? new Dictionary<ulong, ulong>()
+            : await context.OutsourceContactDepartments.Where(d => departmentIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.VendorId, ct);
 
-        foreach (var edit in edits)
+        foreach (var edit in edits.Where(e => e.ColumnId is null))
             if (edit.Text is not null) SetText(byId[edit.RowId], edit.Field!, edit.Text);
+        foreach (var edit in columnEdits)
+        {
+            if (!columns.TryGetValue(edit.ColumnId!.Value, out var column) || departmentVendor.GetValueOrDefault(column.DepartmentId) != vendorId)
+                throw ApiException.VersionConflict(VersionConflictMessage);
+            var row = byId[edit.RowId];
+            if (row.DepartmentId != column.DepartmentId) throw ApiException.VersionConflict(VersionConflictMessage);
+            if (edit.Text is null) continue;
+            var cell = await context.OutsourceContactCells.SingleOrDefaultAsync(c => c.RowId == row.Id && c.ColumnId == column.Id, ct)
+                ?? context.OutsourceContactCells.Add(new OutsourceContactCell { RowId = row.Id, ColumnId = column.Id }).Entity;
+            cell.Text = NormalizeCell(column, edit.Text);
+            if (column.Kind == "project") row.Project = cell.Text;
+        }
 
         // Merge marks last: they depend on the final text of the row above.
-        foreach (var edit in edits)
+        foreach (var edit in edits.Where(e => e.ColumnId is null))
         {
             var row = byId[edit.RowId];
             var field = edit.Field!;
@@ -63,6 +83,26 @@ public sealed partial class OutsourceContactService
                     && string.Equals(GetText(row, field), GetText(rows[index - 1], field), StringComparison.Ordinal);
             else continue;
             row.MergeUp = merged ? row.MergeUp | bit : row.MergeUp & ~bit;
+        }
+        foreach (var edit in columnEdits)
+        {
+            var column = columns[edit.ColumnId!.Value];
+            var row = byId[edit.RowId];
+            var sameDepartment = rows.Where(r => r.DepartmentId == row.DepartmentId).ToList();
+            var index = sameDepartment.FindIndex(r => r.Id == row.Id);
+            var cell = context.OutsourceContactCells.Local.Single(c => c.RowId == row.Id && c.ColumnId == column.Id);
+            bool merged;
+            if (edit.Merge is { } explicitMerge) merged = explicitMerge && index > 0;
+            else if (edit.Text is not null && column.Kind is "text" or "project" or "vendorProject")
+            {
+                var above = index > 0 ? sameDepartment[index - 1] : null;
+                var aboveText = above is null ? "" : context.OutsourceContactCells.Local.SingleOrDefault(c => c.RowId == above.Id && c.ColumnId == column.Id)?.Text
+                    ?? await context.OutsourceContactCells.Where(c => c.RowId == above.Id && c.ColumnId == column.Id).Select(c => c.Text).SingleOrDefaultAsync(ct)
+                    ?? "";
+                merged = cell.Text.Length > 0 && string.Equals(cell.Text, aboveText, StringComparison.Ordinal);
+            }
+            else continue;
+            cell.MergeUp = merged ? 1 : 0;
         }
 
         foreach (var rowId in expected.Keys)
@@ -80,14 +120,87 @@ public sealed partial class OutsourceContactService
         return await LoadSheetAsync(context, vendorId, true, ct);
     }
 
+    public async Task<OutsourceVendorSheetResponse> CreateDepartmentRowAsync(
+        CurrentUser actor, ulong vendorId, ulong departmentId, OutsourceDepartmentRowCreate request, CancellationToken ct)
+    {
+        var project = ValidateProject(request.Project ?? "");
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
+        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        var department = await LockDepartmentAsync(context, vendorId, departmentId, ct);
+        var count = await context.OutsourceVendorContactRows.CountAsync(r => r.VendorId == vendorId, ct);
+        if (count >= MaximumRowsPerSheet) throw ApiException.BadRequest($"每家厂商最多 {MaximumRowsPerSheet} 行联络行");
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var sort = await context.OutsourceVendorContactRows.Where(r => r.VendorId == vendorId).Select(r => (int?)r.SortNo).MaxAsync(ct) ?? 0;
+        var row = new OutsourceVendorContactRow
+        {
+            VendorId = vendorId, DepartmentId = department.Id, SortNo = sort + 10, Project = project,
+            InternalNote = "", InternalWindow = "", InternalManager = "", VendorWindow = "", VendorManager = "",
+            VendorProject = "", Handoff = "", GroupChat = "", Remark = "", Version = 1,
+            UpdatedBy = actor.Id, CreatedAt = now, UpdatedAt = now,
+        };
+        context.OutsourceVendorContactRows.Add(row);
+        await context.SaveChangesAsync(ct);
+        var columns = await context.OutsourceContactColumns.Where(c => c.DepartmentId == department.Id).ToListAsync(ct);
+        foreach (var column in columns)
+            context.OutsourceContactCells.Add(new OutsourceContactCell
+            {
+                RowId = row.Id,
+                ColumnId = column.Id,
+                Text = column.Kind == "project" ? project : "",
+            });
+        await context.SaveChangesAsync(ct);
+        await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_ROW_EDIT", "oem_company", vendorId,
+            new { departmentId, rowId = row.Id, operation = "CREATE" }, ct);
+        await tx.CommitAsync(ct);
+        return await LoadSheetAsync(context, vendorId, true, ct);
+    }
+
     private static void ValidateCellEdit(OutsourceCellEdit edit)
     {
-        var field = edit.Field ?? "";
-        if (!ContactCells.IsKnown(field)) throw ApiException.BadRequest("不支持修改该列");
         if (edit.RowId == 0) throw ApiException.BadRequest("缺少联络行");
         if (edit.Text is null && edit.Merge is null) throw ApiException.BadRequest("没有要保存的内容");
+        if (edit.ColumnId is not null) return;
+        var field = edit.Field ?? "";
+        if (!ContactCells.IsKnown(field)) throw ApiException.BadRequest("不支持修改该列");
         if (edit.Text is null) return;
         SetText(new OutsourceVendorContactRow(), field, edit.Text);
+    }
+
+    private static string NormalizeCell(OutsourceContactColumn column, string text) => column.Kind switch
+    {
+        "project" => ValidateProject(text),
+        "vendorProject" => NormalizeText(text, 64, column.Name),
+        "people" => NormalizePeopleText(text),
+        _ => NormalizeText(text, MaximumHandoffLength, column.Name),
+    };
+
+    private static string NormalizePeopleText(string? value)
+    {
+        var text = NormalizeText(value, MaximumPeopleTextLength, "窗口");
+        if (text.Length == 0) return "";
+        return string.Join("\n\n", text.Split("\n\n").Select(FormatPerson).Where(p => p.Length > 0));
+    }
+
+    private static string FormatPerson(string block)
+    {
+        var lines = block.Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0).ToArray();
+        if (lines.Length == 0) return "";
+        if (lines.Any(line => line.StartsWith("电话：", StringComparison.Ordinal) || line.StartsWith("邮箱：", StringComparison.Ordinal) || line.StartsWith("微信：", StringComparison.Ordinal)))
+            return string.Join('\n', lines);
+        var parts = new List<string> { lines[0] };
+        string? phone = null, email = null, wechat = null;
+        foreach (var line in lines.Skip(1))
+        {
+            if (email is null && line.Contains('@', StringComparison.Ordinal)) email = line;
+            else if (phone is null && line.All(ch => char.IsDigit(ch) || ch is '-' or '+' or ' ')) phone = line.Replace(" ", "", StringComparison.Ordinal);
+            else if (wechat is null) wechat = line;
+        }
+        if (phone is not null) parts.Add("电话：" + phone);
+        if (email is not null) parts.Add("邮箱：" + email);
+        if (wechat is not null) parts.Add("微信：" + wechat);
+        return string.Join('\n', parts);
     }
 
     private static string ValidateProject(string text)
