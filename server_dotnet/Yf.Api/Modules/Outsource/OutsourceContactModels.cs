@@ -123,6 +123,10 @@ public sealed record OutsourceSheetCopyRequest(
     ulong SourceVendorId,
     bool ReplaceRows = false);
 
+public sealed record OutsourceSheetCopyToRequest(ulong[]? TargetVendorIds, string? Mode);
+
+public sealed record OutsourceSheetCopyToResponse(ulong[] CopiedVendorIds);
+
 /// <summary>The vendor portal view: the vendor's own sheet only; no internal ids or employee numbers.</summary>
 public sealed record OemSheetRowResponse(
     ulong Id,

@@ -208,6 +208,8 @@ public static class OutsourceModule
             s.ApplyCellsAsync(AccessService.GetCurrent(c), vendorId, r, ct));
         contacts.MapPost("/vendors/{vendorId:long}/copy", (ulong vendorId, OutsourceSheetCopyRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.CopyFromAsync(AccessService.GetCurrent(c), vendorId, r, ct));
+        contacts.MapPost("/vendors/{vendorId:long}/copy-to", (ulong vendorId, OutsourceSheetCopyToRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.CopyToAsync(AccessService.GetCurrent(c), vendorId, r, ct));
         contacts.MapPost("/vendors/{vendorId:long}/import/preview", (ulong vendorId, OutsourceSheetImportRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.PreviewImportAsync(AccessService.GetCurrent(c), vendorId, r, ct)).Produces<OutsourceSheetImportPreviewResponse>();
         contacts.MapPost("/vendors/{vendorId:long}/import", (ulong vendorId, OutsourceSheetImportRequest r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
