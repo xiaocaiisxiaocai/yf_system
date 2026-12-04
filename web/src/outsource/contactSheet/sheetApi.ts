@@ -16,6 +16,27 @@ export interface RowDraft {
   vendorManager: string
 }
 
+export interface ContactColumn { id: number; name: string; kind: string; sortNo: number }
+export interface ContactCell { columnId: number; text: string; mergeUp: boolean }
+export interface ContactDepartmentRow { id: number; version: number; cells: ContactCell[] }
+export interface ContactDepartment {
+  id: number
+  name: string
+  version: number
+  internalTitle: string
+  vendorTitle: string
+  headerNote: string
+  vendorHeaderNote: string
+  internalColumns: ContactColumn[]
+  vendorColumns: ContactColumn[]
+  rows: ContactDepartmentRow[]
+}
+
+export const departmentsOf = (sheet: object | null | undefined): ContactDepartment[] => {
+  const value = (sheet as { departments?: ContactDepartment[] } | null | undefined)?.departments
+  return Array.isArray(value) ? value : []
+}
+
 export const sheetApi = {
   get: async (vendorId: number, signal?: AbortSignal) =>
     (await http.get<ApiResponses['GET /outsource/contacts/vendors/{vendorId}/sheet']>(`/outsource/contacts/vendors/${vendorId}/sheet`, { signal })).data,
@@ -35,6 +56,33 @@ export const sheetApi = {
     (await http.put<ApiResponses['PUT /outsource/contacts/vendors/{vendorId}/rows/order']>(`/outsource/contacts/vendors/${vendorId}/rows/order`, { rowIds })).data,
   vendors: async () =>
     (await http.get<ApiResponses['GET /outsource/contacts/vendors']>('/outsource/contacts/vendors')).data,
+  createDepartment: async (vendorId: number, name: string, expectedSheetVersion: number) =>
+    (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments`, { name, expectedSheetVersion })).data,
+  updateDepartment: async (vendorId: number, department: ContactDepartment, patch: Partial<Pick<ContactDepartment, 'name' | 'internalTitle' | 'vendorTitle' | 'headerNote' | 'vendorHeaderNote'>>) =>
+    (await http.put<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments/${department.id}`, {
+      name: patch.name ?? department.name,
+      internalTitle: patch.internalTitle ?? department.internalTitle,
+      vendorTitle: patch.vendorTitle ?? department.vendorTitle,
+      headerNote: patch.headerNote ?? department.headerNote,
+      vendorHeaderNote: patch.vendorHeaderNote ?? department.vendorHeaderNote,
+      expectedVersion: department.version,
+    })).data,
+  orderDepartments: async (vendorId: number, departmentIds: number[]) =>
+    (await http.put<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments/order`, { departmentIds })).data,
+  deleteDepartment: async (vendorId: number, departmentId: number, expectedVersion: number, confirm: boolean) =>
+    (await http.delete<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments/${departmentId}`, { data: { expectedVersion, confirm } })).data,
+  createColumn: async (vendorId: number, departmentId: number, side: 'INTERNAL' | 'VENDOR', expectedVersion: number) =>
+    (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments/${departmentId}/columns`, { side, expectedVersion })).data,
+  renameColumn: async (vendorId: number, columnId: number, name: string, expectedVersion: number) =>
+    (await http.put<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/columns/${columnId}`, { name, expectedVersion })).data,
+  deleteColumn: async (vendorId: number, columnId: number, expectedVersion: number) =>
+    (await http.delete<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/columns/${columnId}`, { data: { expectedVersion, confirm: true } })).data,
+  createDepartmentRow: async (vendorId: number, departmentId: number, project: string) =>
+    (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments/${departmentId}/rows`, { project })).data,
+  saveColumnCells: async (vendorId: number, edits: { rowId: number; columnId: number; expectedVersion: number; text: string }[]) =>
+    (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/cells`, { edits })).data,
+  copyTo: async (vendorId: number, targetVendorIds: number[], mode: 'replace' | 'fillMissing') =>
+    (await http.post<{ copiedVendorIds: number[] }>(`/outsource/contacts/vendors/${vendorId}/copy-to`, { targetVendorIds, mode })).data,
   exportSheet: async (vendorId: number, vendorName: string) => {
     const response = await http.get<ApiResponses['GET /outsource/contacts/vendors/{vendorId}/export']>(`/outsource/contacts/vendors/${vendorId}/export`, { responseType: 'blob', timeout: 0 })
     saveBlob(response.data as Blob, `对接联络表_${vendorName}.xlsx`)

@@ -139,6 +139,36 @@ describe('ContactSheetPanel', () => {
     }))
   })
 
+  it('shows a department and splits 总表 into two tables', async () => {
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/sheet')) return { data: {
+        vendorId: 7, vendorName: '甲厂商', version: 1, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [],
+        departments: [{
+          id: 3, name: '电控', version: 1, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
+          internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
+          vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }, { id: 10, name: '窗口', kind: 'people', sortNo: 20 }],
+          rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false }] }],
+        }],
+      } }
+      return { data: [] }
+    })
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
+    expect(await screen.findByRole('tab', { name: '电控' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '总表' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '迅得' })).toBeInTheDocument()
+    expect(screen.getByRole('tab', { name: '外包' })).toBeInTheDocument()
+    const sideRow = screen.getByRole('tablist', { name: '分侧' })
+    expect(sideRow.textContent).not.toMatch(/新增/)
+    expect(screen.getAllByRole('table')).toHaveLength(2)
+    expect(screen.getByText('厂商项目名')).toBeInTheDocument()
+    await user.click(screen.getByRole('tab', { name: '迅得' }))
+    expect(screen.queryByText('厂商项目名')).not.toBeInTheDocument()
+    const table = screen.getByRole('table')
+    const headers = table.querySelectorAll('th')
+    expect(headers[headers.length - 1].querySelector('button')).toHaveAccessibleName('新增列')
+  })
+
   it('drops the quotes Excel puts around multi-line cells when pasting into selected cells', async () => {
     mockGet()
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: sheet() })

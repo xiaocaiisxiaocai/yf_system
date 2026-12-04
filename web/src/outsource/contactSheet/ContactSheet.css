@@ -54,3 +54,15 @@
 .contact-sheet-rowno .is-clickable { cursor: pointer; }
 .contact-sheet-person-note { color: var(--color-text-2, #4e5969); font-size: 12px; }
 
+.contact-sheet-tabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 0 0 8px; }
+.contact-sheet-tabs button[role="tab"] { border: 1px solid var(--color-border-2, #e5e6eb); background: var(--color-fill-1, #f7f8fa); border-radius: 4px; padding: 4px 12px; font: inherit; font-size: 13px; color: var(--color-text-2, #4e5969); cursor: pointer; }
+.contact-sheet-tabs button[role="tab"][aria-selected="true"] { background: #fff; color: rgb(var(--arcoblue-6, 22 93 255)); font-weight: 600; }
+.contact-sheet-tab-actions { margin-left: 6px; }
+.contact-sheet-tab-actions button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; }
+.contact-sheet-pair { display: flex; align-items: flex-start; gap: 16px; }
+.contact-sheet-pair > .contact-sheet-scroll { flex: 1 1 0; min-width: 0; }
+.contact-sheet.is-side { min-width: 520px; }
+.contact-sheet-add-col { width: 40px; }
+.contact-sheet-add-col button, .contact-sheet-icon-button { border: 0; background: transparent; color: rgb(var(--arcoblue-6, 22 93 255)); cursor: pointer; font: inherit; }
+.contact-sheet-icon-button { margin-left: 4px; color: var(--color-text-3, #86909c); }
+

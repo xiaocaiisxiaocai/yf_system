@@ -83,6 +83,33 @@ describe('PortalContactsPage', () => {
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
 
+  it('shows both sides and does not open a window cell for editing', async () => {
+    const user = userEvent.setup()
+    const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue({
+      ...sheet,
+      departments: [{
+        id: 3, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '我司说明：周主管', vendorHeaderNote: '网址：http://example.invalid',
+        internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
+        vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }, { id: 10, name: '窗口', kind: 'people', sortNo: 20 }],
+        rows: [{ id: 11, version: 2, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 2, text: '窗口甲\n电话：13800000001', mergeUp: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false }, { columnId: 10, text: '厂商窗口', mergeUp: false }] }],
+      }],
+    })
+    render(
+      <MemoryRouter>
+        <OemProvider value={{
+          api: { contactMatrix } as unknown as OemApi,
+          realm: 'oem', base: '/oem-portal', permissions: new Set(), userId: 5, queryScope: ['portal', 5],
+        }}>
+          <PortalContactsPage />
+        </OemProvider>
+      </MemoryRouter>,
+    )
+    expect(await screen.findByRole('tab', { name: '总表' })).toBeInTheDocument()
+    expect(screen.getAllByRole('table')).toHaveLength(2)
+    await user.dblClick(screen.getByText('窗口甲'))
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+  })
+
   it('lets the vendor set its own project name and saves it with the row version', async () => {
     const user = userEvent.setup()
     const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue(sheet)
