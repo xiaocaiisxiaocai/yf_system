@@ -1,3 +1,12 @@
 .outsource-column-filter { display: flex; flex-direction: column; gap: 8px; width: 200px; padding: 8px; background: var(--color-bg-popup); border: 1px solid var(--color-neutral-3); border-radius: var(--radius-sm); box-shadow: 0 4px 10px rgb(0 0 0 / 10%); }
 .outsource-column-filter-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .outsource-column-filter--range { width: min(280px, calc(100vw - 32px)); }
+.outsource-column-filter-options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(210px, 36vh);
+  overflow-y: auto;
+}
+.outsource-column-filter-options .arco-checkbox { margin-inline-end: 0; }
+.outsource-column-filter-options .arco-checkbox-text { overflow-wrap: anywhere; }

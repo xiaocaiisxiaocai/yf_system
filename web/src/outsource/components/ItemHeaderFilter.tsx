@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AutoComplete, Button, Input, Select } from '@arco-design/web-react'
+import { AutoComplete, Button, Checkbox, Input, Select } from '@arco-design/web-react'
 import { SmartDatePicker, SmartRangePicker } from '../../components/SmartDatePicker'
 import './ColumnFilterPanel.css'
 
@@ -18,6 +18,7 @@ const popupParent = (node: HTMLElement) => node.parentElement ?? node
 
 export default function ItemHeaderFilter({ label, control, values, options = [], onApply }: HeaderFilterProps) {
   const [draft, setDraft] = useState(values)
+  const [optionSearch, setOptionSearch] = useState('')
   const value = draft[0] ?? ''
   const setValue = (next?: string) => setDraft(next ? [next] : [])
   // A single pick (option, date, finished range) is the whole filter, so it applies at once.
@@ -39,9 +40,17 @@ export default function ItemHeaderFilter({ label, control, values, options = [],
     input = <Select aria-label={name} placeholder="全部" allowClear showSearch options={options}
       value={value || undefined} onChange={pick} getPopupContainer={popupParent} />
   } else if (control === 'multi') {
-    // Several options may be picked; the filter applies with the 筛选 button.
-    input = <Select aria-label={name} mode="multiple" placeholder="全部" allowClear showSearch options={options}
-      value={draft} onChange={(next: string[]) => setDraft(next)} getPopupContainer={popupParent} />
+    const keyword = optionSearch.trim().toLocaleLowerCase()
+    const matches = options.filter(option => option.label.toLocaleLowerCase().includes(keyword))
+    input = <>
+      {options.length > 8 && <Input aria-label={`搜索${label}`} placeholder={`搜索${label}`} allowClear value={optionSearch} onChange={setOptionSearch} />}
+      <div className="outsource-column-filter-options" role="group" aria-label={name}>
+        {matches.length === 0 && <span>没有可选项</span>}
+        {matches.map(option => <Checkbox key={option.value} checked={draft.includes(option.value)} onChange={checked => {
+          setDraft(current => checked ? [...current, option.value] : current.filter(value => value !== option.value))
+        }}>{option.label}</Checkbox>)}
+      </div>
+    </>
   } else if (control === 'customer') {
     input = <AutoComplete inputProps={{ 'aria-label': name }} placeholder="输入或选择客户" allowClear value={value}
       data={options.map(option => ({ name: option.label, value: option.value }))}
