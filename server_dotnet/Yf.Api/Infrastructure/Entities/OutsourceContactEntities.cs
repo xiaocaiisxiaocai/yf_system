@@ -55,6 +55,8 @@ public sealed class OutsourceVendorContactRow
     public string Remark { get; set; } = "";
     /// <summary>Bit per column (<see cref="Yf.Api.Modules.Outsource.ContactCells.Bit"/>): the cell is merged with the cell above it.</summary>
     public int MergeUp { get; set; }
+    /// <summary>The department this row belongs to. Null only for a row written before the department migration finished assigning it.</summary>
+    public ulong? DepartmentId { get; set; }
     public uint Version { get; set; } = 1;
     public ulong? UpdatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -81,6 +83,7 @@ public sealed class OutsourceVendorContactRowConfig : IEntityTypeConfiguration<O
         b.Property(x => x.GroupChat).HasColumnName("group_chat").HasMaxLength(200).IsRequired();
         b.Property(x => x.Remark).HasColumnName("remark").HasMaxLength(1000).IsRequired();
         b.Property(x => x.MergeUp).HasColumnName("merge_up").HasDefaultValue(0);
+        b.Property(x => x.DepartmentId).HasColumnName("department_id");
         b.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1u);
         b.Property(x => x.UpdatedBy).HasColumnName("updated_by");
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
@@ -88,5 +91,98 @@ public sealed class OutsourceVendorContactRowConfig : IEntityTypeConfiguration<O
         b.HasIndex(x => new { x.VendorId, x.SortNo, x.Id }).HasDatabaseName("idx_ovcr_vendor_sort");
         b.HasOne<OemCompany>().WithMany().HasForeignKey(x => x.VendorId)
             .HasConstraintName("fk_ovcr_vendor").OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<OutsourceContactDepartment>().WithMany().HasForeignKey(x => x.DepartmentId)
+            .HasConstraintName("fk_ovcr_department").OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+/// <summary>One tab of a vendor's contact sheet (电控, 机构, 生产, …).</summary>
+public sealed class OutsourceContactDepartment
+{
+    public ulong Id { get; set; }
+    public ulong VendorId { get; set; }
+    public string Name { get; set; } = "";
+    public int SortNo { get; set; }
+    public string InternalTitle { get; set; } = "";
+    public string VendorTitle { get; set; } = "";
+    public string HeaderNote { get; set; } = "";
+    public string VendorHeaderNote { get; set; } = "";
+    public uint Version { get; set; } = 1;
+}
+
+public sealed class OutsourceContactDepartmentConfig : IEntityTypeConfiguration<OutsourceContactDepartment>
+{
+    public void Configure(EntityTypeBuilder<OutsourceContactDepartment> b)
+    {
+        b.ToTable("outsource_contact_departments");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.VendorId).HasColumnName("vendor_id");
+        b.Property(x => x.Name).HasColumnName("name").HasMaxLength(32).IsRequired();
+        b.Property(x => x.SortNo).HasColumnName("sort_no");
+        b.Property(x => x.InternalTitle).HasColumnName("internal_title").HasMaxLength(64).IsRequired();
+        b.Property(x => x.VendorTitle).HasColumnName("vendor_title").HasMaxLength(64).IsRequired();
+        b.Property(x => x.HeaderNote).HasColumnName("header_note").HasColumnType("text").IsRequired();
+        b.Property(x => x.VendorHeaderNote).HasColumnName("vendor_header_note").HasColumnType("text").IsRequired();
+        b.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1u);
+        b.HasIndex(x => new { x.VendorId, x.Name }).IsUnique().HasDatabaseName("ux_ocd_vendor_name");
+        b.HasOne<OemCompany>().WithMany().HasForeignKey(x => x.VendorId)
+            .HasConstraintName("fk_ocd_vendor").OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+/// <summary>A column on one side of one department. <see cref="Kind"/> is project, people, text, or vendorProject.</summary>
+public sealed class OutsourceContactColumn
+{
+    public ulong Id { get; set; }
+    public ulong DepartmentId { get; set; }
+    public string Side { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Kind { get; set; } = "";
+    public int SortNo { get; set; }
+}
+
+public sealed class OutsourceContactColumnConfig : IEntityTypeConfiguration<OutsourceContactColumn>
+{
+    public void Configure(EntityTypeBuilder<OutsourceContactColumn> b)
+    {
+        b.ToTable("outsource_contact_columns");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.DepartmentId).HasColumnName("department_id");
+        b.Property(x => x.Side).HasColumnName("side").HasMaxLength(16).IsRequired();
+        b.Property(x => x.Name).HasColumnName("name").HasMaxLength(32).IsRequired();
+        b.Property(x => x.Kind).HasColumnName("kind").HasMaxLength(16).IsRequired();
+        b.Property(x => x.SortNo).HasColumnName("sort_no");
+        b.HasIndex(x => new { x.DepartmentId, x.Side, x.Name }).IsUnique().HasDatabaseName("ux_occ_dept_side_name");
+        b.HasOne<OutsourceContactDepartment>().WithMany().HasForeignKey(x => x.DepartmentId)
+            .HasConstraintName("fk_occ_department").OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+/// <summary>The text of one row under one column. <see cref="MergeUp"/> is 1 when the cell is merged with the cell above.</summary>
+public sealed class OutsourceContactCell
+{
+    public ulong RowId { get; set; }
+    public ulong ColumnId { get; set; }
+    public string Text { get; set; } = "";
+    public int MergeUp { get; set; }
+}
+
+public sealed class OutsourceContactCellConfig : IEntityTypeConfiguration<OutsourceContactCell>
+{
+    public void Configure(EntityTypeBuilder<OutsourceContactCell> b)
+    {
+        b.ToTable("outsource_contact_cells");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => new { x.RowId, x.ColumnId });
+        b.Property(x => x.RowId).HasColumnName("row_id");
+        b.Property(x => x.ColumnId).HasColumnName("column_id");
+        b.Property(x => x.Text).HasColumnName("text").HasColumnType("text").IsRequired();
+        b.Property(x => x.MergeUp).HasColumnName("merge_up").HasDefaultValue(0);
+        b.HasOne<OutsourceVendorContactRow>().WithMany().HasForeignKey(x => x.RowId)
+            .HasConstraintName("fk_ocell_row").OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<OutsourceContactColumn>().WithMany().HasForeignKey(x => x.ColumnId)
+            .HasConstraintName("fk_ocell_column").OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261203071504_MoveElectricalHandoffColumnAfterVendor";
+    private const string Latest = "20261204004806_AddContactSheetDepartments";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =

@@ -2,6 +2,9 @@ using System.Net;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Dapper;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Yf.Api.Tests.Oem;
 
 namespace Yf.Api.Tests;
@@ -301,5 +304,52 @@ public sealed class OutsourceVendorContactSheetTests
         await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects",
             new { rows = new[] { new { rowId = fresh["id"]!.GetValue<ulong>(), expectedVersion = fresh["version"]!.GetValue<uint>() } }, vendorProject = new string('长', 65) }, ct)
             .Status(HttpStatusCode.BadRequest);
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task MigratedSheetLandsInElectricalDepartmentWithoutInternalNoteColumn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("contact_dept_mig", ct);
+        await database.InitializeWithMigrationsAsync(ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261203071504_MoveElectricalHandoffColumnAfterVendor", ct);
+        await using (var conn = await database.Database.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO oem_companies(id,name,status,created_by,created_at,updated_at)
+                  VALUES(922001,'培训厂商','ACTIVE',1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+                INSERT INTO outsource_vendor_contact_sheets(vendor_id,header_note,vendor_header_note,version,updated_at)
+                  VALUES(922001,'厂内说明','厂商说明',1,UTC_TIMESTAMP(3));
+                INSERT INTO outsource_vendor_contact_rows(id,vendor_id,sort_no,project,internal_note,group_chat,remark,merge_up,version,internal_window,internal_manager,vendor_window,vendor_manager,vendor_project,handoff)
+                  VALUES(932001,922001,10,'BOM','不要带出','迅得群','外包备注',0,1,'曹士兰\n电话：15928346006','谢海铭','顾世伟','','BOM','工令前BOM');
+                """);
+
+        await migrator.MigrateAsync(targetMigration: null, ct);
+
+        await using var after = await database.Database.OpenAsync(ct);
+        var department = await after.QuerySingleAsync<(string Name, string InternalTitle, string VendorTitle, string HeaderNote, string VendorHeaderNote)>(
+            "SELECT name, internal_title, vendor_title, header_note, vendor_header_note FROM outsource_contact_departments WHERE vendor_id=922001");
+        Assert.Equal(("电控", "迅得研发窗口", "培训厂商窗口", "厂内说明", "厂商说明"), department);
+        var columns = (await after.QueryAsync<(string Side, string Name, string Kind)>(
+            """
+            SELECT c.side, c.name, c.kind
+            FROM outsource_contact_columns c
+            JOIN outsource_contact_departments d ON d.id=c.department_id
+            WHERE d.vendor_id=922001
+            ORDER BY c.side, c.sort_no
+            """)).ToArray();
+        Assert.Equal(
+            [("INTERNAL", "项目", "project"), ("INTERNAL", "窗口", "people"), ("INTERNAL", "主管", "people"), ("INTERNAL", "群聊名", "text"), ("INTERNAL", "串接工作", "text")],
+            columns.Where(c => c.Side == "INTERNAL").Select(c => (c.Side, c.Name, c.Kind)).ToArray());
+        Assert.Equal(
+            [("VENDOR", "厂商项目名", "vendorProject"), ("VENDOR", "窗口", "people"), ("VENDOR", "主管", "people"), ("VENDOR", "备注", "text")],
+            columns.Where(c => c.Side == "VENDOR").Select(c => (c.Side, c.Name, c.Kind)).ToArray());
+        Assert.DoesNotContain(columns, c => c.Name == "内部备注");
+        Assert.Equal("曹士兰\n电话：15928346006", await after.ExecuteScalarAsync<string>("""
+            SELECT cell.text FROM outsource_contact_cells cell
+            JOIN outsource_contact_columns c ON c.id=cell.column_id
+            WHERE c.name='窗口' AND c.side='INTERNAL'
+            """));
     }
 }

@@ -59,6 +59,9 @@ internal static class DevelopmentDataReset
             ["outsource_mail_recipients"] = (db, ct) => db.OutsourceMailRecipients.LongCountAsync(ct),
             ["outsource_mails"] = (db, ct) => db.OutsourceMails.LongCountAsync(ct),
             ["outsource_mail_batches"] = (db, ct) => db.OutsourceMailBatches.LongCountAsync(ct),
+            ["outsource_contact_cells"] = (db, ct) => db.OutsourceContactCells.LongCountAsync(ct),
+            ["outsource_contact_columns"] = (db, ct) => db.OutsourceContactColumns.LongCountAsync(ct),
+            ["outsource_contact_departments"] = (db, ct) => db.OutsourceContactDepartments.LongCountAsync(ct),
             ["outsource_vendor_contact_rows"] = (db, ct) => db.OutsourceVendorContactRows.LongCountAsync(ct),
             ["outsource_vendor_contact_sheets"] = (db, ct) => db.OutsourceVendorContactSheets.LongCountAsync(ct),
             ["outsource_item_changes"] = (db, ct) => db.OutsourceItemChanges.LongCountAsync(ct),
@@ -333,7 +336,10 @@ internal static class DevelopmentDataReset
         await db.OutsourceMailRecipients.ExecuteDeleteAsync(ct);
         await db.OutsourceMails.ExecuteDeleteAsync(ct);
         await db.OutsourceMailBatches.ExecuteDeleteAsync(ct);
+        await db.OutsourceContactCells.ExecuteDeleteAsync(ct);
+        await db.OutsourceContactColumns.ExecuteDeleteAsync(ct);
         await db.OutsourceVendorContactRows.ExecuteDeleteAsync(ct);
+        await db.OutsourceContactDepartments.ExecuteDeleteAsync(ct);
         await db.OutsourceVendorContactSheets.ExecuteDeleteAsync(ct);
         await db.OutsourceItemChanges.ExecuteDeleteAsync(ct);
         await db.OutsourceItemValues.ExecuteDeleteAsync(ct);
