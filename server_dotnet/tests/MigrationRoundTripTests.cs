@@ -969,7 +969,8 @@ public sealed class MigrationRoundTripTests
         Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_rows|", StringComparison.Ordinal));
         Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_vendor_contact_row_people|", StringComparison.Ordinal));
         Assert.Contains(afterSchema, line => line.StartsWith("column|outsource_vendor_contact_rows|internal_window|", StringComparison.Ordinal));
-        Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_contact_columns|", StringComparison.Ordinal));
+        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_columns|", StringComparison.Ordinal));
+        Assert.Contains(afterSchema, line => line.StartsWith("table|outsource_contact_departments|", StringComparison.Ordinal));
         Assert.DoesNotContain(afterSchema, line => line.StartsWith("table|outsource_contact_rows|", StringComparison.Ordinal));
 
         await using (var conn = await database.Database.OpenAsync(ct))

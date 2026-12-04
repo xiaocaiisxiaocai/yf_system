@@ -5,8 +5,10 @@ import { describe, expect, it, vi } from 'vitest'
 import type { OemApi } from '../../oem/api/OemApi'
 import { OemProvider } from '../../oem/OemContext'
 import PortalContactsPage from '../../oem/pages/PortalContactsPage'
+import type { ApiResponses } from '../../api/types'
 import * as downloads from '../../utils/saveBlob'
 
+// A response from before departments existed: the page falls back to the plain table when the field is absent.
 const sheet = {
   vendorName: '甲厂商',
   handoffText: '1.先对图\n2.再试做',
@@ -17,7 +19,7 @@ const sheet = {
     { id: 1, mergeUp: 0, project: '电控', groupChat: 'A群', remark: '厂商备注', internalWindow: '窗口甲\n电话：13800000001\n微信：wx_a', internalManager: '电控课', vendorWindow: '厂商窗口\n电话：13900000001', vendorManager: '', vendorProject: 'E-Ctrl', version: 7, handoff: '1.先对图\n2.再试做' },
     { id: 2, mergeUp: 512, project: '机构', groupChat: '', remark: '', internalWindow: '', internalManager: '', vendorWindow: '', vendorManager: '', vendorProject: '', version: 2, handoff: '1.先对图\n2.再试做' },
   ],
-}
+} as unknown as ApiResponses['GET /oem/contacts']
 
 describe('PortalContactsPage', () => {
   it('shows the vendor sheet read-only with the shared 串接工作 cell and exports it', async () => {
