@@ -75,6 +75,9 @@ const customText = (field: Pick<FieldColumn, 'dataType'>, value?: string | null)
   field.dataType === 'BOOLEAN' ? (value === 'true' ? '是' : value === 'false' ? '否' : '-') : (value || '-')
 const BOOLEAN_OPTIONS = [{ label: '是', value: 'true' }, { label: '否', value: 'false' }]
 
+/** 可排序的栏位（服务端排序，见 OutsourceItemQuery.SortableFields）。 */
+const SORTABLE_KEYS = new Set(['outsourceDate', 'workOrderNo', 'workOrderIssuedOn', 'bomOn', 'drawingReleasedOn', 'originalDueDate', 'latestDueDate', 'quantity'])
+
 const FILE_OPTIONS = [
   { label: '有可用档案', value: 'available' },
   { label: '档案已清除', value: 'purged' },
@@ -161,7 +164,9 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
 
   const params = useMemo(() => ({
     vendorId: filters.vendorId,
-    typeId: filters.typeId,
+    typeId: filters.typeIds?.length ? filters.typeIds.join(',') : undefined,
+    sortField: filters.sortField && filters.sortOrder ? filters.sortField : undefined,
+    sortOrder: filters.sortField && filters.sortOrder ? filters.sortOrder : undefined,
     status: filters.status,
     sendStatus: filters.sendStatus,
     dateFrom: filters.dateRange?.[0],
@@ -238,12 +243,12 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     setSelected([])
   }
   const hasActiveFilters = Boolean(
-    filters.workOrders || filters.vendorId !== undefined || filters.typeId !== undefined
+    filters.workOrders || filters.vendorId !== undefined || Boolean(filters.typeIds?.length)
     || Object.keys(filters.columnFilters ?? {}).length || filters.status || filters.sendStatus || filters.dateRange || filters.includeClosed || filters.sendQueue,
   )
   const resetFilters = () => {
     setSearchDraft(null)
-    setFilters({ includeClosed: false, sendQueue: false })
+    setFilters((current) => ({ includeClosed: false, sendQueue: false, sortField: current.sortField, sortOrder: current.sortOrder }))
     setSelected([])
     setPage(1)
   }
@@ -277,9 +282,9 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     if (field?.dataType === 'BOOLEAN') return BOOLEAN_OPTIONS.find((option) => option.value === value)?.label ?? value
     return value
   }
-  if (filters.typeId !== undefined) {
-    const type = types.find((item) => item.id === filters.typeId)
-    filterTags.push({ key: 'typeId', text: `外发类型：${type ? `${type.code}【${type.name}】` : filters.typeId}`, clear: () => changeFilters({ typeId: undefined }) })
+  if (filters.typeIds?.length) {
+    const names = filters.typeIds.map((id) => { const type = types.find((item) => item.id === id); return type ? `${type.code}【${type.name}】` : String(id) })
+    filterTags.push({ key: 'typeId', text: `外发类型：${names.join('、')}`, clear: () => changeFilters({ typeIds: undefined }) })
   }
   if (filters.status) filterTags.push({ key: 'status', text: `状态：${STATUS_TAG[filters.status]?.label ?? filters.status}`, clear: () => changeFilters({ status: undefined }) })
   if (filters.sendStatus) filterTags.push({ key: 'sendStatus', text: `发送状态：${SEND_TAG[filters.sendStatus]?.label ?? filters.sendStatus}`, clear: () => changeFilters({ sendStatus: undefined }) })
@@ -468,19 +473,34 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       },
     })
   }
-  const byOption = (key: 'vendorId' | 'typeId' | 'status' | 'sendStatus', label: string, options: FilterOption[]) => {
+  const byOption = (key: 'vendorId' | 'status' | 'sendStatus', label: string, options: FilterOption[]) => {
     const current = filters[key]
-    const isId = key === 'vendorId' || key === 'typeId'
     return itemHeaderFilter({
       label, control: 'choice', options, values: current === undefined ? [] : [String(current)],
-      onApply: ([value]) => changeFilters({ [key]: isId && value !== undefined ? Number(value) : value }),
+      onApply: ([value]) => changeFilters({ [key]: key === 'vendorId' && value !== undefined ? Number(value) : value }),
     })
   }
+  // 外发类型可同时选几个。
+  const byTypes = (label: string, options: FilterOption[]) => itemHeaderFilter({
+    label, control: 'multi', options, values: (filters.typeIds ?? []).map(String),
+    onApply: (values) => changeFilters({ typeIds: values.length ? values.map(Number) : undefined }),
+  })
+  // 双击栏位标题：升序 → 降序 → 取消；点标题上的箭头也一样。
+  const cycleSort = (key: string) => {
+    const next = filters.sortField !== key || !filters.sortOrder ? 'asc' : filters.sortOrder === 'asc' ? 'desc' : undefined
+    setFilters((current) => ({ ...current, sortField: next ? key : undefined, sortOrder: next }))
+    setPage(1); setSelected([])
+  }
+  const sortable = (key: string): Partial<TableColumnProps<Item>> => ({
+    sorter: true,
+    sortOrder: filters.sortField === key ? (filters.sortOrder === 'asc' ? 'ascend' : filters.sortOrder === 'desc' ? 'descend' : undefined) : undefined,
+    onHeaderCell: () => ({ scope: 'col', onDoubleClick: () => cycleSort(key) }) as unknown as ReturnType<NonNullable<TableColumnProps['onHeaderCell']>>,
+  })
 
   const fieldFilter = (field: FieldColumn) => {
     switch (field.key) {
       case 'vendor': return byOption('vendorId', field.label, vendorOptions)
-      case 'type': return byOption('typeId', field.label, typeOptions)
+      case 'type': return byTypes(field.label, typeOptions)
       case 'status': return byOption('status', field.label, STATUS_OPTIONS)
       case 'workOrderNo':
         return itemHeaderFilter({
@@ -562,7 +582,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const fieldColumns: TableColumnProps<Item>[] = layout.map((field) => {
     const base: Partial<TableColumnProps<Item>> = builtIn[field.key]
       ?? { width: field.dataType === 'TEXT' ? 160 : 110, ellipsis: true, render: (_, item) => customText(field, item.customValues?.[field.key]) }
-    const column: TableColumnProps<Item> = { ...base, ...fieldFilter(field), key: field.key, title: field.label, fixed: field.pinned ? 'left' : undefined }
+    const column: TableColumnProps<Item> = { ...base, ...fieldFilter(field), ...(SORTABLE_KEYS.has(field.key) ? sortable(field.key) : {}), key: field.key, title: field.label, fixed: field.pinned ? 'left' : undefined }
     if (field.key === 'files') return column
     // A cell that differs from what was last mailed to the vendor is yellow, as in the mail and its Excel attachment.
     // Arco takes a cell's class from what its render function returns (`props`), not from `onCell`.
@@ -599,9 +619,9 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       </Space>,
     },
     { ...byColumn('importedBy', '导入人', 'text'), title: '导入人', dataIndex: 'importedBy', width: 100, ellipsis: true, render: (value: string | null) => value || '-' },
-    { ...byColumn('importedAt', '导入时间', 'date'), title: '导入时间', width: 130, render: (_, item) => item.importedAt ? fmtTime(item.importedAt).slice(0, 16) : '-' },
+    { ...byColumn('importedAt', '导入时间', 'date'), ...sortable('importedAt'), title: '导入时间', width: 130, render: (_, item) => item.importedAt ? fmtTime(item.importedAt).slice(0, 16) : '-' },
     { ...byColumn('modifiedBy', '修改人', 'text'), title: '修改人', dataIndex: 'modifiedBy', width: 100, ellipsis: true, render: (value: string | null) => value || '-' },
-    { ...byColumn('modifiedAt', '修改时间', 'date'), title: '修改时间', width: 130, render: (_, item) => item.modifiedAt ? fmtTime(item.modifiedAt).slice(0, 16) : '-' },
+    { ...byColumn('modifiedAt', '修改时间', 'date'), ...sortable('modifiedAt'), title: '修改时间', width: 130, render: (_, item) => item.modifiedAt ? fmtTime(item.modifiedAt).slice(0, 16) : '-' },
     {
       title: '操作', width: editable.length > 0 ? 92 : 76, align: 'center', fixed: 'right',
       render: (_, item) => <Space size={0}>
@@ -680,6 +700,13 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       : <ResizableTable<Item> tableId="outsource-items" className="page-table outsource-table" rowKey="id" loading={loading} data={items} columns={columns}
         rowClassName={(item) => [item.status === 'PAUSED' ? 'outsource-row--paused' : item.status === 'CANCELLED' ? 'outsource-row--cancelled' : 'outsource-row--normal',
           item.closed ? 'outsource-row--closed' : ''].filter(Boolean).join(' ')}
+        onChange={(_, sorter, __, extra) => {
+          if (extra.action !== 'sort') return
+          const one = Array.isArray(sorter) ? sorter[0] : sorter
+          const key = one?.direction && typeof one.field === 'string' ? one.field : undefined
+          setFilters((current) => ({ ...current, sortField: key, sortOrder: key ? (one.direction === 'ascend' ? 'asc' : 'desc') : undefined }))
+          setPage(1); setSelected([])
+        }}
         rowSelection={canManage || canDelete || canSend || editable.length > 0 ? {
           type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
         } : undefined}
