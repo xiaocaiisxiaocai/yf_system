@@ -118,10 +118,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
         var sheet = await LoadSheetAsync(context, vendorId, false, ct);
-        var lines = sheet.Rows.Select(r => new OutsourceSheetExport.Line(
-            r.Project, r.InternalNote, r.GroupChat, r.Remark, r.MergeUp,
-            r.InternalWindow, r.InternalManager, r.VendorWindow, r.VendorManager, r.VendorProject, r.Handoff)).ToArray();
-        var bytes = OutsourceSheetExport.Build(sheet.VendorName, sheet.HeaderNote, lines, includeInternalNote: true);
+        var bytes = OutsourceSheetExport.BuildDepartments(sheet);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");
         return new(bytes, $"对接联络表_{sheet.VendorName}_{today}.xlsx");
     }

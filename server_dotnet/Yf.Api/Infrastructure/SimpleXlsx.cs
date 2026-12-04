@@ -69,6 +69,56 @@ public static class SimpleXlsx
         return buffer.ToArray();
     }
 
+    /// <summary>One worksheet inside a workbook written by <see cref="WriteMany"/>.</summary>
+    public sealed record XlsxSheet(
+        string Name,
+        IReadOnlyList<string> Headers,
+        IReadOnlyList<XlsxRow> Rows,
+        IReadOnlyList<double>? Widths = null,
+        IReadOnlyList<XlsxMerge>? Merges = null);
+
+    public static byte[] WriteMany(IReadOnlyList<XlsxSheet> sheets, bool gridBorders = false, IReadOnlySet<int>? centeredColumns = null)
+    {
+        if (sheets.Count == 0) throw new ArgumentException("A workbook needs at least one sheet.", nameof(sheets));
+        using var buffer = new MemoryStream();
+        using (var zip = new ZipArchive(buffer, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var overrides = new StringBuilder();
+            var workbookSheets = new StringBuilder();
+            var relationships = new StringBuilder();
+            for (var i = 0; i < sheets.Count; i++)
+            {
+                var id = i + 1;
+                overrides.Append($"""<Override PartName="/xl/worksheets/sheet{id}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
+                workbookSheets.Append($"""<sheet name="{Escape(sheets[i].Name)}" sheetId="{id}" r:id="rId{id}"/>""");
+                relationships.Append($"""<Relationship Id="rId{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{id}.xml"/>""");
+                Add(zip, $"xl/worksheets/sheet{id}.xml", Sheet(sheets[i].Headers, sheets[i].Rows, sheets[i].Widths, sheets[i].Merges, gridBorders, centeredColumns));
+            }
+            relationships.Append($"""<Relationship Id="rId{sheets.Count + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
+            Add(zip, "[Content_Types].xml", $"""
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>{overrides}<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>
+                """);
+            Add(zip, "_rels/.rels", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>
+                """);
+            Add(zip, "xl/workbook.xml", $"""
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>{workbookSheets}</sheets></workbook>
+                """);
+            Add(zip, "xl/_rels/workbook.xml.rels", $"""
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{relationships}</Relationships>
+                """);
+            Add(zip, "xl/styles.xml", """
+                <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+                <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FF1E40AF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE8F1FF"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FFCBD5E1"/></left><right style="thin"><color rgb="FFCBD5E1"/></right><top style="thin"><color rgb="FFCBD5E1"/></top><bottom style="thin"><color rgb="FFCBD5E1"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf fontId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf><xf fontId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf><xf fontId="1" fillId="2" borderId="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>
+                """);
+        }
+        return buffer.ToArray();
+    }
+
     private static string Sheet(IReadOnlyList<string> headers, IReadOnlyList<XlsxRow> rows,
         IReadOnlyList<double>? widths, IReadOnlyList<XlsxMerge>? merges, bool gridBorders, IReadOnlySet<int>? centeredColumns)
     {

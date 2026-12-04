@@ -165,10 +165,18 @@ public sealed record OutsourceSheetImportRow(
     string? Handoff = null);
 
 /// <summary>An Excel import into one vendor's sheet: the rows are appended (or replace the current rows); a non-empty 串接工作 or 表头说明 overwrites the stored text.</summary>
+public sealed record OutsourceContactImportSheet(
+    string? Name,
+    string[]? Headers,
+    string? HeaderNote,
+    string? VendorHeaderNote,
+    string[][]? Rows);
+
 public sealed record OutsourceSheetImportRequest(
     OutsourceSheetImportRow[]? Rows,
     bool ReplaceRows = false,
-    string? HeaderNote = null);
+    string? HeaderNote = null,
+    OutsourceContactImportSheet[]? Sheets = null);
 
 public sealed record OutsourceSheetImportPreviewRow(int RowNumber, string Project, string Status, string? Message, string Detail);
 

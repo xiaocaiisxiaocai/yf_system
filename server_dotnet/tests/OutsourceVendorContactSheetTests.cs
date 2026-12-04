@@ -721,4 +721,48 @@ public sealed class OutsourceVendorContactSheetTests
         Assert.Contains(replacedElectrical["rows"]![0]!["cells"]!.AsArray(), c => c!["text"]!.GetValue<string>().Contains("曹士兰", StringComparison.Ordinal));
         Assert.Equal("", replacedElectrical["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == replacedElectrical["vendorColumns"]!.AsArray().Single(col => col!["name"]!.GetValue<string>() == "窗口")!["id"]!.GetValue<ulong>())!["text"]!.GetValue<string>());
     }
+
+    [Fact(Timeout = 240_000)]
+    public async Task DepartmentWorkbookExportsEachDepartmentAndImportRejectsABadHeader()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "导入厂商", "vs_book", ct);
+        var company = await host.CompanyIdOfAsync("vs_book", ct);
+        await host.CreateInternalUserAsync("vs_book_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        var manager = await host.LoginInternalAsync("vs_book_mgr", "Manager#2026", ct);
+        var sheet = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        await manager.PostAsync($"{Base}/vendors/{company}/departments",
+            new { name = "机构", expectedSheetVersion = sheet["version"]!.GetValue<uint>() }, ct).Ok();
+        using var export = await manager.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
+        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
+        var bytes = await export.Content.ReadAsByteArrayAsync(ct);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(bytes), System.IO.Compression.ZipArchiveMode.Read);
+        var workbook = await new StreamReader(zip.GetEntry("xl/workbook.xml")!.Open()).ReadToEndAsync(ct);
+        Assert.Contains("name=\"电控\"", workbook, StringComparison.Ordinal);
+        Assert.Contains("name=\"机构\"", workbook, StringComparison.Ordinal);
+        foreach (var entry in zip.Entries.Where(entry => entry.FullName.StartsWith("xl/worksheets/", StringComparison.Ordinal)))
+        {
+            var xml = await new StreamReader(entry.Open()).ReadToEndAsync(ct);
+            Assert.DoesNotContain("内部备注", xml, StringComparison.Ordinal);
+        }
+
+        var preview = await manager.PostAsync($"{Base}/vendors/{company}/import/preview", new
+        {
+            sheets = new[] { new { name = "电控", headers = new[] { "错了" }, rows = new[] { new[] { "不会写入" } } } },
+        }, ct).Ok();
+        Assert.Equal("INVALID", preview["rows"]![0]!["status"]!.GetValue<string>());
+        var still = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        Assert.Empty(still["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!["rows"]!.AsArray());
+
+        string[] headers = ["项目", "窗口", "主管", "群聊名", "串接工作", "", "厂商项目名", "窗口", "主管", "备注"];
+        await manager.PostAsync($"{Base}/vendors/{company}/import", new
+        {
+            sheets = new[] { new { name = "生产", headers, rows = new[] { new[] { "生产项目", "", "", "", "", "", "", "", "", "" } } } },
+        }, ct).Ok();
+        var imported = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        var production = imported["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "生产")!;
+        Assert.Equal("生产项目", production["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == production["internalColumns"]!.AsArray().Single(col => col!["kind"]!.GetValue<string>() == "project")!["id"]!.GetValue<ulong>())!["text"]!.GetValue<string>());
+    }
 }
