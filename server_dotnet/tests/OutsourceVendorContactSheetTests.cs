@@ -352,4 +352,33 @@ public sealed class OutsourceVendorContactSheetTests
             WHERE c.name='窗口' AND c.side='INTERNAL'
             """));
     }
+
+    [Fact(Timeout = 240_000)]
+    public async Task EmptyVendorReadCreatesOneElectricalDepartment()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "空表厂商", "vs_empty", ct);
+        var company = await host.CompanyIdOfAsync("vs_empty", ct);
+        await host.CreateInternalUserAsync("vs_empty_reader", "Reader#2026", ["outsource"], null, ct);
+        var reader = await host.LoginInternalAsync("vs_empty_reader", "Reader#2026", ct);
+
+        var first = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        var department = Assert.Single(first["departments"]!.AsArray())!;
+        Assert.Equal("电控", department["name"]!.GetValue<string>());
+        Assert.Equal("迅得研发窗口", department["internalTitle"]!.GetValue<string>());
+        Assert.Equal("空表厂商窗口", department["vendorTitle"]!.GetValue<string>());
+        Assert.Empty(department["rows"]!.AsArray());
+        Assert.Equal(
+            ["项目", "窗口", "主管", "群聊名", "串接工作"],
+            department["internalColumns"]!.AsArray().Select(c => c!["name"]!.GetValue<string>()).ToArray());
+        Assert.Equal(
+            ["厂商项目名", "窗口", "主管", "备注"],
+            department["vendorColumns"]!.AsArray().Select(c => c!["name"]!.GetValue<string>()).ToArray());
+
+        var second = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        var again = Assert.Single(second["departments"]!.AsArray())!;
+        Assert.Equal(department["id"]!.GetValue<ulong>(), again["id"]!.GetValue<ulong>());
+    }
 }

@@ -35,6 +35,24 @@ public sealed record OutsourceSheetRowResponse(
     string VendorProject,
     string Handoff);
 
+public sealed record OutsourceContactColumnResponse(ulong Id, string Name, string Kind, int SortNo);
+
+public sealed record OutsourceContactCellResponse(ulong ColumnId, string Text, bool MergeUp);
+
+public sealed record OutsourceContactDepartmentRowResponse(ulong Id, uint Version, OutsourceContactCellResponse[] Cells);
+
+public sealed record OutsourceContactDepartmentResponse(
+    ulong Id,
+    string Name,
+    uint Version,
+    string InternalTitle,
+    string VendorTitle,
+    string HeaderNote,
+    string VendorHeaderNote,
+    OutsourceContactColumnResponse[] InternalColumns,
+    OutsourceContactColumnResponse[] VendorColumns,
+    OutsourceContactDepartmentRowResponse[] Rows);
+
 public sealed record OutsourceVendorSheetResponse(
     ulong VendorId,
     string VendorName,
@@ -42,7 +60,8 @@ public sealed record OutsourceVendorSheetResponse(
     string VendorHeaderNote,
     uint Version,
     OutsourceSheetRowResponse[] Rows,
-    bool CanManage);
+    bool CanManage,
+    OutsourceContactDepartmentResponse[] Departments);
 
 public sealed record OutsourceSheetRowUpsert(
     string? Project,

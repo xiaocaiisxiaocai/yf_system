@@ -45,7 +45,63 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
         var codes = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
         var canManage = codes.Contains(OutsourcePermissions.ContactManage, StringComparer.Ordinal);
+        await EnsureElectricalDepartmentAsync(context, actor, vendorId, ct);
         return await LoadSheetAsync(context, vendorId, canManage, ct);
+    }
+
+    /// <summary>The columns a newly created department starts with. Renames on another department are not copied.</summary>
+    internal static readonly (string Side, string Name, string Kind, int SortNo)[] StandardColumns =
+    [
+        ("INTERNAL", "项目", "project", 10),
+        ("INTERNAL", "窗口", "people", 20),
+        ("INTERNAL", "主管", "people", 30),
+        ("INTERNAL", "群聊名", "text", 40),
+        ("INTERNAL", "串接工作", "text", 50),
+        ("VENDOR", "厂商项目名", "vendorProject", 10),
+        ("VENDOR", "窗口", "people", 20),
+        ("VENDOR", "主管", "people", 30),
+        ("VENDOR", "备注", "text", 40),
+    ];
+
+    private async Task EnsureElectricalDepartmentAsync(YfDbContext context, CurrentUser actor, ulong vendorId, CancellationToken ct)
+    {
+        if (await context.OutsourceContactDepartments.AsNoTracking().AnyAsync(d => d.VendorId == vendorId, ct)) return;
+        var vendorName = await context.OemCompanies.AsNoTracking()
+            .Where(v => v.Id == vendorId).Select(v => v.Name).SingleOrDefaultAsync(ct)
+            ?? throw ApiException.NotFound("厂商不存在");
+        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
+        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        if (await context.OutsourceContactDepartments.AnyAsync(d => d.VendorId == vendorId, ct))
+        {
+            await tx.CommitAsync(ct);
+            return;
+        }
+        var sheet = await context.OutsourceVendorContactSheets.AsNoTracking().SingleOrDefaultAsync(s => s.VendorId == vendorId, ct);
+        var title = vendorName + "窗口";
+        var department = new OutsourceContactDepartment
+        {
+            VendorId = vendorId,
+            Name = "电控",
+            SortNo = 10,
+            InternalTitle = "迅得研发窗口",
+            VendorTitle = title.Length <= 64 ? title : title[..64],
+            HeaderNote = sheet?.HeaderNote ?? "",
+            VendorHeaderNote = sheet?.VendorHeaderNote ?? "",
+            Version = 1,
+        };
+        context.OutsourceContactDepartments.Add(department);
+        await context.SaveChangesAsync(ct);
+        foreach (var column in StandardColumns)
+            context.OutsourceContactColumns.Add(new OutsourceContactColumn
+            {
+                DepartmentId = department.Id,
+                Side = column.Side,
+                Name = column.Name,
+                Kind = column.Kind,
+                SortNo = column.SortNo,
+            });
+        await context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
     }
 
     /// <summary>The vendors a sheet can be copied from (every ODM/OEMA company, by name).</summary>
@@ -79,7 +135,31 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         var sheet = await context.OutsourceVendorContactSheets.AsNoTracking().SingleOrDefaultAsync(s => s.VendorId == vendorId, ct);
         var rows = await context.OutsourceVendorContactRows.AsNoTracking()
             .Where(r => r.VendorId == vendorId).OrderBy(r => r.SortNo).ThenBy(r => r.Id).ToArrayAsync(ct);
-        return new(vendorId, vendorName, sheet?.HeaderNote ?? "", sheet?.VendorHeaderNote ?? "", sheet?.Version ?? 0, rows.Select(ToResponse).ToArray(), canManage);
+        var departments = await context.OutsourceContactDepartments.AsNoTracking()
+            .Where(d => d.VendorId == vendorId).OrderBy(d => d.SortNo).ThenBy(d => d.Id).ToArrayAsync(ct);
+        var departmentIds = departments.Select(d => d.Id).ToArray();
+        var columns = departmentIds.Length == 0
+            ? []
+            : await context.OutsourceContactColumns.AsNoTracking()
+                .Where(c => departmentIds.Contains(c.DepartmentId)).OrderBy(c => c.SortNo).ThenBy(c => c.Id).ToArrayAsync(ct);
+        var rowIds = rows.Select(r => r.Id).ToArray();
+        var cells = rowIds.Length == 0
+            ? []
+            : await context.OutsourceContactCells.AsNoTracking().Where(c => rowIds.Contains(c.RowId)).ToArrayAsync(ct);
+        var departmentResponses = departments.Select(d =>
+        {
+            var ownColumns = columns.Where(c => c.DepartmentId == d.Id).ToArray();
+            var ownColumnIds = ownColumns.Select(c => c.Id).ToHashSet();
+            return new OutsourceContactDepartmentResponse(
+                d.Id, d.Name, d.Version, d.InternalTitle, d.VendorTitle, d.HeaderNote, d.VendorHeaderNote,
+                ownColumns.Where(c => c.Side == "INTERNAL").Select(c => new OutsourceContactColumnResponse(c.Id, c.Name, c.Kind, c.SortNo)).ToArray(),
+                ownColumns.Where(c => c.Side == "VENDOR").Select(c => new OutsourceContactColumnResponse(c.Id, c.Name, c.Kind, c.SortNo)).ToArray(),
+                rows.Where(r => r.DepartmentId == d.Id).Select(r => new OutsourceContactDepartmentRowResponse(
+                    r.Id, r.Version,
+                    cells.Where(c => c.RowId == r.Id && ownColumnIds.Contains(c.ColumnId))
+                        .Select(c => new OutsourceContactCellResponse(c.ColumnId, c.Text, c.MergeUp != 0)).ToArray())).ToArray());
+        }).ToArray();
+        return new(vendorId, vendorName, sheet?.HeaderNote ?? "", sheet?.VendorHeaderNote ?? "", sheet?.Version ?? 0, rows.Select(ToResponse).ToArray(), canManage, departmentResponses);
     }
 
     private static OutsourceSheetRowResponse ToResponse(OutsourceVendorContactRow r) => new(
