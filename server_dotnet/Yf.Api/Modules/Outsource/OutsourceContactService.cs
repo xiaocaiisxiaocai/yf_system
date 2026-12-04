@@ -45,7 +45,6 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
         var codes = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
         var canManage = codes.Contains(OutsourcePermissions.ContactManage, StringComparer.Ordinal);
-        await EnsureElectricalDepartmentAsync(context, actor, vendorId, ct);
         return await LoadSheetAsync(context, vendorId, canManage, ct);
     }
 
@@ -62,47 +61,6 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         ("VENDOR", "主管", "people", 30),
         ("VENDOR", "备注", "text", 40),
     ];
-
-    private async Task EnsureElectricalDepartmentAsync(YfDbContext context, CurrentUser actor, ulong vendorId, CancellationToken ct)
-    {
-        if (await context.OutsourceContactDepartments.AsNoTracking().AnyAsync(d => d.VendorId == vendorId, ct)) return;
-        var vendorName = await context.OemCompanies.AsNoTracking()
-            .Where(v => v.Id == vendorId).Select(v => v.Name).SingleOrDefaultAsync(ct)
-            ?? throw ApiException.NotFound("厂商不存在");
-        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
-        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        if (await context.OutsourceContactDepartments.AnyAsync(d => d.VendorId == vendorId, ct))
-        {
-            await tx.CommitAsync(ct);
-            return;
-        }
-        var sheet = await context.OutsourceVendorContactSheets.AsNoTracking().SingleOrDefaultAsync(s => s.VendorId == vendorId, ct);
-        var title = vendorName + "窗口";
-        var department = new OutsourceContactDepartment
-        {
-            VendorId = vendorId,
-            Name = "电控",
-            SortNo = 10,
-            InternalTitle = "迅得研发窗口",
-            VendorTitle = title.Length <= 64 ? title : title[..64],
-            HeaderNote = sheet?.HeaderNote ?? "",
-            VendorHeaderNote = sheet?.VendorHeaderNote ?? "",
-            Version = 1,
-        };
-        context.OutsourceContactDepartments.Add(department);
-        await context.SaveChangesAsync(ct);
-        foreach (var column in StandardColumns)
-            context.OutsourceContactColumns.Add(new OutsourceContactColumn
-            {
-                DepartmentId = department.Id,
-                Side = column.Side,
-                Name = column.Name,
-                Kind = column.Kind,
-                SortNo = column.SortNo,
-            });
-        await context.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
-    }
 
     /// <summary>The vendors a sheet can be copied from (every ODM/OEMA company, by name).</summary>
     public async Task<OutsourceContactVendorOption[]> ListVendorsAsync(CurrentUser actor, CancellationToken ct)

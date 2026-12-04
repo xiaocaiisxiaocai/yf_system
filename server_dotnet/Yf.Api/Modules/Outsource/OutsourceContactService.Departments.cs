@@ -116,7 +116,6 @@ public sealed partial class OutsourceContactService
         var departments = await LockDepartmentsAsync(context, vendorId, ct);
         var department = departments.SingleOrDefault(d => d.Id == departmentId) ?? throw ApiException.NotFound("部门不存在");
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
-        if (departments.Count <= 1) throw ApiException.BadRequest("至少保留一个部门");
         var rowIds = await context.OutsourceVendorContactRows.Where(r => r.DepartmentId == departmentId).Select(r => r.Id).ToListAsync(ct);
         if (rowIds.Count > 0 && !request.Confirm) throw ApiException.BadRequest("该部门还有联络行，请确认后再删除");
         var columnIds = await context.OutsourceContactColumns.Where(c => c.DepartmentId == departmentId).Select(c => c.Id).ToListAsync(ct);

@@ -80,8 +80,8 @@ export default function PortalContactsPage() {
       </Space>
       {error && <LoadError message="对接联络表加载失败" onRetry={() => void load()} />}
       {loading && !data && <Spin style={{ display: 'block', margin: '40px auto' }} />}
-      {data && departmentsOf(data).length > 0 && (
-        <ContactSheetSides vendorName={data.vendorName} departments={departmentsOf(data)} vendorMode
+      {data && departmentsOf(data) && (
+        <ContactSheetSides vendorName={data.vendorName} departments={departmentsOf(data) ?? []} vendorMode
           onSaveVendorNote={async (departmentId, version, text) => {
             try { setData(await api.saveContactHeaderNote(text, version, departmentId)) } catch { await load() }
           }}
@@ -89,7 +89,7 @@ export default function PortalContactsPage() {
             try { setData(await api.saveContactVendorProject([{ rowId: row.id, expectedVersion: row.version }], text, columnId)) } catch { await load() }
           }} />
       )}
-      {data && departmentsOf(data).length === 0 && <ContactSheetTable rows={rows} vendorView onEditProject={saveProject} headerNote={data.headerNote} vendorHeaderNote={data.vendorHeaderNote} vendorName={data.vendorName} onSaveHeaderNote={saveHeaderNote} />}
+      {data && !departmentsOf(data) && <ContactSheetTable rows={rows} vendorView onEditProject={saveProject} headerNote={data.headerNote} vendorHeaderNote={data.vendorHeaderNote} vendorName={data.vendorName} onSaveHeaderNote={saveHeaderNote} />}
     </Card>
   )
 }

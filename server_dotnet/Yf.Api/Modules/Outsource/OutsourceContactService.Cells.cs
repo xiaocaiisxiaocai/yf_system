@@ -62,9 +62,8 @@ public sealed partial class OutsourceContactService
                 throw ApiException.VersionConflict(VersionConflictMessage);
             var row = byId[edit.RowId];
             if (row.DepartmentId != column.DepartmentId) throw ApiException.VersionConflict(VersionConflictMessage);
+            var cell = await EnsureColumnCellAsync(context, row.Id, column.Id, ct);
             if (edit.Text is null) continue;
-            var cell = await context.OutsourceContactCells.SingleOrDefaultAsync(c => c.RowId == row.Id && c.ColumnId == column.Id, ct)
-                ?? context.OutsourceContactCells.Add(new OutsourceContactCell { RowId = row.Id, ColumnId = column.Id }).Entity;
             cell.Text = NormalizeCell(column, edit.Text);
             if (column.Kind == "project") row.Project = cell.Text;
         }
@@ -155,6 +154,15 @@ public sealed partial class OutsourceContactService
             new { departmentId, rowId = row.Id, operation = "CREATE" }, ct);
         await tx.CommitAsync(ct);
         return await LoadSheetAsync(context, vendorId, true, ct);
+    }
+
+    /// <summary>A merge-only edit does not rewrite the text, but the cell still has to be tracked before the merge mark is saved.</summary>
+    private static async Task<OutsourceContactCell> EnsureColumnCellAsync(YfDbContext context, ulong rowId, ulong columnId, CancellationToken ct)
+    {
+        var tracked = context.OutsourceContactCells.Local.SingleOrDefault(c => c.RowId == rowId && c.ColumnId == columnId);
+        if (tracked is not null) return tracked;
+        return await context.OutsourceContactCells.SingleOrDefaultAsync(c => c.RowId == rowId && c.ColumnId == columnId, ct)
+            ?? context.OutsourceContactCells.Add(new OutsourceContactCell { RowId = rowId, ColumnId = columnId, Text = "" }).Entity;
     }
 
     private static void ValidateCellEdit(OutsourceCellEdit edit)

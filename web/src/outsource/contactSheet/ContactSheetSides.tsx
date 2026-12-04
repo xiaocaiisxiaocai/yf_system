@@ -1,6 +1,6 @@
-import { useState, type ClipboardEvent } from 'react'
-import { Button, Input, Modal, Space } from '@arco-design/web-react'
-import { parseClipboardText, parsePeople, stripExcelQuotes } from './sheetMerge'
+import { useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { Button, Dropdown, Input, Menu, Modal, Space } from '@arco-design/web-react'
+import { columnGroup, columnMergeEdits, columnSplitEdits, parseClipboardText, parsePeople, stripExcelQuotes, toClipboardText } from './sheetMerge'
 import {
   sheetApi,
   type ContactColumn, type ContactDepartment, type ContactDepartmentRow,
@@ -8,6 +8,13 @@ import {
 
 type SideName = 'INTERNAL' | 'VENDOR'
 type ViewName = 'both' | 'internal' | 'vendor'
+type CellPos = { side: SideName; r: number; c: number }
+type CellRange = { side: SideName; r0: number; r1: number; c0: number; c1: number }
+
+const selectionRange = (anchor: CellPos | null, focus: CellPos | null): CellRange | null => {
+  if (!anchor || !focus || anchor.side !== focus.side) return null
+  return { side: anchor.side, r0: Math.min(anchor.r, focus.r), r1: Math.max(anchor.r, focus.r), c0: Math.min(anchor.c, focus.c), c1: Math.max(anchor.c, focus.c) }
+}
 
 const cellOf = (row: ContactDepartmentRow, columnId: number) => row.cells.find((cell) => cell.columnId === columnId)
 const textOf = (row: ContactDepartmentRow, columnId: number) => cellOf(row, columnId)?.text ?? ''
@@ -35,9 +42,11 @@ function People({ text }: { text: string }) {
         <div key={key} className="contact-sheet-person">
           <span className="contact-sheet-person-name">{person.name}</span>
           <div className="contact-sheet-person-lines">
+            {person.notes.map((note) => <div key={note} className="contact-sheet-person-note">{note}</div>)}
             {person.phone && <div><span>电话：</span>{person.phone}</div>}
             {person.email && <div><span>邮箱：</span>{person.email}</div>}
             {person.wechat && <div><span>微信：</span>{person.wechat}</div>}
+            {person.others.map((line) => <div key={line}>{line}</div>)}
           </div>
         </div>
       ))}
@@ -65,14 +74,32 @@ export default function ContactSheetSides({
   const [view, setView] = useState<ViewName>('both')
   const [newName, setNewName] = useState<string | null>(null)
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null)
+  const [anchor, setAnchor] = useState<CellPos | null>(null)
+  const [focus, setFocus] = useState<CellPos | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; side: SideName } | null>(null)
   const [project, setProject] = useState('')
   const department = departments.find((item) => item.id === departmentId) ?? departments[0]
-  if (!department) return null
   const manage = canManage && !vendorMode && vendorId !== undefined
-
   const reload = async (task: () => Promise<unknown>) => {
     try { await task() } finally { await onReload?.() }
   }
+  if (!department) {
+    return (
+      <div className="contact-sheet-departments">
+        <div className="contact-sheet-tabs" role="tablist" aria-label="部门">
+          {manage && (newName === null ? (
+            <Button size="mini" type="text" onClick={() => setNewName('')}>新增部门</Button>
+          ) : (
+            <Space size={4}>
+              <Input size="mini" aria-label="新部门名称" value={newName} autoFocus onChange={setNewName} style={{ width: 120 }} />
+              <Button size="mini" type="primary" onClick={() => { const name = newName.trim(); if (!name) return; setNewName(null); void reload(() => sheetApi.createDepartment(vendorId!, name, sheetVersion ?? 0)) }}>添加</Button>
+            </Space>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
   const editable = (column: ContactColumn) => {
     if (vendorMode) return column.kind === 'vendorProject'
     return manage
@@ -89,33 +116,133 @@ export default function ContactSheetSides({
     await reload(() => sheetApi.saveColumnCells(vendorId, [{ rowId: row.id, columnId: column.id, expectedVersion: row.version, text }]))
   }
 
-  const pasteInto = (event: ClipboardEvent<HTMLDivElement>, side: SideName, columns: ContactColumn[]) => {
-    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return
-    event.stopPropagation()
-    if (!draft?.key.startsWith(`${side}:`)) return
-    event.preventDefault()
-    const [rowIndex, columnIndex] = draft.key.split(':').slice(1).map(Number)
-    const matrix = parseClipboardText(event.clipboardData.getData('text/plain'))
-    const edits: { rowId: number; columnId: number; expectedVersion: number; text: string }[] = []
-    matrix.forEach((line, rowOffset) => {
-      const row = department.rows[rowIndex + rowOffset]
-      if (!row) return
-      line.forEach((value, columnOffset) => {
-        const column = columns[columnIndex + columnOffset]
-        if (!column || !editable(column)) return
-        edits.push({ rowId: row.id, columnId: column.id, expectedVersion: row.version, text: stripExcelQuotes(value).trim() })
-      })
-    })
+  const range = selectionRange(anchor, focus)
+  const columnRows = (columnId: number) => department.rows.map((row) => ({
+    id: row.id, version: row.version, text: textOf(row, columnId), mergeUp: cellOf(row, columnId)?.mergeUp ?? false,
+  }))
+  const selectedText = (side: SideName) => {
+    if (!range || range.side !== side) return null
+    const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
+    const matrix: string[][] = []
+    for (let rowIndex = range.r0; rowIndex <= range.r1; rowIndex += 1) {
+      const line: string[] = []
+      for (let columnIndex = range.c0; columnIndex <= range.c1; columnIndex += 1) {
+        const column = columns[columnIndex]
+        line.push(column ? textOf(department.rows[rowIndex], column.id) : '')
+      }
+      matrix.push(line)
+    }
+    return toClipboardText(matrix)
+  }
+  const writeEdits = (edits: { rowId: number; columnId: number; expectedVersion: number; text?: string; merge?: boolean }[]) => {
     if (edits.length === 0) return
     if (vendorMode) {
-      const first = edits[0]
-      const column = columns.find((item) => item.id === first.columnId)
-      const row = department.rows.find((item) => item.id === first.rowId)
-      if (column && row) void onEditVendorProject?.(row, column.id, first.text)
+      const first = edits.find((edit) => edit.text !== undefined)
+      const row = department.rows.find((item) => item.id === first?.rowId)
+      if (first && row) void onEditVendorProject?.(row, first.columnId, first.text ?? '')
       return
     }
     if (vendorId === undefined) return
     void reload(() => sheetApi.saveColumnCells(vendorId, edits))
+  }
+  const editsInRange = (side: SideName, textFor: (row: ContactDepartmentRow, column: ContactColumn) => string | undefined) => {
+    if (!range || range.side !== side) return []
+    const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
+    const edits: { rowId: number; columnId: number; expectedVersion: number; text?: string; merge?: boolean }[] = []
+    for (let rowIndex = range.r0; rowIndex <= range.r1; rowIndex += 1) {
+      const row = department.rows[rowIndex]
+      if (!row) continue
+      for (let columnIndex = range.c0; columnIndex <= range.c1; columnIndex += 1) {
+        const column = columns[columnIndex]
+        if (!column || !editable(column)) continue
+        const text = textFor(row, column)
+        if (text === undefined || text === textOf(row, column.id)) continue
+        edits.push({ rowId: row.id, columnId: column.id, expectedVersion: row.version, text })
+      }
+    }
+    return edits
+  }
+  const textSelected = () => {
+    const selection = window.getSelection()
+    return selection !== null && !selection.isCollapsed && selection.toString() !== ''
+  }
+  const copySelection = (event: ClipboardEvent<HTMLDivElement>, side: SideName) => {
+    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement || textSelected()) return
+    const text = selectedText(side)
+    if (text === null) return
+    event.preventDefault()
+    event.clipboardData.setData('text/plain', text)
+  }
+  const pasteInto = (event: ClipboardEvent<HTMLDivElement>, side: SideName, columns: ContactColumn[]) => {
+    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return
+    event.stopPropagation()
+    if (!range || range.side !== side) return
+    event.preventDefault()
+    const matrix = parseClipboardText(event.clipboardData.getData('text/plain'))
+    const edits: { rowId: number; columnId: number; expectedVersion: number; text: string }[] = []
+    matrix.forEach((line, rowOffset) => {
+      const row = department.rows[range.r0 + rowOffset]
+      if (!row) return
+      line.forEach((value, columnOffset) => {
+        const column = columns[range.c0 + columnOffset]
+        if (!column || !editable(column)) return
+        edits.push({ rowId: row.id, columnId: column.id, expectedVersion: row.version, text: stripExcelQuotes(value).trim() })
+      })
+    })
+    writeEdits(edits)
+  }
+
+  const selectCell = (pos: CellPos, extend: boolean) => {
+    if (!extend || anchor?.side !== pos.side) setAnchor(pos)
+    setFocus(pos)
+  }
+  const onGridKeyDown = (event: KeyboardEvent<HTMLDivElement>, side: SideName, columns: ContactColumn[]) => {
+    if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return
+    if (!focus || focus.side !== side || event.altKey || event.ctrlKey || event.metaKey) return
+    const move = (rowDelta: number, columnDelta: number, extend: boolean) => {
+      const column = columns[focus.c]
+      const grouped = column ? columnRows(column.id) : []
+      let rowIndex = focus.r
+      const columnIndex = Math.max(0, Math.min(columns.length - 1, focus.c + columnDelta))
+      if (rowDelta > 0) rowIndex = columnGroup(grouped, focus.r).end + 1
+      else if (rowDelta < 0) rowIndex = columnGroup(grouped, focus.r).start - 1
+      if (rowIndex < 0 || rowIndex >= department.rows.length) return
+      selectCell({ side, r: rowIndex, c: columnIndex }, extend)
+    }
+    const column = columns[focus.c]
+    const beginEdit = (seed?: string) => {
+      if (!column || !editable(column)) return
+      const row = department.rows[focus.r]
+      if (!row) return
+      setDraft({ key: `edit:${row.id}:${column.id}`, value: seed ?? textOf(row, column.id) })
+    }
+    switch (event.key) {
+      case 'ArrowDown': event.preventDefault(); move(1, 0, event.shiftKey); return
+      case 'ArrowUp': event.preventDefault(); move(-1, 0, event.shiftKey); return
+      case 'ArrowLeft': event.preventDefault(); move(0, -1, event.shiftKey); return
+      case 'ArrowRight': event.preventDefault(); move(0, 1, event.shiftKey); return
+      case 'Tab': event.preventDefault(); move(0, event.shiftKey ? -1 : 1, false); return
+      case 'Enter': case 'F2': event.preventDefault(); beginEdit(); return
+      case 'Delete': case 'Backspace': event.preventDefault(); writeEdits(editsInRange(side, () => '')); return
+      case 'Escape': setMenu(null); return
+      default: if (event.key.length === 1) { event.preventDefault(); beginEdit(event.key) }
+    }
+  }
+  const openMenu = (event: MouseEvent<HTMLTableCellElement>, side: SideName, pos: CellPos) => {
+    if (!manage) return
+    event.preventDefault()
+    const inside = range?.side === side && pos.r >= range.r0 && pos.r <= range.r1 && pos.c >= range.c0 && pos.c <= range.c1
+    if (!inside) selectCell(pos, false)
+    setMenu({ x: event.clientX, y: event.clientY, side })
+  }
+
+  const moveColumn = (side: SideName, index: number, delta: number) => {
+    const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
+    const next = index + delta
+    if (next < 0 || next >= columns.length) return
+    const columnIds = columns.map((column) => column.id)
+    ;[columnIds[index], columnIds[next]] = [columnIds[next], columnIds[index]]
+    void reload(() => sheetApi.orderColumns(vendorId!, department.id, side, columnIds, department.version))
   }
 
   const sideTable = (side: SideName) => {
@@ -125,7 +252,11 @@ export default function ContactSheetSides({
     const noteKey = `note:${side}`
     const showAdd = manage
     return (
-      <div key={side} className="contact-sheet-scroll" onPaste={(event) => pasteInto(event, side, columns)}>
+      <div key={side} className="contact-sheet-scroll" tabIndex={0}
+        onKeyDown={(event) => onGridKeyDown(event, side, columns)}
+        onCopy={(event) => copySelection(event, side)}
+        onCut={(event) => { copySelection(event, side); if (event.defaultPrevented) writeEdits(editsInRange(side, () => '')) }}
+        onPaste={(event) => pasteInto(event, side, columns)}>
         <table className="contact-sheet is-side" aria-label={side === 'INTERNAL' ? '迅得联络表' : '外包联络表'}>
           <thead>
             <tr>
@@ -139,7 +270,7 @@ export default function ContactSheetSides({
               </th>
             </tr>
             <tr>
-              {columns.map((column) => (
+              {columns.map((column, columnIndex) => (
                 <th key={column.id} className={column.kind === 'people' ? 'is-people' : undefined}
                   onDoubleClick={() => { if (manage) setDraft({ key: `column:${column.id}`, value: column.name }) }}>
                   {draft?.key === `column:${column.id}` ? (
@@ -147,11 +278,20 @@ export default function ContactSheetSides({
                       onChange={(event) => setDraft({ key: draft.key, value: event.target.value })}
                       onBlur={() => { const value = draft.value.trim(); setDraft(null); if (value && value !== column.name) void reload(() => sheetApi.renameColumn(vendorId!, column.id, value, department.version)) }} />
                   ) : column.name}
-                  {manage && column.kind !== 'project' && (
-                    <button type="button" className="contact-sheet-icon-button" aria-label={`删除${column.name}`} onClick={() => Modal.confirm({
-                      title: `删除列「${column.name}」`, content: '这一列里的内容会一起删除。', okText: '删除', okButtonProps: { status: 'danger' },
-                      onOk: () => sheetApi.deleteColumn(vendorId!, column.id, department.version).then(() => onReload?.()),
-                    })}>×</button>
+                  {manage && (
+                    <Dropdown trigger="click" droplist={(
+                      <Menu>
+                        <Menu.Item key="rename" onClick={() => setDraft({ key: `column:${column.id}`, value: column.name })}>改名</Menu.Item>
+                        <Menu.Item key="left" disabled={columnIndex === 0} onClick={() => moveColumn(side, columnIndex, -1)}>左移</Menu.Item>
+                        <Menu.Item key="right" disabled={columnIndex === columns.length - 1} onClick={() => moveColumn(side, columnIndex, 1)}>右移</Menu.Item>
+                        <Menu.Item key="delete" disabled={column.kind === 'project'} onClick={() => Modal.confirm({
+                          title: `删除列「${column.name}」`, content: '这一列里的内容会一起删除。', okText: '删除', okButtonProps: { status: 'danger' },
+                          onOk: () => sheetApi.deleteColumn(vendorId!, column.id, department.version).then(() => onReload?.()),
+                        })}>删除</Menu.Item>
+                      </Menu>
+                    )}>
+                      <button type="button" className="contact-sheet-icon-button" aria-label={`${column.name}列操作`}>···</button>
+                    </Dropdown>
                   )}
                 </th>
               ))}
@@ -188,14 +328,25 @@ export default function ContactSheetSides({
                   const span = spanOf(department.rows, column.id, index)
                   if (span === 0) return null
                   const text = textOf(row, column.id)
-                  const key = `${side}:${index}:${columnIndex}`
+                  const selected = range?.side === side && columnIndex >= range.c0 && columnIndex <= range.c1 && index <= range.r1 && index + span - 1 >= range.r0
+                  const active = focus?.side === side && focus.c === columnIndex && focus.r >= index && focus.r < index + span
                   return (
-                    <td key={column.id} rowSpan={span} className={column.kind === 'people' ? 'contact-sheet-people' : 'contact-sheet-text'}
-                      onClick={() => setDraft((current) => current?.key.startsWith('note:') || current?.key.startsWith('column:') || current?.key.startsWith('title:') ? current : { key, value: text })}
-                      onDoubleClick={() => { if (editable(column)) setDraft({ key: `edit:${row.id}:${column.id}`, value: text }) }}>
+                    <td key={column.id} rowSpan={span} className={`${column.kind === 'people' ? 'contact-sheet-people' : 'contact-sheet-text'}${selected ? ' is-in-range' : ''}${active ? ' is-active' : ''}`}
+                      onMouseDown={(event) => {
+                        const target = event.target
+                        if (event.button !== 0) return
+                        if (target instanceof HTMLTextAreaElement || target instanceof HTMLInputElement || (target instanceof Element && target.closest('button'))) return
+                        if (event.shiftKey) event.preventDefault()
+                        event.currentTarget.closest<HTMLDivElement>('.contact-sheet-scroll')?.focus()
+                        selectCell({ side, r: index, c: columnIndex }, event.shiftKey)
+                      }}
+                      onMouseEnter={(event) => { if (event.buttons === 1 && anchor?.side === side) setFocus({ side, r: index, c: columnIndex }) }}
+                      onDoubleClick={() => { if (editable(column)) setDraft({ key: `edit:${row.id}:${column.id}`, value: text }) }}
+                      onContextMenu={(event) => openMenu(event, side, { side, r: index, c: columnIndex })}>
                       {draft?.key === `edit:${row.id}:${column.id}` ? (
                         <textarea className="contact-sheet-editor" aria-label={column.name} value={draft.value} autoFocus
                           onChange={(event) => setDraft({ key: draft.key, value: event.target.value })}
+                          onKeyDown={(event) => event.stopPropagation()}
                           onBlur={() => { const value = draft.value; setDraft(null); void saveCell(row, column, value) }} />
                       ) : column.kind === 'people' ? <People text={text} /> : text}
                     </td>
@@ -262,7 +413,7 @@ export default function ContactSheetSides({
             <Button size="mini" type="primary" onClick={() => { const name = newName.trim(); if (!name) return; setNewName(null); void reload(() => sheetApi.createDepartment(vendorId!, name, sheetVersion ?? 0)) }}>添加</Button>
           </Space>
         ))}
-        {manage && departments.length > 1 && (
+        {manage && (
           <Button size="mini" type="text" status="danger" onClick={() => Modal.confirm({
             title: `删除部门「${department.name}」`,
             content: department.rows.length > 0 ? '该部门还有联络行，确认后会一并删除。' : '删除后不可恢复。',
@@ -280,6 +431,35 @@ export default function ContactSheetSides({
         {view !== 'vendor' && sideTable('INTERNAL')}
         {view !== 'internal' && sideTable('VENDOR')}
       </div>
+      {menu && range?.side === menu.side && (
+        <div className="contact-sheet-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+          {menuEntries(menu.side).map((item) => (
+            <button key={item.key} type="button" role="menuitem" onClick={() => { setMenu(null); item.run() }}>{item.label}</button>
+          ))}
+        </div>
+      )}
     </div>
   )
+
+  function menuEntries(side: SideName) {
+    if (!range || range.side !== side) return []
+    const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
+    const items: { key: string; label: string; run: () => void }[] = []
+    if (range.c0 === range.c1) {
+      const column = columns[range.c0]
+      if (column) {
+        const rows = columnRows(column.id)
+        const expandedStart = columnGroup(rows, range.r0).start
+        const expandedEnd = columnGroup(rows, range.r1).end
+        const head = columnGroup(rows, range.r0)
+        if (expandedEnd > expandedStart && !(head.start === expandedStart && head.end === expandedEnd)) {
+          items.push({ key: 'merge', label: '合并单元格', run: () => writeEdits(columnMergeEdits(rows, range.r0, range.r1).map((edit) => ({ ...edit, columnId: column.id }))) })
+        }
+        const split = columnSplitEdits(rows, range.r0)
+        if (split.length > 0) items.push({ key: 'split', label: '拆分单元格', run: () => writeEdits(split.map((edit) => ({ ...edit, columnId: column.id }))) })
+      }
+    }
+    items.push({ key: 'clear', label: '清空内容', run: () => writeEdits(editsInRange(side, () => '')) })
+    return items
+  }
 }
