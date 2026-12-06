@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261204004806_AddContactSheetDepartments";
+    private const string Latest = "20261206090000_BackfillImportedDueDateHistory";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -949,6 +949,46 @@ public sealed class MigrationRoundTripTests
         Assert.Equal((new DateTime(2026, 12, 5), new DateTime(2026, 10, 15), "SENT"), (rows["W2"].Original, rows["W2"].Latest, rows["W2"].Send));
         foreach (var no in new[] { "W3", "W4", "W5" })
             Assert.Equal((new DateTime(2026, 9, 30), new DateTime(2026, 9, 30)), (rows[no].Original, rows[no].Latest));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task BackfillImportedDueDateHistoryAddsOnlyTheMissingRecord()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("due_history_backfill", ct);
+        await database.InitializeWithMigrationsAsync(ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261204004806_AddContactSheetDepartments", ct);
+        await database.ExecuteAsync("""
+            INSERT INTO oem_companies(id,name,status,created_at,updated_at) VALUES (8802,'履历厂','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO outsource_items(work_order_no,serial_no,outsource_date,vendor_id,original_due_date,latest_due_date,status,send_status,created_by,created_at,updated_at) VALUES
+              ('DIFF',1,'2026-11-01',8802,'2026-12-01','2026-12-20','NORMAL','SENT',7001,'2026-11-27 09:44:49.000',UTC_TIMESTAMP(3)),
+              ('SAME',2,'2026-11-01',8802,'2026-12-01','2026-12-01','NORMAL','SENT',7001,'2026-11-27 09:44:49.000',UTC_TIMESTAMP(3)),
+              ('HAS',3,'2026-11-01',8802,'2026-12-01','2026-12-10','NORMAL','SENT',7001,'2026-11-27 09:44:49.000',UTC_TIMESTAMP(3)),
+              ('ORIG',4,'2026-11-01',8802,'2026-12-01','2026-12-12','NORMAL','SENT',7001,'2026-11-27 09:44:49.000',UTC_TIMESTAMP(3));
+            INSERT INTO outsource_item_changes(item_id,field,old_value,new_value,source,changed_at)
+              SELECT id,'latestDueDate','2026-12-01','2026-12-10','EDIT',UTC_TIMESTAMP(3) FROM outsource_items WHERE work_order_no='HAS';
+            INSERT INTO outsource_item_changes(item_id,field,old_value,new_value,source,changed_at)
+              SELECT id,'originalDueDate','','2026-12-01','IPMS_SCHEDULED',UTC_TIMESTAMP(3) FROM outsource_items WHERE work_order_no='ORIG';
+            """, ct);
+
+        await migrator.MigrateAsync(Latest, ct);
+
+        await using var conn = await database.Database.OpenAsync(ct);
+        var rows = (await conn.QueryAsync<(string No, string Field, string? Old, string? New, string Source, ulong? Actor, DateTime At)>(
+            """
+            SELECT i.work_order_no, c.field, c.old_value, c.new_value, c.source, c.actor_user_id, c.changed_at
+            FROM outsource_item_changes c JOIN outsource_items i ON i.id = c.item_id ORDER BY i.work_order_no, c.id
+            """)).ToArray();
+        // Only the item with a difference and no due-date history gets the record, signed with its importer and import time.
+        var added = Assert.Single(rows, x => x.No == "DIFF");
+        Assert.Equal(("latestDueDate", "2026-12-01", "2026-12-20", "EDIT", (ulong?)7001, new DateTime(2026, 11, 27, 9, 44, 49)),
+            (added.Field, added.Old, added.New, added.Source, added.Actor, added.At));
+        Assert.DoesNotContain(rows, x => x.No == "SAME");
+        Assert.Single(rows, x => x.No == "HAS");
+        Assert.Single(rows, x => x.No == "ORIG");
+        Assert.Equal("SENT", await conn.ExecuteScalarAsync<string>("SELECT send_status FROM outsource_items WHERE work_order_no='DIFF'"));
     }
 
     [Fact(Timeout = 180_000)]
