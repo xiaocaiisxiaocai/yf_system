@@ -1,5 +1,11 @@
 # 项目踩坑记录
 
+## 本地 npm 改过的 lockfile 会在 CI 的 `npm ci` 报缺项（2026-12-07）
+
+- 现象：本地升级依赖后 `npm ci --dry-run`、构建和全部测试都通过，PR 的 CI 却在 `npm-ci` 一步失败：`Missing: @floating-ui/dom@1.8.0 from lock file`，web-check、web-tests、browser-e2e 全部连带失败。
+- 根因：`@floating-ui/dom` 只被可选依赖 `@tiptap/extension-bubble-menu` 引用。本地 npm 11.6.2 重算 lockfile 时把它的条目悄悄删掉，而 CI 的 npm 11.19.1 对这种缺项是硬错误，本地 npm 却不报。
+- 规避：改过 `web/package-lock.json`（`npm install`／`npm update`）后，提交前用 CI 同版本校验：`npx --yes npm@11.19.1 ci --dry-run`（版本以 CI 日志里的 `npm:` 行为准）；报缺项时从 `main` 的 lockfile 把该条目原样补回，不要整份重新生成。升级时用 `npm install <包>@<版本>` 逐个装，不要 `npm update`（它会重算整棵树，一次多出上百行无关改动）。`package.json` 里 `yfDependencyPolicy` 的数组被 npm 改成多行时手动还原，避免无关 diff。
+
 ## 本地数据库测试会留下 `yf_t_*` 临时库并大量写盘（2026-11-18，2026-11-19 更新）
 
 - 现象：本地 MySQL 里累积了几十个 `yf_t_<guid>` 库；测试期间 SSD 持续写入约 2 TB/天。
