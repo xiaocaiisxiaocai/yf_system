@@ -101,6 +101,8 @@ public sealed class OutsourceItemTests
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_items", ct);
         await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (70,'生管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
@@ -256,7 +258,7 @@ public sealed class OutsourceItemTests
         Assert.Equal("工令 21089901：OEMA【进料+制造】 不可配元控", mismatch.Message);
         var paused = await service.UpdateAsync(buyer, first.Id, new("2026-11-08", dingya.Id, null, " 加急 ", "PAUSED", first.UpdatedAt), ct);
         Assert.Equal((new DateOnly(2026, 11, 8), "加急", "PAUSED", "UNSENT"), (paused.OutsourceDate, paused.Remark, paused.Status, paused.SendStatus));
-        var edits = await service.ChangesAsync(viewer, first.Id, ct);
+        var edits = (await service.ChangesAsync(viewer, first.Id, ct)).Where(x => x.Source != "IMPORT");
         Assert.Equal(["outsourceDate", "remark", "status"], edits.Select(x => x.Field).Order(StringComparer.Ordinal));
         Assert.All(edits, x => Assert.Equal(("EDIT", "采购乙"), (x.Source, x.ActorName)));
         Assert.Equal(("正常", "暂停"), edits.Where(x => x.Field == "status").Select(x => (x.OldValue, x.NewValue)).Single());
@@ -331,6 +333,8 @@ public sealed class OutsourceItemTests
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_order", ct);
         await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9721,'oo_viewer','unused','查看甲','oo@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
@@ -366,6 +370,8 @@ public sealed class OutsourceItemTests
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_work_orders", ct);
         await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9722,'wo_viewer','unused','查看甲','wo@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));

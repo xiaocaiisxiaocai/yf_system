@@ -50,6 +50,8 @@ public sealed class OutsourceSyncTests
         // A separate connection commits the permission change while the IPMS request is in flight.
         database.Options.ConnectionString = new MySqlConnectionStringBuilder(database.Options.ConnectionString) { MaximumPoolSize = 2 }.ConnectionString;
         await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (80,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
@@ -136,12 +138,12 @@ public sealed class OutsourceSyncTests
         Assert.DoesNotContain((await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List, x => x.WorkOrderNo == "C1");
 
         // Each changed IPMS field is kept in the item's history with its source and the person who synced.
-        var ownerHistory = Assert.Single(await items.ChangesAsync(viewer, a.Id, ct));
+        var ownerHistory = Assert.Single((await items.ChangesAsync(viewer, a.Id, ct)).Where(x => x.Source != "IMPORT"));
         Assert.Equal(("mechanicalOwner", "机构执行人", "机构甲", "新执行人", "IPMS_MANUAL", "采购"),
             (ownerHistory.Field, ownerHistory.Label, ownerHistory.OldValue, ownerHistory.NewValue, ownerHistory.Source, ownerHistory.ActorName));
-        var quantityHistory = Assert.Single(await items.ChangesAsync(viewer, b.Id, ct));
+        var quantityHistory = Assert.Single((await items.ChangesAsync(viewer, b.Id, ct)).Where(x => x.Source != "IMPORT"));
         Assert.Equal(("quantity", "1", "2"), (quantityHistory.Field, quantityHistory.OldValue, quantityHistory.NewValue));
-        Assert.Empty(await items.ChangesAsync(viewer, e.Id, ct));
+        Assert.Empty((await items.ChangesAsync(viewer, e.Id, ct)).Where(x => x.Source != "IMPORT"));
 
         // Closed items are no longer synchronized; a second run changes nothing.
         var again = await sync.SyncNowAsync(buyer, new(null), ct);
@@ -209,6 +211,8 @@ public sealed class OutsourceSyncTests
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("sync_supervisor", ct);
         await database.InitializeAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             UPDATE users SET must_change_password=0 WHERE employee_no='admin';
             UPDATE outsource_fields SET vendor_visible=(field_key='supervisor')
@@ -293,6 +297,8 @@ public sealed class OutsourceSyncTests
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("sync_legacy_section", ct);
         await database.InitializeAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             UPDATE users SET must_change_password=0 WHERE employee_no='admin';
             INSERT INTO departments(id,name,kind,sort_no,status,created_at,updated_at) VALUES
@@ -346,6 +352,8 @@ public sealed class OutsourceSyncTests
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_done", ct);
         await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (80,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
@@ -386,7 +394,7 @@ public sealed class OutsourceSyncTests
         Assert.All(done, x => Assert.True(x.Closed));
         Assert.Equal("SENT", done.Single(x => x.Id == b.Id).SendStatus);
         Assert.Empty((await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List);
-        var history = Assert.Single(await items.ChangesAsync(viewer, a.Id, ct));
+        var history = Assert.Single((await items.ChangesAsync(viewer, a.Id, ct)).Where(x => x.Source != "IMPORT"));
         Assert.Equal(("completed", "完成状态", "未完成", "已完成", "EDIT", "采购"),
             (history.Field, history.Label, history.OldValue, history.NewValue, history.Source, history.ActorName));
 

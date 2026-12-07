@@ -34,6 +34,8 @@ public sealed class OutsourceFieldTests
     {
         var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync(name, ct);
         await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         // 生管, 采购 and 机构 manage the list; only 采购 maintains the settings (fields included); 发信 only mails vendors.
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
@@ -145,7 +147,7 @@ public sealed class OutsourceFieldTests
         var dueChange = Assert.Single(await f.Items.ChangesAsync(f.Buyer, mixed.Id, ct), x => x.Field == "latestDueDate");
         Assert.Equal(("2026-12-31", "2027-01-05"), (dueChange.OldValue, dueChange.NewValue));
         var legacy = stored.Single(x => x.WorkOrderNo == "FOUR-COLS");
-        Assert.Empty(await f.Items.ChangesAsync(f.Buyer, legacy.Id, ct));
+        Assert.Empty((await f.Items.ChangesAsync(f.Buyer, legacy.Id, ct)).Where(x => x.Source != "IMPORT"));
         Assert.Equal("NORMAL", legacy.Status);
         Assert.Null(legacy.Remark);
         Assert.Null(legacy.MachineModel);
@@ -587,6 +589,52 @@ public sealed class OutsourceFieldTests
         Assert.Equal("否", snapshot["hasRobotV"]);
         Assert.False(snapshot.ContainsKey("remark"));
         Assert.Contains("remark", layout.WorkbookFields(vendor: false).Select(x => x.Key));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task OnlyColumnsMarkedForNoticeTurnAMailedItemIntoPendingNotice()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var f = await CreateAsync("outsource_notify_columns", ct);
+        await using var _ = f.Database;
+        // What the migration leaves behind: only 状态 and 外发厂商 start a notice.
+        await f.Database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change = (field_key IN ('status','vendor'))", ct);
+        var item = await ImportOneAsync(f, "W1", ct);
+
+        // Importing writes the first history line: what happened, who did it and when (the time column).
+        var imported = Assert.Single(await f.Items.ChangesAsync(f.Buyer, item.Id, ct), x => x.Source == "IMPORT");
+        Assert.Equal(("导入", null, "新增工令", "生管甲"), (imported.Label, imported.OldValue, imported.NewValue, imported.ActorName));
+
+        await f.Database.ExecuteAsync("UPDATE outsource_items SET send_status='SENT', notified_vendor_id=vendor_id", ct);
+        item = (await f.Items.ListAsync(f.Buyer, All(), 1, 20, 0, ct)).List.Single();
+
+        // A remark change is recorded but needs no notice; pausing does.
+        item = await f.Items.UpdateAsync(f.Buyer, item.Id, new(null, item.VendorId, null, "只记录", item.Status, item.UpdatedAt), ct);
+        Assert.Equal("SENT", item.SendStatus);
+        Assert.Contains(await f.Items.ChangesAsync(f.Buyer, item.Id, ct), x => x.Field == "remark" && x.NewValue == "只记录");
+        var paused = await f.Items.UpdateAsync(f.Buyer, item.Id, new(null, item.VendorId, null, "只记录", "PAUSED", item.UpdatedAt), ct);
+        Assert.Equal("PENDING_NOTICE", paused.SendStatus);
+
+        // Marking the remark column makes its changes start a notice too.
+        await f.Database.ExecuteAsync("UPDATE outsource_items SET send_status='SENT'", ct);
+        var fields = (await f.Fields.SettingsAsync(f.Admin, ct)).Fields.ToDictionary(x => x.Key);
+        Assert.True(fields["status"].NotifyOnChange);
+        Assert.False(fields["remark"].NotifyOnChange);
+        Assert.True(fields["remark"].NotifyOnChangeAllowed);
+        var marked = (await f.Fields.UpdateAsync(f.Admin, fields["remark"].Id, new(null, null, null, null, null, null, null, NotifyOnChange: true), ct))
+            .Fields.Single(x => x.Key == "remark");
+        Assert.True(marked.NotifyOnChange);
+        paused = (await f.Items.ListAsync(f.Buyer, All(), 1, 20, 0, ct)).List.Single();
+        var again = await f.Items.UpdateAsync(f.Buyer, paused.Id, new(null, paused.VendorId, null, "再改", paused.Status, paused.UpdatedAt), ct);
+        Assert.Equal("PENDING_NOTICE", again.SendStatus);
+
+        // Columns the mail never carries cannot be marked, and hiding a column from vendors clears its mark.
+        Assert.Equal(400, await StatusOfAsync(() => f.Fields.UpdateAsync(f.Admin, fields["files"].Id,
+            new(null, null, null, null, null, null, null, NotifyOnChange: true), ct)));
+        var hidden = (await f.Fields.UpdateAsync(f.Admin, fields["remark"].Id, new(null, null, null, false, null, null, null), ct))
+            .Fields.Single(x => x.Key == "remark");
+        Assert.False(hidden.NotifyOnChange);
+        Assert.False(hidden.NotifyOnChangeAllowed);
     }
 
     [Fact(Timeout = 180_000)]

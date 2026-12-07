@@ -1526,6 +1526,12 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("varchar(32)")
                         .HasColumnName("label");
 
+                    b.Property<bool>("NotifyOnChange")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false)
+                        .HasColumnName("notify_on_change");
+
                     b.Property<string>("Options")
                         .HasMaxLength(2000)
                         .HasColumnType("varchar(2000)")

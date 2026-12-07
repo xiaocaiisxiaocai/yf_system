@@ -151,6 +151,8 @@ public sealed class OutsourceField
     public string EditorScope { get; set; } = null!;
     public bool VendorVisible { get; set; }
     public bool VendorEditable { get; set; }
+    /// <summary>Whether a change to this column turns an already mailed item into 有变更待通知 (other changes are only recorded).</summary>
+    public bool NotifyOnChange { get; set; }
     public ulong? UpdatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -570,6 +572,7 @@ public sealed class OutsourceFieldConfig : IEntityTypeConfiguration<OutsourceFie
         b.Property(x => x.EditorScope).HasColumnName("editor_scope").HasMaxLength(16).IsRequired().HasDefaultValue("ALL");
         b.Property(x => x.VendorVisible).HasColumnName("vendor_visible").HasDefaultValue(false);
         b.Property(x => x.VendorEditable).HasColumnName("vendor_editable").HasDefaultValue(false);
+        b.Property(x => x.NotifyOnChange).HasColumnName("notify_on_change").HasDefaultValue(false);
         b.Property(x => x.UpdatedBy).HasColumnName("updated_by");
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)").ValueGeneratedOnAddOrUpdate();

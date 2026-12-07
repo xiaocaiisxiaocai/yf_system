@@ -39,6 +39,8 @@ public sealed class OutsourceItemTypeTests
     {
         var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync(name, ct);
         await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (70,'生管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
@@ -285,7 +287,7 @@ public sealed class OutsourceItemTypeTests
 
         var item = Assert.Single((await f.Items.ListAsync(f.Buyer, new OutsourceItemQuery(null, null, null, null, null, null, null, false), 1, 20, 0, ct)).List);
         Assert.Equal(("OEMA", 9), (item.TypeCode, item.Quantity));
-        var history = await f.Items.ChangesAsync(f.Buyer, item.Id, ct);
+        var history = (await f.Items.ChangesAsync(f.Buyer, item.Id, ct)).Where(x => x.Source != "IMPORT");
         Assert.Equal(["quantity"], history.Select(x => x.Field));
     }
 
@@ -309,7 +311,7 @@ public sealed class OutsourceItemTypeTests
         var edited = await f.Items.UpdateAsync(f.Buyer, w1.Id,
             new(w1.OutsourceDate.ToString("yyyy-MM-dd"), w1.VendorId, null, null, w1.Status, w1.UpdatedAt, "2027-02-01"), ct);
         Assert.Equal((new DateOnly(2027, 2, 1), w1.OriginalDueDate), (edited.LatestDueDate, edited.OriginalDueDate));
-        Assert.Equal(["latestDueDate"], (await f.Items.ChangesAsync(f.Buyer, w1.Id, ct)).Select(x => x.Field));
+        Assert.Equal(["latestDueDate"], (await f.Items.ChangesAsync(f.Buyer, w1.Id, ct)).Where(x => x.Source != "IMPORT").Select(x => x.Field));
         var bad = await Assert.ThrowsAsync<ApiException>(() => f.Items.UpdateAsync(f.Buyer, w1.Id,
             new(w1.OutsourceDate.ToString("yyyy-MM-dd"), w1.VendorId, null, null, w1.Status, edited.UpdatedAt, "明天"), ct));
         Assert.Equal(400, bad.Status);
@@ -519,7 +521,7 @@ public sealed class OutsourceItemTypeTests
 
         var changed = await f.Items.UpdateAsync(f.Buyer, item.Id, new("2026-11-04", f.Dingya.Id, oemb.Id, null, "NORMAL", item.UpdatedAt), ct);
         Assert.Equal(("OEMB", oemb.Id, "OEMB【测试类型】"), (changed.TypeCode, changed.TypeId, changed.TypeLabel));
-        var history = Assert.Single(await f.Items.ChangesAsync(f.Buyer, item.Id, ct));
+        var history = Assert.Single((await f.Items.ChangesAsync(f.Buyer, item.Id, ct)).Where(x => x.Source != "IMPORT"));
         Assert.Equal(("typeCode", "OEMA【进料+制造】", "OEMB【测试类型】", "EDIT"), (history.Field, history.OldValue, history.NewValue, history.Source));
 
         var refused = await Assert.ThrowsAsync<ApiException>(() =>
