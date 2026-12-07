@@ -60,6 +60,8 @@ internal static class OutsourceBuiltInFields
     internal const string ElectricalHandoffLabel = "转迅得研发电控设计";
     internal const string FilesKey = "files";
     internal const string FilesLabel = "档案";
+    internal const string VendorKey = "vendor";
+    internal const string StatusKey = "status";
     internal static string YesNo(bool value) => value ? "是" : "否";
 
     private static string? Date(DateOnly? value) => value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -148,6 +150,13 @@ internal sealed class OutsourceFieldLayout
         public bool Pinned => BuiltIn?.Pinned == true;
         public bool VendorVisible => BuiltIn?.AlwaysVendorVisible == true || Field.VendorVisible;
         public bool VendorEditable => Field.VendorEditable && VendorVisible && OutsourceFieldCategories.VendorEditable(Category);
+        /// <summary>
+        /// Whether a change here can be marked for a notice at all: the mail and the sent snapshot carry the vendor-visible columns,
+        /// and the vendor column itself (a changed vendor is told the work order moved, the old one that it was withdrawn).
+        /// </summary>
+        public bool CanNotify => Active && Key is not (OutsourceBuiltInFields.ElectricalHandoffKey or OutsourceBuiltInFields.FilesKey)
+            && (VendorVisible || Key == OutsourceBuiltInFields.VendorKey);
+        public bool NotifyOnChange => Field.NotifyOnChange && CanNotify;
         public string EditorScope => OutsourceFieldCategories.InternalEditable(Category) ? Field.EditorScope : OutsourceEditorScopes.None;
 
         public string? Value(OutsourceItemResponse item) => BuiltIn is { } builtIn
@@ -180,7 +189,8 @@ internal sealed class OutsourceFieldLayout
 
     public string Label(string key) => Find(key)?.Label ?? OutsourceHistory.Label(key);
 
-    public IReadOnlySet<string> NoticeKeys => MailColumns.Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
+    /// <summary>The columns whose change turns a mailed item into "changed, awaiting notice" (设定 → 栏位设定 → 变更时需通知).</summary>
+    public IReadOnlySet<string> NoticeKeys => Columns.Where(x => x.NotifyOnChange).Select(x => x.Key).ToHashSet(StringComparer.Ordinal);
 
     public OutsourceWorkbook.Field[] WorkbookFields(bool vendor) => (vendor ? VendorColumns : Columns)
         .Where(x => x.Key != OutsourceBuiltInFields.FilesKey).Select(x => x.AsWorkbookField()).ToArray();
@@ -234,6 +244,7 @@ internal sealed class OutsourceFieldLayout
             {
                 FieldKey = missing.Key, BuiltIn = true, Label = OutsourceHistory.Label(missing.Key), DataType = OutsourceFieldTypes.Text,
                 Status = AccountStatuses.Active, VendorVisible = true, EditorScope = OutsourceEditorScopes.All, SortNo = int.MaxValue,
+                NotifyOnChange = missing.Key is OutsourceBuiltInFields.StatusKey or OutsourceBuiltInFields.VendorKey,
             }, missing, new HashSet<ulong>(), new HashSet<ulong>(), []));
         }
         return new(columns);
@@ -273,7 +284,8 @@ public sealed record OutsourceFieldLayoutResponse(OutsourceFieldColumnResponse[]
 public sealed record OutsourceFieldSettingResponse(
     ulong Id, string Key, bool BuiltIn, string Label, string DataType, string[] Options, string Category, int SortNo, string Status,
     bool Pinned, bool VendorVisible, bool VendorVisibleLocked, bool VendorEditable, bool VendorEditableAllowed,
-    string EditorScope, bool EditorScopeAllowed, ulong[] EditorRoleIds, bool InUse, DateTime UpdatedAt, ulong[]? EditorUserIds = null);
+    string EditorScope, bool EditorScopeAllowed, ulong[] EditorRoleIds, bool InUse, DateTime UpdatedAt, ulong[]? EditorUserIds = null,
+    bool NotifyOnChange = false, bool NotifyOnChangeAllowed = false);
 
 public sealed record OutsourceFieldRoleOption(ulong Id, string Name);
 
@@ -286,7 +298,7 @@ public sealed record OutsourceFieldSettingsResponse(OutsourceFieldSettingRespons
 /// <summary>Each member left null is not changed. Label, type and options apply to custom fields only.</summary>
 public sealed record OutsourceFieldUpdate(
     string? Label, string? DataType, string[]? Options, bool? VendorVisible, bool? VendorEditable, string? EditorScope, ulong[]? EditorRoleIds,
-    ulong[]? EditorUserIds = null);
+    ulong[]? EditorUserIds = null, bool? NotifyOnChange = null);
 
 /// <summary>Every field that is not pinned to the left, in the new order.</summary>
 public sealed record OutsourceFieldOrderRequest(ulong[]? FieldIds);
@@ -363,11 +375,25 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
             if (builtIn?.AlwaysVendorVisible == true && !visible) throw ApiException.BadRequest($"「{field.Label}」固定对厂商显示");
             field.VendorVisible = visible;
             // A column the vendor cannot see can never be filled in by the vendor.
-            if (!visible) field.VendorEditable = false;
+            if (!visible)
+            {
+                field.VendorEditable = false;
+                // A column the vendor cannot see no longer starts a notice (the vendor column itself still can).
+                if (field.FieldKey != OutsourceBuiltInFields.VendorKey) field.NotifyOnChange = false;
+            }
         }
         // Vendors filling columns in is reserved (外协清单契约 → 栏位设定): the column and the rules are kept, the switch is not offered yet.
         if (request.VendorEditable == true) throw ApiException.BadRequest("厂商填写栏位尚未开放");
         if (request.VendorEditable == false) field.VendorEditable = false;
+        if (request.NotifyOnChange is { } notify)
+        {
+            // Only what the mail and the vendor portal show can start a notice; 档案 and the handoff switch never do.
+            if (notify && field.FieldKey is OutsourceBuiltInFields.ElectricalHandoffKey or OutsourceBuiltInFields.FilesKey)
+                throw ApiException.BadRequest($"「{field.Label}」的变更不通过邮件通知");
+            if (notify && !field.VendorVisible && builtIn?.AlwaysVendorVisible != true && field.FieldKey != OutsourceBuiltInFields.VendorKey)
+                throw ApiException.BadRequest($"「{field.Label}」厂商不可见，不能设为变更时通知");
+            field.NotifyOnChange = notify;
+        }
         if (request.EditorScope is not null || request.EditorRoleIds is not null || request.EditorUserIds is not null)
         {
             if (!OutsourceFieldCategories.InternalEditable(category)) throw ApiException.BadRequest($"「{field.Label}」不能由人工填写");
@@ -488,7 +514,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
             column.VendorEditable, OutsourceFieldCategories.VendorEditable(column.Category), column.EditorScope,
             OutsourceFieldCategories.InternalEditable(column.Category), column.EditorRoles.Order().ToArray(),
             inUse.Contains(column.Field.Id), DateTime.SpecifyKind(column.Field.UpdatedAt, DateTimeKind.Utc),
-            column.EditorUsers.Order().ToArray())).ToArray(), roles, users);
+            column.EditorUsers.Order().ToArray(), column.NotifyOnChange, column.Active && column.CanNotify)).ToArray(), roles, users);
     }
 
     /// <summary>
@@ -527,6 +553,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
             new("options", "选项", string.Join("、", OutsourceFieldLayout.Options(field.Options))),
             new("vendorVisible", "厂商可见", YesNo(field.VendorVisible)),
             new("vendorEditable", "厂商填写", YesNo(field.VendorEditable)),
+            new("notifyOnChange", "变更时需通知", YesNo(field.NotifyOnChange)),
             new("editorScope", "内部填写", scope),
         ];
     }

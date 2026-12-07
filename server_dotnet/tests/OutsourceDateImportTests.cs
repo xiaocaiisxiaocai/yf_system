@@ -37,6 +37,8 @@ public sealed class OutsourceDateImportTests
         var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_date_import", ct);
         await using var _ = database;
         await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (70,'采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
@@ -99,7 +101,7 @@ public sealed class OutsourceDateImportTests
         // Before the first mail the imported cells are marked like any manual edit.
         Assert.Equal(["bomOn", "drawingReleasedOn"], list["W1"].ChangedFields!.Order());
         Assert.Equal("设计乙", list["W1"].ModifiedBy);
-        var history = await items.ChangesAsync(buyer, list["W2"].Id, ct);
+        var history = (await items.ChangesAsync(buyer, list["W2"].Id, ct)).Where(x => x.Source != "IMPORT");
         var change = Assert.Single(history);
         Assert.Equal(("drawingReleasedOn", null, "2026-11-26", "DATE_IMPORT"), (change.Field, change.OldValue, change.NewValue, change.Source));
 

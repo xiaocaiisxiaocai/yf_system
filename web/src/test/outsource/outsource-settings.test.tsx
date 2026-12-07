@@ -409,12 +409,13 @@ describe('工令协作入口与外发工令设定', () => {
     const field = (id: number, key: string, label: string, extra: Record<string, unknown> = {}) => ({
       id, key, builtIn: true, label, dataType: 'TEXT', options: [], category: 'MANUAL', sortNo: id * 10, status: 'ACTIVE', pinned: false,
       vendorVisible: true, vendorVisibleLocked: false, vendorEditable: false, vendorEditableAllowed: true, editorScope: 'ALL',
-      editorScopeAllowed: true, editorRoleIds: [], inUse: false, updatedAt: '2026-11-19T00:00:00.000Z', ...extra,
+      editorScopeAllowed: true, editorRoleIds: [], inUse: false, updatedAt: '2026-11-19T00:00:00.000Z',
+      notifyOnChange: false, notifyOnChangeAllowed: true, ...extra,
     })
     const settings = {
       fields: [
         field(19, 'electricalHandoff', '转迅得研发电控设计', { category: 'FIXED', dataType: 'BOOLEAN', pinned: true, vendorVisibleLocked: true,
-          editorScope: 'NONE', editorScopeAllowed: false }),
+          editorScope: 'NONE', editorScopeAllowed: false, notifyOnChangeAllowed: false }),
         field(3, 'workOrderNo', '工令', { category: 'FIXED', pinned: true, vendorVisibleLocked: true, editorScope: 'NONE', editorScopeAllowed: false }),
         field(6, 'hasRobotV', '是否有RobotV', { builtIn: false, dataType: 'BOOLEAN', category: 'CUSTOM', vendorVisible: false }),
         field(18, 'remark', '备注'),
@@ -431,12 +432,16 @@ describe('工令协作入口与外发工令设定', () => {
     expect(await screen.findByRole('switch', { name: '工令 厂商可见' })).toBeDisabled()
     const handoff = within(screen.getByText('转迅得研发电控设计').closest('tr')!)
     expect(handoff.getByRole('button', { name: '编辑' })).toBeDisabled()
-    expect(handoff.getByRole('switch')).toBeDisabled()
-    expect(handoff.getByRole('switch')).toBeChecked()
+    expect(handoff.getByRole('switch', { name: /厂商可见/ })).toBeDisabled()
+    expect(handoff.getByRole('switch', { name: /厂商可见/ })).toBeChecked()
+    expect(handoff.getByRole('switch', { name: /变更时通知/ })).toBeDisabled()
     expect(screen.queryByRole('button', { name: /新增栏位/ })).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('switch', { name: '是否有RobotV 厂商可见' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/fields/6', { vendorVisible: true }))
+
+    await user.click(screen.getByRole('switch', { name: '备注 变更时通知' }))
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/fields/18', { notifyOnChange: true }))
 
     const remark = screen.getByText('备注').closest('tr')!
     await user.click(within(remark).getByRole('button', { name: '编辑' }))

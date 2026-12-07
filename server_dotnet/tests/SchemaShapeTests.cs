@@ -109,6 +109,7 @@ public sealed class SchemaShapeTests
         "20261203071504_MoveElectricalHandoffColumnAfterVendor",
         "20261204004806_AddContactSheetDepartments",
         "20261206090000_BackfillImportedDueDateHistory",
+        "20261207053908_AddOutsourceNotifyOnChangeAndImportHistory",
     ];
 
     [Fact]

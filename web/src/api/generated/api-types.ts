@@ -1619,6 +1619,8 @@ export interface OutsourceFieldSettingResponse {
   inUse: boolean
   updatedAt: string
   editorUserIds: Array<number> | null
+  notifyOnChange: boolean
+  notifyOnChangeAllowed: boolean
 }
 
 export interface OutsourceFieldSettingsResponse {
@@ -1636,6 +1638,7 @@ export interface OutsourceFieldUpdate {
   editorScope?: string | null
   editorRoleIds?: Array<number> | null
   editorUserIds?: Array<number> | null
+  notifyOnChange?: boolean | null
 }
 
 export interface OutsourceFieldUserOption {

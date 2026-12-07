@@ -190,6 +190,10 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
             foreach (var row in created)
                 foreach (var (fieldId, value) in row.StoredValues)
                     context.OutsourceItemValues.Add(new OutsourceItemValue { ItemId = row.Item!.Id, FieldId = fieldId, Value = value });
+            // The first history line of every work order says when and by whom it was imported.
+            foreach (var row in created)
+                OutsourceHistory.Add(context, row.Item!.Id, [new AuditChange("imported", "", null, OutsourceHistory.ImportedText)],
+                    OutsourceHistory.Import, actor.Id);
             // A work order created with a latest due date that differs from the original one has no earlier change to show,
             // so the difference is recorded as its first due-date change.
             foreach (var row in created.Where(x => x.Item!.LatestDueDate != x.Item.OriginalDueDate))
@@ -483,7 +487,8 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         if (!await context.OutsourceItems.AnyAsync(x => x.Id == id, ct)) throw ApiException.NotFound("外协记录不存在或已被删除");
         var layout = await OutsourceFieldLayout.LoadAsync(context, ct);
         var rows = await context.OutsourceItemChanges.AsNoTracking().Where(x => x.ItemId == id)
-            .OrderByDescending(x => x.Id)
+            // Backfilled lines carry their original time but a newer id, so time comes first.
+            .OrderByDescending(x => x.ChangedAt).ThenByDescending(x => x.Id)
             .GroupJoin(context.Users, change => change.ActorUserId, user => (ulong?)user.Id, (change, users) => new { change, users })
             .SelectMany(x => x.users.DefaultIfEmpty(), (x, user) => new { x.change, Name = user == null ? null : user.RealName })
             .ToArrayAsync(ct);
@@ -766,7 +771,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
                 if (layout.Find(key) is not { } column || !OutsourceFieldLayout.CanEdit(column, editor))
                     throw ApiException.Forbidden($"无权修改栏位「{layout.Label(key)}」");
             }
-            // Only what vendors see needs a new notice; a change to an internal-only column keeps the send status.
+            // Only a column marked 变更时需通知 starts a new notice; any other change is recorded and keeps the send status.
             var sendStatus = SendStatusAfterEdit(before, changes, vendorKeys);
             await context.OutsourceItems.Where(x => x.Id == before.Id).ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.OutsourceDate, date).SetProperty(x => x.VendorId, vendor).SetProperty(x => x.TypeCode, typeCode)
@@ -795,7 +800,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     internal static string ColumnKey(string field) => field == "typeCode" ? "type" : field;
 
     private static string SendStatusAfterEdit(OutsourceItem before, AuditChange[] changes, IReadOnlySet<string> vendorKeys) =>
-        before.SendStatus == OutsourceSendStatuses.Sent && changes.Any(change => change.Field == "vendor" || vendorKeys.Contains(ColumnKey(change.Field)))
+        before.SendStatus == OutsourceSendStatuses.Sent && changes.Any(change => vendorKeys.Contains(ColumnKey(change.Field)))
             ? OutsourceSendStatuses.PendingNotice : before.SendStatus;
 
     private sealed record CustomChange(OutsourceFieldLayout.Column Column, string? Value);
@@ -1156,6 +1161,9 @@ internal static class OutsourceHistory
     internal const string IpmsManual = "IPMS_MANUAL";
     /// <summary>BOM时间 / 发图 written by their Excel import.</summary>
     internal const string DateImport = "DATE_IMPORT";
+    /// <summary>The work order itself being imported (its first history line).</summary>
+    internal const string Import = "IMPORT";
+    internal const string ImportedText = "新增工令";
     /// <summary>Filled in by the vendor in the portal; the change records the account and its signature.</summary>
     internal const string Vendor = "VENDOR";
     private const int MaximumValueLength = 500;
@@ -1166,7 +1174,7 @@ internal static class OutsourceHistory
         ["customer"] = "客户", ["machineModel"] = "机型", ["supervisor"] = "机构课别",
         ["mechanicalOwner"] = "机构执行人", ["electricalOwner"] = "电控执行人", ["workOrderIssuedOn"] = "工令下发",
         ["bomOn"] = "BOM时间", ["drawingReleasedOn"] = "发图", ["typeCode"] = "外发类型", ["quantity"] = "数量",
-        ["latestDueDate"] = "最新交期", ["completed"] = "完成状态", ["sendStatus"] = "发送状态",
+        ["latestDueDate"] = "最新交期", ["completed"] = "完成状态", ["sendStatus"] = "发送状态", ["imported"] = "导入",
         [OutsourceBuiltInFields.ElectricalHandoffKey] = OutsourceBuiltInFields.ElectricalHandoffLabel,
         [OutsourceBuiltInFields.FilesKey] = OutsourceBuiltInFields.FilesLabel,
     };

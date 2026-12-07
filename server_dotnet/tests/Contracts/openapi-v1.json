@@ -19483,6 +19483,8 @@
           "inUse",
           "key",
           "label",
+          "notifyOnChange",
+          "notifyOnChangeAllowed",
           "options",
           "pinned",
           "sortNo",
@@ -19569,6 +19571,12 @@
               "format": "int64"
             },
             "nullable": true
+          },
+          "notifyOnChange": {
+            "type": "boolean"
+          },
+          "notifyOnChangeAllowed": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -19610,6 +19618,7 @@
           "editorScope",
           "editorUserIds",
           "label",
+          "notifyOnChange",
           "options",
           "vendorEditable",
           "vendorVisible"
@@ -19657,6 +19666,10 @@
               "type": "integer",
               "format": "int64"
             },
+            "nullable": true
+          },
+          "notifyOnChange": {
+            "type": "boolean",
             "nullable": true
           }
         },

@@ -96,6 +96,13 @@ export default function OutsourceFieldsTab() {
         disabled={saving || field.vendorVisibleLocked} onChange={(value) => void update(field, { vendorVisible: value })} />,
     },
     {
+      title: <Tooltip content="已发送的工令，该栏位变更后标记为“有变更待通知”；未开启的栏位变更只记录履历，不提示通知。外发厂商栏位关闭后，换厂商不会提示通知，也不会自动撤回旧厂商。">
+        <span>变更时通知</span></Tooltip>,
+      width: 110, align: 'center',
+      render: (_, field) => <Switch size="small" aria-label={`${field.label} 变更时通知`} checked={field.notifyOnChange ?? false}
+        disabled={saving || !field.notifyOnChangeAllowed} onChange={(value) => void update(field, { notifyOnChange: value })} />,
+    },
+    {
       title: '内部填写', width: 260, align: 'left', ellipsis: true,
       render: (_, field) => !field.editorScopeAllowed ? <span className="outsource-muted">-</span>
         : field.editorScope === 'ROLES' ? `指定角色：${field.editorRoleIds.map((id) => roleName.get(id) ?? id).join('、')}`
@@ -130,7 +137,7 @@ export default function OutsourceFieldsTab() {
   return <>
     <ResizableTable<Field> tableId="outsource-fields" className="page-table" rowKey="id" loading={loading} data={data?.fields ?? []}
       pagination={false} noDataElement={loading ? <span /> : <Empty description="暂无栏位" />}
-      scroll={{ x: 1080, y: 'var(--page-table-scroll-y)' }} columns={columns} />
+      scroll={{ x: 1190, y: 'var(--page-table-scroll-y)' }} columns={columns} />
     <FieldDialog field={editing} roles={data?.roles ?? []} users={data?.users ?? []}
       onClose={() => setEditing(null)}
       onSave={async (field, body) => {

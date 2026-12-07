@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261206090000_BackfillImportedDueDateHistory";
+    private const string Latest = "20261207053908_AddOutsourceNotifyOnChangeAndImportHistory";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -973,7 +973,7 @@ public sealed class MigrationRoundTripTests
               SELECT id,'originalDueDate','','2026-12-01','IPMS_SCHEDULED',UTC_TIMESTAMP(3) FROM outsource_items WHERE work_order_no='ORIG';
             """, ct);
 
-        await migrator.MigrateAsync(Latest, ct);
+        await migrator.MigrateAsync("20261206090000_BackfillImportedDueDateHistory", ct);
 
         await using var conn = await database.Database.OpenAsync(ct);
         var rows = (await conn.QueryAsync<(string No, string Field, string? Old, string? New, string Source, ulong? Actor, DateTime At)>(
@@ -989,6 +989,40 @@ public sealed class MigrationRoundTripTests
         Assert.Single(rows, x => x.No == "HAS");
         Assert.Single(rows, x => x.No == "ORIG");
         Assert.Equal("SENT", await conn.ExecuteScalarAsync<string>("SELECT send_status FROM outsource_items WHERE work_order_no='DIFF'"));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task AddOutsourceNotifyOnChangeMarksStatusAndVendorAndBackfillsImportHistory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("notify_on_change", ct);
+        await database.InitializeWithMigrationsAsync(ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261206090000_BackfillImportedDueDateHistory", ct);
+        await database.ExecuteAsync("""
+            INSERT INTO oem_companies(id,name,status,created_at,updated_at) VALUES (8803,'导入厂','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO outsource_items(work_order_no,serial_no,outsource_date,vendor_id,status,send_status,created_by,created_at,updated_at) VALUES
+              ('OLD',1,'2026-11-01',8803,'NORMAL','SENT',7001,'2026-11-27 09:44:49.000',UTC_TIMESTAMP(3)),
+              ('HASIMP',2,'2026-11-01',8803,'NORMAL','UNSENT',NULL,'2026-11-28 08:00:00.000',UTC_TIMESTAMP(3));
+            INSERT INTO outsource_item_changes(item_id,field,old_value,new_value,source,changed_at)
+              SELECT id,'imported',NULL,'新增工令','IMPORT','2026-11-28 08:00:00.000' FROM outsource_items WHERE work_order_no='HASIMP';
+            """, ct);
+
+        await migrator.MigrateAsync(Latest, ct);
+
+        await using var conn = await database.Database.OpenAsync(ct);
+        var marked = (await conn.QueryAsync<string>("SELECT field_key FROM outsource_fields WHERE notify_on_change = 1 ORDER BY field_key")).ToArray();
+        Assert.Equal(["status", "vendor"], marked);
+        var rows = (await conn.QueryAsync<(string No, string Field, string Source, ulong? Actor, DateTime At)>(
+            """
+            SELECT i.work_order_no, c.field, c.source, c.actor_user_id, c.changed_at
+            FROM outsource_item_changes c JOIN outsource_items i ON i.id = c.item_id ORDER BY i.work_order_no, c.id
+            """)).ToArray();
+        var old = Assert.Single(rows, x => x.No == "OLD");
+        Assert.Equal(("imported", "IMPORT", (ulong?)7001, new DateTime(2026, 11, 27, 9, 44, 49)), (old.Field, old.Source, old.Actor, old.At));
+        Assert.Single(rows, x => x.No == "HASIMP");
+        Assert.Equal("SENT", await conn.ExecuteScalarAsync<string>("SELECT send_status FROM outsource_items WHERE work_order_no='OLD'"));
     }
 
     [Fact(Timeout = 180_000)]
