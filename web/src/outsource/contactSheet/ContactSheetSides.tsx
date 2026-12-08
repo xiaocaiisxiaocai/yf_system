@@ -392,12 +392,12 @@ export default function ContactSheetSides({
             </button>
             {manage && departments.length > 1 && item.id === department.id && (
               <span className="contact-sheet-tab-actions">
-                <button type="button" aria-label="部门上移" disabled={index === 0} onClick={() => {
+                <button type="button" aria-label="部门上移" title="部门前移一位" disabled={index === 0} onClick={() => {
                   const ids = departments.map((entry) => entry.id)
                   ;[ids[index - 1], ids[index]] = [ids[index], ids[index - 1]]
                   void reload(() => sheetApi.orderDepartments(vendorId!, ids))
                 }}>←</button>
-                <button type="button" aria-label="部门下移" disabled={index === departments.length - 1} onClick={() => {
+                <button type="button" aria-label="部门下移" title="部门后移一位" disabled={index === departments.length - 1} onClick={() => {
                   const ids = departments.map((entry) => entry.id)
                   ;[ids[index + 1], ids[index]] = [ids[index], ids[index + 1]]
                   void reload(() => sheetApi.orderDepartments(vendorId!, ids))
