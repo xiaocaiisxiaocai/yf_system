@@ -312,7 +312,7 @@ export default function CompaniesPage() {
                 <div className="oem-company-summary-main">
                   <div className="oem-company-summary-head">
                     {listCollapsed && (
-                      <Button size="mini" type="outline" icon={<IconDoubleRight />} aria-label="展开厂商列表" title="展开厂商列表" onClick={() => toggleList(false)} />
+                      <Button size="mini" type="outline" icon={<IconDoubleRight />} aria-label="展开厂商列表" onClick={() => toggleList(false)}>厂商列表</Button>
                     )}
                     <h2 className="oem-company-summary-name">{selectedCompany.name}</h2>
                     <StatusTag status={selectedCompany.status} />

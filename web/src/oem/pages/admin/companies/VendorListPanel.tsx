@@ -1,4 +1,4 @@
-import { Empty, Pagination, Spin, Tooltip } from '@arco-design/web-react'
+import { Button, Empty, Pagination, Spin, Tooltip } from '@arco-design/web-react'
 import { IconDoubleLeft, IconExclamationCircleFill } from '@arco-design/web-react/icon'
 import { fmtTime } from '../../../../api/types'
 import StatusTag from '../../../../components/StatusTag'
@@ -34,9 +34,7 @@ export default function VendorListPanel({ rows, total, page, pageSize, loading, 
         <span className="oem-vendor-panel-title">厂商列表</span>
         <span className="oem-vendor-panel-count">共 {total} 家</span>
         {onCollapse && (
-          <Tooltip content="折叠厂商列表">
-            <button type="button" className="oem-vendor-panel-fold" aria-label="折叠厂商列表" onClick={onCollapse}><IconDoubleLeft /></button>
-          </Tooltip>
+          <Button size="mini" type="outline" icon={<IconDoubleLeft />} aria-label="折叠厂商列表" onClick={onCollapse}>收起</Button>
         )}
       </div>
       <div className="oem-vendor-list oem-directory-table">

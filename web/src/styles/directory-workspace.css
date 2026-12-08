@@ -361,21 +361,6 @@
 /* 厂商列表折叠后，右侧详情占满整行（放在响应式规则之后，保证覆盖）。 */
 .oem-directory-workspace.is-list-collapsed { grid-template-columns: minmax(0, 1fr); }
 
-.oem-vendor-panel-fold {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--app-text-muted);
-  cursor: pointer;
-}
-.oem-vendor-panel-fold:hover { background: var(--color-fill-3); color: var(--app-text); }
-
 /* 厂商详情下的页签：对接联络表 / 账号与联络人。 */
 .oem-detail-tabs { flex: 0 0 auto; margin-bottom: -8px; }
 .oem-detail-tabs .arco-tabs-header-nav::before { display: none; }
