@@ -301,6 +301,42 @@ export interface DataScopeResponse {
   effectiveScopeLabel: string
 }
 
+export interface DatabaseBackupRunResponse {
+  id: number
+  trigger: string
+  status: string
+  startedAt: string
+  finishedAt: string | null
+  fileName: string | null
+  sizeBytes: number | null
+  sha256: string | null
+  error: string | null
+  fileRemoved: boolean
+}
+
+export interface DatabaseBackupSettingsResponse {
+  enabled: boolean
+  backupTime: string
+  backupDirectory: string | null
+  retentionCount: number
+  mysqldumpPath: string | null
+}
+
+export interface DatabaseBackupSettingsUpdate {
+  enabled: boolean
+  backupTime?: string | null
+  backupDirectory?: string | null
+  retentionCount: number
+  mysqldumpPath?: string | null
+}
+
+export interface DatabaseBackupStatusResponse {
+  settings: DatabaseBackupSettingsResponse
+  running: boolean
+  nextRunAt: string | null
+  runs: Array<DatabaseBackupRunResponse>
+}
+
 export interface DepartmentLeaderBrief {
   id: number
   employeeNo: string
@@ -2811,6 +2847,9 @@ export interface UserUpdate {
 /** Success body of each endpoint, keyed by "METHOD path" relative to /api/v1 (the axios baseURL). */
 export interface ApiResponses {
   "GET /admin/audit-logs": PageResponseOfAuditLogResponse
+  "GET /admin/database-backup": DatabaseBackupStatusResponse
+  "POST /admin/database-backup/run": DatabaseBackupRunResponse
+  "PUT /admin/database-backup/settings": DatabaseBackupStatusResponse
   "GET /admin/department-leader-options": Array<DepartmentLeaderOption>
   "POST /admin/departments": DepartmentResponse
   "DELETE /admin/departments/{id}": EmptyResponse

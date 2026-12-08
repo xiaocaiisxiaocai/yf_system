@@ -14,7 +14,8 @@ public static class SystemModule
         => services.AddSingleton<SystemService>().AddSingleton<SmtpSettingsService>().AddSingleton<SmtpTestService>().AddSingleton<MailService>().AddHostedService<MailWorker>()
             .AddHostedService<AuditRetentionService>().AddHostedService<OperationalRetentionService>()
             .AddSingleton<StorageMigrationSignal>().AddSingleton<StorageLocationService>().AddSingleton<StorageMigrationWorker>()
-            .AddSingleton<IHostedService>(provider => provider.GetRequiredService<StorageMigrationWorker>());
+            .AddSingleton<IHostedService>(provider => provider.GetRequiredService<StorageMigrationWorker>())
+            .AddSingleton<IMysqldumpRunner, MysqldumpProcessRunner>().AddSingleton<DatabaseBackupService>().AddHostedService<DatabaseBackupWorker>();
 
     public static IEndpointRouteBuilder MapSystemModule(this IEndpointRouteBuilder endpoints)
     {
@@ -92,6 +93,24 @@ public static class SystemModule
             service.CancelAsync(AccessService.GetCurrent(ctx), kind, ClientIp.Resolve(ctx, ctx.RequestServices.GetRequiredService<AppOptions>()), ct));
         storage.MapPost("/{kind}/retry", (string kind, HttpContext ctx, [FromServices] StorageLocationService service, CancellationToken ct) =>
             service.RetryAsync(AccessService.GetCurrent(ctx), kind, ClientIp.Resolve(ctx, ctx.RequestServices.GetRequiredService<AppOptions>()), ct));
+        var backup = endpoints.MapGroup("/api/v1/admin/database-backup");
+        backup.AddEndpointFilter(async (context, next) =>
+        {
+            var db = context.HttpContext.RequestServices.GetRequiredService<AppDb>();
+            AccessService.RequireInternal(AccessService.GetCurrent(context.HttpContext));
+            await using (var conn = await db.OpenAsync(context.HttpContext.RequestAborted))
+                await AccessService.RequirePermissionAsync(conn, null, AccessService.GetCurrent(context.HttpContext),
+                    DatabaseBackupService.Permission, context.HttpContext.RequestAborted);
+            return await next(context);
+        });
+        backup.MapGet("", ([FromServices] DatabaseBackupService service, CancellationToken ct) => service.StatusAsync(ct))
+            .Produces<DatabaseBackupStatusResponse>();
+        backup.MapPut("/settings", (DatabaseBackupSettingsUpdate body, HttpContext ctx, [FromServices] DatabaseBackupService service, CancellationToken ct) =>
+            service.SaveSettingsAsync(AccessService.GetCurrent(ctx), body, ClientIp.Resolve(ctx, ctx.RequestServices.GetRequiredService<AppOptions>()), ct))
+            .Produces<DatabaseBackupStatusResponse>();
+        backup.MapPost("/run", (HttpContext ctx, [FromServices] DatabaseBackupService service, CancellationToken ct) =>
+            service.StartManualAsync(AccessService.GetCurrent(ctx), ClientIp.Resolve(ctx, ctx.RequestServices.GetRequiredService<AppOptions>()), ct))
+            .Produces<DatabaseBackupRunResponse>();
         return endpoints;
     }
 }

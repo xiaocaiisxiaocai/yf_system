@@ -129,6 +129,94 @@ internal static class StoragePathPolicy
         }
     }
 
+    /// <summary>
+    /// Checks the directory that receives database backups: a local absolute path outside the site and system folders
+    /// and apart from every storage location, created when missing (with owner-only access on Windows) and writable by
+    /// the site's own account. Unlike a migration target it may already hold files (earlier backups).
+    /// </summary>
+    internal static string ValidateBackupDirectory(string? input, string applicationRoot, string? webRoot, IEnumerable<string> others)
+    {
+        var path = NormalizeFormat(input);
+        string resolved;
+        try { resolved = AppOptions.ResolveComparisonPath(path); }
+        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException)
+        { throw ApiException.BadRequest("目录路径包含无法解析的链接"); }
+        foreach (var forbidden in ForbiddenRoots(applicationRoot, webRoot))
+        {
+            if (Within(resolved, forbidden)) throw ApiException.BadRequest("不能使用网站目录或系统目录");
+        }
+        foreach (var other in others.Where(value => !string.IsNullOrWhiteSpace(value)))
+        {
+            string existing;
+            try { existing = AppOptions.ResolveComparisonPath(other); }
+            catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException) { existing = Path.GetFullPath(other); }
+            if (AppOptions.Overlaps(resolved, existing, PathComparison))
+                throw ApiException.BadRequest("备份目录不能与存储位置相同，也不能互相包含");
+        }
+        if (File.Exists(path)) throw ApiException.BadRequest("该路径是一个文件，请填写目录");
+        var created = new List<string>();
+        try
+        {
+            if (Directory.Exists(path))
+            {
+                if ((new DirectoryInfo(path).Attributes & FileAttributes.ReparsePoint) != 0)
+                    throw ApiException.BadRequest("不能使用符号链接或目录联接");
+            }
+            else
+            {
+                var cursor = Path.GetFullPath(path);
+                while (!Directory.Exists(cursor))
+                {
+                    created.Add(cursor);
+                    cursor = Path.GetDirectoryName(cursor) ?? throw new IOException("无法解析目标目录的父目录");
+                }
+                created.Reverse();
+                Directory.CreateDirectory(path);
+                RestrictToOwner(path);
+            }
+            Probe(path);
+        }
+        catch (UnauthorizedAccessException)
+        {
+            RemoveCreatedEmptyDirectories(created);
+            throw ApiException.BadRequest("网站运行账号无法读写该目录，请先为 IIS 应用池账号授予该目录的修改权限");
+        }
+        catch (IOException)
+        {
+            RemoveCreatedEmptyDirectories(created);
+            throw ApiException.BadRequest("无法在该目录读写文件，请检查磁盘与权限");
+        }
+        return path;
+    }
+
+    /// <summary>Best effort: on Windows a new backup directory only keeps the site account, SYSTEM and Administrators.</summary>
+    private static void RestrictToOwner(string directory)
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        try
+        {
+            var info = new DirectoryInfo(directory);
+            var security = new System.Security.AccessControl.DirectorySecurity();
+            security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            var inherit = System.Security.AccessControl.InheritanceFlags.ContainerInherit | System.Security.AccessControl.InheritanceFlags.ObjectInherit;
+            foreach (var sid in new System.Security.Principal.SecurityIdentifier?[]
+                     {
+                         System.Security.Principal.WindowsIdentity.GetCurrent().User,
+                         new(System.Security.Principal.WellKnownSidType.LocalSystemSid, null),
+                         new(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null),
+                     })
+            {
+                if (sid is null) continue;
+                security.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+                    sid, System.Security.AccessControl.FileSystemRights.FullControl, inherit,
+                    System.Security.AccessControl.PropagationFlags.None, System.Security.AccessControl.AccessControlType.Allow));
+            }
+            info.SetAccessControl(security);
+        }
+        catch (Exception error) when (error is UnauthorizedAccessException or IOException or InvalidOperationException or PlatformNotSupportedException)
+        { /* The directory stays usable with inherited permissions; the page tells operators to restrict it. */ }
+    }
+
     /// <summary>Deletes only the exact directories created by this validation, leaf first and only while empty.</summary>
     internal static void RemoveCreatedEmptyDirectories(IEnumerable<string> createdDirectories)
     {

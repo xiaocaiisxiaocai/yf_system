@@ -5345,6 +5345,103 @@
         }
       }
     },
+    "/api/v1/admin/database-backup": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseBackupStatusResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/database-backup/settings": {
+      "put": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseBackupSettingsUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseBackupStatusResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/database-backup/run": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatabaseBackupRunResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/oem/auth/login": {
       "post": {
         "tags": [
@@ -14217,6 +14314,155 @@
           },
           "effectiveScopeLabel": {
             "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DatabaseBackupRunResponse": {
+        "required": [
+          "error",
+          "fileName",
+          "fileRemoved",
+          "finishedAt",
+          "id",
+          "sha256",
+          "sizeBytes",
+          "startedAt",
+          "status",
+          "trigger"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "trigger": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "fileName": {
+            "type": "string",
+            "nullable": true
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "sha256": {
+            "type": "string",
+            "nullable": true
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "fileRemoved": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DatabaseBackupSettingsResponse": {
+        "required": [
+          "backupDirectory",
+          "backupTime",
+          "enabled",
+          "mysqldumpPath",
+          "retentionCount"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "backupTime": {
+            "type": "string"
+          },
+          "backupDirectory": {
+            "type": "string",
+            "nullable": true
+          },
+          "retentionCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mysqldumpPath": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "DatabaseBackupSettingsUpdate": {
+        "required": [
+          "backupDirectory",
+          "backupTime",
+          "enabled",
+          "mysqldumpPath",
+          "retentionCount"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "backupTime": {
+            "type": "string",
+            "nullable": true
+          },
+          "backupDirectory": {
+            "type": "string",
+            "nullable": true
+          },
+          "retentionCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "mysqldumpPath": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "DatabaseBackupStatusResponse": {
+        "required": [
+          "nextRunAt",
+          "running",
+          "runs",
+          "settings"
+        ],
+        "type": "object",
+        "properties": {
+          "settings": {
+            "$ref": "#/components/schemas/DatabaseBackupSettingsResponse"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "nextRunAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DatabaseBackupRunResponse"
+            }
           }
         },
         "additionalProperties": false

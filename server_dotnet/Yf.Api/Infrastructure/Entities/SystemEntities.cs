@@ -1,4 +1,4 @@
-using Microsoft.EntityFrameworkCore;
+﻿using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Yf.Api.Infrastructure.Entities;
@@ -182,5 +182,83 @@ public sealed class StorageLocationConfig : IEntityTypeConfiguration<StorageLoca
         b.Property(x => x.StartedAt).HasColumnName("started_at").HasColumnType("datetime(3)");
         b.Property(x => x.CompletedAt).HasColumnName("completed_at").HasColumnType("datetime(3)");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)");
+    }
+}
+
+/// <summary>The single settings and schedule row of the in-app nightly database backup (id is always 1).</summary>
+public sealed class DatabaseBackupSettings
+{
+    public byte Id { get; set; }
+    public bool Enabled { get; set; }
+    /// <summary>Daily start time in business time (UTC+8), "HH:mm".</summary>
+    public string BackupTime { get; set; } = "02:00";
+    public string? BackupDirectory { get; set; }
+    public int RetentionCount { get; set; } = 14;
+    /// <summary>Path of mysqldump; empty means "mysqldump" from the service account's PATH.</summary>
+    public string? MysqldumpPath { get; set; }
+    /// <summary>Business date the scheduled run last started for; a scheduled run happens at most once a day.</summary>
+    public DateOnly? ScheduledFor { get; set; }
+    public DateTime? LeaseUntil { get; set; }
+    public DateTime UpdatedAt { get; set; }
+    public ulong? UpdatedBy { get; set; }
+}
+
+/// <summary>One backup attempt (scheduled or manual); kept after rotation deletes the file.</summary>
+public sealed class DatabaseBackupRun
+{
+    public ulong Id { get; set; }
+    /// <summary>SCHEDULED or MANUAL.</summary>
+    public string Trigger { get; set; } = null!;
+    /// <summary>RUNNING, SUCCESS or FAILED.</summary>
+    public string Status { get; set; } = null!;
+    public DateTime StartedAt { get; set; }
+    public DateTime? FinishedAt { get; set; }
+    public string? FileName { get; set; }
+    public long? SizeBytes { get; set; }
+    public string? Sha256 { get; set; }
+    public string? Error { get; set; }
+    /// <summary>Set once rotation removed the file; the record stays as history.</summary>
+    public bool FileRemoved { get; set; }
+    public ulong? RequestedBy { get; set; }
+}
+
+public sealed class DatabaseBackupSettingsConfig : IEntityTypeConfiguration<DatabaseBackupSettings>
+{
+    public void Configure(EntityTypeBuilder<DatabaseBackupSettings> builder)
+    {
+        builder.ToTable("database_backup_settings");
+        builder.UseCollation("utf8mb4_unicode_ci");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Enabled).HasColumnName("enabled").HasDefaultValue(false);
+        builder.Property(x => x.BackupTime).HasColumnName("backup_time").HasMaxLength(5).IsRequired().HasDefaultValue("02:00");
+        builder.Property(x => x.BackupDirectory).HasColumnName("backup_directory").HasMaxLength(500);
+        builder.Property(x => x.RetentionCount).HasColumnName("retention_count").HasDefaultValue(14);
+        builder.Property(x => x.MysqldumpPath).HasColumnName("mysqldump_path").HasMaxLength(500);
+        builder.Property(x => x.ScheduledFor).HasColumnName("scheduled_for").HasColumnType("date");
+        builder.Property(x => x.LeaseUntil).HasColumnName("lease_until").HasColumnType("datetime(3)");
+        builder.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)");
+        builder.Property(x => x.UpdatedBy).HasColumnName("updated_by");
+    }
+}
+
+public sealed class DatabaseBackupRunConfig : IEntityTypeConfiguration<DatabaseBackupRun>
+{
+    public void Configure(EntityTypeBuilder<DatabaseBackupRun> builder)
+    {
+        builder.ToTable("database_backup_runs");
+        builder.UseCollation("utf8mb4_unicode_ci");
+        builder.HasKey(x => x.Id);
+        builder.Property(x => x.Trigger).HasColumnName("trigger_kind").HasMaxLength(16).IsRequired();
+        builder.Property(x => x.Status).HasColumnName("status").HasMaxLength(16).IsRequired();
+        builder.Property(x => x.StartedAt).HasColumnName("started_at").HasColumnType("datetime(3)");
+        builder.Property(x => x.FinishedAt).HasColumnName("finished_at").HasColumnType("datetime(3)");
+        builder.Property(x => x.FileName).HasColumnName("file_name").HasMaxLength(200);
+        builder.Property(x => x.SizeBytes).HasColumnName("size_bytes");
+        builder.Property(x => x.Sha256).HasColumnName("sha256").HasMaxLength(64);
+        builder.Property(x => x.Error).HasColumnName("error").HasMaxLength(1000);
+        builder.Property(x => x.FileRemoved).HasColumnName("file_removed").HasDefaultValue(false);
+        builder.Property(x => x.RequestedBy).HasColumnName("requested_by");
+        builder.HasIndex(x => x.StartedAt).HasDatabaseName("idx_database_backup_runs_started");
     }
 }

@@ -745,7 +745,8 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 /* 运行参数表：表头固定，只有表体在卡片内滚动。 */
 .system-config-tabs .system-config-card > .arco-card-body { display: flex; flex-direction: column; overflow: hidden; }
 .system-mail-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.system-storage-locations { min-width: 0; overflow: auto; }
+.system-storage-locations,
+.system-database-backup { min-width: 0; overflow: auto; }
 .storage-location-paths { display: flex; flex-direction: column; gap: 2px; min-width: 0; word-break: break-all; }
 .system-notification-settings {
   display: flex;

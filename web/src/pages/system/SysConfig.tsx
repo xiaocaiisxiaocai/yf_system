@@ -9,6 +9,7 @@ import { useSystemConfig } from './hooks/useSystemConfig'
 import LoadError from '../../components/LoadError'
 import { useAuth } from '../../store/auth'
 import StorageLocationsPanel from './components/StorageLocationsPanel'
+import DatabaseBackupPanel from './components/DatabaseBackupPanel'
 import { useMemo, useState } from 'react'
 import { OemApi } from '../../oem/api/OemApi'
 import OemMailRulesPanel from '../../oem/components/OemMailRulesPanel'
@@ -26,16 +27,20 @@ export default function SysConfig({ storageOnly = false }: { storageOnly?: boole
   )
 }
 
-const CONFIG_TABS = ['system', 'smtp', 'mail-rules', 'storage'] as const
+const CONFIG_TABS = ['system', 'smtp', 'mail-rules', 'storage', 'backup'] as const
 type ConfigTab = (typeof CONFIG_TABS)[number]
 
 function ConfigurationTabs() {
   const navigate = useNavigate()
   const state = useSystemConfig(http)
   const canManageStorage = useAuth().hasPerm('storage:manage')
+  const canManageBackup = useAuth().hasPerm('backup:manage')
   const canManageOemNotify = useAuth().hasPerm('oem:notify_manage')
   const [rulesBusiness, setRulesBusiness] = useState<'robot' | 'oem'>('robot')
-  const visibleTabs = useMemo(() => (canManageStorage ? CONFIG_TABS : CONFIG_TABS.filter((key) => key !== 'storage')), [canManageStorage])
+  const visibleTabs = useMemo(
+    () => CONFIG_TABS.filter((key) => (key !== 'storage' || canManageStorage) && (key !== 'backup' || canManageBackup)),
+    [canManageStorage, canManageBackup],
+  )
   const [tab, setTab] = useUrlTab(visibleTabs)
   const oemApi = useMemo(() => new OemApi(http), [])
 
@@ -86,12 +91,15 @@ function ConfigurationTabs() {
   if (state.loading) return <Spin loading style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: 120 }} />
 
   return (
-    <Tabs key={canManageStorage ? 'with-storage' : 'config'} className="system-config-tabs" activeTab={tab} onChange={(key) => setTab(key as ConfigTab)}>
+    <Tabs key={`${canManageStorage}-${canManageBackup}`} className="system-config-tabs" activeTab={tab} onChange={(key) => setTab(key as ConfigTab)}>
       <Tabs.TabPane key="system" title="系统参数">{systemPanel}</Tabs.TabPane>
       <Tabs.TabPane key="smtp" title="SMTP 配置">{smtpPanel}</Tabs.TabPane>
       <Tabs.TabPane key="mail-rules" title="邮件提醒规则">{reminderPanel}</Tabs.TabPane>
       {canManageStorage && (
         <Tabs.TabPane key="storage" title="存储位置"><StorageLocationsPanel /></Tabs.TabPane>
+      )}
+      {canManageBackup && (
+        <Tabs.TabPane key="backup" title="数据库备份"><DatabaseBackupPanel /></Tabs.TabPane>
       )}
     </Tabs>
   )

@@ -1,0 +1,412 @@
+using System.Globalization;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using MySqlConnector;
+using Yf.Api.Infrastructure;
+using Yf.Api.Infrastructure.Entities;
+using Yf.Api.Modules.Identity;
+
+namespace Yf.Api.Modules.SystemManagement;
+
+/// <summary>
+/// In-app nightly database backup (system settings → 数据库备份). A run calls mysqldump into a temporary file, checks
+/// the dump's completion marker, gzips it next to a SHA-256 sidecar and rotates only the files it created itself.
+/// Only the database is saved; uploaded files and the OEM store are not part of it.
+/// </summary>
+public sealed class DatabaseBackupService(
+    AppDb db,
+    AppOptions options,
+    AuditService audit,
+    IMysqldumpRunner runner,
+    IWebHostEnvironment environment,
+    IHostApplicationLifetime lifetime,
+    ILogger<DatabaseBackupService> logger)
+{
+    internal const string Permission = "backup:manage";
+    internal const string FilePrefix = "yf-backup-";
+    internal const string FileSuffix = ".sql.gz";
+    internal const int MaximumRetention = 365;
+    internal static readonly TimeSpan DumpTimeout = TimeSpan.FromHours(2);
+    private static readonly TimeSpan Lease = DumpTimeout + TimeSpan.FromMinutes(30);
+    private const int KeptRunRecords = 300;
+
+    private Task running = Task.CompletedTask;
+
+    /// <summary>Test seam: completes when the background run that a manual start launched has finished.</summary>
+    internal Task WaitForIdleAsync() => running;
+
+    public async Task<DatabaseBackupStatusResponse> StatusAsync(CancellationToken ct)
+    {
+        await using var conn = await db.OpenAsync(ct);
+        await using var context = EfDb.Use(conn);
+        await EnsureRowAsync(context, ct);
+        var settings = await context.DatabaseBackupSettings.AsNoTracking().SingleAsync(x => x.Id == 1, ct);
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var runs = await context.DatabaseBackupRuns.AsNoTracking().OrderByDescending(x => x.Id).Take(30).ToListAsync(ct);
+        return new(ToResponse(settings), settings.LeaseUntil is { } lease && lease > now,
+            settings.Enabled && !string.IsNullOrWhiteSpace(settings.BackupDirectory) ? NextRunAt(settings, now) : null,
+            runs.Select(ToResponse).ToArray());
+    }
+
+    public async Task<DatabaseBackupStatusResponse> SaveSettingsAsync(
+        CurrentUser actor, DatabaseBackupSettingsUpdate request, string? ip, CancellationToken ct)
+    {
+        var time = NormalizeTime(request.BackupTime);
+        if (request.RetentionCount is < 1 or > MaximumRetention)
+            throw ApiException.BadRequest($"保留份数需为 1 到 {MaximumRetention}");
+        var tool = NormalizeToolPath(request.MysqldumpPath);
+        string[] others;
+        await using (var read = await db.OpenAsync(ct))
+        {
+            await using var context = EfDb.Use(read);
+            others = (await context.StorageLocations.AsNoTracking().ToArrayAsync(ct))
+                .SelectMany(item => new[] { item.Path, item.PreviousPath, item.PendingPath })
+                .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!).ToArray();
+        }
+        var directory = string.IsNullOrWhiteSpace(request.BackupDirectory) ? null
+            : await Task.Run(() => StoragePathPolicy.ValidateBackupDirectory(
+                request.BackupDirectory, environment.ContentRootPath, environment.WebRootPath, others), ct);
+        if (request.Enabled && directory is null) throw ApiException.BadRequest("启用定时备份前请先填写备份目录");
+        if (request.Enabled)
+        {
+            try { await runner.VersionAsync(tool ?? "mysqldump", ct); }
+            catch (Exception error) when (error is InvalidOperationException or TimeoutException)
+            { throw ApiException.BadRequest($"无法运行 mysqldump：{Scrub(error.Message, "")}"); }
+        }
+
+        {
+            await using var conn = await db.OpenAsync(ct);
+            await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
+            var current = await LockAsync(conn, tx, actor, ct);
+            await using var write = EfDb.Use(conn, tx);
+            await EnsureRowAsync(write, ct);
+            var row = await write.DatabaseBackupSettings.SingleAsync(x => x.Id == 1, ct);
+            var before = new { row.Enabled, row.BackupTime, row.BackupDirectory, row.RetentionCount, row.MysqldumpPath };
+            if (request.Enabled && !row.Enabled) row.ScheduledFor = null;
+            row.Enabled = request.Enabled;
+            row.BackupTime = time;
+            row.BackupDirectory = directory;
+            row.RetentionCount = request.RetentionCount;
+            row.MysqldumpPath = tool;
+            row.UpdatedAt = await DbClock.UtcNowAsync(write, ct, 3);
+            row.UpdatedBy = current.Id;
+            await write.SaveChangesAsync(ct);
+            await audit.WriteAsync(conn, tx, current.Id, "DATABASE_BACKUP_SETTINGS", "database_backup", null,
+                new { before, after = new { row.Enabled, row.BackupTime, row.BackupDirectory, row.RetentionCount, row.MysqldumpPath } }, ip, ct);
+            await tx.CommitAsync(ct);
+        }
+        return await StatusAsync(ct);
+    }
+
+    /// <summary>Starts a manual run in the background and returns its RUNNING record at once.</summary>
+    public async Task<DatabaseBackupRunResponse> StartManualAsync(CurrentUser actor, string? ip, CancellationToken ct)
+    {
+        await using (var conn = await db.OpenAsync(ct))
+        {
+            await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
+            actor = await LockAsync(conn, tx, actor, ct);
+            await tx.CommitAsync(ct);
+        }
+        var started = await ClaimAsync("MANUAL", null, actor.Id, ct)
+            ?? throw ApiException.Conflict("已有备份正在进行，请稍后再试");
+        running = Task.Run(() => ExecuteAsync(started.Run.Id, started.Settings, "MANUAL", actor.Id, ip, lifetime.ApplicationStopping), CancellationToken.None);
+        return ToResponse(started.Run);
+    }
+
+    /// <summary>Scheduled entry: claims the business day once and runs inline. Returns null when nothing was started.</summary>
+    internal async Task<DatabaseBackupRunResponse?> RunScheduledAsync(DateOnly day, CancellationToken ct)
+    {
+        var started = await ClaimAsync("SCHEDULED", day, null, ct);
+        if (started is null) return null;
+        var run = await ExecuteAsync(started.Run.Id, started.Settings, "SCHEDULED", null, null, ct);
+        return ToResponse(run);
+    }
+
+    /// <summary>After a restart nothing can still be running: closes dangling runs and releases the lease.</summary>
+    internal async Task RecoverAsync(CancellationToken ct)
+    {
+        await using var conn = await db.OpenAsync(ct);
+        await using var context = EfDb.Use(conn);
+        await EnsureRowAsync(context, ct);
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        await context.DatabaseBackupRuns.Where(x => x.Status == "RUNNING")
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "FAILED").SetProperty(x => x.FinishedAt, now)
+                .SetProperty(x => x.Error, "服务重启，备份被中断"), ct);
+        await context.DatabaseBackupSettings.Where(x => x.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(x => x.LeaseUntil, (DateTime?)null), ct);
+    }
+
+    internal async Task<(DatabaseBackupSettings Settings, DateTime Now)> ScheduleSnapshotAsync(CancellationToken ct)
+    {
+        await using var conn = await db.OpenAsync(ct);
+        await using var context = EfDb.Use(conn);
+        await EnsureRowAsync(context, ct);
+        var settings = await context.DatabaseBackupSettings.AsNoTracking().SingleAsync(x => x.Id == 1, ct);
+        return (settings, await DbClock.UtcNowAsync(context, ct, 3));
+    }
+
+    private sealed record Started(DatabaseBackupRun Run, DatabaseBackupSettings Settings);
+
+    private async Task<Started?> ClaimAsync(string trigger, DateOnly? day, ulong? actorId, CancellationToken ct)
+    {
+        await using var conn = await db.OpenAsync(ct);
+        await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
+        await using var context = EfDb.Use(conn, tx);
+        await EnsureRowAsync(context, ct);
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var until = now + Lease;
+        var claimed = day is { } scheduled
+            ? await context.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE database_backup_settings SET scheduled_for={scheduled}, lease_until={until}
+                WHERE id=1 AND enabled=1 AND backup_directory IS NOT NULL AND (scheduled_for IS NULL OR scheduled_for<{scheduled})
+                  AND (lease_until IS NULL OR lease_until<{now})
+                """, ct)
+            : await context.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE database_backup_settings SET lease_until={until}
+                WHERE id=1 AND (lease_until IS NULL OR lease_until<{now})
+                """, ct);
+        if (claimed == 0) return null;
+        var settings = await context.DatabaseBackupSettings.AsNoTracking().SingleAsync(x => x.Id == 1, ct);
+        if (string.IsNullOrWhiteSpace(settings.BackupDirectory))
+        {
+            if (trigger == "MANUAL") throw ApiException.BadRequest("请先在页面填写备份目录并保存");
+            return null;
+        }
+        var run = new DatabaseBackupRun { Trigger = trigger, Status = "RUNNING", StartedAt = now, RequestedBy = actorId };
+        context.DatabaseBackupRuns.Add(run);
+        await context.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return new(run, settings);
+    }
+
+    private async Task<DatabaseBackupRun> ExecuteAsync(
+        ulong runId, DatabaseBackupSettings settings, string trigger, ulong? actorId, string? ip, CancellationToken ct)
+    {
+        string? fileName = null, hash = null, error = null;
+        long? size = null;
+        try
+        {
+            (fileName, size, hash) = await DumpAsync(settings, ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { error = "服务停止，备份被中断"; }
+        catch (ApiException failure) { error = failure.Message; }
+        catch (Exception failure)
+        {
+            logger.LogWarning(failure, "Database backup failed.");
+            error = Scrub(failure.Message, Password());
+        }
+
+        DatabaseBackupRun run;
+        {
+            await using var conn = await db.OpenAsync(CancellationToken.None);
+            await using var tx = await AppDb.BeginTransactionAsync(conn, CancellationToken.None);
+            await using var context = EfDb.Use(conn, tx);
+            var now = await DbClock.UtcNowAsync(context, CancellationToken.None, 3);
+            run = await context.DatabaseBackupRuns.SingleAsync(x => x.Id == runId, CancellationToken.None);
+            run.Status = error is null ? "SUCCESS" : "FAILED";
+            run.FinishedAt = now;
+            run.FileName = fileName;
+            run.SizeBytes = size;
+            run.Sha256 = hash;
+            run.Error = error is null ? null : Truncate(error, 1000);
+            await context.SaveChangesAsync(CancellationToken.None);
+            await context.Database.ExecuteSqlInterpolatedAsync(
+                $"UPDATE database_backup_settings SET lease_until=NULL WHERE id=1", CancellationToken.None);
+            await audit.WriteAsync(conn, tx, actorId, error is null ? "DATABASE_BACKUP_OK" : "DATABASE_BACKUP_FAILED", "database_backup", null,
+                new { trigger, file = fileName, sizeBytes = size, error = run.Error }, ip, CancellationToken.None);
+            await tx.CommitAsync(CancellationToken.None);
+        }
+        if (error is null)
+        {
+            try { await RotateAsync(settings, CancellationToken.None); }
+            catch (Exception failure) { logger.LogWarning(failure, "Database backup rotation failed."); }
+        }
+        return run;
+    }
+
+    private async Task<(string FileName, long Size, string Hash)> DumpAsync(DatabaseBackupSettings settings, CancellationToken ct)
+    {
+        var directory = settings.BackupDirectory!;
+        if (!Directory.Exists(directory)) throw ApiException.BadRequest("备份目录不存在，请检查磁盘或重新保存设置");
+        var connection = new MySqlConnectionStringBuilder(options.ConnectionString);
+        var tool = string.IsNullOrWhiteSpace(settings.MysqldumpPath) ? "mysqldump" : settings.MysqldumpPath;
+        var token = Guid.NewGuid().ToString("N");
+        var dumpPart = Path.Combine(directory, $".yf-dump-{token}.part");
+        var stamp = DateTime.UtcNow.AddHours(8).ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
+        var baseName = $"{FilePrefix}{stamp}-{SafeName(connection.Database)}";
+        var finalName = baseName + FileSuffix;
+        for (var n = 2; File.Exists(Path.Combine(directory, finalName)); n++) finalName = $"{baseName}-{n}{FileSuffix}";
+        var zipPart = Path.Combine(directory, $".yf-zip-{token}.part");
+        var finalPath = Path.Combine(directory, finalName);
+        try
+        {
+            var flags = new List<string>
+            {
+                "--single-transaction", "--routines", "--triggers", "--events", "--default-character-set=utf8mb4", "--set-gtid-purged=OFF",
+            };
+            var tried = new HashSet<string>();
+            while (true)
+            {
+                var result = await runner.DumpAsync(new MysqldumpRequest(
+                    tool, connection.Server, (int)connection.Port, connection.UserID, connection.Password, connection.Database,
+                    SslModeFor(connection), dumpPart, flags, DumpTimeout), ct);
+                if (result.ExitCode == 0) break;
+                var message = result.StandardError;
+                if (message.Contains("PROCESS privilege", StringComparison.OrdinalIgnoreCase) && tried.Add("tablespaces")) flags.Add("--no-tablespaces");
+                else if (message.Contains("COLUMN_STATISTICS", StringComparison.OrdinalIgnoreCase) && tried.Add("stats")) flags.Add("--column-statistics=0");
+                else if (message.Contains("set-gtid-purged", StringComparison.OrdinalIgnoreCase) && tried.Add("gtid")) flags.Remove("--set-gtid-purged=OFF");
+                else throw new InvalidOperationException($"mysqldump 失败（退出码 {result.ExitCode}）：{Scrub(message, connection.Password).Trim()}");
+                File.Delete(dumpPart);
+            }
+            if (!File.Exists(dumpPart) || new FileInfo(dumpPart).Length == 0) throw new InvalidOperationException("mysqldump 没有产生内容");
+            if (!await HasCompletionMarkerAsync(dumpPart, ct)) throw new InvalidOperationException("导出文件缺少完成标记，疑似不完整");
+
+            await using (var input = File.OpenRead(dumpPart))
+            await using (var output = new FileStream(zipPart, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            await using (var gzip = new GZipStream(output, CompressionLevel.Optimal))
+                await input.CopyToAsync(gzip, ct);
+            string hash;
+            await using (var read = File.OpenRead(zipPart))
+                hash = Convert.ToHexString(await SHA256.HashDataAsync(read, ct)).ToLowerInvariant();
+            var size = new FileInfo(zipPart).Length;
+            File.Move(zipPart, finalPath);
+            await File.WriteAllTextAsync(finalPath + ".sha256", $"{hash} *{finalName}\n", new UTF8Encoding(false), ct);
+            return (finalName, size, hash);
+        }
+        finally
+        {
+            TryDelete(dumpPart);
+            TryDelete(zipPart);
+        }
+    }
+
+    /// <summary>mysqldump ends a complete dump with "-- Dump completed on ..."; a truncated file lacks it.</summary>
+    internal static async Task<bool> HasCompletionMarkerAsync(string path, CancellationToken ct)
+    {
+        await using var stream = File.OpenRead(path);
+        var length = (int)Math.Min(stream.Length, 4096);
+        stream.Seek(-length, SeekOrigin.End);
+        var buffer = new byte[length];
+        await stream.ReadExactlyAsync(buffer, ct);
+        return Encoding.UTF8.GetString(buffer).Contains("-- Dump completed", StringComparison.Ordinal);
+    }
+
+    /// <summary>Keeps the newest N successful backups and deletes only the files this feature created.</summary>
+    private async Task RotateAsync(DatabaseBackupSettings settings, CancellationToken ct)
+    {
+        await using var conn = await db.OpenAsync(ct);
+        await using var context = EfDb.Use(conn);
+        var expired = await context.DatabaseBackupRuns
+            .Where(x => x.Status == "SUCCESS" && !x.FileRemoved && x.FileName != null)
+            .OrderByDescending(x => x.Id).Skip(Math.Max(1, settings.RetentionCount)).ToListAsync(ct);
+        foreach (var run in expired)
+        {
+            var name = run.FileName!;
+            if (name != Path.GetFileName(name) || !name.StartsWith(FilePrefix, StringComparison.Ordinal) || !name.EndsWith(FileSuffix, StringComparison.Ordinal))
+                continue;
+            var path = Path.Combine(settings.BackupDirectory!, name);
+            try
+            {
+                TryDelete(path + ".sha256");
+                if (File.Exists(path)) File.Delete(path);
+                run.FileRemoved = true;
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(error, "Could not delete the rotated backup {File}.", name);
+            }
+        }
+        var oldestKept = await context.DatabaseBackupRuns.OrderByDescending(x => x.Id).Skip(KeptRunRecords).Select(x => (ulong?)x.Id).FirstOrDefaultAsync(ct);
+        if (oldestKept is { } cutoff)
+            await context.DatabaseBackupRuns.Where(x => x.Id <= cutoff && x.Status != "RUNNING").ExecuteDeleteAsync(ct);
+        await context.SaveChangesAsync(ct);
+    }
+
+    internal static bool IsDue(string backupTime, DateOnly? scheduledFor, DateTime utcNow, out DateOnly businessDay)
+    {
+        var local = utcNow.AddHours(8);
+        businessDay = DateOnly.FromDateTime(local);
+        if (!TimeOnly.TryParseExact(backupTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)) at = new(2, 0);
+        return TimeOnly.FromDateTime(local) >= at && (scheduledFor is null || scheduledFor < businessDay);
+    }
+
+    private static DateTime NextRunAt(DatabaseBackupSettings settings, DateTime utcNow)
+    {
+        var due = IsDue(settings.BackupTime, settings.ScheduledFor, utcNow, out var day);
+        if (due) return utcNow;
+        TimeOnly.TryParseExact(settings.BackupTime, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at);
+        var target = settings.ScheduledFor is { } done && done >= day ? day.AddDays(1) : day;
+        return DateTime.SpecifyKind(target.ToDateTime(at).AddHours(-8), DateTimeKind.Utc);
+    }
+
+    private static string NormalizeTime(string? value)
+    {
+        var text = value?.Trim() ?? "";
+        if (!TimeOnly.TryParseExact(text, "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+            throw ApiException.BadRequest("备份时间格式应为 HH:mm");
+        return time.ToString("HH:mm", CultureInfo.InvariantCulture);
+    }
+
+    private static string? NormalizeToolPath(string? value)
+    {
+        var text = value?.Trim();
+        if (string.IsNullOrEmpty(text)) return null;
+        if (text.Length > 500 || !Path.IsPathFullyQualified(text) || text.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
+            throw ApiException.BadRequest("mysqldump 路径需为本机完整路径，留空则使用系统 PATH");
+        var name = Path.GetFileNameWithoutExtension(text);
+        if (!name.Equals("mysqldump", StringComparison.OrdinalIgnoreCase) && !name.Equals("mariadb-dump", StringComparison.OrdinalIgnoreCase))
+            throw ApiException.BadRequest("只能填写 mysqldump 程序的路径");
+        if (!File.Exists(text)) throw ApiException.BadRequest("找不到该 mysqldump 文件");
+        return text;
+    }
+
+    private static string? SslModeFor(MySqlConnectionStringBuilder connection) => connection.SslMode switch
+    {
+        MySqlSslMode.VerifyFull => "VERIFY_IDENTITY",
+        MySqlSslMode.VerifyCA => "VERIFY_CA",
+        MySqlSslMode.Required => "REQUIRED",
+        _ => null,
+    };
+
+    private string Password() => new MySqlConnectionStringBuilder(options.ConnectionString).Password;
+
+    private static string Scrub(string text, string password) =>
+        password.Length == 0 ? text : text.Replace(password, "***", StringComparison.Ordinal);
+
+    private static string Truncate(string text, int length) => text.Length <= length ? text : text[..length];
+
+    private static string SafeName(string database)
+    {
+        var cleaned = new string(database.Where(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-').ToArray());
+        return cleaned.Length == 0 ? "db" : cleaned;
+    }
+
+    private static void TryDelete(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { /* Leftover temp file; ignored. */ }
+    }
+
+    private static Task EnsureRowAsync(YfDbContext context, CancellationToken ct) =>
+        context.Database.ExecuteSqlInterpolatedAsync(
+            $"INSERT INTO database_backup_settings(id,updated_at) VALUES(1,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE id=1", ct);
+
+    private static async Task<CurrentUser> LockAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser actor, CancellationToken ct)
+    {
+        await AccessService.LockManagementAsync(conn, tx, ct);
+        var current = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
+        AccessService.RequireInternal(current);
+        await AccessService.RequirePermissionAsync(conn, tx, current, Permission, ct);
+        return current;
+    }
+
+    private static DatabaseBackupSettingsResponse ToResponse(DatabaseBackupSettings row) =>
+        new(row.Enabled, row.BackupTime, row.BackupDirectory, row.RetentionCount, row.MysqldumpPath);
+
+    private static DatabaseBackupRunResponse ToResponse(DatabaseBackupRun run) => new(
+        run.Id, run.Trigger, run.Status, Utc(run.StartedAt), run.FinishedAt is { } f ? Utc(f) : null,
+        run.FileName, run.SizeBytes, run.Sha256, run.Error, run.FileRemoved);
+
+    private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(value, DateTimeKind.Utc);
+}
