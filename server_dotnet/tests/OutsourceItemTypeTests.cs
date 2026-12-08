@@ -320,11 +320,11 @@ public sealed class OutsourceItemTypeTests
         var batch = await f.Items.BatchUpdateAsync(f.Buyer, new(new[] { new OutsourceItemVersion(w2.Id, w2.UpdatedAt) }, null, null, null, null, null, "2027-03-01"), ct);
         Assert.Equal(new DateOnly(2027, 3, 1), batch.Items.Single().LatestDueDate);
 
-        // IPMS reports another original due date: nothing the purchaser maintained moves.
+        // IPMS reports another due date: 最新交期 follows it (even over the purchaser's edit) and 原始交期 stays.
         f.Ipms.Orders["W1"] = f.Ipms.Orders["W1"] with { DueDate = new DateOnly(2030, 1, 1) };
         await f.Sync.SyncNowAsync(f.Buyer, new(null), ct);
         var after = (await f.Items.ListAsync(f.Buyer, All(), 1, 20, 0, ct)).List.Single(x => x.WorkOrderNo == "W1");
-        Assert.Equal((new DateOnly(2027, 2, 1), w1.OriginalDueDate), (after.LatestDueDate, after.OriginalDueDate));
+        Assert.Equal((new DateOnly(2030, 1, 1), w1.OriginalDueDate), (after.LatestDueDate, after.OriginalDueDate));
     }
 
     [Fact(Timeout = 180_000)]

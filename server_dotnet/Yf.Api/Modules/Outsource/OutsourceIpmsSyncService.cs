@@ -281,6 +281,12 @@ public sealed class OutsourceIpmsSyncService(
         // A work order imported before IPMS data exists gets its first due date here.
         var originalDue = item.OriginalDueDate ?? order.DueDate;
         var latestDue = item.LatestDueDate ?? originalDue;
+        // IPMS moving the due date moves 最新交期 (原始交期 stays). With no earlier IPMS value on record, only a 最新交期 nobody has
+        // edited (still equal to 原始交期) follows, so a date purchasing set by hand is not overwritten by the first run.
+        var ipmsDue = order.DueDate ?? item.IpmsDueDate;
+        if (order.DueDate is { } reported && reported != item.IpmsDueDate
+            && (item.IpmsDueDate is not null || latestDue == originalDue))
+            latestDue = reported;
         var changes = AuditChange.OnlyChanged(
             new AuditChange("customer", "", item.Customer, next.Customer),
             new AuditChange("machineModel", "", item.MachineModel, next.MachineModel),
@@ -289,7 +295,8 @@ public sealed class OutsourceIpmsSyncService(
             new AuditChange("workOrderIssuedOn", "", item.WorkOrderIssuedOn, next.WorkOrderIssuedOn),
             new AuditChange("quantity", "", item.Quantity, next.Quantity),
             new AuditChange("originalDueDate", "", item.OriginalDueDate, originalDue),
-            new AuditChange("latestDueDate", "", item.LatestDueDate, latestDue));
+            new AuditChange("latestDueDate", "", item.LatestDueDate, latestDue),
+            new AuditChange("ipmsDueDate", "", item.IpmsDueDate, ipmsDue));
         var changed = supervisor.NeedsNotice || changes.Length > 0;
         DateTime? closedAt = order.Closed ? now : null;
 
@@ -312,6 +319,7 @@ public sealed class OutsourceIpmsSyncService(
                 .SetProperty(x => x.ElectricalOwner, next.ElectricalOwner).SetProperty(x => x.WorkOrderIssuedOn, next.WorkOrderIssuedOn)
                 .SetProperty(x => x.Quantity, next.Quantity)
                 .SetProperty(x => x.LatestDueDate, latestDue).SetProperty(x => x.OriginalDueDate, originalDue)
+                .SetProperty(x => x.IpmsDueDate, ipmsDue)
                 .SetProperty(x => x.SendStatus, sendStatus).SetProperty(x => x.IpmsSyncedAt, now)
                 .SetProperty(x => x.ClosedAt, closedAt), ct);
         }
@@ -319,7 +327,7 @@ public sealed class OutsourceIpmsSyncService(
         {
             // Nothing changed: record the sync time without bumping the edit version (updated_at stays as is).
             updated = await row.ExecuteUpdateAsync(s => s
-                .SetProperty(x => x.IpmsSyncedAt, now).SetProperty(x => x.ClosedAt, closedAt)
+                .SetProperty(x => x.IpmsSyncedAt, now).SetProperty(x => x.ClosedAt, closedAt).SetProperty(x => x.IpmsDueDate, ipmsDue)
                 .SetProperty(x => x.UpdatedAt, x => x.UpdatedAt), ct);
         }
         if (updated > 0 && changes.Length > 0)

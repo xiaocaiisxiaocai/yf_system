@@ -1692,6 +1692,10 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("varchar(64)")
                         .HasColumnName("electrical_owner");
 
+                    b.Property<DateOnly?>("IpmsDueDate")
+                        .HasColumnType("date")
+                        .HasColumnName("ipms_due_date");
+
                     b.Property<DateTime?>("IpmsSyncedAt")
                         .HasColumnType("datetime(3)")
                         .HasColumnName("ipms_synced_at");
