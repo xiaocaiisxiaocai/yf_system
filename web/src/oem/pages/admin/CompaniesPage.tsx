@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Alert, Button, Empty, Input, Message, Modal, Select, Space, Switch, Typography } from '@arco-design/web-react'
+import { Alert, Button, Empty, Input, Message, Modal, Select, Space, Switch, Tabs, Typography } from '@arco-design/web-react'
 import { DEFAULT_PAGE_SIZE } from '../../../components/tablePagination'
 import { IconDoubleRight, IconPlus } from '@arco-design/web-react/icon'
 import http from '../../../api/client'
@@ -40,6 +40,7 @@ export default function CompaniesPage() {
   const { api } = useOem()
   const can = useCan()
   const [rows, setRows] = useState<Company[]>([])
+  const [detailTab, setDetailTab] = useState<'sheet' | 'accounts'>('sheet')
   const [listCollapsed, setListCollapsed] = useState(readListCollapsed)
   const toggleList = (collapsed: boolean) => {
     setListCollapsed(collapsed)
@@ -358,29 +359,48 @@ export default function CompaniesPage() {
                 )}
               </section>
 
-              {(can.viewAccounts || can.manageCompanies) && (
-                <DirectoryPanel
-                  key={`${selectedCompany.id}-${can.viewAccounts}-${can.manageAccounts}-${can.deleteAccounts}-${can.manageCompanies}`}
-                  company={selectedCompany}
-                  showAccounts={can.viewAccounts}
-                  showContacts={can.manageCompanies}
-                  accountsRefreshVersion={accountsRefreshVersion}
-                  contactsRefreshVersion={contactsRefreshVersion}
-                  onAccountCreated={handleAccountCreated}
-                  onAccountStatusToggled={handleAccountStatusToggled}
-                  onAccountDeleted={handleAccountDeleted}
-                  onContactsChanged={() => void load().catch(() => undefined)}
-                />
-              )}
-
-              {canViewSheet && (
-                <ContactSheetPanel
-                  key={`sheet-${selectedCompany.id}-${canManageSheet}`}
-                  vendorId={selectedCompany.id}
-                  vendorName={selectedCompany.name}
-                  canManage={canManageSheet}
-                />
-              )}
+              {(() => {
+                const showDirectory = can.viewAccounts || can.manageCompanies
+                // 两块都有权限时用页签分开：联络表是最常用的，默认显示；只有一块时不出页签。
+                const tab = showDirectory && canViewSheet ? detailTab : canViewSheet ? 'sheet' : 'accounts'
+                return (
+                  <>
+                    {showDirectory && canViewSheet && (
+                      <Tabs className="oem-detail-tabs" activeTab={tab} onChange={(key) => setDetailTab(key as 'sheet' | 'accounts')}>
+                        <Tabs.TabPane key="sheet" title="对接联络表" />
+                        <Tabs.TabPane key="accounts" title="账号与联络人" />
+                      </Tabs>
+                    )}
+                    {showDirectory && (
+                      <div hidden={tab !== 'accounts'} className="oem-detail-pane">
+                        <DirectoryPanel
+                          key={`${selectedCompany.id}-${can.viewAccounts}-${can.manageAccounts}-${can.deleteAccounts}-${can.manageCompanies}`}
+                          company={selectedCompany}
+                          showAccounts={can.viewAccounts}
+                          showContacts={can.manageCompanies}
+                          accountsRefreshVersion={accountsRefreshVersion}
+                          contactsRefreshVersion={contactsRefreshVersion}
+                          onAccountCreated={handleAccountCreated}
+                          onAccountStatusToggled={handleAccountStatusToggled}
+                          onAccountDeleted={handleAccountDeleted}
+                          onContactsChanged={() => void load().catch(() => undefined)}
+                        />
+                      </div>
+                    )}
+                    {canViewSheet && (
+                      <div hidden={tab !== 'sheet'} className="oem-detail-pane">
+                        <ContactSheetPanel
+                          key={`sheet-${selectedCompany.id}-${canManageSheet}`}
+                          vendorId={selectedCompany.id}
+                          vendorName={selectedCompany.name}
+                          canManage={canManageSheet}
+                          embedded={showDirectory}
+                        />
+                      </div>
+                    )}
+                  </>
+                )
+              })()}
             </>
           )}
         </div>

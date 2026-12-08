@@ -375,3 +375,9 @@
   cursor: pointer;
 }
 .oem-vendor-panel-fold:hover { background: var(--color-fill-3); color: var(--app-text); }
+
+/* 厂商详情下的页签：对接联络表 / 账号与联络人。 */
+.oem-detail-tabs { flex: 0 0 auto; margin-bottom: -8px; }
+.oem-detail-tabs .arco-tabs-header-nav::before { display: none; }
+.oem-detail-pane { min-width: 0; }
+.oem-detail-pane[hidden] { display: none; }

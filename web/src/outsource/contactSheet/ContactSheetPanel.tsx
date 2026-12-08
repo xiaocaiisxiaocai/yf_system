@@ -11,7 +11,8 @@ import { departmentsOf, draftOf, sheetApi, type VendorSheet, type VendorSheetRow
 type DialogKind = 'copy' | 'copyTo' | 'import'
 
 /** 厂商与账号页里的「对接联络表」：每家厂商一张，格式统一，有权限的人可增删改行。 */
-export default function ContactSheetPanel({ vendorId, vendorName, canManage }: { vendorId: number; vendorName: string; canManage: boolean }) {
+/** embedded：外层已有「对接联络表」页签时，不再重复写一遍标题。 */
+export default function ContactSheetPanel({ vendorId, vendorName, canManage, embedded = false }: { vendorId: number; vendorName: string; canManage: boolean; embedded?: boolean }) {
   const [sheet, setSheet] = useState<VendorSheet | null>(null)
   const [vendors, setVendors] = useState<{ id: number; name: string }[]>([])
   const [error, setError] = useState('')
@@ -101,7 +102,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage }: {
     <section className="oem-subpanel" aria-label="对接联络表">
       <div className="oem-subpanel-head">
         <div className="oem-subpanel-title">
-          <h3>对接联络表</h3>
+          {!embedded && <h3>对接联络表</h3>}
           <Typography.Text type="secondary">共 {projectCount} 个项目</Typography.Text>
         </div>
         <Space size={8} wrap>
