@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Button, Space } from '@arco-design/web-react'
 import './ContactSheet.css'
+import { growToContent } from './growTextarea'
 import {
   cellText, editsForCell, isPeopleField, mergeEdits, mergeGroup, parseClipboardText, parseExcelBlock, parsePeople, normalizePeopleText, rowSpans, splitEdits, stripExcelQuotes, toClipboardText,
   type CellEdit, type CellField,
@@ -44,6 +45,7 @@ const SINGLE_LINE: ReadonlySet<ColKey> = new Set(['project', 'groupChat', 'vendo
 /** 编辑框铺满原来的单元格（合并格、多行格都不会因为进入编辑而变矮）。 */
 const fitToCell = (element: HTMLTextAreaElement | null) => {
   if (element?.parentElement) element.style.minHeight = `${Math.max(36, element.parentElement.offsetHeight)}px`
+  growToContent(element)
 }
 const PEOPLE_HINT = '姓名\n电话：\n邮箱：\n微信：\n\n（多人之间空一行）'
 
@@ -398,7 +400,7 @@ export default function ContactSheetTable<R extends SheetRow>({ rows, headerNote
       <textarea className="contact-sheet-editor" ref={fitToCell} autoFocus value={editing!.value} rows={Math.max(multi ? 3 : 1, editing!.value.split('\n').length)}
         placeholder={col !== null && isPeopleField(col) ? PEOPLE_HINT : undefined}
         onFocus={(event) => { const end = event.currentTarget.value.length; event.currentTarget.setSelectionRange(end, end) }}
-        onChange={(event) => setEditing({ pos, value: event.target.value })}
+        onChange={(event) => { growToContent(event.target); setEditing({ pos, value: event.target.value }) }}
         onBlur={() => void commit()}
         onPaste={(event) => {
           // Excel 复制含换行的格子时会给文本加一层引号：粘进编辑框时去掉
@@ -517,9 +519,9 @@ export default function ContactSheetTable<R extends SheetRow>({ rows, headerNote
                     onContextMenu: (event: MouseEvent) => openMenu(event, -1, null),
                   } : noteOnly ? { onDoubleClick: () => { if (!noteSaving.current) setNoteDraft(vendorHeaderNote) } } : {})}>
                   {noteDraft !== null ? (
-                    <textarea className="contact-sheet-editor" autoFocus aria-label="表头说明" value={noteDraft} rows={Math.max(3, noteDraft.split('\n').length)}
+                    <textarea className="contact-sheet-editor" ref={growToContent} autoFocus aria-label="表头说明" value={noteDraft} rows={Math.max(3, noteDraft.split('\n').length)}
                       onFocus={(event) => { const end = event.currentTarget.value.length; event.currentTarget.setSelectionRange(end, end) }}
-                      onChange={(event) => setNoteDraft(event.target.value)}
+                      onChange={(event) => { growToContent(event.target); setNoteDraft(event.target.value) }}
                       onBlur={() => void commitNote()}
                       onKeyDown={(event) => {
                         if (event.key === 'Escape') { event.preventDefault(); setNoteDraft(null) }

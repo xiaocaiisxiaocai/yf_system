@@ -35,7 +35,7 @@ public sealed partial class OutsourceContactService
             VendorId = vendorId,
             Name = name,
             SortNo = departments.Select(d => d.SortNo).DefaultIfEmpty(0).Max() + 10,
-            InternalTitle = "迅得研发窗口",
+            InternalTitle = DefaultInternalTitle(name),
             VendorTitle = title.Length <= 64 ? title : title[..64],
             HeaderNote = "",
             VendorHeaderNote = "",
@@ -59,6 +59,16 @@ public sealed partial class OutsourceContactService
         return await LoadSheetAsync(context, vendorId, true, ct);
     }
 
+    /// <summary>迅得侧默认标题：迅得 + 部门名 + 窗口（如「迅得电控研发窗口」），超长按列宽截断。</summary>
+    internal static string DefaultInternalTitle(string departmentName)
+    {
+        var title = "迅得" + departmentName + "窗口";
+        return title.Length <= 64 ? title : title[..64];
+    }
+
+    /// <summary>部门名不再写死「研发」之前的默认标题。</summary>
+    internal const string LegacyInternalTitle = "迅得研发窗口";
+
     public async Task<OutsourceVendorSheetResponse> UpdateDepartmentAsync(
         CurrentUser actor, ulong vendorId, ulong departmentId, OutsourceDepartmentUpdate request, CancellationToken ct)
     {
@@ -75,8 +85,11 @@ public sealed partial class OutsourceContactService
         var department = departments.SingleOrDefault(d => d.Id == departmentId) ?? throw ApiException.NotFound("部门不存在");
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
         if (departments.Any(d => d.Id != departmentId && d.Name == name)) throw ApiException.BadRequest("已有同名部门");
+        // 标题还是旧部门名生成的默认值（或最初的固定写法）时，跟着新部门名走；自己改过的标题保持原样。
+        var followsName = internalTitle == department.InternalTitle
+            && (internalTitle == DefaultInternalTitle(department.Name) || internalTitle == LegacyInternalTitle);
         department.Name = name;
-        department.InternalTitle = internalTitle;
+        department.InternalTitle = followsName ? DefaultInternalTitle(name) : internalTitle;
         department.VendorTitle = vendorTitle;
         department.HeaderNote = headerNote;
         department.VendorHeaderNote = vendorHeaderNote;

@@ -1,6 +1,7 @@
 import { useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { Button, Dropdown, Input, Menu, Modal, Space } from '@arco-design/web-react'
 import { columnGroup, columnMergeEdits, columnSplitEdits, parseClipboardText, parsePeople, stripExcelQuotes, toClipboardText } from './sheetMerge'
+import { growToContent } from './growTextarea'
 import {
   sheetApi,
   type ContactColumn, type ContactDepartment, type ContactDepartmentRow,
@@ -266,7 +267,7 @@ export default function ContactSheetSides({
                   <input className="contact-sheet-new-input" aria-label="侧标题" value={draft.value} autoFocus
                     onChange={(event) => setDraft({ key: draft.key, value: event.target.value })}
                     onBlur={() => { const value = draft.value.trim(); setDraft(null); if (value && value !== title) void reload(() => sheetApi.updateDepartment(vendorId!, department, side === 'INTERNAL' ? { internalTitle: value } : { vendorTitle: value })) }} />
-                ) : (title || (side === 'INTERNAL' ? '迅得研发窗口' : `${vendorName}窗口`))}
+                ) : (title || (side === 'INTERNAL' ? `迅得${department.name}窗口` : `${vendorName}窗口`))}
               </th>
             </tr>
             <tr>
@@ -310,8 +311,8 @@ export default function ContactSheetSides({
                   if (side === 'INTERNAL' && manage) setDraft({ key: noteKey, value: note })
                 }}>
                 {draft?.key === noteKey ? (
-                  <textarea className="contact-sheet-editor" aria-label="表头说明" value={draft.value} autoFocus rows={3}
-                    onChange={(event) => setDraft({ key: noteKey, value: event.target.value })}
+                  <textarea className="contact-sheet-editor" ref={growToContent} aria-label="表头说明" value={draft.value} autoFocus rows={3}
+                    onChange={(event) => { growToContent(event.target); setDraft({ key: noteKey, value: event.target.value }) }}
                     onBlur={() => {
                       const value = stripExcelQuotes(draft.value).trim()
                       setDraft(null)
@@ -319,7 +320,7 @@ export default function ContactSheetSides({
                       if (vendorMode) { void onSaveVendorNote?.(department.id, department.version, value); return }
                       void reload(() => sheetApi.updateDepartment(vendorId!, department, side === 'INTERNAL' ? { headerNote: value } : { vendorHeaderNote: value }))
                     }} />
-                ) : (note ? `表头说明：${note}` : <span className="contact-sheet-muted-inline">表头说明：双击填写（如网址、部门主管）</span>)}
+                ) : (note || <span className="contact-sheet-muted-inline">双击填写（如网址、部门主管）</span>)}
               </td>
             </tr>
             {department.rows.map((row, index) => (
@@ -344,8 +345,8 @@ export default function ContactSheetSides({
                       onDoubleClick={() => { if (editable(column)) setDraft({ key: `edit:${row.id}:${column.id}`, value: text }) }}
                       onContextMenu={(event) => openMenu(event, side, { side, r: index, c: columnIndex })}>
                       {draft?.key === `edit:${row.id}:${column.id}` ? (
-                        <textarea className="contact-sheet-editor" aria-label={column.name} value={draft.value} autoFocus
-                          onChange={(event) => setDraft({ key: draft.key, value: event.target.value })}
+                        <textarea className="contact-sheet-editor" ref={growToContent} aria-label={column.name} value={draft.value} autoFocus
+                          onChange={(event) => { growToContent(event.target); setDraft({ key: draft.key, value: event.target.value }) }}
                           onKeyDown={(event) => event.stopPropagation()}
                           onBlur={() => { const value = draft.value; setDraft(null); void saveCell(row, column, value) }} />
                       ) : column.kind === 'people' ? <People text={text} /> : text}
@@ -354,7 +355,7 @@ export default function ContactSheetSides({
                 })}
               </tr>
             ))}
-            {manage && side === (view === 'vendor' ? 'VENDOR' : 'INTERNAL') && (
+            {manage && side === 'INTERNAL' && (
               <tr className="contact-sheet-new-row">
                 <td colSpan={columns.length + 1}>
                   <input className="contact-sheet-new-input" aria-label="新增项目" value={project} placeholder="输入项目名后回车"
