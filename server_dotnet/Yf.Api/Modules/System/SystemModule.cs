@@ -14,7 +14,8 @@ public static class SystemModule
         => services.AddSingleton<SystemService>().AddSingleton<SmtpSettingsService>().AddSingleton<SmtpTestService>().AddSingleton<MailService>().AddHostedService<MailWorker>()
             .AddHostedService<AuditRetentionService>().AddHostedService<OperationalRetentionService>()
             .AddSingleton<StorageMigrationSignal>().AddSingleton<StorageLocationService>().AddSingleton<StorageMigrationWorker>()
-            .AddSingleton<IHostedService>(provider => provider.GetRequiredService<StorageMigrationWorker>());
+            .AddSingleton<IHostedService>(provider => provider.GetRequiredService<StorageMigrationWorker>())
+            .AddSingleton<IMysqldumpRunner, MysqldumpProcessRunner>().AddSingleton<DatabaseBackupService>().AddHostedService<DatabaseBackupWorker>();
 
     public static IEndpointRouteBuilder MapSystemModule(this IEndpointRouteBuilder endpoints)
     {
@@ -92,6 +93,24 @@ public static class SystemModule
             service.CancelAsync(AccessService.GetCurrent(ctx), kind, ClientIp.Resolve(ctx, ctx.RequestServices.GetRequiredService<AppOptions>()), ct));
         storage.MapPost("/{kind}/retry", (string kind, HttpContext ctx, [FromServices] StorageLocationService service, CancellationToken ct) =>
             service.RetryAsync(AccessService.GetCurrent(ctx), kind, ClientIp.Resolve(ctx, ctx.RequestServices.GetRequiredService<AppOptions>()), ct));
+        var backup = endpoints.MapGroup("/api/v1/admin/database-backup");
+        backup.AddEndpointFilter(async (context, next) =>
+        {
+            var db = context.HttpContext.RequestServices.GetRequiredService<AppDb>();
+            AccessService.RequireInternal(AccessService.GetCurrent(context.HttpContext));
+            await using (var conn = await db.OpenAsync(context.HttpContext.RequestAborted))
+                await AccessService.RequirePermissionAsync(conn, null, AccessService.GetCurrent(context.HttpContext),
+                    DatabaseBackupService.Permission, context.HttpContext.RequestAborted);
+            return await next(context);
+        });
+        backup.MapGet("", ([FromServices] DatabaseBackupService service, CancellationToken ct) => service.StatusAsync(ct))
+            .Produces<DatabaseBackupStatusResponse>();
+        backup.MapPut("/settings", (DatabaseBackupSettingsUpdate body, HttpContext ctx, [FromServices] DatabaseBackupService service, CancellationToken ct) =>
+            service.SaveSettingsAsync(AccessService.GetCurrent(ctx), body, ClientIp.Resolve(ctx, ctx.RequestServices.GetRequiredService<AppOptions>()), ct))
+            .Produces<DatabaseBackupStatusResponse>();
+        backup.MapPost("/run", (HttpContext ctx, [FromServices] DatabaseBackupService service, CancellationToken ct) =>
+            service.StartManualAsync(AccessService.GetCurrent(ctx), ClientIp.Resolve(ctx, ctx.RequestServices.GetRequiredService<AppOptions>()), ct))
+            .Produces<DatabaseBackupRunResponse>();
         return endpoints;
     }
 }
@@ -317,7 +336,7 @@ public sealed class SystemService(AppDb db, AuditService audit, AppOptions? opti
         ["ORG"] = "USER_CREATE USER_UPDATE USER_STATUS USER_RESET_PASSWORD USER_ASSIGN_ROLE USER_ASSIGN_ROLES DEPT_CREATE DEPT_UPDATE DEPT_STATUS DEPT_LEADER_CHANGE DEPT_DELETE USER_DELETE ROLE_CREATE ROLE_UPDATE ROLE_STATUS ROLE_ASSIGN_PERMS ROLE_DELETE USER_DATA_SCOPE ROLE_DATA_SCOPE".Split(' '),
         ["SUPPLIER"] = "SUPPLIER_CREATE SUPPLIER_UPDATE SUPPLIER_STATUS SUPPLIER_DELETE SUPPLIER_ACCOUNT_CREATE SUPPLIER_ACCOUNT_UPDATE SUPPLIER_ACCOUNT_STATUS SUPPLIER_ACCOUNT_RESET_PASSWORD SUPPLIER_ACCOUNT_DELETE SUPPLIER_CONTACT_CREATE SUPPLIER_CONTACT_UPDATE SUPPLIER_CONTACT_STATUS".Split(' '),
         ["OUTSOURCE"] = "OUTSOURCE_TYPE_CREATE OUTSOURCE_TYPE_UPDATE OUTSOURCE_TYPE_STATUS OUTSOURCE_TYPE_VENDORS OUTSOURCE_DEFAULT_CC OUTSOURCE_VENDOR_EMAIL_CREATE OUTSOURCE_VENDOR_EMAIL_UPDATE OUTSOURCE_VENDOR_EMAIL_DELETE OUTSOURCE_VENDOR_EMAIL_IMPORT OUTSOURCE_CUSTOMER_SYNC OUTSOURCE_CUSTOMER_ALIAS OUTSOURCE_ITEM_IMPORT OUTSOURCE_ITEM_DATE_IMPORT OUTSOURCE_ITEM_UPDATE OUTSOURCE_ITEM_DELETE OUTSOURCE_ITEM_COMPLETE OUTSOURCE_ITEM_REOPEN OUTSOURCE_ITEM_SKIP_NOTICE OUTSOURCE_FIELD_UPDATE OUTSOURCE_FIELD_STATUS OUTSOURCE_FIELD_ORDER OUTSOURCE_IPMS_SYNC OUTSOURCE_SYNC_TIME OUTSOURCE_SYNC_SCHEDULE OUTSOURCE_MES_MIRROR OUTSOURCE_MES_MIRROR_SETTINGS OUTSOURCE_MES_MIRROR_SCHEDULE OUTSOURCE_MAIL_SEND OUTSOURCE_MAIL_RETRY OUTSOURCE_MAIL_SENT OUTSOURCE_MAIL_FAILED OUTSOURCE_NOTICE OUTSOURCE_CONTACT_DEPARTMENT OUTSOURCE_CONTACT_SHEET OUTSOURCE_CONTACT_ROW_EDIT OUTSOURCE_CONTACT_VISIBILITY OUTSOURCE_CONTACT_COLUMN OUTSOURCE_CONTACT_PERSON OUTSOURCE_CONTACT_HANDOVER OUTSOURCE_CONTACT_IMPORT".Split(' '),
-        ["SYSTEM"] = "CONFIG_UPDATE STORAGE_PATH_SET STORAGE_MIGRATION_START STORAGE_MIGRATION_CANCEL STORAGE_MIGRATION_RETRY STORAGE_MIGRATION_COMPLETE STORAGE_MIGRATION_FAILED PROJECT_DICTIONARY_CREATE PROJECT_DICTIONARY_UPDATE PROJECT_DICTIONARY_DELETE ROBOT_PART_CREATE ROBOT_PART_UPDATE ROBOT_PART_DELETE AUDIT_LOG_DELETE AUDIT_LOG_RETENTION EMAIL_SENT EMAIL_FAILED EMAIL_RETRY EMAIL_SKIPPED_MISSING_EMAIL EMAIL_CANCELLED_STALE EMAIL_TEST_STARTED EMAIL_TEST_SENT EMAIL_TEST_FAILED EMAIL_TEST_UNKNOWN EMAIL_TEST_DIAGNOSE EMAIL_RETRY_NOW".Split(' ')
+        ["SYSTEM"] = "CONFIG_UPDATE STORAGE_PATH_SET STORAGE_MIGRATION_START STORAGE_MIGRATION_CANCEL STORAGE_MIGRATION_RETRY STORAGE_MIGRATION_COMPLETE STORAGE_MIGRATION_FAILED DATABASE_BACKUP_SETTINGS DATABASE_BACKUP_OK DATABASE_BACKUP_FAILED PROJECT_DICTIONARY_CREATE PROJECT_DICTIONARY_UPDATE PROJECT_DICTIONARY_DELETE ROBOT_PART_CREATE ROBOT_PART_UPDATE ROBOT_PART_DELETE AUDIT_LOG_DELETE AUDIT_LOG_RETENTION EMAIL_SENT EMAIL_FAILED EMAIL_RETRY EMAIL_SKIPPED_MISSING_EMAIL EMAIL_CANCELLED_STALE EMAIL_TEST_STARTED EMAIL_TEST_SENT EMAIL_TEST_FAILED EMAIL_TEST_UNKNOWN EMAIL_TEST_DIAGNOSE EMAIL_RETRY_NOW".Split(' ')
     };
 }
 

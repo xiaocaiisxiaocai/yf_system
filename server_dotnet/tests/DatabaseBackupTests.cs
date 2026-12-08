@@ -1,0 +1,338 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using Dapper;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Yf.Api.Infrastructure;
+using Yf.Api.Modules.Identity;
+using Yf.Api.Modules.SystemManagement;
+
+namespace Yf.Api.Tests;
+
+/// <summary>应用内定时数据库备份：mysqldump 调用、完整性校验、轮替只删自己创建的文件、设置校验与调度判断。</summary>
+public sealed class DatabaseBackupTests
+{
+    [Fact]
+    public void ScheduledRunIsDueOncePerBusinessDayAfterTheConfiguredTime()
+    {
+        // 02:00 UTC+8 is 18:00 UTC of the previous day.
+        var beforeTime = new DateTime(2026, 12, 8, 17, 30, 0, DateTimeKind.Utc);
+        var afterTime = new DateTime(2026, 12, 8, 18, 5, 0, DateTimeKind.Utc);
+        Assert.False(DatabaseBackupService.IsDue("02:00", null, beforeTime, out var earlyDay));
+        Assert.Equal(new DateOnly(2026, 12, 9), earlyDay);
+        Assert.True(DatabaseBackupService.IsDue("02:00", null, afterTime, out var day));
+        Assert.Equal(new DateOnly(2026, 12, 9), day);
+        Assert.False(DatabaseBackupService.IsDue("02:00", day, afterTime, out _));
+        Assert.True(DatabaseBackupService.IsDue("02:00", day.AddDays(-1), afterTime, out _));
+    }
+
+    [Fact]
+    public async Task OnlyDumpsWithTheCompletionMarkerCount()
+    {
+        var sandbox = Sandbox();
+        try
+        {
+            var complete = Path.Combine(sandbox, "ok.sql");
+            await File.WriteAllTextAsync(complete, "CREATE TABLE t(a int);\n-- Dump completed on 2026-12-09  2:00:00\n");
+            var truncated = Path.Combine(sandbox, "cut.sql");
+            await File.WriteAllTextAsync(truncated, "CREATE TABLE t(a int);\nINSERT INTO t VALUES (1)");
+            Assert.True(await DatabaseBackupService.HasCompletionMarkerAsync(complete, default));
+            Assert.False(await DatabaseBackupService.HasCompletionMarkerAsync(truncated, default));
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ManualBackupWritesVerifiedArchiveAndRotatesOnlyItsOwnFiles()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_run", ct);
+                var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var directory = Path.Combine(sandbox, "backups");
+            var runner = new FakeRunner();
+            var (service, admin) = await ServiceAsync(database, app, runner, ct);
+            await service.SaveSettingsAsync(admin, new(false, "02:30", directory, 2, null), null, ct);
+            var foreign = Path.Combine(directory, "keep-me.txt");
+            await File.WriteAllTextAsync(foreign, "not ours", ct);
+
+            for (var i = 0; i < 3; i++)
+            {
+                var started = await service.StartManualAsync(admin, null, ct);
+                Assert.Equal("RUNNING", started.Status);
+                await service.WaitForIdleAsync();
+            }
+
+            var status = await service.StatusAsync(ct);
+            Assert.Equal(3, status.Runs.Length);
+            Assert.All(status.Runs, run => Assert.Equal("SUCCESS", run.Status));
+            var files = Directory.GetFiles(directory, "yf-backup-*.sql.gz");
+            Assert.Equal(2, files.Length);
+            Assert.Equal(2, Directory.GetFiles(directory, "yf-backup-*.sha256").Length);
+            Assert.True(File.Exists(foreign));
+            Assert.Empty(Directory.GetFiles(directory, ".yf-*"));
+            Assert.Single(status.Runs, run => run.FileRemoved);
+
+            var newest = status.Runs[0];
+            var path = Path.Combine(directory, newest.FileName!);
+            Assert.Equal(newest.SizeBytes, new FileInfo(path).Length);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(path, ct))).ToLowerInvariant(), newest.Sha256);
+            Assert.Contains(newest.Sha256!, await File.ReadAllTextAsync(path + ".sha256", ct));
+            await using var gz = new GZipStream(File.OpenRead(path), CompressionMode.Decompress);
+            using var reader = new StreamReader(gz);
+            Assert.Contains("-- Dump completed", await reader.ReadToEndAsync(ct));
+
+            var request = runner.Requests[0];
+            Assert.Contains("--single-transaction", request.Flags);
+            Assert.Contains("--routines", request.Flags);
+            Assert.Contains("--triggers", request.Flags);
+            Assert.Contains("--events", request.Flags);
+            Assert.DoesNotContain(request.Password, string.Join(' ', request.Flags));
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task FailedOrIncompleteDumpsAreRecordedWithoutLeavingFilesOrSecrets()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_fail", ct);
+                var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var directory = Path.Combine(sandbox, "backups");
+            var runner = new FakeRunner();
+            var (service, admin) = await ServiceAsync(database, app, runner, ct);
+            await service.SaveSettingsAsync(admin, new(true, "02:00", directory, 5, null), null, ct);
+            var password = new MySqlConnector.MySqlConnectionStringBuilder(database.Options.ConnectionString).Password;
+
+            runner.Next = request => new(2, $"mysqldump: Got error: Access denied for password {request.Password}");
+            await service.StartManualAsync(admin, null, ct);
+            await service.WaitForIdleAsync();
+            runner.Next = request =>
+            {
+                File.WriteAllText(request.OutputFile, "CREATE TABLE t(a int);\n");
+                return new(0, "");
+            };
+            await service.StartManualAsync(admin, null, ct);
+            await service.WaitForIdleAsync();
+
+            var runs = (await service.StatusAsync(ct)).Runs;
+            Assert.All(runs, run => Assert.Equal("FAILED", run.Status));
+            Assert.DoesNotContain(password, runs[1].Error);
+            Assert.Contains("***", runs[1].Error);
+            Assert.Contains("完成标记", runs[0].Error);
+            Assert.Empty(Directory.GetFileSystemEntries(directory));
+            Assert.False((await service.StatusAsync(ct)).Running);
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task KnownClientIncompatibilitiesRetryWithTheMatchingFlag()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_retry", ct);
+                var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var runner = new FakeRunner();
+            var (service, admin) = await ServiceAsync(database, app, runner, ct);
+            await service.SaveSettingsAsync(admin, new(false, "02:00", Path.Combine(sandbox, "backups"), 5, null), null, ct);
+            var attempt = 0;
+            runner.Next = request =>
+            {
+                attempt++;
+                if (attempt == 1) return new(2, "mysqldump: Error: 'Access denied; you need (at least one of) the PROCESS privilege(s)'");
+                if (attempt == 2) return new(2, "mysqldump: Couldn't execute: Unknown table 'COLUMN_STATISTICS' in information_schema");
+                File.WriteAllText(request.OutputFile, "-- Dump completed on now\n");
+                return new(0, "");
+            };
+            await service.StartManualAsync(admin, null, ct);
+            await service.WaitForIdleAsync();
+
+            Assert.Equal("SUCCESS", (await service.StatusAsync(ct)).Runs[0].Status);
+            Assert.Contains("--no-tablespaces", runner.Requests[^1].Flags);
+            Assert.Contains("--column-statistics=0", runner.Requests[^1].Flags);
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task SettingsRejectUnsafeValuesAndASecondRunWhileOneIsActive()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_settings", ct);
+                var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var directory = Path.Combine(sandbox, "backups");
+            var runner = new FakeRunner();
+            var (service, admin) = await ServiceAsync(database, app, runner, ct);
+
+            await AssertBadRequestAsync(service.SaveSettingsAsync(admin, new(false, "25:00", directory, 5, null), null, ct));
+            await AssertBadRequestAsync(service.SaveSettingsAsync(admin, new(false, "02:00", directory, 0, null), null, ct));
+            await AssertBadRequestAsync(service.SaveSettingsAsync(admin, new(false, "02:00", Path.Combine(app, "backups"), 5, null), null, ct));
+            await AssertBadRequestAsync(service.SaveSettingsAsync(admin, new(true, "02:00", null, 5, null), null, ct));
+            await AssertBadRequestAsync(service.SaveSettingsAsync(admin, new(false, "02:00", directory, 5, Path.Combine(sandbox, "evil.exe")), null, ct));
+            runner.VersionFails = true;
+            await AssertBadRequestAsync(service.SaveSettingsAsync(admin, new(true, "02:00", directory, 5, null), null, ct));
+            runner.VersionFails = false;
+
+            await service.SaveSettingsAsync(admin, new(false, "02:00", directory, 5, null), null, ct);
+            var gate = new TaskCompletionSource();
+            runner.Block = gate.Task;
+            await service.StartManualAsync(admin, null, ct);
+            Assert.True((await service.StatusAsync(ct)).Running);
+            Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => service.StartManualAsync(admin, null, ct))).Status);
+            gate.SetResult();
+            await service.WaitForIdleAsync();
+            Assert.False((await service.StatusAsync(ct)).Running);
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task ScheduledRunClaimsTheBusinessDayOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_schedule", ct);
+                var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var runner = new FakeRunner();
+            var (service, admin) = await ServiceAsync(database, app, runner, ct);
+            Assert.Null(await service.RunScheduledAsync(new DateOnly(2026, 12, 9), ct)); // disabled
+            await service.SaveSettingsAsync(admin, new(true, "02:00", Path.Combine(sandbox, "backups"), 5, null), null, ct);
+
+            var first = await service.RunScheduledAsync(new DateOnly(2026, 12, 9), ct);
+            Assert.Equal("SUCCESS", first?.Status);
+            Assert.Equal("SCHEDULED", first?.Trigger);
+            Assert.Null(await service.RunScheduledAsync(new DateOnly(2026, 12, 9), ct));
+            Assert.Equal("SUCCESS", (await service.RunScheduledAsync(new DateOnly(2026, 12, 10), ct))?.Status);
+            Assert.Equal(2, runner.Requests.Count);
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task RestartClosesDanglingRunsAndReleasesTheLease()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_recover", ct);
+                var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var (service, admin) = await ServiceAsync(database, app, new FakeRunner(), ct);
+            await service.SaveSettingsAsync(admin, new(false, "02:00", Path.Combine(sandbox, "backups"), 5, null), null, ct);
+            await using (var conn = await database.Database.OpenAsync(ct))
+            {
+                await conn.ExecuteAsync(new CommandDefinition("""
+                    INSERT INTO database_backup_runs(trigger_kind,status,started_at) VALUES('MANUAL','RUNNING',UTC_TIMESTAMP(3));
+                    UPDATE database_backup_settings SET lease_until=DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 1 HOUR) WHERE id=1;
+                    """, cancellationToken: ct));
+            }
+            Assert.True((await service.StatusAsync(ct)).Running);
+            await service.RecoverAsync(ct);
+            var status = await service.StatusAsync(ct);
+            Assert.False(status.Running);
+            Assert.Equal("FAILED", status.Runs[0].Status);
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task RealMysqldumpProducesACompleteArchiveWhenTheToolIsInstalled()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var real = new MysqldumpProcessRunner();
+        try { await real.VersionAsync("mysqldump", ct); }
+        catch (InvalidOperationException) { return; } // the client tools are not installed on this machine
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_real", ct);
+        var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var (service, admin) = await ServiceAsync(database, app, real, ct);
+            await service.SaveSettingsAsync(admin, new(false, "02:00", Path.Combine(sandbox, "backups"), 3, null), null, ct);
+            await service.StartManualAsync(admin, null, ct);
+            await service.WaitForIdleAsync();
+
+            var run = (await service.StatusAsync(ct)).Runs[0];
+            Assert.True(run.Status == "SUCCESS", run.Error);
+            await using var gz = new GZipStream(File.OpenRead(Path.Combine(sandbox, "backups", run.FileName!)), CompressionMode.Decompress);
+            using var reader = new StreamReader(gz);
+            var sql = await reader.ReadToEndAsync(ct);
+            Assert.Contains("CREATE TABLE `database_backup_settings`", sql);
+            Assert.Contains("-- Dump completed", sql);
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    private static async Task AssertBadRequestAsync(Task<DatabaseBackupStatusResponse> action) =>
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => action)).Status);
+
+    private static async Task<(DatabaseBackupService Service, CurrentUser Admin)> ServiceAsync(
+        SchemaShapeTests.SchemaDatabaseScope database, string app, IMysqldumpRunner runner, CancellationToken ct)
+    {
+        await database.InitializeAsync(ct);
+        var service = new DatabaseBackupService(database.Database, database.Options, new AuditService([]), runner,
+            new TestEnvironment(app), new TestLifetime(), NullLogger<DatabaseBackupService>.Instance);
+        await using var conn = await database.Database.OpenAsync(ct);
+        await conn.ExecuteAsync(new CommandDefinition(
+            "UPDATE users SET must_change_password=0 WHERE employee_no='admin'", cancellationToken: ct));
+        var adminId = await conn.ExecuteScalarAsync<ulong>(new CommandDefinition(
+            "SELECT id FROM users WHERE employee_no='admin'", cancellationToken: ct));
+        return (service, new CurrentUser(adminId, "admin", "INTERNAL", null));
+    }
+
+    private static string Sandbox() => Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "yf-backup-" + Guid.NewGuid().ToString("N"))).FullName;
+
+    private sealed class FakeRunner : IMysqldumpRunner
+    {
+        public List<MysqldumpRequest> Requests { get; } = [];
+        public Func<MysqldumpRequest, MysqldumpResult>? Next { get; set; }
+        public Task? Block { get; set; }
+        public bool VersionFails { get; set; }
+
+        public async Task<MysqldumpResult> DumpAsync(MysqldumpRequest request, CancellationToken ct)
+        {
+            Requests.Add(request with { Flags = [.. request.Flags] });
+            if (Block is { } block) await block;
+            if (Next is { } next) return next(request);
+            await File.WriteAllTextAsync(request.OutputFile, "CREATE TABLE t(a int);\n-- Dump completed on 2026-12-09  2:00:00\n", Encoding.UTF8, ct);
+            return new(0, "");
+        }
+
+        public Task<string> VersionAsync(string executable, CancellationToken ct) =>
+            VersionFails ? throw new InvalidOperationException("无法启动 mysqldump") : Task.FromResult("mysqldump  Ver 8.0");
+    }
+
+    private sealed class TestLifetime : IHostApplicationLifetime
+    {
+        public CancellationToken ApplicationStarted => CancellationToken.None;
+        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationToken ApplicationStopped => CancellationToken.None;
+        public void StopApplication() { }
+    }
+
+    private sealed class TestEnvironment(string root) : IWebHostEnvironment
+    {
+        public string WebRootPath { get; set; } = Path.Combine(root, "wwwroot");
+        public IFileProvider WebRootFileProvider { get; set; } = new NullFileProvider();
+        public string ApplicationName { get; set; } = "Yf.Api.Tests";
+        public IFileProvider ContentRootFileProvider { get; set; } = new NullFileProvider();
+        public string ContentRootPath { get; set; } = root;
+        public string EnvironmentName { get; set; } = "Production";
+    }
+}

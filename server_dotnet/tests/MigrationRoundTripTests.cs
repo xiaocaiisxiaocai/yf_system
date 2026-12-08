@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261208060149_AddOutsourceIpmsDueDate";
+    private const string Latest = "20261208072819_AddDatabaseBackup";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -423,6 +423,7 @@ public sealed class MigrationRoundTripTests
         // + AddOutsourceTransferLink (Down drops the link and the outsource:file_view permission and grant).
         // + AddOutsourceFilesField (Down removes the files column from the field catalog).
         // + SplitOutsourceItemPermissions (Down preserves all four codes and their grants).
+        // + AddDatabaseBackup (Down drops the two backup tables, keeping the backup:manage permission and its administrator grant).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);

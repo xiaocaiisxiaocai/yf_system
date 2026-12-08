@@ -58,6 +58,8 @@ public sealed class YfDbContext(DbContextOptions<YfDbContext> options) : DbConte
     public DbSet<EmailOutbox> EmailOutbox => Set<EmailOutbox>();
     public DbSet<SystemConfig> SystemConfigs => Set<SystemConfig>();
     public DbSet<StorageLocation> StorageLocations => Set<StorageLocation>();
+    public DbSet<DatabaseBackupSettings> DatabaseBackupSettings => Set<DatabaseBackupSettings>();
+    public DbSet<DatabaseBackupRun> DatabaseBackupRuns => Set<DatabaseBackupRun>();
 
     // OEM business line (independent from the supplier collaboration tables above).
     public DbSet<OemCompany> OemCompanies => Set<OemCompany>();
