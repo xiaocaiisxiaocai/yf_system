@@ -19,7 +19,7 @@ describe('DatabaseBackupPanel', () => {
   })
 
   it('saves the typed settings and only then allows an immediate backup', async () => {
-    const saved = { ...settings, enabled: true, backupDirectory: 'D:\YfBackup\db' }
+    const saved = { ...settings, enabled: true, backupDirectory: 'D:\\YfBackup\\db' }
     mocks.get.mockResolvedValue({ data: status() })
     mocks.put.mockResolvedValue({ data: status({ settings: saved }) })
     mocks.post.mockResolvedValue({ data: {} })
@@ -29,11 +29,11 @@ describe('DatabaseBackupPanel', () => {
     const runNow = await screen.findByRole('button', { name: '立即备份' })
     expect(runNow).toBeDisabled()
     await user.click(screen.getByRole('switch', { name: '每日定时备份' }))
-    fireEvent.change(screen.getByLabelText('备份目录'), { target: { value: ' D:\YfBackup\db ' } })
+    fireEvent.change(screen.getByLabelText('备份目录'), { target: { value: ' D:\\YfBackup\\db ' } })
     await user.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/database-backup/settings', {
-      enabled: true, backupTime: '02:00', backupDirectory: 'D:\YfBackup\db', retentionCount: 14, mysqldumpPath: null,
+      enabled: true, backupTime: '02:00', backupDirectory: 'D:\\YfBackup\\db', retentionCount: 14, mysqldumpPath: null,
     }))
     await waitFor(() => expect(screen.getByRole('button', { name: '立即备份' })).toBeEnabled())
     await user.click(screen.getByRole('button', { name: '立即备份' }))
