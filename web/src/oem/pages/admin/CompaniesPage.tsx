@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Empty, Input, Message, Modal, Select, Space, Switch, Typography } from '@arco-design/web-react'
 import { DEFAULT_PAGE_SIZE } from '../../../components/tablePagination'
-import { IconPlus } from '@arco-design/web-react/icon'
+import { IconDoubleRight, IconPlus } from '@arco-design/web-react/icon'
 import http from '../../../api/client'
 import { fmtTime, type ApiResponses } from '../../../api/types'
 import { useAuth } from '../../../store/auth'
@@ -33,10 +33,18 @@ import {
 
 type ExportKind = 'companies' | 'accounts' | 'contacts'
 
+const LIST_COLLAPSED_KEY = 'yf:oem-vendor-list-collapsed'
+const readListCollapsed = () => { try { return localStorage.getItem(LIST_COLLAPSED_KEY) === '1' } catch { return false } }
+
 export default function CompaniesPage() {
   const { api } = useOem()
   const can = useCan()
   const [rows, setRows] = useState<Company[]>([])
+  const [listCollapsed, setListCollapsed] = useState(readListCollapsed)
+  const toggleList = (collapsed: boolean) => {
+    setListCollapsed(collapsed)
+    try { localStorage.setItem(LIST_COLLAPSED_KEY, collapsed ? '1' : '0') } catch { /* 偏好存不下也不影响使用 */ }
+  }
   const [total, setTotal] = useState(0)
   const [page, setPage] = useUrlNumber('page', 1)
   const [pageSize, setPageSize] = useUrlNumber('pageSize', DEFAULT_PAGE_SIZE)
@@ -278,8 +286,9 @@ export default function CompaniesPage() {
           action={<Button size="small" loading={listLoading} onClick={() => void load().catch(() => undefined)}>重试</Button>} />
       )}
 
-      <div className="oem-directory-workspace">
-        <VendorListPanel
+      <div className={`oem-directory-workspace${listCollapsed ? ' is-list-collapsed' : ''}`}>
+        {!listCollapsed && <VendorListPanel
+          onCollapse={() => toggleList(true)}
           rows={rows}
           total={total}
           page={page}
@@ -289,7 +298,7 @@ export default function CompaniesPage() {
           onSelect={selectCompany}
           problemsOf={problemsOf}
           onPageChange={(nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize) }}
-        />
+        />}
 
         <div className="oem-detail-panel">
           {!selectedCompany ? (
@@ -301,8 +310,17 @@ export default function CompaniesPage() {
               <section className="oem-company-summary" aria-label="厂商信息">
                 <div className="oem-company-summary-main">
                   <div className="oem-company-summary-head">
+                    {listCollapsed && (
+                      <Button size="mini" type="outline" icon={<IconDoubleRight />} aria-label="展开厂商列表" title="展开厂商列表" onClick={() => toggleList(false)} />
+                    )}
                     <h2 className="oem-company-summary-name">{selectedCompany.name}</h2>
                     <StatusTag status={selectedCompany.status} />
+                    {listCollapsed && rows.length > 1 && (
+                      <Select size="small" aria-label="切换厂商" placeholder="切换厂商" style={{ width: 200 }} value={undefined}
+                        onChange={(id: number) => selectCompany(id)}>
+                        {rows.filter((row) => row.id !== selectedCompany.id).map((row) => <Select.Option key={row.id} value={row.id}>{row.name}</Select.Option>)}
+                      </Select>
+                    )}
                   </div>
                   <div className="oem-company-summary-meta">
                     <span>创建时间：{fmtTime(selectedCompany.createdAt)}</span>

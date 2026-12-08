@@ -252,6 +252,24 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(within(summarySection()).getByRole('heading', { name: '乙厂商' })).toBeVisible()
   })
 
+  it('折叠左侧厂商列表后顶部仍显示当前厂商，可展开或切换，并记住折叠状态', async () => {
+    localStorage.removeItem('yf:oem-vendor-list-collapsed')
+    const user = userEvent.setup()
+    const vendorA = company({ id: 7, name: '甲厂商' })
+    const vendorB = company({ id: 8, name: '乙厂商' })
+    renderDirectory(baseApi({ companies: vi.fn().mockResolvedValue(page([vendorA, vendorB])) }), ['oem:company_manage', 'oem:account_manage'])
+
+    await user.click(await screen.findByRole('button', { name: '折叠厂商列表' }))
+    expect(await screen.findByRole('button', { name: '展开厂商列表' })).toBeVisible()
+    expect(screen.queryByRole('complementary', { name: '厂商列表' })).toBeNull()
+    expect(within(summarySection()).getByRole('heading', { name: '甲厂商' })).toBeVisible()
+    expect(localStorage.getItem('yf:oem-vendor-list-collapsed')).toBe('1')
+
+    await user.click(screen.getByRole('button', { name: '展开厂商列表' }))
+    expect(await screen.findByRole('complementary', { name: '厂商列表' })).toBeVisible()
+    expect(localStorage.getItem('yf:oem-vendor-list-collapsed')).toBe('0')
+  })
+
   it('可通知人员是统一的一份名单：只在工具栏打开，可移除和恢复', async () => {
     const user = userEvent.setup()
     const person = { userId: 51, employeeNo: 'E051', realName: '王五', departmentName: '采购课', email: 'w@example.invalid', canReceive: true, unavailableReason: null, removed: false }

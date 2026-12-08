@@ -1,5 +1,5 @@
 import { Empty, Pagination, Spin, Tooltip } from '@arco-design/web-react'
-import { IconExclamationCircleFill } from '@arco-design/web-react/icon'
+import { IconDoubleLeft, IconExclamationCircleFill } from '@arco-design/web-react/icon'
 import { fmtTime } from '../../../../api/types'
 import StatusTag from '../../../../components/StatusTag'
 import type { Company } from '../../../api/types'
@@ -16,10 +16,12 @@ type Props = {
   onPageChange: (page: number, pageSize: number) => void
   /** 启用中的厂商缺少哪些必需资料（账号、联络人、外协邮箱）；没有问题返回空数组。 */
   problemsOf?: (row: Company) => string[]
+  /** 折叠整个列表，把宽度让给右侧详情。 */
+  onCollapse?: () => void
 }
 
 /** 左侧厂商列表：名称、状态、账号/联络人数量，超过一页时显示分页。 */
-export default function VendorListPanel({ rows, total, page, pageSize, loading, selectedId, onSelect, onPageChange, problemsOf }: Props) {
+export default function VendorListPanel({ rows, total, page, pageSize, loading, selectedId, onSelect, onPageChange, problemsOf, onCollapse }: Props) {
   const can = useCan()
   const metaSummary = (row: Company) => [
     can.viewAccounts ? `账号 ${row.accountCount ?? 0}` : null,
@@ -31,6 +33,11 @@ export default function VendorListPanel({ rows, total, page, pageSize, loading, 
       <div className="oem-vendor-panel-head">
         <span className="oem-vendor-panel-title">厂商列表</span>
         <span className="oem-vendor-panel-count">共 {total} 家</span>
+        {onCollapse && (
+          <Tooltip content="折叠厂商列表">
+            <button type="button" className="oem-vendor-panel-fold" aria-label="折叠厂商列表" onClick={onCollapse}><IconDoubleLeft /></button>
+          </Tooltip>
+        )}
       </div>
       <div className="oem-vendor-list oem-directory-table">
         {loading && rows.length === 0 ? (
