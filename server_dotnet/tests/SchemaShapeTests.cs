@@ -112,6 +112,7 @@ public sealed class SchemaShapeTests
         "20261207053908_AddOutsourceNotifyOnChangeAndImportHistory",
         "20261208005853_RenameDefaultInternalContactTitles",
         "20261208040933_LinkContactDepartmentsToOrganizations",
+        "20261208060149_AddOutsourceIpmsDueDate",
     ];
 
     [Fact]

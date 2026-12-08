@@ -96,6 +96,8 @@ public sealed class OutsourceItem
     /// <summary>Due date first obtained from IPMS; never changed afterwards.</summary>
     public DateOnly? OriginalDueDate { get; set; }
     public DateOnly? LatestDueDate { get; set; }
+    /// <summary>The IPMS customer due date seen at the last synchronisation; a different value later moves 最新交期 (never 原始交期).</summary>
+    public DateOnly? IpmsDueDate { get; set; }
     public string? Remark { get; set; }
     /// <summary>NORMAL / PAUSED / CANCELLED, set by purchasing.</summary>
     public string Status { get; set; } = null!;
@@ -395,6 +397,7 @@ public sealed class OutsourceItemConfig : IEntityTypeConfiguration<OutsourceItem
         b.Property(x => x.Quantity).HasColumnName("quantity");
         b.Property(x => x.OriginalDueDate).HasColumnName("original_due_date").HasColumnType("date");
         b.Property(x => x.LatestDueDate).HasColumnName("latest_due_date").HasColumnType("date");
+        b.Property(x => x.IpmsDueDate).HasColumnName("ipms_due_date").HasColumnType("date");
         b.Property(x => x.Remark).HasColumnName("remark").HasMaxLength(500);
         b.Property(x => x.Status).HasColumnName("status").HasMaxLength(16).IsRequired().HasDefaultValue("NORMAL");
         b.Property(x => x.ElectricalHandoff).HasColumnName("electrical_handoff").HasDefaultValue(false);

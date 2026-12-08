@@ -315,6 +315,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         item.ElectricalOwner = Cut(order.ElectricalOwner, 64);
         item.WorkOrderIssuedOn = order.WorkOrderIssuedOn;
         item.Quantity = order.Quantity;
+        item.IpmsDueDate = order.DueDate;
         item.IpmsSyncedAt = syncedAt;
     }
 

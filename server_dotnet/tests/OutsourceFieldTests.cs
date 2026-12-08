@@ -170,7 +170,7 @@ public sealed class OutsourceFieldTests
         await sync.SyncNowAsync(f.Buyer, new([mixed.Id]), ct);
         var refreshed = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.Single(x => x.Id == mixed.Id);
         Assert.Equal(("IPMS-501", 6), (refreshed.MachineModel, refreshed.Quantity));
-        Assert.Equal((mixed.OriginalDueDate, mixed.LatestDueDate), (refreshed.OriginalDueDate, refreshed.LatestDueDate));
+        Assert.Equal((mixed.OriginalDueDate, new DateOnly(2027, 2, 1)), (refreshed.OriginalDueDate, refreshed.LatestDueDate));
 
         await scope.ExecuteAsync("INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code='outsource:date_import'", ct);
         var dates = new OutsourceImportRequest([Row(2, "WITH-DATES", new()

@@ -99,7 +99,7 @@ public sealed class OutsourceSyncTests
         Assert.Null(pending.LatestDueDate);
         Assert.Null(pending.IpmsSyncedAt);
 
-        // IPMS moves the original due date and the owner: the owner is synced, the due dates (purchasing's latest one included) stay.
+        // IPMS moves its due date and the owner: the owner is synced, 最新交期 follows the new IPMS date and 原始交期 stays.
         ipms.Orders["A1"] = ipms.Orders["A1"] with { DueDate = new DateOnly(2027, 1, 15), MechanicalOwner = "新执行人" };
         ipms.Orders["B1"] = ipms.Orders["B1"] with { Quantity = 2 };
         ipms.Orders["C1"] = ipms.Orders["C1"] with { Closed = true };
@@ -125,7 +125,10 @@ public sealed class OutsourceSyncTests
         Assert.Contains(filledHistory, change => change.Field == "originalDueDate" && change.OldValue is null);
         Assert.Contains(filledHistory, change => change.Field == "latestDueDate" && change.OldValue is null);
         var a = Row(after, "A1");
-        Assert.Equal((new DateOnly(2026, 12, 31), new DateOnly(2026, 12, 31), "新执行人", "PENDING_NOTICE"), (a.LatestDueDate, a.OriginalDueDate, a.MechanicalOwner, a.SendStatus));
+        Assert.Equal((new DateOnly(2027, 1, 15), new DateOnly(2026, 12, 31), "新执行人", "PENDING_NOTICE"), (a.LatestDueDate, a.OriginalDueDate, a.MechanicalOwner, a.SendStatus));
+        var aHistory = await items.ChangesAsync(viewer, a.Id, ct);
+        Assert.Contains(aHistory, change => change.Field == "latestDueDate" && change.OldValue == "2026-12-31" && change.NewValue == "2027-01-15");
+        Assert.DoesNotContain(aHistory, change => change.Field == "originalDueDate" && change.OldValue is not null);
         var b = Row(after, "B1");
         Assert.Equal((2, "UNSENT"), (b.Quantity, b.SendStatus));
         Assert.True(Row(after, "C1").Closed);
@@ -138,7 +141,7 @@ public sealed class OutsourceSyncTests
         Assert.DoesNotContain((await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List, x => x.WorkOrderNo == "C1");
 
         // Each changed IPMS field is kept in the item's history with its source and the person who synced.
-        var ownerHistory = Assert.Single((await items.ChangesAsync(viewer, a.Id, ct)).Where(x => x.Source != "IMPORT"));
+        var ownerHistory = Assert.Single((await items.ChangesAsync(viewer, a.Id, ct)).Where(x => x.Source != "IMPORT" && x.Field == "mechanicalOwner"));
         Assert.Equal(("mechanicalOwner", "机构执行人", "机构甲", "新执行人", "IPMS_MANUAL", "采购"),
             (ownerHistory.Field, ownerHistory.Label, ownerHistory.OldValue, ownerHistory.NewValue, ownerHistory.Source, ownerHistory.ActorName));
         var quantityHistory = Assert.Single((await items.ChangesAsync(viewer, b.Id, ct)).Where(x => x.Source != "IMPORT"));
