@@ -60,10 +60,32 @@
 .contact-sheet-tabs button[role="tab"][aria-selected="true"] { background: #fff; color: rgb(var(--arcoblue-6, 22 93 255)); font-weight: 600; }
 .contact-sheet-tab-actions { margin-left: 6px; }
 .contact-sheet-tab-actions button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; }
-.contact-sheet-pair { display: flex; align-items: flex-start; gap: 16px; }
-.contact-sheet-pair > .contact-sheet-scroll { flex: 1 1 0; min-width: 0; }
+.contact-sheet-pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
+.contact-sheet-pair > .contact-sheet-scroll { flex: 1 1 520px; min-width: 0; }
 .contact-sheet.is-side { min-width: 520px; }
 .contact-sheet-add-col { width: 40px; }
 .contact-sheet-add-col button, .contact-sheet-icon-button { border: 0; background: transparent; color: rgb(var(--arcoblue-6, 22 93 255)); cursor: pointer; font: inherit; }
 .contact-sheet-icon-button { margin-left: 4px; color: var(--color-text-3, #86909c); }
 
+@media (max-width: 767px) {
+  .contact-sheet-pair { gap: 12px; }
+  .contact-sheet { min-width: 640px; font-size: 12px; }
+  .contact-sheet.is-side { min-width: 0; }
+  .contact-sheet th, .contact-sheet td { padding: 4px 6px; }
+  .contact-sheet-project { min-width: 64px; }
+  .contact-sheet thead th.is-people, .contact-sheet td.contact-sheet-people { min-width: 150px; }
+  .contact-sheet thead th.is-wide { min-width: 80px; }
+  .contact-sheet thead th.is-handoff, .contact-sheet td.contact-sheet-handoff { min-width: 240px; max-width: none; }
+  .contact-sheet-person { grid-template-columns: 1fr; }
+  .contact-sheet-person-name { justify-content: flex-start; padding: 2px 6px; border-right: 0; border-bottom: 1px solid var(--color-border-1, #f2f3f5); }
+  .contact-sheet-person-lines > div { padding: 1px 6px; }
+  .contact-sheet-rowno { width: 36px; min-width: 36px; }
+  .contact-sheet-tabs { gap: 4px; }
+  .contact-sheet-tabs button[role="tab"] { padding: 4px 8px; }
+}
+
+/* 横向滚动时固定首列（项目），不丢上下文 */
+.contact-sheet.is-side tbody tr:not(.contact-sheet-note-row) > td:first-child,
+.contact-sheet.is-side thead tr:nth-child(2) > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-bg-2, #fff); box-shadow: 1px 0 0 var(--color-border-2, #e5e6eb); }
+.contact-sheet.is-side thead tr:nth-child(2) > th:first-child { background: var(--color-fill-2, #f2f3f5); }
+.contact-sheet.is-side tbody tr:hover > td:first-child { background: var(--color-fill-1, #f7f8fa); }
