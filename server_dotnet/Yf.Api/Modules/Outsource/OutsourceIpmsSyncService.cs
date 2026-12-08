@@ -295,7 +295,8 @@ public sealed class OutsourceIpmsSyncService(
             new AuditChange("workOrderIssuedOn", "", item.WorkOrderIssuedOn, next.WorkOrderIssuedOn),
             new AuditChange("quantity", "", item.Quantity, next.Quantity),
             new AuditChange("originalDueDate", "", item.OriginalDueDate, originalDue),
-            new AuditChange("latestDueDate", "", item.LatestDueDate, latestDue));
+            new AuditChange("latestDueDate", "", item.LatestDueDate, latestDue),
+            new AuditChange("ipmsDueDate", "", item.IpmsDueDate, ipmsDue));
         var changed = supervisor.NeedsNotice || changes.Length > 0;
         DateTime? closedAt = order.Closed ? now : null;
 

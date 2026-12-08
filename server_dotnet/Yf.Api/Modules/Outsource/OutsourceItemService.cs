@@ -192,7 +192,10 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
                     context.OutsourceItemValues.Add(new OutsourceItemValue { ItemId = row.Item!.Id, FieldId = fieldId, Value = value });
             // The first history line of every work order says when and by whom it was imported.
             foreach (var row in created)
-                OutsourceHistory.Add(context, row.Item!.Id, [new AuditChange("imported", "", null, OutsourceHistory.ImportedText)],
+                OutsourceHistory.Add(context, row.Item!.Id,
+                    AuditChange.OnlyChanged(new AuditChange("imported", "", null, OutsourceHistory.ImportedText),
+                        // The IPMS due date seen at import is where 最新交期 tracking starts.
+                        new AuditChange("ipmsDueDate", "", null, row.Item.IpmsDueDate)),
                     OutsourceHistory.Import, actor.Id);
             // A work order created with a latest due date that differs from the original one has no earlier change to show,
             // so the difference is recorded as its first due-date change.
@@ -1175,7 +1178,7 @@ internal static class OutsourceHistory
         ["customer"] = "客户", ["machineModel"] = "机型", ["supervisor"] = "机构课别",
         ["mechanicalOwner"] = "机构执行人", ["electricalOwner"] = "电控执行人", ["workOrderIssuedOn"] = "工令下发",
         ["bomOn"] = "BOM时间", ["drawingReleasedOn"] = "发图", ["typeCode"] = "外发类型", ["quantity"] = "数量",
-        ["latestDueDate"] = "最新交期", ["completed"] = "完成状态", ["sendStatus"] = "发送状态", ["imported"] = "导入",
+        ["latestDueDate"] = "最新交期", ["originalDueDate"] = "原始交期", ["ipmsDueDate"] = "IPMS客户交期", ["completed"] = "完成状态", ["sendStatus"] = "发送状态", ["imported"] = "导入",
         [OutsourceBuiltInFields.ElectricalHandoffKey] = OutsourceBuiltInFields.ElectricalHandoffLabel,
         [OutsourceBuiltInFields.FilesKey] = OutsourceBuiltInFields.FilesLabel,
     };

@@ -602,7 +602,7 @@ public sealed class OutsourceFieldTests
         var item = await ImportOneAsync(f, "W1", ct);
 
         // Importing writes the first history line: what happened, who did it and when (the time column).
-        var imported = Assert.Single(await f.Items.ChangesAsync(f.Buyer, item.Id, ct), x => x.Source == "IMPORT");
+        var imported = Assert.Single(await f.Items.ChangesAsync(f.Buyer, item.Id, ct), x => x.Source == "IMPORT" && x.Field == "imported");
         Assert.Equal(("导入", null, "新增工令", "生管甲"), (imported.Label, imported.OldValue, imported.NewValue, imported.ActorName));
 
         await f.Database.ExecuteAsync("UPDATE outsource_items SET send_status='SENT', notified_vendor_id=vendor_id", ct);

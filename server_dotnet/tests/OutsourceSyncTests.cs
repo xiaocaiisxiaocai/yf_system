@@ -129,6 +129,8 @@ public sealed class OutsourceSyncTests
         var aHistory = await items.ChangesAsync(viewer, a.Id, ct);
         Assert.Contains(aHistory, change => change.Field == "latestDueDate" && change.OldValue == "2026-12-31" && change.NewValue == "2027-01-15");
         Assert.DoesNotContain(aHistory, change => change.Field == "originalDueDate" && change.OldValue is not null);
+        Assert.Contains(aHistory, change => change.Field == "ipmsDueDate" && change.OldValue == "2026-12-31" && change.NewValue == "2027-01-15" && change.Source == "IPMS_MANUAL");
+        Assert.Contains(aHistory, change => change.Field == "ipmsDueDate" && change.OldValue is null && change.NewValue == "2026-12-31" && change.Source == "IMPORT");
         var b = Row(after, "B1");
         Assert.Equal((2, "UNSENT"), (b.Quantity, b.SendStatus));
         Assert.True(Row(after, "C1").Closed);
