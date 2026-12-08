@@ -10732,6 +10732,38 @@
         }
       }
     },
+    "/api/v1/outsource/contacts/org-departments": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OutsourceContactOrgOption"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/outsource/contacts/vendors/{vendorId}/sheet": {
       "get": {
         "tags": [
@@ -18774,11 +18806,13 @@
       },
       "OutsourceContactDepartmentResponse": {
         "required": [
+          "canManage",
           "headerNote",
           "id",
           "internalColumns",
           "internalTitle",
           "name",
+          "orgId",
           "rows",
           "vendorColumns",
           "vendorHeaderNote",
@@ -18827,6 +18861,14 @@
             "items": {
               "$ref": "#/components/schemas/OutsourceContactDepartmentRowResponse"
             }
+          },
+          "orgId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "canManage": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -18894,6 +18936,23 @@
               }
             },
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceContactOrgOption": {
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -19220,12 +19279,13 @@
       "OutsourceDepartmentCreate": {
         "required": [
           "expectedSheetVersion",
-          "name"
+          "orgId"
         ],
         "type": "object",
         "properties": {
-          "name": {
-            "type": "string",
+          "orgId": {
+            "type": "integer",
+            "format": "int64",
             "nullable": true
           },
           "expectedSheetVersion": {
@@ -19289,16 +19349,11 @@
           "expectedVersion",
           "headerNote",
           "internalTitle",
-          "name",
           "vendorHeaderNote",
           "vendorTitle"
         ],
         "type": "object",
         "properties": {
-          "name": {
-            "type": "string",
-            "nullable": true
-          },
           "internalTitle": {
             "type": "string",
             "nullable": true

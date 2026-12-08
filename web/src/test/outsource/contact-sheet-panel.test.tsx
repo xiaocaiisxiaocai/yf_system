@@ -14,7 +14,7 @@ function sideSheet() {
   return {
     vendorId: 7, vendorName: '甲厂商', version: 1, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [],
     departments: [{
-      id: 3, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
+      id: 3, orgId: 30, canManage: true, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
       internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '群聊名', kind: 'text', sortNo: 20 }],
       vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
       rows: [
@@ -159,6 +159,7 @@ describe('ContactSheetPanel', () => {
       if (url.endsWith('/sheet')) return { data: {
         vendorId: 7, vendorName: '甲厂商', version: 0, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [], departments: [],
       } }
+      if (url.endsWith('/org-departments')) return { data: [{ id: 30, name: '电控' }] }
       return { data: [] }
     })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
@@ -173,7 +174,7 @@ describe('ContactSheetPanel', () => {
       if (url.endsWith('/sheet')) return { data: {
         vendorId: 7, vendorName: '甲厂商', version: 1, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [],
         departments: [{
-          id: 3, name: '电控', version: 1, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
+          id: 3, orgId: 30, canManage: true, name: '电控', version: 1, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
           internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
           vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }, { id: 10, name: '窗口', kind: 'people', sortNo: 20 }],
           rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false }] }],
@@ -203,7 +204,7 @@ describe('ContactSheetPanel', () => {
       if (url.endsWith('/sheet')) return { data: {
         vendorId: 7, vendorName: '甲厂商', version: 1, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [],
         departments: [{
-          id: 3, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
+          id: 3, orgId: 30, canManage: true, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
           internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
           vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
           rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }] }],
@@ -227,7 +228,7 @@ describe('ContactSheetPanel', () => {
       if (url.endsWith('/sheet')) return { data: {
         vendorId: 7, vendorName: '甲厂商', version: 1, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [],
         departments: [{
-          id: 3, name: '电控', version: 1, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
+          id: 3, orgId: 30, canManage: true, name: '电控', version: 1, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
           internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }],
           vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
           rows: [{ id: 11, version: 3, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 9, text: '', mergeUp: false }] }],

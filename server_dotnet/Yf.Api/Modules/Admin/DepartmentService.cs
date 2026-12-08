@@ -188,11 +188,22 @@ public sealed class DepartmentService(IDbContextFactory<YfDbContext> dbFactory, 
             var leaderBaseline = parentChanged ? await LeaderViolationsAsync(context, ct) : null;
             // Re-attach for update: `existing` was loaded no-tracking above (FindAsync).
             context.Attach(target);
+            if (kind != "DEPARTMENT" && existing!.Kind == "DEPARTMENT"
+                && await context.OutsourceContactDepartments.AnyAsync(d => d.OrgId == resultId, ct))
+                throw ApiException.BadRequest("该部门已出现在厂商对接联络表中，不能改变层级，请先在联络表里移除这个部门");
             target.Name = name;
             target.ParentId = request.ParentId;
             target.Kind = kind;
             if (request.SortNo is int sortNo) target.SortNo = sortNo;
             await context.SaveChangesAsync(ct);
+            // The contact sheets show the organisation's current name (and the 迅得 title that still follows it).
+            if (oldName is not null && oldName != name)
+            {
+                await context.OutsourceContactDepartments.Where(d => d.OrgId == resultId && d.InternalTitle == "迅得" + oldName + "窗口")
+                    .ExecuteUpdateAsync(set => set.SetProperty(d => d.InternalTitle, "迅得" + name + "窗口"), ct);
+                await context.OutsourceContactDepartments.Where(d => d.OrgId == resultId)
+                    .ExecuteUpdateAsync(set => set.SetProperty(d => d.Name, name), ct);
+            }
             if (parentChanged)
             {
                 await RecomputeAsync(context, resultId, kind, ct);
@@ -272,6 +283,8 @@ public sealed class DepartmentService(IDbContextFactory<YfDbContext> dbFactory, 
         if (await context.Announcements.AnyAsync(a => a.DepartmentId == id, ct)
             || await context.AnnouncementDepartments.AnyAsync(d => d.DepartmentId == id, ct))
             throw ApiException.BadRequest("该组织已被公告署名或接收范围引用，请停用组织以保留历史。");
+        if (await context.OutsourceContactDepartments.AnyAsync(d => d.OrgId == id, ct))
+            throw ApiException.BadRequest("该组织已出现在厂商对接联络表中，请先在联络表里移除这个部门，或停用组织以保留历史");
         // oem_flow_template_scopes.department_id has no FK, so check it explicitly instead of orphaning the binding.
         if (await context.OemFlowTemplateScopes.AnyAsync(scope => scope.DepartmentId == id, ct))
             throw ApiException.BadRequest("该组织仍绑定 ODM/OEMA 审批模板，请先在审批模板中解除绑定");

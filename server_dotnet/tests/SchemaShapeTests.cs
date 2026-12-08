@@ -111,6 +111,7 @@ public sealed class SchemaShapeTests
         "20261206090000_BackfillImportedDueDateHistory",
         "20261207053908_AddOutsourceNotifyOnChangeAndImportHistory",
         "20261208005853_RenameDefaultInternalContactTitles",
+        "20261208040933_LinkContactDepartmentsToOrganizations",
     ];
 
     [Fact]

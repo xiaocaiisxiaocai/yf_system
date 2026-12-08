@@ -179,6 +179,8 @@ public static class OutsourceModule
         var contacts = endpoints.MapGroup("/api/v1/outsource/contacts");
         contacts.MapGet("/vendors", (HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.ListVendorsAsync(AccessService.GetCurrent(c), ct));
+        contacts.MapGet("/org-departments", (HttpContext c, OutsourceContactService s, CancellationToken ct) =>
+            s.ListOrgDepartmentsAsync(AccessService.GetCurrent(c), ct));
         contacts.MapGet("/vendors/{vendorId:long}/sheet", (ulong vendorId, HttpContext c, OutsourceContactService s, CancellationToken ct) =>
             s.GetSheetAsync(AccessService.GetCurrent(c), vendorId, ct));
         contacts.MapPost("/vendors/{vendorId:long}/departments", (ulong vendorId, OutsourceDepartmentCreate r, HttpContext c, OutsourceContactService s, CancellationToken ct) =>

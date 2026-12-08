@@ -19,6 +19,7 @@ public sealed partial class OutsourceContactService
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         var department = await LockDepartmentAsync(context, vendorId, departmentId, ct);
+        (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
         var columns = await context.OutsourceContactColumns.Where(c => c.DepartmentId == departmentId && c.Side == side).ToListAsync(ct);
         if (columns.Count >= MaximumColumnsPerSide) throw ApiException.BadRequest($"每一侧最多 {MaximumColumnsPerSide} 列");
@@ -43,7 +44,7 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteColumnAuditAsync(context, actor.Id, vendorId, departmentId, column.Id, name, "add", ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     public async Task<OutsourceVendorSheetResponse> RenameColumnAsync(
@@ -57,6 +58,7 @@ public sealed partial class OutsourceContactService
         var column = await context.OutsourceContactColumns.SingleOrDefaultAsync(c => c.Id == columnId, ct)
             ?? throw ApiException.NotFound("列不存在");
         var department = await LockDepartmentAsync(context, vendorId, column.DepartmentId, ct);
+        (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
         var taken = await context.OutsourceContactColumns.AnyAsync(
             c => c.DepartmentId == column.DepartmentId && c.Side == column.Side && c.Id != column.Id && c.Name == name, ct);
@@ -66,7 +68,7 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteColumnAuditAsync(context, actor.Id, vendorId, department.Id, column.Id, name, "rename", ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     public async Task<OutsourceVendorSheetResponse> ReorderColumnsAsync(
@@ -79,6 +81,7 @@ public sealed partial class OutsourceContactService
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         var department = await LockDepartmentAsync(context, vendorId, departmentId, ct);
+        (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
         var columns = await context.OutsourceContactColumns.Where(c => c.DepartmentId == departmentId && c.Side == side).ToListAsync(ct);
         if (ids.Length != columns.Count || ids.Distinct().Count() != ids.Length || !ids.ToHashSet().SetEquals(columns.Select(c => c.Id)))
@@ -89,7 +92,7 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteColumnAuditAsync(context, actor.Id, vendorId, departmentId, null, null, "order", ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     public async Task<OutsourceVendorSheetResponse> DeleteColumnAsync(
@@ -102,6 +105,7 @@ public sealed partial class OutsourceContactService
         var column = await context.OutsourceContactColumns.SingleOrDefaultAsync(c => c.Id == columnId, ct)
             ?? throw ApiException.NotFound("列不存在");
         var department = await LockDepartmentAsync(context, vendorId, column.DepartmentId, ct);
+        (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
         if (column.Kind == "project") throw ApiException.BadRequest("项目列不能删除");
         if (!request.Confirm) throw ApiException.BadRequest("请确认后再删除列");
@@ -111,7 +115,7 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteColumnAuditAsync(context, actor.Id, vendorId, department.Id, columnId, column.Name, "delete", ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     private static string NormalizeSide(string? side)

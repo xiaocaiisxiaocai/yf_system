@@ -51,7 +51,9 @@ public sealed record OutsourceContactDepartmentResponse(
     string VendorHeaderNote,
     OutsourceContactColumnResponse[] InternalColumns,
     OutsourceContactColumnResponse[] VendorColumns,
-    OutsourceContactDepartmentRowResponse[] Rows);
+    OutsourceContactDepartmentRowResponse[] Rows,
+    ulong? OrgId = null,
+    bool CanManage = false);
 
 public sealed record OutsourceVendorSheetResponse(
     ulong VendorId,
@@ -78,10 +80,13 @@ public sealed record OutsourceSheetRowUpsert(
 
 public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null, bool VendorSide = false, ulong? DepartmentId = null);
 
-public sealed record OutsourceDepartmentCreate(string? Name, uint? ExpectedSheetVersion);
+/// <summary>Adds an organisation department (<c>departments.kind = DEPARTMENT</c>) to a vendor's sheet; the name is the organisation's.</summary>
+public sealed record OutsourceDepartmentCreate(ulong? OrgId, uint? ExpectedSheetVersion);
+
+/// <summary>The organisation departments the caller may add to a vendor's sheet (all of them for an administrator, otherwise their own).</summary>
+public sealed record OutsourceContactOrgOption(ulong Id, string Name);
 
 public sealed record OutsourceDepartmentUpdate(
-    string? Name,
     string? InternalTitle,
     string? VendorTitle,
     string? HeaderNote,

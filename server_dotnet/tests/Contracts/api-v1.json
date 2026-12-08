@@ -293,6 +293,7 @@
   "PUT /api/v1/outsource/settings/vendor-emails/{}",
   "DELETE /api/v1/outsource/settings/vendor-emails/{}",
   "GET /api/v1/outsource/contacts/vendors",
+  "GET /api/v1/outsource/contacts/org-departments",
   "GET /api/v1/outsource/contacts/vendors/{}/sheet",
   "GET /api/v1/outsource/contacts/vendors/{}/export",
   "PUT /api/v1/outsource/contacts/vendors/{}/header-note",

@@ -1,5 +1,5 @@
-import { useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { Button, Dropdown, Input, Menu, Modal, Space } from '@arco-design/web-react'
+import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react'
+import { Button, Dropdown, Menu, Modal, Select, Space } from '@arco-design/web-react'
 import { columnGroup, columnMergeEdits, columnSplitEdits, parseClipboardText, parsePeople, stripExcelQuotes, toClipboardText } from './sheetMerge'
 import { growToContent } from './growTextarea'
 import {
@@ -55,6 +55,30 @@ function People({ text }: { text: string }) {
   )
 }
 
+/** 新增部门：只能从组织架构里已有的部门中选（成员只看得到自己的部门）。 */
+function AddDepartment({ existing, onAdd }: { existing: ContactDepartment[]; onAdd: (orgId: number) => void }) {
+  const [options, setOptions] = useState<{ id: number; name: string }[]>([])
+  const [picking, setPicking] = useState(false)
+  const [orgId, setOrgId] = useState<number | undefined>()
+  useEffect(() => {
+    let active = true
+    void sheetApi.orgDepartments().then((list) => { if (active) setOptions(list) }).catch(() => undefined)
+    return () => { active = false }
+  }, [])
+  const used = new Set(existing.map((item) => item.orgId))
+  const free = options.filter((item) => !used.has(item.id))
+  if (free.length === 0) return null
+  if (!picking) return <Button size="mini" type="text" onClick={() => setPicking(true)}>新增部门</Button>
+  return (
+    <Space size={4}>
+      <Select size="mini" aria-label="选择部门" placeholder="选择部门" value={orgId} onChange={(value: number) => setOrgId(value)} style={{ width: 160 }}
+        options={free.map((item) => ({ label: item.name, value: item.id }))} />
+      <Button size="mini" type="primary" disabled={orgId === undefined} onClick={() => { if (orgId === undefined) return; setPicking(false); setOrgId(undefined); onAdd(orgId) }}>添加</Button>
+      <Button size="mini" type="text" onClick={() => { setPicking(false); setOrgId(undefined) }}>取消</Button>
+    </Space>
+  )
+}
+
 /** 一家厂商当前部门的联络表：上面是部门，下面是总表 / 迅得 / 外包，总表左右各一张表。 */
 export default function ContactSheetSides({
   vendorId, vendorName, departments, sheetVersion, canManage = false, vendorMode = false, onReload,
@@ -73,14 +97,15 @@ export default function ContactSheetSides({
 }) {
   const [departmentId, setDepartmentId] = useState(departments[0]?.id)
   const [view, setView] = useState<ViewName>('both')
-  const [newName, setNewName] = useState<string | null>(null)
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null)
   const [anchor, setAnchor] = useState<CellPos | null>(null)
   const [focus, setFocus] = useState<CellPos | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; side: SideName } | null>(null)
   const [project, setProject] = useState('')
   const department = departments.find((item) => item.id === departmentId) ?? departments[0]
-  const manage = canManage && !vendorMode && vendorId !== undefined
+  const sheetManage = canManage && !vendorMode && vendorId !== undefined
+  /** 只有自己部门的那一页可编辑；别的部门只读。 */
+  const manage = sheetManage && department?.canManage === true
   const reload = async (task: () => Promise<unknown>) => {
     try { await task() } finally { await onReload?.() }
   }
@@ -88,14 +113,7 @@ export default function ContactSheetSides({
     return (
       <div className="contact-sheet-departments">
         <div className="contact-sheet-tabs" role="tablist" aria-label="部门">
-          {manage && (newName === null ? (
-            <Button size="mini" type="text" onClick={() => setNewName('')}>新增部门</Button>
-          ) : (
-            <Space size={4}>
-              <Input size="mini" aria-label="新部门名称" value={newName} autoFocus onChange={setNewName} style={{ width: 120 }} />
-              <Button size="mini" type="primary" onClick={() => { const name = newName.trim(); if (!name) return; setNewName(null); void reload(() => sheetApi.createDepartment(vendorId!, name, sheetVersion ?? 0)) }}>添加</Button>
-            </Space>
-          ))}
+          {sheetManage && <AddDepartment existing={departments} onAdd={(orgId) => void reload(() => sheetApi.createDepartment(vendorId!, orgId, sheetVersion ?? 0))} />}
         </div>
       </div>
     )
@@ -382,15 +400,10 @@ export default function ContactSheetSides({
         {departments.map((item, index) => (
           <span key={item.id} className="contact-sheet-tab">
             <button type="button" role="tab" aria-selected={item.id === department.id} onClick={() => setDepartmentId(item.id)}
-              onDoubleClick={() => { if (manage) setDraft({ key: `dept:${item.id}`, value: item.name }) }}>
-              {draft?.key === `dept:${item.id}` ? (
-                <input aria-label="部门名称" value={draft.value} autoFocus
-                  onClick={(event) => event.stopPropagation()}
-                  onChange={(event) => setDraft({ key: draft.key, value: event.target.value })}
-                  onBlur={() => { const value = draft.value.trim(); setDraft(null); if (value && value !== item.name) void reload(() => sheetApi.updateDepartment(vendorId!, item, { name: value })) }} />
-              ) : item.name}
+              >
+              {item.name}
             </button>
-            {manage && departments.length > 1 && item.id === department.id && (
+            {sheetManage && departments.some((entry) => entry.canManage) && departments.length > 1 && item.id === department.id && (
               <span className="contact-sheet-tab-actions">
                 <button type="button" aria-label="部门上移" title="部门前移一位" disabled={index === 0} onClick={() => {
                   const ids = departments.map((entry) => entry.id)
@@ -406,14 +419,7 @@ export default function ContactSheetSides({
             )}
           </span>
         ))}
-        {manage && (newName === null ? (
-          <Button size="mini" type="text" onClick={() => setNewName('')}>新增部门</Button>
-        ) : (
-          <Space size={4}>
-            <Input size="mini" aria-label="新部门名称" value={newName} autoFocus onChange={setNewName} style={{ width: 120 }} />
-            <Button size="mini" type="primary" onClick={() => { const name = newName.trim(); if (!name) return; setNewName(null); void reload(() => sheetApi.createDepartment(vendorId!, name, sheetVersion ?? 0)) }}>添加</Button>
-          </Space>
-        ))}
+        {sheetManage && <AddDepartment existing={departments} onAdd={(orgId) => void reload(() => sheetApi.createDepartment(vendorId!, orgId, sheetVersion ?? 0))} />}
         {manage && (
           <Button size="mini" type="text" status="danger" onClick={() => Modal.confirm({
             title: `删除部门「${department.name}」`,

@@ -25,8 +25,13 @@ public sealed partial class OutsourceContactService
         await RequireVendorAsync(context, vendorId, ct);
         foreach (var target in targets) await RequireVendorAsync(context, target, ct);
 
-        var sourceDepartments = await context.OutsourceContactDepartments.AsNoTracking()
-            .Where(d => d.VendorId == vendorId).OrderBy(d => d.SortNo).ThenBy(d => d.Id).ToListAsync(ct);
+        // Replacing wipes the target sheet, other departments included; filling in missing departments only adds the caller's own.
+        var scope = await ScopeAsync(context, actor, ct);
+        if (mode == "replace") scope.RequireAdministrator();
+        var sourceDepartments = (await context.OutsourceContactDepartments.AsNoTracking()
+            .Where(d => d.VendorId == vendorId).OrderBy(d => d.SortNo).ThenBy(d => d.Id).ToListAsync(ct))
+            .Where(d => scope.Covers(d.OrgId)).ToList();
+        if (sourceDepartments.Count == 0) throw ApiException.BadRequest("这份联络表里没有您可以复制的本部门内容");
         var sourceDepartmentIds = sourceDepartments.Select(d => d.Id).ToArray();
         var sourceColumns = await context.OutsourceContactColumns.AsNoTracking()
             .Where(c => sourceDepartmentIds.Contains(c.DepartmentId)).ToListAsync(ct);
@@ -91,6 +96,7 @@ public sealed partial class OutsourceContactService
         {
             VendorId = targetVendorId,
             Name = source.Name.Trim(),
+            OrgId = source.OrgId,
             SortNo = source.SortNo,
             InternalTitle = source.InternalTitle,
             VendorTitle = source.VendorTitle,
