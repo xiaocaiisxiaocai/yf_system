@@ -396,6 +396,20 @@ public sealed class OutsourceVendorContactSheetTests
             Assert.Contains("add", detail, StringComparison.Ordinal);
         }
 
+        // The default 迅得 title is built from the department name and follows a rename; a typed title would not.
+        Assert.Equal("迅得机构窗口", mechanism["internalTitle"]!.GetValue<string>());
+        var followed = await manager.PutAsync($"{Base}/vendors/{company}/departments/{mechanism["id"]!.GetValue<ulong>()}", new
+        {
+            name = "机构乙",
+            internalTitle = mechanism["internalTitle"]!.GetValue<string>(),
+            vendorTitle = mechanism["vendorTitle"]!.GetValue<string>(),
+            headerNote = "",
+            vendorHeaderNote = "",
+            expectedVersion = mechanism["version"]!.GetValue<uint>(),
+        }, ct).Ok();
+        mechanism = followed["departments"]!.AsArray().Single(d => d!["id"]!.GetValue<ulong>() == mechanism["id"]!.GetValue<ulong>())!;
+        Assert.Equal("迅得机构乙窗口", mechanism["internalTitle"]!.GetValue<string>());
+
         var renamed = await manager.PutAsync($"{Base}/vendors/{company}/departments/{mechanism["id"]!.GetValue<ulong>()}", new
         {
             name = "机构",

@@ -267,7 +267,7 @@ export default function ContactSheetSides({
                   <input className="contact-sheet-new-input" aria-label="侧标题" value={draft.value} autoFocus
                     onChange={(event) => setDraft({ key: draft.key, value: event.target.value })}
                     onBlur={() => { const value = draft.value.trim(); setDraft(null); if (value && value !== title) void reload(() => sheetApi.updateDepartment(vendorId!, department, side === 'INTERNAL' ? { internalTitle: value } : { vendorTitle: value })) }} />
-                ) : (title || (side === 'INTERNAL' ? '迅得研发窗口' : `${vendorName}窗口`))}
+                ) : (title || (side === 'INTERNAL' ? `迅得${department.name}窗口` : `${vendorName}窗口`))}
               </th>
             </tr>
             <tr>
@@ -320,7 +320,7 @@ export default function ContactSheetSides({
                       if (vendorMode) { void onSaveVendorNote?.(department.id, department.version, value); return }
                       void reload(() => sheetApi.updateDepartment(vendorId!, department, side === 'INTERNAL' ? { headerNote: value } : { vendorHeaderNote: value }))
                     }} />
-                ) : (note ? `表头说明：${note}` : <span className="contact-sheet-muted-inline">表头说明：双击填写（如网址、部门主管）</span>)}
+                ) : (note || <span className="contact-sheet-muted-inline">双击填写（如网址、部门主管）</span>)}
               </td>
             </tr>
             {department.rows.map((row, index) => (
@@ -355,7 +355,7 @@ export default function ContactSheetSides({
                 })}
               </tr>
             ))}
-            {manage && side === (view === 'vendor' ? 'VENDOR' : 'INTERNAL') && (
+            {manage && side === 'INTERNAL' && (
               <tr className="contact-sheet-new-row">
                 <td colSpan={columns.length + 1}>
                   <input className="contact-sheet-new-input" aria-label="新增项目" value={project} placeholder="输入项目名后回车"

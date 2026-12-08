@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261207053908_AddOutsourceNotifyOnChangeAndImportHistory";
+    private const string Latest = "20261208005853_RenameDefaultInternalContactTitles";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -1023,6 +1023,33 @@ public sealed class MigrationRoundTripTests
         Assert.Equal(("imported", "IMPORT", (ulong?)7001, new DateTime(2026, 11, 27, 9, 44, 49)), (old.Field, old.Source, old.Actor, old.At));
         Assert.Single(rows, x => x.No == "HASIMP");
         Assert.Equal("SENT", await conn.ExecuteScalarAsync<string>("SELECT send_status FROM outsource_items WHERE work_order_no='OLD'"));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task RenameDefaultInternalContactTitlesFollowsTheDepartmentAndKeepsCustomTitles()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("contact_titles", ct);
+        await database.InitializeWithMigrationsAsync(ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261207053908_AddOutsourceNotifyOnChangeAndImportHistory", ct);
+        await database.ExecuteAsync("""
+            INSERT INTO oem_companies(id,name,status,created_at,updated_at) VALUES (8811,'标题厂','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO outsource_contact_departments(vendor_id,name,sort_no,internal_title,vendor_title,header_note,vendor_header_note,version) VALUES
+              (8811,'电控研发',10,'迅得研发窗口','标题厂窗口','','',1),
+              (8811,'研发',20,'迅得研发窗口','标题厂窗口','','',1),
+              (8811,'机构',30,'迅得自定义','标题厂窗口','','',1);
+            """, ct);
+
+        await migrator.MigrateAsync(Latest, ct);
+
+        await using var conn = await database.Database.OpenAsync(ct);
+        var titles = (await conn.QueryAsync<(string Name, string Title)>(
+            "SELECT name, internal_title FROM outsource_contact_departments WHERE vendor_id = 8811")).ToDictionary(x => x.Name, x => x.Title);
+        Assert.Equal("迅得电控研发窗口", titles["电控研发"]);
+        Assert.Equal("迅得研发窗口", titles["研发"]);
+        Assert.Equal("迅得自定义", titles["机构"]);
     }
 
     [Fact(Timeout = 180_000)]

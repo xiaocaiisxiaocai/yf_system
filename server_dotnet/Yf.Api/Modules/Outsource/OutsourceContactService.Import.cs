@@ -203,7 +203,7 @@ public sealed partial class OutsourceContactService
                     VendorId = vendorId,
                     Name = item.Name,
                     SortNo = (await context.OutsourceContactDepartments.Where(d => d.VendorId == vendorId).Select(d => (int?)d.SortNo).MaxAsync(ct) ?? 0) + 10,
-                    InternalTitle = "迅得研发窗口",
+                    InternalTitle = DefaultInternalTitle(item.Name),
                     VendorTitle = title.Length <= 64 ? title : title[..64],
                     HeaderNote = item.HeaderNote,
                     VendorHeaderNote = item.VendorHeaderNote,
