@@ -13,6 +13,8 @@ const {
 } = require(process.env.YF_BROWSER_SUPPORT_DIR + '/ui-lib.cjs');
 
 const sha = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+// 厂商详情分页签：对接联络表（默认）和账号与联络人；账号、联络人的操作要先切到后者。
+const openAccountsTab = async page => { await page.getByRole('tab', { name: '账号与联络人', exact: true }).click(); };
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const marker = crypto.randomBytes(4).toString('hex');
 // Test-only fixture credentials for a disposable database; never reused outside this run.
@@ -167,6 +169,7 @@ async function openReleasedFile(page, url, fileName) {
       await vendorItem.waitFor();
       await vendorItem.click();
       await page.locator('.oem-company-summary-name', { hasText: companyName }).waitFor();
+      await openAccountsTab(page);
       const contacts = page.locator('section[aria-label="账号与联络人"]');
       await contacts.waitFor();
       const contactRows = [];
@@ -206,6 +209,7 @@ async function openReleasedFile(page, url, fileName) {
       await page.screenshot({ path: OUT + '/oem-admin-vendor-account.png', fullPage: true });
       await page.reload();
       await page.locator('.oem-vendor-item').filter({ hasText: companyName }).waitFor();
+      await openAccountsTab(page);
       await page.locator('section[aria-label="账号与联络人"]').getByRole('button', { name: '新增账号', exact: true }).waitFor();
     });
 
