@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261208072819_AddDatabaseBackup";
+    private const string Latest = "20261209010000_AlignOutsourceLatestDueDateToIpms";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -424,6 +424,7 @@ public sealed class MigrationRoundTripTests
         // + AddOutsourceFilesField (Down removes the files column from the field catalog).
         // + SplitOutsourceItemPermissions (Down preserves all four codes and their grants).
         // + AddDatabaseBackup (Down drops the two backup tables, keeping the backup:manage permission and its administrator grant).
+        // + AlignOutsourceLatestDueDateToIpms (data only; Down keeps the aligned due dates).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);
@@ -950,6 +951,47 @@ public sealed class MigrationRoundTripTests
         Assert.Equal((new DateTime(2026, 12, 5), new DateTime(2026, 10, 15), "SENT"), (rows["W2"].Original, rows["W2"].Latest, rows["W2"].Send));
         foreach (var no in new[] { "W3", "W4", "W5" })
             Assert.Equal((new DateTime(2026, 9, 30), new DateTime(2026, 9, 30)), (rows[no].Original, rows[no].Latest));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task AlignLatestDueDateToIpmsOverwritesHandEditsOnOpenItemsOnly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("align_latest_due", ct);
+        await database.InitializeAsync(ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync("20261208072819_AddDatabaseBackup", ct);
+        await database.ExecuteAsync("""
+            INSERT INTO oem_companies(id,name,status,created_at,updated_at) VALUES (8802,'对齐厂','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            UPDATE outsource_fields SET notify_on_change=1 WHERE field_key='latestDueDate';
+            INSERT INTO outsource_items(work_order_no,serial_no,outsource_date,vendor_id,original_due_date,latest_due_date,ipms_due_date,status,send_status,closed_at,created_at,updated_at) VALUES
+              ('A1',1,'2026-11-01',8802,'2026-11-30','2026-11-20','2026-12-09','NORMAL','SENT',NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              ('A2',2,'2026-11-01',8802,'2026-11-30','2026-12-09','2026-12-09','NORMAL','SENT',NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              ('A3',3,'2026-11-01',8802,'2026-11-30','2026-11-20','2026-12-09','NORMAL','UNSENT',NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              ('A4',4,'2026-11-01',8802,'2026-11-30','2026-11-20','2026-12-09','NORMAL','SENT',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              ('A5',5,'2026-11-01',8802,'2026-11-30','2026-11-20',NULL,'NORMAL','SENT',NULL,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            """, ct);
+
+        await migrator.MigrateAsync(Latest, ct);
+
+        await using var conn = await database.Database.OpenAsync(ct);
+        var rows = (await conn.QueryAsync<(string No, DateTime Original, DateTime Latest, string Send)>(
+            "SELECT work_order_no, original_due_date, latest_due_date, send_status FROM outsource_items ORDER BY work_order_no"))
+            .ToDictionary(x => x.No);
+        var aligned = new DateTime(2026, 12, 9);
+        var original = new DateTime(2026, 11, 30);
+        Assert.Equal((original, aligned, "PENDING_NOTICE"), (rows["A1"].Original, rows["A1"].Latest, rows["A1"].Send));
+        Assert.Equal((original, aligned, "SENT"), (rows["A2"].Original, rows["A2"].Latest, rows["A2"].Send));
+        Assert.Equal((original, aligned, "UNSENT"), (rows["A3"].Original, rows["A3"].Latest, rows["A3"].Send));
+        // Closed items and items never synced with IPMS keep their dates.
+        Assert.Equal((original, new DateTime(2026, 11, 20), "SENT"), (rows["A4"].Original, rows["A4"].Latest, rows["A4"].Send));
+        Assert.Equal((original, new DateTime(2026, 11, 20), "SENT"), (rows["A5"].Original, rows["A5"].Latest, rows["A5"].Send));
+        var history = (await conn.QueryAsync<(string No, string? Old, string? New)>("""
+            SELECT i.work_order_no, c.old_value, c.new_value FROM outsource_item_changes c JOIN outsource_items i ON i.id=c.item_id
+            WHERE c.field='latestDueDate' ORDER BY i.work_order_no
+            """)).ToArray();
+        Assert.Equal([("A1", "2026-11-20", "2026-12-09"), ("A3", "2026-11-20", "2026-12-09")], history);
     }
 
     [Fact(Timeout = 180_000)]
