@@ -30,6 +30,7 @@ public sealed partial class OutsourceContactService
         var rows = ValidateImportRequest(request);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        (await ScopeAsync(context, actor, ct)).RequireAdministrator();
         await RequireVendorAsync(context, vendorId, ct);
         var existingRows = request.ReplaceRows ? 0 : await context.OutsourceVendorContactRows.AsNoTracking().CountAsync(r => r.VendorId == vendorId, ct);
         var plan = PlanImport(rows, request, existingRows);
@@ -47,6 +48,7 @@ public sealed partial class OutsourceContactService
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        (await ScopeAsync(context, actor, ct)).RequireAdministrator();
         await RequireVendorAsync(context, vendorId, ct);
 
         var current = await context.OutsourceVendorContactRows
@@ -174,7 +176,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         await RequireVendorAsync(context, vendorId, ct);
-        var judged = await JudgeSheetsAsync(context, vendorId, sheets, ct);
+        var judged = await JudgeSheetsAsync(context, await ScopeAsync(context, actor, ct), vendorId, sheets, ct);
         var preview = judged.Select((item, index) => new OutsourceSheetImportPreviewRow(
             index + 1, item.Name, item.Error is null ? "READY" : "INVALID", item.Error, "")).ToArray();
         return new(preview.Count(p => p.Status == "READY"), 0, preview.Count(p => p.Status == "INVALID"), preview);
@@ -188,7 +190,7 @@ public sealed partial class OutsourceContactService
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         await RequireVendorAsync(context, vendorId, ct);
-        var judged = await JudgeSheetsAsync(context, vendorId, sheets, ct);
+        var judged = await JudgeSheetsAsync(context, await ScopeAsync(context, actor, ct), vendorId, sheets, ct);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         var created = 0;
         foreach (var item in judged.Where(item => item.Error is null))
@@ -202,6 +204,7 @@ public sealed partial class OutsourceContactService
                 {
                     VendorId = vendorId,
                     Name = item.Name,
+                    OrgId = item.OrgId,
                     SortNo = (await context.OutsourceContactDepartments.Where(d => d.VendorId == vendorId).Select(d => (int?)d.SortNo).MaxAsync(ct) ?? 0) + 10,
                     InternalTitle = DefaultInternalTitle(item.Name),
                     VendorTitle = title.Length <= 64 ? title : title[..64],
@@ -261,22 +264,40 @@ public sealed partial class OutsourceContactService
         return new AdminImportResponse(created, 0, invalid, Array.Empty<AdminImportRowResult>());
     }
 
-    private sealed record JudgedSheet(string Name, string? Error, OutsourceContactDepartment? Department, string HeaderNote, string VendorHeaderNote, string[][] Rows);
+    private sealed record JudgedSheet(string Name, string? Error, OutsourceContactDepartment? Department, string HeaderNote, string VendorHeaderNote, string[][] Rows, ulong? OrgId = null);
 
     private static async Task<List<JudgedSheet>> JudgeSheetsAsync(
-        YfDbContext context, ulong vendorId, OutsourceContactImportSheet[] sheets, CancellationToken ct)
+        YfDbContext context, ContactScope scope, ulong vendorId, OutsourceContactImportSheet[] sheets, CancellationToken ct)
     {
         var departments = await context.OutsourceContactDepartments.Where(d => d.VendorId == vendorId).ToListAsync(ct);
+        var organisations = await context.Departments.AsNoTracking()
+            .Where(d => d.Kind == "DEPARTMENT" && d.Status == AccountStatuses.Active).ToListAsync(ct);
         var result = new List<JudgedSheet>();
         foreach (var sheet in sheets)
         {
             var name = (sheet.Name ?? "").Trim();
-            if (name.Length is < 1 or > 32)
+            if (name.Length is < 1 or > 64)
             {
-                result.Add(new JudgedSheet(name, "部门名称需为 1 到 32 个字", null, "", "", []));
+                result.Add(new JudgedSheet(name, "部门名称需为 1 到 64 个字", null, "", "", []));
                 continue;
             }
             var department = departments.SingleOrDefault(d => d.Name.Trim() == name);
+            ulong? orgId = department?.OrgId;
+            if (department is null)
+            {
+                var matches = organisations.Where(o => o.Name.Trim() == name).ToList();
+                if (matches.Count != 1)
+                {
+                    result.Add(new JudgedSheet(name, matches.Count == 0 ? "组织架构里没有这个部门" : "组织架构里有多个同名部门", null, "", "", []));
+                    continue;
+                }
+                orgId = matches[0].Id;
+            }
+            if (!scope.Covers(orgId))
+            {
+                result.Add(new JudgedSheet(name, "没有这个部门的修改权限", department, "", "", [], orgId));
+                continue;
+            }
             var headers = (sheet.Headers ?? []).Select(header => (header ?? "").Trim()).ToArray();
             var expected = department is null
                 ? StandardColumns.Where(c => c.Side == "INTERNAL").Select(c => c.Name).Append("").Concat(StandardColumns.Where(c => c.Side == "VENDOR").Select(c => c.Name)).ToArray()
@@ -284,7 +305,7 @@ public sealed partial class OutsourceContactService
             var error = headers.SequenceEqual(expected) ? null : "表头与部门的列不一致";
             var note = NormalizeText(sheet.HeaderNote, MaximumHeaderNoteLength, "表头说明");
             var vendorNote = NormalizeText(sheet.VendorHeaderNote, MaximumHeaderNoteLength, "厂商表头说明");
-            result.Add(new JudgedSheet(name, error, department, note, vendorNote, sheet.Rows ?? []));
+            result.Add(new JudgedSheet(name, error, department, note, vendorNote, sheet.Rows ?? [], orgId));
         }
         return result;
     }

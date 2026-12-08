@@ -29,15 +29,19 @@ public sealed partial class OutsourceContactService
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         await RequireVendorAsync(context, vendorId, ct);
+        var scope = await ScopeAsync(context, actor, ct);
 
         var rows = await context.OutsourceVendorContactRows
             .FromSqlInterpolated($"SELECT * FROM outsource_vendor_contact_rows WHERE vendor_id={vendorId} ORDER BY sort_no, id FOR UPDATE")
             .ToListAsync(ct);
         var byId = rows.ToDictionary(r => r.Id);
+        var departmentOrg = await context.OutsourceContactDepartments.AsNoTracking()
+            .Where(d => d.VendorId == vendorId).ToDictionaryAsync(d => d.Id, d => d.OrgId, ct);
         var expected = new Dictionary<ulong, uint>();
         foreach (var edit in edits)
         {
             if (!byId.TryGetValue(edit.RowId, out var row)) throw ApiException.VersionConflict(VersionConflictMessage);
+            scope.Require(row.DepartmentId is ulong rowDepartment ? departmentOrg.GetValueOrDefault(rowDepartment) : null);
             if (expected.TryGetValue(edit.RowId, out var seen) && seen != edit.ExpectedVersion)
                 throw ApiException.BadRequest("同一行的修改必须使用同一个行版本");
             expected[edit.RowId] = edit.ExpectedVersion;
@@ -116,7 +120,7 @@ public sealed partial class OutsourceContactService
         await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_ROW_EDIT", "oem_company", vendorId,
             new { targetName = "联络表单元格", operation = "CELLS", rows = expected.Count, cells = edits.Length }, ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     public async Task<OutsourceVendorSheetResponse> CreateDepartmentRowAsync(
@@ -128,6 +132,7 @@ public sealed partial class OutsourceContactService
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         var department = await LockDepartmentAsync(context, vendorId, departmentId, ct);
+        (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         var count = await context.OutsourceVendorContactRows.CountAsync(r => r.VendorId == vendorId, ct);
         if (count >= MaximumRowsPerSheet) throw ApiException.BadRequest($"每家厂商最多 {MaximumRowsPerSheet} 行联络行");
         var now = await DbClock.UtcNowAsync(context, ct, 3);
@@ -153,7 +158,7 @@ public sealed partial class OutsourceContactService
         await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_ROW_EDIT", "oem_company", vendorId,
             new { departmentId, rowId = row.Id, operation = "CREATE" }, ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     /// <summary>A merge-only edit does not rewrite the text, but the cell still has to be tracked before the merge mark is saved.</summary>

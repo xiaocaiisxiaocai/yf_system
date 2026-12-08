@@ -1439,6 +1439,8 @@ export interface OutsourceContactDepartmentResponse {
   internalColumns: Array<OutsourceContactColumnResponse>
   vendorColumns: Array<OutsourceContactColumnResponse>
   rows: Array<OutsourceContactDepartmentRowResponse>
+  orgId: number | null
+  canManage: boolean
 }
 
 export interface OutsourceContactDepartmentRowResponse {
@@ -1453,6 +1455,11 @@ export interface OutsourceContactImportSheet {
   headerNote?: string | null
   vendorHeaderNote?: string | null
   rows?: Array<Array<string>> | null
+}
+
+export interface OutsourceContactOrgOption {
+  id: number
+  name: string
 }
 
 export interface OutsourceContactVendorOption {
@@ -1535,7 +1542,7 @@ export interface OutsourceDefaultCcResponse {
 }
 
 export interface OutsourceDepartmentCreate {
-  name?: string | null
+  orgId?: number | null
   expectedSheetVersion?: number | null
 }
 
@@ -1553,7 +1560,6 @@ export interface OutsourceDepartmentRowCreate {
 }
 
 export interface OutsourceDepartmentUpdate {
-  name?: string | null
   internalTitle?: string | null
   vendorTitle?: string | null
   headerNote?: string | null
@@ -2999,6 +3005,7 @@ export interface ApiResponses {
   "GET /oem/uploads/{sessionId}": OemUploadSessionResponse
   "PUT /oem/uploads/{sessionId}/chunks/{index}": EmptyResponse
   "POST /oem/uploads/{sessionId}/merge": OemUploadedFileResponse
+  "GET /outsource/contacts/org-departments": Array<OutsourceContactOrgOption>
   "GET /outsource/contacts/vendors": Array<OutsourceContactVendorOption>
   "POST /outsource/contacts/vendors/{vendorId}/cells": OutsourceVendorSheetResponse
   "DELETE /outsource/contacts/vendors/{vendorId}/columns/{columnId}": OutsourceVendorSheetResponse

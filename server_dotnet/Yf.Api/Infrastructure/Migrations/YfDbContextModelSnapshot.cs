@@ -1350,9 +1350,13 @@ namespace Yf.Api.Infrastructure.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasMaxLength(32)
-                        .HasColumnType("varchar(32)")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("name");
+
+                    b.Property<ulong?>("OrgId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("org_id");
 
                     b.Property<int>("SortNo")
                         .HasColumnType("int")
@@ -1381,9 +1385,15 @@ namespace Yf.Api.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("OrgId");
+
                     b.HasIndex("VendorId", "Name")
                         .IsUnique()
                         .HasDatabaseName("ux_ocd_vendor_name");
+
+                    b.HasIndex("VendorId", "OrgId")
+                        .IsUnique()
+                        .HasDatabaseName("ux_ocd_vendor_org");
 
                     b.ToTable("outsource_contact_departments", (string)null);
 
@@ -5828,6 +5838,12 @@ namespace Yf.Api.Infrastructure.Migrations
 
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceContactDepartment", b =>
                 {
+                    b.HasOne("Yf.Api.Infrastructure.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("OrgId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_ocd_org");
+
                     b.HasOne("Yf.Api.Modules.Oem.Data.OemCompany", null)
                         .WithMany()
                         .HasForeignKey("VendorId")

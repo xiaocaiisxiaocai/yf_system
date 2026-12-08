@@ -30,6 +30,8 @@ export interface ContactDepartment {
   internalColumns: ContactColumn[]
   vendorColumns: ContactColumn[]
   rows: ContactDepartmentRow[]
+  orgId?: number | null
+  canManage?: boolean
 }
 
 /** 响应里没有 departments 时沿用旧表；空数组是一张还没有部门的新表。 */
@@ -58,11 +60,12 @@ export const sheetApi = {
     (await http.put<ApiResponses['PUT /outsource/contacts/vendors/{vendorId}/rows/order']>(`/outsource/contacts/vendors/${vendorId}/rows/order`, { rowIds })).data,
   vendors: async () =>
     (await http.get<ApiResponses['GET /outsource/contacts/vendors']>('/outsource/contacts/vendors')).data,
-  createDepartment: async (vendorId: number, name: string, expectedSheetVersion: number) =>
-    (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments`, { name, expectedSheetVersion })).data,
-  updateDepartment: async (vendorId: number, department: ContactDepartment, patch: Partial<Pick<ContactDepartment, 'name' | 'internalTitle' | 'vendorTitle' | 'headerNote' | 'vendorHeaderNote'>>) =>
+  orgDepartments: async () =>
+    (await http.get<{ id: number; name: string }[]>('/outsource/contacts/org-departments')).data,
+  createDepartment: async (vendorId: number, orgId: number, expectedSheetVersion: number) =>
+    (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments`, { orgId, expectedSheetVersion })).data,
+  updateDepartment: async (vendorId: number, department: ContactDepartment, patch: Partial<Pick<ContactDepartment, 'internalTitle' | 'vendorTitle' | 'headerNote' | 'vendorHeaderNote'>>) =>
     (await http.put<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments/${department.id}`, {
-      name: patch.name ?? department.name,
       internalTitle: patch.internalTitle ?? department.internalTitle,
       vendorTitle: patch.vendorTitle ?? department.vendorTitle,
       headerNote: patch.headerNote ?? department.headerNote,

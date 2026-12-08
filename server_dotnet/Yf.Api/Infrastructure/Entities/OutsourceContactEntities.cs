@@ -108,6 +108,8 @@ public sealed class OutsourceContactDepartment
     public string HeaderNote { get; set; } = "";
     public string VendorHeaderNote { get; set; } = "";
     public uint Version { get; set; } = 1;
+    /// <summary>The organisation department (<c>departments.kind = DEPARTMENT</c>) this sheet section stands for; its members maintain it. Null only for a section written before departments were tied to the organisation (administrators only).</summary>
+    public ulong? OrgId { get; set; }
 }
 
 public sealed class OutsourceContactDepartmentConfig : IEntityTypeConfiguration<OutsourceContactDepartment>
@@ -118,7 +120,8 @@ public sealed class OutsourceContactDepartmentConfig : IEntityTypeConfiguration<
         b.UseCollation("utf8mb4_unicode_ci");
         b.HasKey(x => x.Id);
         b.Property(x => x.VendorId).HasColumnName("vendor_id");
-        b.Property(x => x.Name).HasColumnName("name").HasMaxLength(32).IsRequired();
+        b.Property(x => x.Name).HasColumnName("name").HasMaxLength(64).IsRequired();
+        b.Property(x => x.OrgId).HasColumnName("org_id");
         b.Property(x => x.SortNo).HasColumnName("sort_no");
         b.Property(x => x.InternalTitle).HasColumnName("internal_title").HasMaxLength(64).IsRequired();
         b.Property(x => x.VendorTitle).HasColumnName("vendor_title").HasMaxLength(64).IsRequired();
@@ -126,6 +129,9 @@ public sealed class OutsourceContactDepartmentConfig : IEntityTypeConfiguration<
         b.Property(x => x.VendorHeaderNote).HasColumnName("vendor_header_note").HasColumnType("text").IsRequired();
         b.Property(x => x.Version).HasColumnName("version").HasDefaultValue(1u);
         b.HasIndex(x => new { x.VendorId, x.Name }).IsUnique().HasDatabaseName("ux_ocd_vendor_name");
+        b.HasIndex(x => new { x.VendorId, x.OrgId }).IsUnique().HasDatabaseName("ux_ocd_vendor_org");
+        b.HasOne<Department>().WithMany().HasForeignKey(x => x.OrgId)
+            .HasConstraintName("fk_ocd_org").OnDelete(DeleteBehavior.Restrict);
         b.HasOne<OemCompany>().WithMany().HasForeignKey(x => x.VendorId)
             .HasConstraintName("fk_ocd_vendor").OnDelete(DeleteBehavior.Restrict);
     }

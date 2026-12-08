@@ -93,6 +93,7 @@ describe('PortalContactsPage', () => {
         id: 3, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '我司说明：周主管', vendorHeaderNote: '网址：http://example.invalid',
         internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
         vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }, { id: 10, name: '窗口', kind: 'people', sortNo: 20 }],
+        orgId: null, canManage: false,
         rows: [{ id: 11, version: 2, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 2, text: '窗口甲\n电话：13800000001', mergeUp: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false }, { columnId: 10, text: '厂商窗口', mergeUp: false }] }],
       }],
     })

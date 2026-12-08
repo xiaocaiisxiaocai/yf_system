@@ -13,11 +13,17 @@ public sealed partial class OutsourceContactService
     public async Task<OutsourceVendorSheetResponse> CreateDepartmentAsync(
         CurrentUser actor, ulong vendorId, OutsourceDepartmentCreate request, CancellationToken ct)
     {
-        var name = NormalizeDepartmentName(request.Name);
+        var orgId = request.OrgId ?? throw ApiException.BadRequest("请选择部门");
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        var scope = await ScopeAsync(context, actor, ct);
+        scope.Require(orgId);
+        var org = await context.Departments.AsNoTracking()
+            .SingleOrDefaultAsync(d => d.Id == orgId && d.Kind == "DEPARTMENT" && d.Status == AccountStatuses.Active, ct)
+            ?? throw ApiException.BadRequest("请选择组织架构中已启用的部门");
+        var name = org.Name;
         await RequireVendorAsync(context, vendorId, ct);
         var sheet = await LockSheetAsync(context, vendorId, ct);
         var current = sheet?.Version ?? 0;
@@ -25,7 +31,7 @@ public sealed partial class OutsourceContactService
         var departments = await LockDepartmentsAsync(context, vendorId, ct);
         if (departments.Count >= MaximumDepartmentsPerVendor)
             throw ApiException.BadRequest($"每家厂商最多 {MaximumDepartmentsPerVendor} 个部门");
-        if (departments.Any(d => d.Name == name)) throw ApiException.BadRequest("已有同名部门");
+        if (departments.Any(d => d.OrgId == orgId || d.Name == name)) throw ApiException.BadRequest("该部门已在这家厂商的联络表里");
 
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         var vendorName = await context.OemCompanies.AsNoTracking().Where(v => v.Id == vendorId).Select(v => v.Name).SingleAsync(ct);
@@ -34,6 +40,7 @@ public sealed partial class OutsourceContactService
         {
             VendorId = vendorId,
             Name = name,
+            OrgId = orgId,
             SortNo = departments.Select(d => d.SortNo).DefaultIfEmpty(0).Max() + 10,
             InternalTitle = DefaultInternalTitle(name),
             VendorTitle = title.Length <= 64 ? title : title[..64],
@@ -56,7 +63,7 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteDepartmentAuditAsync(context, actor.Id, vendorId, department.Id, name, "add", ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     /// <summary>迅得侧默认标题：迅得 + 部门名 + 窗口（如「迅得电控研发窗口」），超长按列宽截断。</summary>
@@ -72,7 +79,6 @@ public sealed partial class OutsourceContactService
     public async Task<OutsourceVendorSheetResponse> UpdateDepartmentAsync(
         CurrentUser actor, ulong vendorId, ulong departmentId, OutsourceDepartmentUpdate request, CancellationToken ct)
     {
-        var name = NormalizeDepartmentName(request.Name);
         var internalTitle = NormalizeTitle(request.InternalTitle, "迅得表头");
         var vendorTitle = NormalizeTitle(request.VendorTitle, "厂商表头");
         var headerNote = NormalizeText(request.HeaderNote, MaximumHeaderNoteLength, "表头说明");
@@ -83,21 +89,17 @@ public sealed partial class OutsourceContactService
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         var departments = await LockDepartmentsAsync(context, vendorId, ct);
         var department = departments.SingleOrDefault(d => d.Id == departmentId) ?? throw ApiException.NotFound("部门不存在");
+        (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
-        if (departments.Any(d => d.Id != departmentId && d.Name == name)) throw ApiException.BadRequest("已有同名部门");
-        // 标题还是旧部门名生成的默认值（或最初的固定写法）时，跟着新部门名走；自己改过的标题保持原样。
-        var followsName = internalTitle == department.InternalTitle
-            && (internalTitle == DefaultInternalTitle(department.Name) || internalTitle == LegacyInternalTitle);
-        department.Name = name;
-        department.InternalTitle = followsName ? DefaultInternalTitle(name) : internalTitle;
+        department.InternalTitle = internalTitle;
         department.VendorTitle = vendorTitle;
         department.HeaderNote = headerNote;
         department.VendorHeaderNote = vendorHeaderNote;
         department.Version++;
         await context.SaveChangesAsync(ct);
-        await WriteDepartmentAuditAsync(context, actor.Id, vendorId, department.Id, name, "rename", ct);
+        await WriteDepartmentAuditAsync(context, actor.Id, vendorId, department.Id, department.Name, "update", ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     public async Task<OutsourceVendorSheetResponse> ReorderDepartmentsAsync(
@@ -109,6 +111,9 @@ public sealed partial class OutsourceContactService
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         var departments = await LockDepartmentsAsync(context, vendorId, ct);
+        var scope = await ScopeAsync(context, actor, ct);
+        // The order is shared by every department of the sheet; anyone who maintains one of them may rearrange the tabs.
+        if (!departments.Any(d => scope.Covers(d.OrgId))) throw ApiException.Forbidden("只能调整含有本部门的联络表的部门顺序");
         if (ids.Length != departments.Count || ids.Distinct().Count() != ids.Length || !ids.ToHashSet().SetEquals(departments.Select(d => d.Id)))
             throw ApiException.VersionConflict(VersionConflictMessage);
         for (var i = 0; i < ids.Length; i++)
@@ -116,7 +121,7 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteDepartmentAuditAsync(context, actor.Id, vendorId, null, null, "order", ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     public async Task<OutsourceVendorSheetResponse> DeleteDepartmentAsync(
@@ -128,6 +133,7 @@ public sealed partial class OutsourceContactService
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         var departments = await LockDepartmentsAsync(context, vendorId, ct);
         var department = departments.SingleOrDefault(d => d.Id == departmentId) ?? throw ApiException.NotFound("部门不存在");
+        (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
         var rowIds = await context.OutsourceVendorContactRows.Where(r => r.DepartmentId == departmentId).Select(r => r.Id).ToListAsync(ct);
         if (rowIds.Count > 0 && !request.Confirm) throw ApiException.BadRequest("该部门还有联络行，请确认后再删除");
@@ -141,14 +147,7 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteDepartmentAuditAsync(context, actor.Id, vendorId, departmentId, department.Name, "delete", ct);
         await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, vendorId, true, ct);
-    }
-
-    private static string NormalizeDepartmentName(string? name)
-    {
-        var text = (name ?? "").Trim();
-        if (text.Length is < 1 or > 32) throw ApiException.BadRequest("部门名称需为 1 到 32 个字");
-        return text;
+        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
     private static string NormalizeTitle(string? title, string label)
