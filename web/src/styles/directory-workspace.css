@@ -366,3 +366,13 @@
 .oem-detail-tabs .arco-tabs-header-nav::before { display: none; }
 .oem-detail-pane { min-width: 0; }
 .oem-detail-pane[hidden] { display: none; }
+
+/* 手机：厂商信息卡更紧凑，操作按钮一行铺满，子面板少留白。 */
+@media (max-width: 767px) {
+  .supplier-summary, .oem-company-summary { padding: 10px 12px; gap: 8px; }
+  .supplier-summary-actions, .oem-company-summary-actions { flex-shrink: 1; width: 100%; flex-wrap: nowrap !important; }
+  .supplier-summary-actions > .arco-space-item, .oem-company-summary-actions > .arco-space-item { flex: 1 1 0; }
+  .supplier-summary-actions .arco-btn, .oem-company-summary-actions .arco-btn { width: 100%; }
+  .supplier-subpanel-head, .oem-subpanel-head { padding: 8px 12px; }
+  .supplier-subpanel-body, .oem-subpanel-body { padding: 8px 12px 12px; }
+}
