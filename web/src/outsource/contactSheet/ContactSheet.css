@@ -89,3 +89,8 @@
 .contact-sheet.is-side thead tr:nth-child(2) > th:first-child { position: sticky; left: 0; z-index: 1; background: var(--color-bg-2, #fff); box-shadow: 1px 0 0 var(--color-border-2, #e5e6eb); }
 .contact-sheet.is-side thead tr:nth-child(2) > th:first-child { background: var(--color-fill-2, #f2f3f5); }
 .contact-sheet.is-side tbody tr:hover > td:first-child { background: var(--color-fill-1, #f7f8fa); }
+/* 文字列（如串接工作）不被挤成窄条，多行内容靠左阅读 */
+.contact-sheet.is-side td.contact-sheet-text:not(:first-child) { min-width: 200px; text-align: left; }
+@media (max-width: 767px) {
+  .contact-sheet.is-side td.contact-sheet-text:not(:first-child) { min-width: 240px; line-height: 18px; }
+}
