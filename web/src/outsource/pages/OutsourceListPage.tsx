@@ -30,7 +30,7 @@ import { reportRequestError, requestErrorMessage } from '../../api/requestError'
 import { saveBlob } from '../../utils/saveBlob'
 import { useSearchParams } from 'react-router-dom'
 import { isOutsourceSortable, parseOutsourceFilters, serializeOutsourceFilters, type OutsourceFilters } from '../outsourceFiltersUrl'
-import { useSendQueue } from '../sendQueue'
+import { normalizeTypeCode, useSendQueue } from '../sendQueue'
 import { useClampPage } from '../../hooks/useClampPage'
 
 type SyncStatus = ApiResponses['GET /outsource/sync-status']
@@ -112,6 +112,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   // 筛选条件和页码记在网址里（?f=、?page=）：刷新或从详情返回后保持原样。
   const [filters, setFilters] = useState<Filters>(() => parseOutsourceFilters(searchParams.get('f'), searchParams.get('sendQueue') === '1'))
   const refreshQueue = useSendQueue((state) => state.refresh)
+  const blockedTypeCodes = useSendQueue((state) => state.blockedTypeCodes)
   const urlPage = Number(searchParams.get('page'))
   const [page, setPage] = useState(() => (Number.isSafeInteger(urlPage) && urlPage > 1 ? urlPage : 1))
   const urlFilters = searchParams.get('f') ?? ''
@@ -256,6 +257,12 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const selectedItems = items.filter((item) => selected.includes(item.id))
   const openSelectedItems = selectedItems.filter((item) => !item.closed)
   const openSelected = openSelectedItems.map((item) => item.id)
+  // 外发类型分管：所选里有别人负责发送的类型时，发送相关按钮变灰（服务端同样会整批拒绝）。
+  const sendBlockedTypes = [...new Set(selectedItems
+    .filter((item) => !item.closed && blockedTypeCodes.includes(normalizeTypeCode(item.typeCode)))
+    .map((item) => item.typeLabel ?? item.typeCode ?? ''))]
+  const sendBlockedReason = sendBlockedTypes.length > 0
+    ? `所选包含其他人员负责发送的外发类型（${sendBlockedTypes.join('、')}），请取消勾选后再操作` : undefined
 
   /** 已启用的筛选逐项列出，可单独取消；厂商页签和两个复选框本身看得见，不重复列。 */
   const COLUMN_FILTER_LABELS: Record<string, string> = {
@@ -304,7 +311,9 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
 
   /** After saving, ask whether to mail the vendors about the edited items right away. */
   const offerMail = (ids: number[]) => {
-    if (ids.length === 0 || !canSend) return
+    // 外发类型分管：含别人负责发送的类型时不提示，免得点了「发送邮件」才被拒绝。
+    const blocked = new Set(blockedTypeCodes)
+    if (ids.length === 0 || !canSend || ids.some((id) => blocked.has(normalizeTypeCode(items.find((item) => item.id === id)?.typeCode)))) return
     Modal.confirm({
       title: `是否发送邮件通知厂商？`,
       content: `已保存 ${ids.length} 条记录。`,
@@ -354,7 +363,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         items: skipTargets.map((item) => ({ id: item.id, expectedUpdatedAt: item.updatedAt })),
       })
       Message.success(`已将 ${skipTargets.length} 条标记为无需通知`); setSelected([]); await load()
-    } catch { /* 统一请求层提示 */ }
+    } catch { void refreshQueue() /* 统一请求层提示；可能是负责类型刚变动，顺便刷新按钮状态 */ }
   }
   const closedSelected = selectedItems.filter((item) => item.closed).length
   const sentSelected = selectedItems.filter((item) => item.sendStatus !== 'UNSENT').length
@@ -682,11 +691,15 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         {canManage && closedSelected > 0 && <Popconfirm title={`重新开启所选 ${closedSelected} 条已完成记录？之后会恢复同步、编辑和发送。`} onOk={() => setCompletion(false)}>
           <Button>重新开启 ({closedSelected})</Button>
         </Popconfirm>}
-        {canSend && openSelected.length > 0 && <Button type="primary" icon={<IconEmail />} onClick={() => setMailing(openSelected)}>发送邮件 ({openSelected.length})</Button>}
-        {canSend && skipTargets.length > 0 && <Popconfirm
-          title={`将所选 ${skipTargets.length} 条标记为无需通知？不会发送邮件；之后仍可随时发送。`} onOk={skipNotice}>
-          <Button>无需通知 ({skipTargets.length})</Button>
-        </Popconfirm>}
+        {canSend && openSelected.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
+          <span><Button type="primary" icon={<IconEmail />} disabled={!!sendBlockedReason} onClick={() => setMailing(openSelected)}>发送邮件 ({openSelected.length})</Button></span>
+        </Tooltip>}
+        {canSend && skipTargets.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
+          <span><Popconfirm disabled={!!sendBlockedReason}
+            title={`将所选 ${skipTargets.length} 条标记为无需通知？不会发送邮件；之后仍可随时发送。`} onOk={skipNotice}>
+            <Button disabled={!!sendBlockedReason}>无需通知 ({skipTargets.length})</Button>
+          </Popconfirm></span>
+        </Tooltip>}
         {editable.length > 0 && openSelected.length > 0
           && <Button icon={<IconEdit />} onClick={() => setBatchOpen(true)}>批量修改 ({openSelected.length})</Button>}
         {canManage && openSelected.length > 0 && <Popconfirm
@@ -730,7 +743,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       onSaved={async () => { const ids = editing ? [editing.id] : []; setEditing(null); await load(); offerMail(ids) }} />
     <BatchDialog visible={batchOpen} items={openSelectedItems} vendors={vendors} types={types} fields={editable} onClose={() => setBatchOpen(false)}
       onSaved={async () => { const ids = openSelectedItems.map((item) => item.id); setBatchOpen(false); await load(); offerMail(ids) }} />
-    <SendMailDialog itemIds={mailing} onClose={() => setMailing(null)}
+    <SendMailDialog itemIds={mailing} onClose={() => { setMailing(null); void refreshQueue() }}
       onSent={() => { setMailing(null); setSelected([]); void load() }} />
     <ExcelImportDialog<ImportRow> visible={importOpen} title="导入外发工令" templateName="外发工令导入模板.xlsx"
       requiredHeaders={ITEM_IMPORT_HEADERS} optionalHeaders={importTemplate.optionalHeaders} matchHeadersByName

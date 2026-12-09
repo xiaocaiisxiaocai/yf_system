@@ -624,7 +624,8 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         // Only the types this sender is in charge of (外发类型分管).
         var blocked = (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).BlockedCodes;
         if (blocked.Length > 0) items = items.Where(Not(TypeCodeIn(blocked)));
-        return new(await items.CountAsync(ct));
+        // The blocked codes also let the list grey out the send buttons for items someone else sends.
+        return new(await items.CountAsync(ct), blocked);
     }
 
     /// <summary>The history value that records a sender's decision not to mail; edits before it are no longer marked.</summary>

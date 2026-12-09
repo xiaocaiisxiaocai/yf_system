@@ -340,6 +340,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         var builtIn = field.BuiltIn ? OutsourceBuiltInFields.ByKey.GetValueOrDefault(field.FieldKey) : null;
         var category = builtIn?.Category ?? OutsourceFieldCategories.Custom;
         var before = await DescribeAsync(context, field, ct);
+        var notifiedBefore = field.NotifyOnChange;
 
         if (request.Label is not null || request.DataType is not null || request.Options is not null)
         {
@@ -427,13 +428,65 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         await context.SaveChangesAsync(ct);
         var after = await DescribeAsync(context, field, ct);
         var changes = AuditChange.OnlyChanged(before.Zip(after, (b, a) => new AuditChange(b.Field, b.Label, b.Before, a.Before)).ToArray());
+        // Switching a column's notice off may leave items waiting for a notice that nothing asks for any more.
+        var released = notifiedBefore && !field.NotifyOnChange ? await ReleasePendingAsync(context, actor.Id, ct) : 0;
         if (changes.Length > 0)
         {
             await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
-                "OUTSOURCE_FIELD_UPDATE", "outsource_field", field.Id, new { targetName = field.Label, changes }, null, ct);
+                "OUTSOURCE_FIELD_UPDATE", "outsource_field", field.Id,
+                new { targetName = field.Label, changes, releasedItems = released > 0 ? released : (int?)null }, null, ct);
         }
         await transaction.CommitAsync(ct);
         return await SettingsResponseAsync(context, ct);
+    }
+
+    /// <summary>
+    /// Items waiting for a notice only because of columns whose notice has since been switched off go back to "已发送".
+    /// The sent snapshot stays, so their cells keep showing what differs from the last mail; items still waiting for a column
+    /// that notifies, a changed vendor or a never-mailed vendor are left alone. Returns how many items were released.
+    /// </summary>
+    /// <summary>Startup pass (idempotent): releases items left waiting by notice switches turned off before releasing existed.</summary>
+    public async Task<int> ReleaseStalePendingAsync(CancellationToken ct)
+    {
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        var released = await ReleasePendingAsync(context, null, ct);
+        if (released > 0)
+            await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), null,
+                "OUTSOURCE_NOTICE_RELEASE", "outsource_item", null, new { targetName = "升级时释放无需通知的待通知记录", releasedItems = released }, null, ct);
+        await transaction.CommitAsync(ct);
+        return released;
+    }
+
+    private async Task<int> ReleasePendingAsync(YfDbContext context, ulong? actorId, CancellationToken ct)
+    {
+        var reference = await OutsourceReference.LoadAsync(context, ct);
+        var noticeKeys = reference.Layout.NoticeKeys;
+        var fields = reference.Layout.MailWorkbookFields().Where(x => noticeKeys.Contains(x.Key)).ToArray();
+        var released = 0;
+        ulong afterId = 0;
+        while (true)
+        {
+            var batch = await context.OutsourceItems.AsNoTracking()
+                .Where(x => x.Id > afterId && x.ClosedAt == null && x.SendStatus == OutsourceSendStatuses.PendingNotice)
+                .OrderBy(x => x.Id).Take(500).ToArrayAsync(ct);
+            if (batch.Length == 0) return released;
+            afterId = batch[^1].Id;
+            await reference.LoadValuesAsync(context, batch, ct);
+            foreach (var item in batch)
+            {
+                if (OutsourceChangeMarks.LastNoticeValues(item) is not { } snapshot) continue;
+                if (OutsourceWorkbook.Changed(reference.Json(item), snapshot, fields).Count > 0) continue;
+                var rows = await context.OutsourceItems.Where(x => x.Id == item.Id && x.SendStatus == OutsourceSendStatuses.PendingNotice)
+                    .ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, OutsourceSendStatuses.Sent), ct);
+                if (rows == 0) continue;
+                released++;
+                OutsourceHistory.Add(context, item.Id,
+                    [new AuditChange("sendStatus", "发送状态", OutsourceSendStatuses.Label(OutsourceSendStatuses.PendingNotice), "已发送（通知设定已关闭）")],
+                    OutsourceHistory.Edit, actorId);
+            }
+            await context.SaveChangesAsync(ct);
+        }
     }
 
     public async Task<OutsourceFieldSettingsResponse> SetStatusAsync(CurrentUser actor, ulong id, string? status, CancellationToken ct)
@@ -451,11 +504,14 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
             field.Status = status;
             field.UpdatedBy = actor.Id;
             await context.SaveChangesAsync(ct);
+            // A disabled column no longer starts a notice either.
+            var released = status == AccountStatuses.Disabled && field.NotifyOnChange ? await ReleasePendingAsync(context, actor.Id, ct) : 0;
             await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
                 "OUTSOURCE_FIELD_STATUS", "outsource_field", field.Id, new
                 {
                     targetName = field.Label,
                     changes = new[] { new AuditChange("status", "状态", StatusLabel(before), StatusLabel(status)) },
+                    releasedItems = released > 0 ? released : (int?)null,
                 }, null, ct);
         }
         await transaction.CommitAsync(ct);

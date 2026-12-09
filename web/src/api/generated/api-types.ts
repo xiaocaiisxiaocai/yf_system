@@ -1878,6 +1878,7 @@ export interface OutsourceMailResponse {
   createdByName: string | null
   createdAt: string
   sentAt: string | null
+  canSend: boolean
 }
 
 export interface OutsourceMailSendRequest {
@@ -1899,6 +1900,7 @@ export interface OutsourceMissingCustomerResponse {
 
 export interface OutsourceSendQueueResponse {
   count: number
+  blockedTypeCodes: Array<string>
 }
 
 export interface OutsourceSheetCopyRequest {

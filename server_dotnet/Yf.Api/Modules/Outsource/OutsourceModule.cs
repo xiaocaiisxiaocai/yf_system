@@ -26,6 +26,7 @@ public static class OutsourceModule
         .AddSingleton<OutsourceDateImportService>()
         .AddSingleton<OutsourceIpmsSyncService>()
         .AddSingleton<IHostedService>(provider => provider.GetRequiredService<OutsourceIpmsSyncService>())
+        .AddHostedService<OutsourceNoticeReleaseService>()
         .AddSingleton<OutsourceMailSignal>()
         .AddSingleton<IOutsourceMailTransport, MailKitOutsourceTransport>()
         .AddSingleton<OutsourceMailService>()

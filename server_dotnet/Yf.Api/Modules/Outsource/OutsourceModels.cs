@@ -107,7 +107,7 @@ public sealed record OutsourceBatchDelete(OutsourceItemVersion[]? Items);
 public sealed record OutsourceSkipNoticeRequest(OutsourceItemVersion[]? Items);
 
 /// <summary>Open items that wait for a sender: never mailed, or changed since the last mail.</summary>
-public sealed record OutsourceSendQueueResponse(int Count);
+public sealed record OutsourceSendQueueResponse(int Count, IReadOnlyList<string> BlockedTypeCodes);
 
 /// <summary><c>completed=true</c> marks the items 已完成; <c>false</c> reopens them.</summary>
 public sealed record OutsourceCompletionRequest(OutsourceItemVersion[]? Items, bool? Completed);
@@ -152,6 +152,6 @@ public sealed record OutsourceMailRecipientResponse(string Kind, string Email, s
 public sealed record OutsourceMailResponse(
     ulong Id, string BatchKey, string Kind, ulong VendorId, string VendorName, string Subject, string Status,
     OutsourceMailRecipientResponse[] Recipients, string[] WorkOrderNos, string? AttachmentName, int Attempts, string? LastError,
-    string? CreatedByName, DateTime CreatedAt, DateTime? SentAt);
+    string? CreatedByName, DateTime CreatedAt, DateTime? SentAt, bool CanSend);
 
 public sealed record OutsourceMailSendResponse(OutsourceMailResponse[] Mails);

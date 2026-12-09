@@ -638,6 +638,60 @@ public sealed class OutsourceFieldTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task SwitchingANoticeOffReleasesOnlyItemsWaitingForThatColumnAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var f = await CreateAsync("outsource_notify_release", ct);
+        await using var _ = f.Database;
+        var sender = new CurrentUser(9744, "of_sender", "INTERNAL", null);
+        await f.Database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change = (field_key IN ('status','vendor','remark'))", ct);
+        foreach (var no in new[] { "A1", "B1", "C1" }) await ImportOneAsync(f, no, ct);
+        await f.Database.ExecuteAsync("UPDATE outsource_items SET send_status='PENDING_NOTICE', notified_vendor_id=vendor_id WHERE work_order_no IN ('A1','B1')", ct);
+        var list = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
+        // Mailed state for A1 and B1: the sent snapshot is what the vendor columns show now.
+        var sent = (await f.Items.SkipNoticeAsync(sender, new([new(list["A1"].Id, list["A1"].UpdatedAt), new(list["B1"].Id, list["B1"].UpdatedAt)]), ct))
+            .Items.ToDictionary(x => x.WorkOrderNo);
+        // A1 waits for the remark alone; B1 for the remark and a pause; C1 was never mailed.
+        var a1 = await f.Items.UpdateAsync(f.Buyer, sent["A1"].Id, new(null, sent["A1"].VendorId, null, "只改备注", sent["A1"].Status, sent["A1"].UpdatedAt), ct);
+        var b1 = await f.Items.UpdateAsync(f.Buyer, sent["B1"].Id, new(null, sent["B1"].VendorId, null, "备注和暂停", "PAUSED", sent["B1"].UpdatedAt), ct);
+        Assert.Equal(("PENDING_NOTICE", "PENDING_NOTICE"), (a1.SendStatus, b1.SendStatus));
+
+        var remark = (await f.Fields.SettingsAsync(f.Admin, ct)).Fields.Single(x => x.Key == "remark");
+        await f.Fields.UpdateAsync(f.Admin, remark.Id, new(null, null, null, null, null, null, null, NotifyOnChange: false), ct);
+
+        var after = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
+        Assert.Equal(("SENT", "PENDING_NOTICE", "UNSENT"), (after["A1"].SendStatus, after["B1"].SendStatus, after["C1"].SendStatus));
+        // The cell still shows it differs from the last mail, and the history says why the status moved.
+        Assert.Contains("remark", after["A1"].ChangedFields!);
+        Assert.Contains(await f.Items.ChangesAsync(f.Buyer, after["A1"].Id, ct), x => x.Field == "sendStatus" && x.NewValue!.StartsWith("已发送", StringComparison.Ordinal));
+        Assert.DoesNotContain(await f.Items.ChangesAsync(f.Buyer, after["B1"].Id, ct), x => x.Field == "sendStatus" && x.NewValue!.StartsWith("已发送", StringComparison.Ordinal));
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task StartupReleasesItemsLeftWaitingByAnAlreadySwitchedOffNotice()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var f = await CreateAsync("outsource_notify_startup", ct);
+        await using var _ = f.Database;
+        var sender = new CurrentUser(9744, "of_sender", "INTERNAL", null);
+        await f.Database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change = (field_key IN ('status','vendor','remark'))", ct);
+        foreach (var no in new[] { "A1", "B1" }) await ImportOneAsync(f, no, ct);
+        await f.Database.ExecuteAsync("UPDATE outsource_items SET send_status='PENDING_NOTICE', notified_vendor_id=vendor_id", ct);
+        var list = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
+        var sent = (await f.Items.SkipNoticeAsync(sender, new([new(list["A1"].Id, list["A1"].UpdatedAt), new(list["B1"].Id, list["B1"].UpdatedAt)]), ct))
+            .Items.ToDictionary(x => x.WorkOrderNo);
+        await f.Items.UpdateAsync(f.Buyer, sent["A1"].Id, new(null, sent["A1"].VendorId, null, "只改备注", sent["A1"].Status, sent["A1"].UpdatedAt), ct);
+        await f.Items.UpdateAsync(f.Buyer, sent["B1"].Id, new(null, sent["B1"].VendorId, null, "备注和暂停", "PAUSED", sent["B1"].UpdatedAt), ct);
+        // The switch was turned off by an older build: nothing released the waiting items.
+        await f.Database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change = 0 WHERE field_key = 'remark'", ct);
+
+        Assert.Equal(1, await f.Fields.ReleaseStalePendingAsync(ct));
+        var after = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
+        Assert.Equal(("SENT", "PENDING_NOTICE"), (after["A1"].SendStatus, after["B1"].SendStatus));
+        Assert.Equal(0, await f.Fields.ReleaseStalePendingAsync(ct));
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task SendersSeeWhatWaitsForThemAndMayDecideNotToMail()
     {
         var ct = TestContext.Current.CancellationToken;

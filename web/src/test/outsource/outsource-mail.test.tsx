@@ -125,6 +125,22 @@ describe('外协邮件发送', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/mails/5/retry'))
   })
 
+  it('邮件含有其他人员负责发送的外发类型时，重新发送变灰', async () => {
+    setSession(['outsource:manage', 'outsource:send'])
+    const mail = {
+      id: 6, batchKey: 'k', kind: 'NOTICE', vendorId: 1, vendorName: '鼎亚', subject: '【外发通知】鼎亚', status: 'FAILED',
+      recipients: [], workOrderNos: ['A1'], attachmentName: null, attempts: 1, lastError: '连线失败',
+      createdByName: '采购', createdAt: '2026-11-10T01:00:00Z', sentAt: null, canSend: false,
+    }
+    vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
+      data: url === '/outsource/mails' ? { list: [mail], total: 1, page: 1, pageSize: 20 } : [],
+    } as never))
+    render(<MemoryRouter><OutsourceMailsPage /></MemoryRouter>)
+
+    const row = (await screen.findByText('连线失败')).closest('tr')!
+    expect(within(row).getByRole('button', { name: '重新发送' })).toBeDisabled()
+  })
+
   it('显示厂商发起的两种转迅得电控邮件，失败可重发', async () => {
     const user = userEvent.setup()
     setSession(['outsource:send'])
