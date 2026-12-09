@@ -349,7 +349,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
         var reference = await OutsourceReference.LoadAsync(context, ct);
-        var filtered = await FilterAsync(context, query, reference, ct);
+        var filtered = await FilterAsync(context, query, reference, actor.Id, ct);
         var total = (ulong)await filtered.LongCountAsync(ct);
         var rows = await ListOrder(context, filtered, query)
             .Page(offset, size).ToArrayAsync(ct);
@@ -371,7 +371,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Export);
         var reference = await OutsourceReference.LoadAsync(context, ct);
-        var filtered = await FilterAsync(context, query, reference, ct);
+        var filtered = await FilterAsync(context, query, reference, actor.Id, ct);
         if (await filtered.CountAsync(ct) > MaximumExportRows)
             throw ApiException.BadRequest($"一次最多导出 {MaximumExportRows} 条，请缩小筛选范围");
         var rows = await ListOrder(context, filtered, query).ToArrayAsync(ct);
@@ -422,7 +422,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     }
 
     private static async Task<IQueryable<OutsourceItem>> FilterAsync(
-        YfDbContext context, OutsourceItemQuery query, OutsourceReference reference, CancellationToken ct)
+        YfDbContext context, OutsourceItemQuery query, OutsourceReference reference, ulong? actorId, CancellationToken ct)
     {
         var items = context.OutsourceItems.AsNoTracking();
         if (!query.IncludeClosed) items = items.Where(x => x.ClosedAt == null);
@@ -438,9 +438,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
                     .Select(x => x.Code).SingleOrDefaultAsync(ct);
                 if (code is not null) codes.Add(code);
             }
-            items = codes.Count == 0 ? items.Where(_ => false) : items.Where(x => x.TypeCode != null &&
-                (codes.Contains(x.TypeCode.Trim()) || (x.TypeCode.IndexOf("【") > 0
-                    && codes.Contains(x.TypeCode.Substring(0, x.TypeCode.IndexOf("【")).Trim()))));
+            items = codes.Count == 0 ? items.Where(_ => false) : items.Where(TypeCodeIn(codes));
         }
         if (query.Status is { } status) items = items.Where(x => x.Status == status);
         if (query.SendStatus is { } sendStatus) items = items.Where(x => x.SendStatus == sendStatus);
@@ -448,8 +446,14 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         if (query.SendStatuses is { Count: > 0 } sendStatuses) items = items.Where(x => sendStatuses.Contains(x.SendStatus));
         // What waits for a sender (外协清单契约 → 待发送提醒): open, never mailed or changed since the last mail.
         if (query.SendQueue)
+        {
             items = items.Where(x => x.ClosedAt == null
                 && (x.SendStatus == OutsourceSendStatuses.Unsent || x.SendStatus == OutsourceSendStatuses.PendingNotice));
+            // The queue is the sender's own: types someone else sends are left out (外发类型分管).
+            if (actorId is { } userId
+                && (await OutsourceTypeAccess.LoadAsync(context, userId, OutsourceTypeActions.Send, ct)).BlockedCodes is { Length: > 0 } blocked)
+                items = items.Where(Not(TypeCodeIn(blocked)));
+        }
         if (query.DateFrom is { } from) items = items.Where(x => x.OutsourceDate >= from);
         if (query.DateTo is { } to) items = items.Where(x => x.OutsourceDate <= to);
         if (query.WorkOrders is { Count: > 0 } workOrders)
@@ -466,6 +470,14 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         }
         return await OutsourceColumnFilters.ApplyAsync(context, items, query, reference, ct);
     }
+
+    /// <summary>Items whose stored type (a code, or 代码【名称】) is one of <paramref name="codes"/>.</summary>
+    private static Expression<Func<OutsourceItem, bool>> TypeCodeIn(IReadOnlyCollection<string> codes) => x => x.TypeCode != null &&
+        (codes.Contains(x.TypeCode.Trim()) || (x.TypeCode.IndexOf("【") > 0
+            && codes.Contains(x.TypeCode.Substring(0, x.TypeCode.IndexOf("【")).Trim())));
+
+    private static Expression<Func<T, bool>> Not<T>(Expression<Func<T, bool>> predicate) =>
+        Expression.Lambda<Func<T, bool>>(Expression.Not(predicate.Body), predicate.Parameters);
 
     internal static Expression<Func<OutsourceItem, bool>> MatchWorkOrders(IReadOnlyList<string> terms)
     {
@@ -607,9 +619,12 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Send);
-        var count = await context.OutsourceItems.AsNoTracking().CountAsync(x => x.ClosedAt == null
-            && (x.SendStatus == OutsourceSendStatuses.Unsent || x.SendStatus == OutsourceSendStatuses.PendingNotice), ct);
-        return new(count);
+        var items = context.OutsourceItems.AsNoTracking().Where(x => x.ClosedAt == null
+            && (x.SendStatus == OutsourceSendStatuses.Unsent || x.SendStatus == OutsourceSendStatuses.PendingNotice));
+        // Only the types this sender is in charge of (外发类型分管).
+        var blocked = (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).BlockedCodes;
+        if (blocked.Length > 0) items = items.Where(Not(TypeCodeIn(blocked)));
+        return new(await items.CountAsync(ct));
     }
 
     /// <summary>The history value that records a sender's decision not to mail; edits before it are no longer marked.</summary>
@@ -629,6 +644,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Send);
         var locked = await LockAsync(context, versions, ct);
         if (locked.Any(x => x.ClosedAt is not null)) throw ApiException.Conflict("已完成的记录不需要通知");
+        (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).RequireSend(locked);
         if (locked.FirstOrDefault(x => !OutsourceSendStatuses.AwaitsSender(x.SendStatus)) is { } other)
             throw ApiException.Conflict($"工令 {other.WorkOrderNo} 不是未发送或有变更待通知的记录");
         var baseline = await OutsourceReference.LoadAsync(context, ct);

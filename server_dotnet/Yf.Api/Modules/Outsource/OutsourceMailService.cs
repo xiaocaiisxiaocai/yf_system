@@ -53,7 +53,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Send);
         var rows = await context.OutsourceItems.AsNoTracking().Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
-        var plan = await PlanAsync(context, ids, rows, ct);
+        var plan = await PlanAsync(context, actor, ids, rows, ct);
         var day = await BusinessDayAsync(context, ct);
         return new(plan.Fingerprint, plan.Drafts.Select(draft => new OutsourceMailDraft(
             draft.Key, draft.Kind, draft.VendorId, draft.VendorName,
@@ -93,7 +93,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             await transaction.RollbackAsync(ct);
             return new(await MailsAsync(context, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
         }
-        var plan = await PlanAsync(context, ids, rows, ct);
+        var plan = await PlanAsync(context, actor, ids, rows, ct);
         if (!string.Equals(plan.Fingerprint, request.Fingerprint, StringComparison.Ordinal))
             throw ApiException.VersionConflict("资料或收件人已变动，请重新预览后再发送");
         var extra = await ResolveExtraCcAsync(context, plan, request.ExtraCc, ct);
@@ -182,9 +182,11 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         return true;
     }
 
-    private async Task<Plan> PlanAsync(YfDbContext context, ulong[] ids, IReadOnlyCollection<OutsourceItem> rows, CancellationToken ct)
+    private async Task<Plan> PlanAsync(YfDbContext context, CurrentUser actor, ulong[] ids, IReadOnlyCollection<OutsourceItem> rows, CancellationToken ct)
     {
         if (rows.Count != ids.Length) throw ApiException.NotFound("外协记录不存在或已被删除");
+        // 外发类型分管: a sender mails only the types it is in charge of (a withdrawal counts as sending the item).
+        (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).RequireSend(rows);
         var reference = await OutsourceReference.LoadAsync(context, ct);
         var items = rows.OrderBy(x => x.Id).ToArray();
         await reference.LoadValuesAsync(context, items, ct);
@@ -300,6 +302,9 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
         if (mail.Status != OutsourceMailStatuses.Failed)
             throw ApiException.Conflict("只有发送失败的邮件可以重新发送");
+        var mailItems = await context.OutsourceItems.AsNoTracking()
+            .Where(item => context.OutsourceMailItems.Any(link => link.MailId == id && link.ItemId == item.Id)).ToArrayAsync(ct);
+        (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).RequireSend(mailItems);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         await context.OutsourceMails.Where(x => x.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, OutsourceMailStatuses.Queued).SetProperty(x => x.Attempts, 0)

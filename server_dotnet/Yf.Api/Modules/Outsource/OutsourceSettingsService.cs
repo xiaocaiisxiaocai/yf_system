@@ -26,6 +26,8 @@ internal static class OutsourcePermissions
     internal const string DateImport = "outsource:date_import";
     /// <summary>Manages unified contact matrix rows, visibility, people master, and Excel imports.</summary>
     internal const string ContactManage = "outsource:contact_manage";
+    /// <summary>Names the outsourcing types an account imports and sends (user edit dialog); see 外发类型分管.</summary>
+    internal const string TypeOwnerManage = "outsource:type_owner_manage";
     /// <summary>Configures dynamic columns of the unified contact matrix.</summary>
 }
 
@@ -70,7 +72,8 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings);
         var types = await context.OutsourceTypes.AsNoTracking().OrderBy(x => x.SortNo).ThenBy(x => x.Id).ToArrayAsync(ct);
         var mapping = (await context.OutsourceTypeVendors.AsNoTracking().ToArrayAsync(ct)).ToLookup(x => x.TypeId, x => x.VendorId);
-        return types.Select(type => Json(type, mapping[type.Id])).ToArray();
+        var owners = await OutsourceTypeOwners.ForTypesAsync(context, null, ct);
+        return types.Select(type => Json(type, mapping[type.Id], owners)).ToArray();
     }
 
     public async Task<OutsourceTypeResponse> CreateTypeAsync(CurrentUser actor, OutsourceTypeCreate request, CancellationToken ct)
@@ -512,11 +515,12 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     {
         var type = await context.OutsourceTypes.AsNoTracking().SingleAsync(x => x.Id == id, ct);
         var vendorIds = await context.OutsourceTypeVendors.AsNoTracking().Where(x => x.TypeId == id).Select(x => x.VendorId).ToArrayAsync(ct);
-        return Json(type, vendorIds);
+        return Json(type, vendorIds, await OutsourceTypeOwners.ForTypesAsync(context, id, ct));
     }
 
-    private static OutsourceTypeResponse Json(OutsourceType type, IEnumerable<ulong> vendorIds) =>
-        new(type.Id, type.Code, type.Name, type.Status, type.SortNo, vendorIds.Order().ToArray());
+    private static OutsourceTypeResponse Json(OutsourceType type, IEnumerable<ulong> vendorIds, OutsourceTypeOwners.Lookup owners) =>
+        new(type.Id, type.Code, type.Name, type.Status, type.SortNo, vendorIds.Order().ToArray(),
+            owners.Of(type.Id, OutsourceTypeActions.Import), owners.Of(type.Id, OutsourceTypeActions.Send));
 
     internal static string Label(string code, string name) => $"{code}【{name}】";
 

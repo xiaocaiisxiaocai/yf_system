@@ -29,6 +29,7 @@ public static class AdminModule
         admin.MapPut("/users/{id:long}/status", (ulong id, StatusRequest r, HttpContext c, UserService s, CancellationToken ct) => s.SetStatusAsync(AccessService.GetCurrent(c), id, r.Status, ct));
         admin.MapPut("/users/{id:long}/password", async (ulong id, PasswordRequest r, HttpContext c, UserService s, CancellationToken ct) => { await s.ResetPasswordAsync(AccessService.GetCurrent(c), id, r.NewPassword, ct); return EmptyResponse.Instance; });
         admin.MapPut("/users/{id:long}/roles", async (ulong id, RoleAssign r, HttpContext c, UserService s, CancellationToken ct) => { await s.AssignRoleAsync(AccessService.GetCurrent(c), id, r.RoleIds, ct); return EmptyResponse.Instance; });
+        admin.MapGet("/users/{id:long}/outsource-types", (ulong id, HttpContext c, UserService s, CancellationToken ct) => s.GetOutsourceTypesAsync(AccessService.GetCurrent(c), id, ct));
         admin.MapGet("/users/{id:long}/data-scopes", (ulong id, HttpContext c, UserService s, CancellationToken ct) => s.GetDataScopesAsync(AccessService.GetCurrent(c), id, ct));
         admin.MapPut("/users/{id:long}/data-scopes", (ulong id, DataScopeAssign r, HttpContext c, UserService s, CancellationToken ct) => s.SetDataScopesAsync(AccessService.GetCurrent(c), id, r, ct));
         admin.MapDelete("/users/{id:long}", async (ulong id, HttpContext c, UserService s, CancellationToken ct) => { await s.DeleteAsync(AccessService.GetCurrent(c), id, ct); return EmptyResponse.Instance; });

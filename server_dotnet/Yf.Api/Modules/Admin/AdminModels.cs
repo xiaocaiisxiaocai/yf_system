@@ -35,7 +35,9 @@ public sealed record UserCreate(
     ulong? RoleId,
     IReadOnlyList<ulong>? RoleIds,
     IReadOnlyList<DataScopeEntry>? Scopes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NetworkScope = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NetworkScope = null,
+    IReadOnlyList<ulong>? OutsourceImportTypeIds = null,
+    IReadOnlyList<ulong>? OutsourceSendTypeIds = null);
 public sealed record UserUpdate(
     string? RealName = null,
     string? Email = null,
@@ -43,7 +45,9 @@ public sealed record UserUpdate(
     ulong? RoleId = null,
     IReadOnlyList<ulong>? RoleIds = null,
     IReadOnlyList<DataScopeEntry>? Scopes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NetworkScope = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NetworkScope = null,
+    IReadOnlyList<ulong>? OutsourceImportTypeIds = null,
+    IReadOnlyList<ulong>? OutsourceSendTypeIds = null);
 public sealed record UserBatchUpdate(
     [property: JsonRequired] ulong[] UserIds,
     ulong? RoleId = null,

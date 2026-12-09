@@ -27,6 +27,11 @@ const ACTIVE = 'ACTIVE'
 const DISABLED = 'DISABLED'
 const typeLabel = (type: OutsourceType) => `${type.code}【${type.name}】`
 
+// 负责人在「账号管理 → 编辑用户」里设定，这里只读展示；没人负责表示有权限的人都能做。
+const ownersText = (owners: OutsourceType['importOwners']) => owners.length
+  ? owners.map((owner) => owner.status === DISABLED ? `${owner.realName}（已停用）` : owner.realName).join('、')
+  : <Typography.Text type="secondary">不限</Typography.Text>
+
 export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () => void }) {
   const [types, setTypes] = useState<OutsourceType[]>([])
   const [vendors, setVendors] = useState<Vendor[]>([])
@@ -137,6 +142,8 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
         ? <Space wrap size={4}>{type.vendorIds.map((id) => <Tag key={id}>{vendorName.get(id) ?? id}</Tag>)}</Space>
         : <Typography.Text type="secondary">未设置，任何厂商都无法匹配</Typography.Text>,
     },
+    { title: '导入人员', width: 180, align: 'left', ellipsis: true, render: (_, type) => ownersText(type.importOwners) },
+    { title: '发送人员', width: 180, align: 'left', ellipsis: true, render: (_, type) => ownersText(type.sendOwners) },
     { title: '状态', width: 90, align: 'center', render: (_, type) => <StatusTag status={type.status} /> },
     {
       title: '操作', width: 100, align: 'center', render: (_, type) => actionSlots([
@@ -152,7 +159,7 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
       <Button type="primary" icon={<IconPlus />} disabled={loading} onClick={() => startEdit()}>新增外发类型</Button>
     </div>
     <ResizableTable<OutsourceType> tableId="outsource-types" className="page-table" rowKey="id" loading={loading} data={types} pagination={false}
-      noDataElement={loading ? <span /> : <Empty description="暂无外发类型" />} scroll={{ x: 810, y: 'var(--page-table-scroll-y)' }}
+      noDataElement={loading ? <span /> : <Empty description="暂无外发类型" />} scroll={{ x: 1170, y: 'var(--page-table-scroll-y)' }}
       columns={columns} />
     <Modal className="form-dialog" title={editing ? '编辑外发类型' : '新增外发类型'} visible={open} onOk={save}
       onCancel={() => { if (!saving) confirmDiscard(() => setOpen(false)) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}

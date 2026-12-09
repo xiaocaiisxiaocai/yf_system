@@ -2029,6 +2029,19 @@ export interface OutsourceTypeCreate {
   vendorIds?: Array<number> | null
 }
 
+export interface OutsourceTypeOptionResponse {
+  id: number
+  code: string
+  name: string
+  status: string
+}
+
+export interface OutsourceTypeOwnerResponse {
+  userId: number
+  realName: string
+  status: string
+}
+
 export interface OutsourceTypeResponse {
   id: number
   code: string
@@ -2036,6 +2049,8 @@ export interface OutsourceTypeResponse {
   status: string
   sortNo: number
   vendorIds: Array<number>
+  importOwners: Array<OutsourceTypeOwnerResponse>
+  sendOwners: Array<OutsourceTypeOwnerResponse>
 }
 
 export interface OutsourceTypeUpsert {
@@ -2812,6 +2827,14 @@ export interface UserCreate {
   roleIds?: Array<number> | null
   scopes?: Array<DataScopeEntry> | null
   networkScope?: string | null
+  outsourceImportTypeIds?: Array<number> | null
+  outsourceSendTypeIds?: Array<number> | null
+}
+
+export interface UserOutsourceTypesResponse {
+  options: Array<OutsourceTypeOptionResponse>
+  importTypeIds: Array<number>
+  sendTypeIds: Array<number>
 }
 
 export interface UserResponse {
@@ -2842,6 +2865,8 @@ export interface UserUpdate {
   roleIds?: Array<number> | null
   scopes?: Array<DataScopeEntry> | null
   networkScope?: string | null
+  outsourceImportTypeIds?: Array<number> | null
+  outsourceSendTypeIds?: Array<number> | null
 }
 
 /** Success body of each endpoint, keyed by "METHOD path" relative to /api/v1 (the axios baseURL). */
@@ -2905,6 +2930,7 @@ export interface ApiResponses {
   "PUT /admin/users/{id}": UserResponse
   "GET /admin/users/{id}/data-scopes": Array<DataScopeResponse>
   "PUT /admin/users/{id}/data-scopes": Array<DataScopeResponse>
+  "GET /admin/users/{id}/outsource-types": UserOutsourceTypesResponse
   "PUT /admin/users/{id}/password": EmptyResponse
   "PUT /admin/users/{id}/roles": EmptyResponse
   "PUT /admin/users/{id}/status": UserResponse

@@ -25,6 +25,7 @@ public sealed partial class OutsourceItemService
         var editor = hasOptional || existing.Count != 0 ? await OutsourceEditor.LoadAsync(db, actor.Id, ct) : null;
         var canImportDates = hasOptional && await AccessService.HasPermissionAsync(db.Database.Connection(),
             db.Database.Transaction(), actor.Id, OutsourcePermissions.DateImport, ct);
+        var importAccess = await OutsourceTypeAccess.LoadAsync(db, actor.Id, OutsourceTypeActions.Import, ct);
         for (int index = 0; index < plans.Count; index++)
         {
             var plan = plans[index];
@@ -38,6 +39,11 @@ public sealed partial class OutsourceItemService
             try
             {
                 if (before?.ClosedAt is not null) throw ApiException.BadRequest("已完成的记录不能覆盖，请先重新开启");
+                // 外发类型分管: the row's type, and when an existing work order changes type also its current one.
+                if (!importAccess.Allows(item.TypeCode))
+                    throw ApiException.BadRequest($"无权导入外发类型「{reference.Label(item.TypeCode)}」");
+                if (before is not null && TypeChanged(before, item.TypeCode) && !importAccess.Allows(before.TypeCode))
+                    throw ApiException.BadRequest($"无权改动外发类型「{reference.Label(before.TypeCode)}」的工令");
                 if (before is not null && confirming && !input.ExpectedItemId.HasValue)
                 {
                     plans[index] = plan with { Status = "SKIPPED", Item = null, Preview = plan.Preview with

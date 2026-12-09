@@ -87,6 +87,7 @@ public sealed class YfDbContext(DbContextOptions<YfDbContext> options) : DbConte
     public DbSet<OemDownloadLease> OemDownloadLeases => Set<OemDownloadLease>();
     public DbSet<OutsourceType> OutsourceTypes => Set<OutsourceType>();
     public DbSet<OutsourceTypeVendor> OutsourceTypeVendors => Set<OutsourceTypeVendor>();
+    public DbSet<OutsourceTypeOwnerUser> OutsourceTypeOwnerUsers => Set<OutsourceTypeOwnerUser>();
     public DbSet<OutsourceDefaultCc> OutsourceDefaultCc => Set<OutsourceDefaultCc>();
     public DbSet<OutsourceDefaultCcModuleRow> OutsourceDefaultCcModules => Set<OutsourceDefaultCcModuleRow>();
     public DbSet<OutsourceVendorEmail> OutsourceVendorEmails => Set<OutsourceVendorEmail>();

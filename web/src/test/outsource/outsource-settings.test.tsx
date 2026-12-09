@@ -30,7 +30,9 @@ function setInternalSession(permissions: string[]) {
 const vendors = [{
   id: 1, name: '鼎亚', status: 'ACTIVE',
 }]
-const types = [{ id: 5, code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 10, vendorIds: [1] }]
+const types = [{ id: 5, code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 10, vendorIds: [1],
+  importOwners: [] as { userId: number, realName: string, status: string }[],
+  sendOwners: [{ userId: 9, realName: '采购甲', status: 'ACTIVE' }, { userId: 10, realName: '采购乙', status: 'DISABLED' }] }]
 const aliases = [
   { id: 31, fullName: '庆鼎精密电子(淮安)有限公司', shortName: '庆鼎', manual: false, updatedAt: '2026-11-17T06:00:00.000Z' },
   { id: 32, fullName: '超颖电子电路股份有限公司', shortName: '超穎', manual: true, updatedAt: '2026-11-17T06:00:00.000Z' },
@@ -106,6 +108,9 @@ describe('工令协作入口与外发工令设定', () => {
     const original = within((await screen.findByText('OEMA【进料+制造】')).closest('tr')!)
     expect(screen.queryByRole('columnheader', { name: /转迅得电控/ })).not.toBeInTheDocument()
     expect(original.getByText('鼎亚')).toBeInTheDocument()
+    // 负责人只读展示：没人负责显示“不限”，停用账号会标出。
+    expect(original.getByText('不限')).toBeInTheDocument()
+    expect(original.getByText('采购甲、采购乙（已停用）')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '新增外发类型' }))
     const create = within(await screen.findByRole('dialog', { name: '新增外发类型' }))

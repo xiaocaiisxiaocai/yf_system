@@ -2414,6 +2414,31 @@ namespace Yf.Api.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
 
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceTypeOwnerUser", b =>
+                {
+                    b.Property<ulong>("TypeId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("type_id");
+
+                    b.Property<string>("Action")
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)")
+                        .HasColumnName("action");
+
+                    b.Property<ulong>("UserId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("TypeId", "Action", "UserId");
+
+                    b.HasIndex("UserId")
+                        .HasDatabaseName("idx_outsource_type_owner_users_user");
+
+                    b.ToTable("outsource_type_owner_users", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceTypeVendor", b =>
                 {
                     b.Property<ulong>("TypeId")
@@ -6109,6 +6134,23 @@ namespace Yf.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_outsource_mail_recipients_mail");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceTypeOwnerUser", b =>
+                {
+                    b.HasOne("Yf.Api.Infrastructure.Entities.OutsourceType", null)
+                        .WithMany()
+                        .HasForeignKey("TypeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_outsource_type_owner_users_type");
+
+                    b.HasOne("Yf.Api.Infrastructure.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_outsource_type_owner_users_user");
                 });
 
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.OutsourceTypeVendor", b =>

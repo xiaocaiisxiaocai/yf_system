@@ -3,6 +3,8 @@ import { Form, Input, Message, Modal, Radio, Select, TreeSelect } from '@arco-de
 import { useMutation } from '@tanstack/react-query'
 import http, { type QuietRequestConfig } from '../../../api/client'
 import { queryClient } from '../../../api/queryClient'
+import { useAuth } from '../../../store/auth'
+import { OUTSOURCE_PERMISSIONS } from '../../../outsource/outsourceNavigation'
 import type { ApiResponses } from '../../../api/types'
 import type { DataScopeResponse } from '../../../api/generated/api-types'
 import EnterSubmit from '../../../components/EnterSubmit'
@@ -28,6 +30,9 @@ type Props = {
   onSaved: () => void
 }
 
+type OutsourceTypes = ApiResponses['GET /admin/users/{id}/outsource-types']
+const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((id) => b.includes(id))
+
 const scopeValuesOf = (rows: DataScopeResponse[]) => Object.fromEntries(rows.map((row) => [row.domain, row.localScope ?? '']))
 
 /** 新增 / 编辑账号；编辑时一并读取并提交该账号的数据范围覆盖值。 */
@@ -40,6 +45,11 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   const [scopeEffective, setScopeEffective] = useState<Record<string, string>>({})
   const [scopesLoading, setScopesLoading] = useState(Boolean(editing))
   const [scopeLoadedFor, setScopeLoadedFor] = useState<number | null>(null)
+  // 负责的外发类型：导入与发送各一份，按账号设定；没人负责的类型，有功能权限的人都能做。
+  const canAssignOutsource = useAuth((s) => s.hasPerm(OUTSOURCE_PERMISSIONS.typeOwnerManage))
+  const [outsourceTypes, setOutsourceTypes] = useState<OutsourceTypes | null>(null)
+  const [importTypeIds, setImportTypeIds] = useState<number[]>([])
+  const [sendTypeIds, setSendTypeIds] = useState<number[]>([])
   const saveMutation = useMutation({
     mutationFn: async ({ id, payload }: { id?: number; payload: Record<string, unknown> }) => id
       ? http.put<ApiResponses['PUT /admin/users/{id}']>(`/admin/users/${id}`, payload)
@@ -67,6 +77,20 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       .finally(() => { if (active) setScopesLoading(false) })
     return () => { active = false }
   }, [editingId])
+
+  useEffect(() => {
+    if (editingId === undefined || !canAssignOutsource) return
+    let active = true
+    http.get<ApiResponses['GET /admin/users/{id}/outsource-types']>(`/admin/users/${editingId}/outsource-types`, { quietNetworkError: true } as QuietRequestConfig)
+      .then((response) => {
+        if (!active) return
+        setOutsourceTypes(response.data)
+        setImportTypeIds(response.data.importTypeIds)
+        setSendTypeIds(response.data.sendTypeIds)
+      })
+      .catch(() => { if (active) Message.error('外发类型加载失败，本次保存不会修改外发类型') })
+    return () => { active = false }
+  }, [editingId, canAssignOutsource])
 
   const editingRoleId = editing?.roleId ?? editing?.roleIds?.[0]
   const editingRoleUnavailable = editingRoleId != null
@@ -143,6 +167,9 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
             ...(changedScopes.length > 0
               ? { scopes: changedScopes.map(({ domain, value }) => ({ domain, scope: value || null })) }
               : {}),
+            // 只提交改过的一份；没加载成功时不提交，避免把已有设定清空。
+            ...(outsourceTypes && !sameIds(importTypeIds, outsourceTypes.importTypeIds) ? { outsourceImportTypeIds: importTypeIds } : {}),
+            ...(outsourceTypes && !sameIds(sendTypeIds, outsourceTypes.sendTypeIds) ? { outsourceSendTypeIds: sendTypeIds } : {}),
           },
         })
         Message.success('用户已更新')
@@ -241,6 +268,33 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
             </Form.Item>
           ))}
         </div>
+        {editing && canAssignOutsource && outsourceTypes && (
+          <div className="form-grid">
+            {([
+              ['负责导入的外发类型', importTypeIds, setImportTypeIds],
+              ['负责发送的外发类型', sendTypeIds, setSendTypeIds],
+            ] as const).map(([label, value, setValue]) => (
+              <Form.Item key={label} label={label}>
+                <Select
+                  aria-label={label}
+                  mode="multiple"
+                  allowClear
+                  placeholder="不限"
+                  value={value}
+                  onChange={(ids: number[]) => setValue(ids)}
+                  options={outsourceTypes.options.map((type) => ({
+                    label: `${type.code}【${type.name}】${type.status === 'ACTIVE' ? '' : '（已停用）'}`, value: type.id,
+                  }))}
+                />
+              </Form.Item>
+            ))}
+          </div>
+        )}
+        {editing && canAssignOutsource && outsourceTypes && (
+          <div className="dialog-note">
+            某个外发类型一旦有人负责，该动作就只有负责的人（和系统管理员）能做，且仍需有导入或发送的功能权限；没人负责的类型，有功能权限的人都能做。
+          </div>
+        )}
         {editing && (
           <div className="dialog-note">
             数据范围决定能看到谁的项目/传递单；“全部”只扩大可见范围，不会让账号获得编辑他人数据的权限。

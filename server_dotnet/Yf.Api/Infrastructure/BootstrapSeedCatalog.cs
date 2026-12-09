@@ -95,6 +95,7 @@ internal static class BootstrapSeedCatalog
         (244, "outsource:import", "导入外发工令", "ACTION", 217, 84),
         (245, "outsource:delete", "删除外发工令", "ACTION", 217, 85),
         (246, "backup:manage", "数据库备份管理", "ACTION", 8, 87),
+        (247, "outsource:type_owner_manage", "管理外发类型负责人", "ACTION", 217, 88),
     ];
 
     private static readonly (string Key, string Value, string Description)[] Configs =
