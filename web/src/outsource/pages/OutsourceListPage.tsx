@@ -692,7 +692,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
           <Button>重新开启 ({closedSelected})</Button>
         </Popconfirm>}
         {canSend && openSelected.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
-          <span><Button type="primary" icon={<IconEmail />} disabled={!!sendBlockedReason} onClick={() => setMailing(openSelected)}>发送邮件 ({openSelected.length})</Button></span>
+          <Button type="primary" icon={<IconEmail />} disabled={!!sendBlockedReason} onClick={() => setMailing(openSelected)}>发送邮件 ({openSelected.length})</Button>
         </Tooltip>}
         {canSend && skipTargets.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
           <span><Popconfirm disabled={!!sendBlockedReason}

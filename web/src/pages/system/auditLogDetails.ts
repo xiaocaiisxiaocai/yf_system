@@ -196,6 +196,7 @@ export const ACTIONS: Record<string, ActionMeta> = {
   OUTSOURCE_CUSTOMER_SYNC: action('同步客户简称', 'OUTSOURCE', '外发工令', 'cyan'),
   OUTSOURCE_CUSTOMER_ALIAS: action('更新客户简称', 'OUTSOURCE', '外发工令', 'purple'),
   OUTSOURCE_FIELD_UPDATE: action('更新栏位设定', 'OUTSOURCE', '外发工令', 'purple'),
+  OUTSOURCE_NOTICE_RELEASE: action('释放无需通知的待通知记录', 'OUTSOURCE', '外发工令', 'cyan'),
   OUTSOURCE_FIELD_STATUS: action('变更栏位状态', 'OUTSOURCE', '外发工令', 'orange'),
   OUTSOURCE_FIELD_ORDER: action('调整栏位顺序', 'OUTSOURCE', '外发工令', 'purple'),
   OUTSOURCE_SYNC_TIME: action('更新同步时间', 'OUTSOURCE', '外发工令', 'purple'),

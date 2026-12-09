@@ -339,8 +339,9 @@ describe('外协邮件发送', () => {
 
     await user.click(attachmentBtn)
     expect(attachmentBtn).toHaveClass('arco-btn-loading')
-    expect(retryBtn).not.toHaveClass('arco-btn-loading')
-    expect(retryBtn).toBeDisabled()
+    const disabledRetry = within(row).getByRole('button', { name: '重新发送' })
+    expect(disabledRetry).not.toHaveClass('arco-btn-loading')
+    expect(disabledRetry).toBeDisabled()
 
     await act(async () => {
       pendingDownload.reject(new Error('abort'))

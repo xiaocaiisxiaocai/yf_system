@@ -214,10 +214,10 @@ export default function OutsourceMailsPage() {
           disabled={!mail.attachmentName || (busy?.id === mail.id && busy.kind === 'retry')}
           onClick={() => void download(mail)}>附件</Button>,
         canSend && <Tooltip key="retry" content="含有其他人员负责发送的外发类型，只有对应的发送人员可以重新发送" disabled={mail.canSend !== false || mail.status !== 'FAILED'}>
-          <span><Button type="text" size="mini"
+          <Button type="text" size="mini"
             loading={busy?.id === mail.id && busy.kind === 'retry'}
             disabled={mail.status !== 'FAILED' || mail.canSend === false || (busy?.id === mail.id && busy.kind === 'download')}
-            onClick={() => void retry(mail)}>重新发送</Button></span>
+            onClick={() => void retry(mail)}>重新发送</Button>
         </Tooltip>,
       ], 'outsource-mail'),
     },
