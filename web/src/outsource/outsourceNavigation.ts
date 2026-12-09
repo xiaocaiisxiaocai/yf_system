@@ -13,6 +13,8 @@ export const OUTSOURCE_PERMISSIONS = {
   dateImport: 'outsource:date_import',
   /** Manages per-vendor contact sheets (外协管理设定 → 厂商与账号) and the people master. */
   contactManage: 'outsource:contact_manage',
+  /** Names the outsourcing types an account imports and sends (用户管理 → 编辑用户). */
+  typeOwnerManage: 'outsource:type_owner_manage',
 } as const
 
 export const OEM_RECORDS_PATH = '/oem/records'

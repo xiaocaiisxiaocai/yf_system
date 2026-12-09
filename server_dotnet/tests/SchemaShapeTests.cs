@@ -115,6 +115,7 @@ public sealed class SchemaShapeTests
         "20261208060149_AddOutsourceIpmsDueDate",
         "20261208072819_AddDatabaseBackup",
         "20261209010000_AlignOutsourceLatestDueDateToIpms",
+        "20261209020000_AddOutsourceTypeOwners",
     ];
 
     [Fact]
@@ -387,8 +388,8 @@ public sealed class SchemaShapeTests
             Assert.False(await TableExistsAsync(conn, "seaql_migrations", ct));
             Assert.Equal("admin", await conn.ExecuteScalarAsync<string>("SELECT employee_no FROM users"));
             Assert.Equal("系统管理员", await conn.ExecuteScalarAsync<string>("SELECT name FROM roles"));
-            Assert.Equal(74, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
-            Assert.Equal(74, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
+            Assert.Equal(75, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
+            Assert.Equal(75, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
             Assert.Equal(4, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions action JOIN permissions parent ON parent.id=action.parent_id
                 JOIN role_permissions rp ON rp.permission_id=action.id JOIN roles r ON r.id=rp.role_id

@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261209010000_AlignOutsourceLatestDueDateToIpms";
+    private const string Latest = "20261209020000_AddOutsourceTypeOwners";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -425,6 +425,7 @@ public sealed class MigrationRoundTripTests
         // + SplitOutsourceItemPermissions (Down preserves all four codes and their grants).
         // + AddDatabaseBackup (Down drops the two backup tables, keeping the backup:manage permission and its administrator grant).
         // + AlignOutsourceLatestDueDateToIpms (data only; Down keeps the aligned due dates).
+        // + AddOutsourceTypeOwners (Down drops the type owner table, keeping the outsource:type_owner_manage permission and its administrator grant).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);
@@ -731,7 +732,8 @@ public sealed class MigrationRoundTripTests
     /// <summary>The outsourcing codes the built-in administrator holds after an upgrade.</summary>
     private static readonly string[] OutsourceCodes =
         ["outsource", "outsource:contact_manage", "outsource:date_import", "outsource:delete",
-         "outsource:export", "outsource:file_view", "outsource:import", "outsource:manage", "outsource:send", "outsource:settings", "outsource:view"];
+         "outsource:export", "outsource:file_view", "outsource:import", "outsource:manage", "outsource:send", "outsource:settings",
+         "outsource:type_owner_manage", "outsource:view"];
 
     private static async Task<NotSupportedException> AssertRollbackRefusedAsync(
         SchemaShapeTests.SchemaDatabaseScope database,

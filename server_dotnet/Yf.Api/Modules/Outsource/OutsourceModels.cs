@@ -37,7 +37,16 @@ public sealed record OutsourceCustomerSyncResponse(int Rows, int Customers, int 
 /// <summary>An ODM/OEMA company used as an outsourcing vendor (its contacts are maintained and read in the ODM/OEMA directory).</summary>
 public sealed record OutsourceVendorResponse(ulong Id, string Name, string Status);
 
-public sealed record OutsourceTypeResponse(ulong Id, string Code, string Name, string Status, int SortNo, ulong[] VendorIds);
+/// <summary>An account that owns an action for an outsourcing type (maintained on the account, shown read-only on the type).</summary>
+public sealed record OutsourceTypeOwnerResponse(ulong UserId, string RealName, string Status);
+
+public sealed record OutsourceTypeResponse(ulong Id, string Code, string Name, string Status, int SortNo, ulong[] VendorIds,
+    OutsourceTypeOwnerResponse[] ImportOwners, OutsourceTypeOwnerResponse[] SendOwners);
+
+/// <summary>The outsourcing types one account owns for importing / sending, with the types to pick from.</summary>
+public sealed record UserOutsourceTypesResponse(OutsourceTypeOptionResponse[] Options, ulong[] ImportTypeIds, ulong[] SendTypeIds);
+
+public sealed record OutsourceTypeOptionResponse(ulong Id, string Code, string Name, string Status);
 
 public sealed record OutsourceCcUserResponse(ulong UserId, string EmployeeNo, string RealName, string Email, string Status);
 public sealed record OutsourceDefaultCcResponse(ulong UserId, string EmployeeNo, string RealName, string Email, string Status,

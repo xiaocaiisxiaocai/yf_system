@@ -3,6 +3,7 @@ using MySqlConnector;
 using Yf.Api.Infrastructure;
 using Yf.Api.Infrastructure.Entities;
 using Yf.Api.Modules.Identity;
+using Yf.Api.Modules.Outsource;
 using Yf.Api.Modules.SystemManagement;
 
 namespace Yf.Api.Modules.Admin;
@@ -52,6 +53,30 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         await RequireUserReadAsync(context, actor, ct);
         _ = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
         return await DescribeScopesAsync(context, id, ct);
+    }
+
+    /// <summary>The outsourcing types this account owns for importing and sending (the lists are edited with the account).</summary>
+    public async Task<UserOutsourceTypesResponse> GetOutsourceTypesAsync(CurrentUser actor, ulong id, CancellationToken ct)
+    {
+        AccessService.RequireInternal(actor);
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await context.Database.OpenConnectionAsync(ct);
+        await RequireUserReadAsync(context, actor, ct);
+        _ = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
+        return await OutsourceTypeOwners.ForUserAsync(context, id, ct);
+    }
+
+    /// <summary>
+    /// Saves the outsourcing types this account owns, inside the caller's transaction. Needs the 管理外发类型负责人
+    /// permission, since it decides who may import or send which type; a null list leaves that action untouched.
+    /// </summary>
+    private static async Task<AuditChange[]> ApplyOutsourceTypesAsync(
+        YfDbContext context, CurrentUser actor, ulong userId, IReadOnlyList<ulong>? importIds, IReadOnlyList<ulong>? sendIds, CancellationToken ct)
+    {
+        if (importIds is null && sendIds is null) return [];
+        if (!await AccessService.HasPermissionAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, OutsourcePermissions.TypeOwnerManage, ct))
+            throw ApiException.Forbidden("设定外发类型负责人需要「管理外发类型负责人」权限");
+        return await OutsourceTypeOwners.ApplyForUserAsync(context, userId, importIds?.ToArray(), sendIds?.ToArray(), ct);
     }
 
     /// <summary>
@@ -243,6 +268,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             await EnsureAdminOemTransferScopeAsync(context, user.Id, request.Scopes, ct);
             await ApplyUserScopeAssignmentAsync(context, actor, user, user.Id, request.Scopes, ct);
         }
+        var outsourceChanges = await ApplyOutsourceTypesAsync(context, actor, user.Id, request.OutsourceImportTypeIds, request.OutsourceSendTypeIds, ct);
         // The new account's range comes from its role, its organisation and any range given here; all must stay
         // inside the creator's own range.
         await DataScopeCeiling.EnsureAsync(context, scopeSnapshot, [user.Id], DomainsOf(request.Scopes), ct);
@@ -253,11 +279,12 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         {
             employeeNo = created.EmployeeNo, request.DepartmentId, roleId, created.RealName, created.Email,
             departmentName = department?.Name, roleName = role.Name, targetName = UserAuditName(created),
-            changes = AuditChange.OnlyChanged(
+            changes = AuditChange.OnlyChanged([
                 new AuditChange("employeeNo", "账号", null, created.EmployeeNo), new AuditChange("realName", "姓名", null, created.RealName),
                 new AuditChange("email", "邮箱", null, created.Email), new AuditChange("departmentId", "所属组织", null, DepartmentAuditJson(department)),
                 new AuditChange("networkScope", "访问范围", null, created.NetworkScope),
-                new AuditChange("roleId", "角色", null, RoleAuditJson(role)), new AuditChange("status", "状态", null, created.Status))
+                new AuditChange("roleId", "角色", null, RoleAuditJson(role)), new AuditChange("status", "状态", null, created.Status),
+                .. outsourceChanges])
         }, null, ct);
         var result = await JsonAsync(context, created, ct); await transaction.CommitAsync(ct); return result;
     }
@@ -275,7 +302,8 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             _ => throw ApiException.BadRequest("组织编号格式不正确")
         };
         var roleId = AdminValidation.OneRole(request.RoleId, request.RoleIds, false);
-        var changes = new UserChanges(roleId, departmentId, departmentSpecified, networkScope, request.RealName, request.Email, request.Scopes);
+        var changes = new UserChanges(roleId, departmentId, departmentSpecified, networkScope, request.RealName, request.Email, request.Scopes,
+            request.OutsourceImportTypeIds, request.OutsourceSendTypeIds);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await ManagementAsync(context, actor, UserManagePermission, ct);
@@ -343,7 +371,8 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
     }
 
     private sealed record UserChanges(ulong RoleId, ulong? DepartmentId, bool DepartmentSpecified, string? NetworkScope,
-        string? RealName = null, string? Email = null, IReadOnlyList<DataScopeEntry>? Scopes = null);
+        string? RealName = null, string? Email = null, IReadOnlyList<DataScopeEntry>? Scopes = null,
+        IReadOnlyList<ulong>? OutsourceImportTypeIds = null, IReadOnlyList<ulong>? OutsourceSendTypeIds = null);
 
     private Task EnsureManageUserAsync(YfDbContext context, CurrentUser actor, ulong id, CancellationToken ct) =>
         permissionCeiling.EnsureManageUserAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, id, ct);
@@ -352,7 +381,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         YfDbContext context, CurrentUser actor, User user, UserChanges request, string? status, CancellationToken ct)
     {
         var id = user.Id;
-        var (roleId, departmentId, departmentSpecified, networkScope, _, _, _) = request;
+        var (roleId, departmentId, departmentSpecified, networkScope, _, _, _, _, _) = request;
         var connection = context.Database.Connection(); var dbTransaction = context.Database.RequireTransaction();
         // Range, role and organisation can change together, so the per-part checks below cannot see the combined
         // result; this baseline lets the final check compare the range the account really ends up with.
@@ -400,6 +429,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             await EnsureAdminOemTransferScopeAsync(context, id, request.Scopes, ct);
             await ApplyUserScopeAssignmentAsync(context, actor, user, id, request.Scopes, ct);
         }
+        var outsourceChanges = await ApplyOutsourceTypesAsync(context, actor, id, request.OutsourceImportTypeIds, request.OutsourceSendTypeIds, ct);
         // A combined batch edit records the status change in the same USER_UPDATE audit.
         if (status is not null) await ApplyStatusAsync(context, actor, user, status, ct);
         await DataScopeCeiling.EnsureAsync(context, scopeSnapshot, [id], DomainsOf(request.Scopes), ct);
@@ -412,6 +442,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             new AuditChange("departmentId", "所属组织", DepartmentAuditJson(oldDepartment), DepartmentAuditJson(newDepartment)),
             new AuditChange("roleId", "角色", RoleAuditJson(oldRole), RoleAuditJson(newRole)),
             new AuditChange("status", "状态", user.Status, updated.Status));
+        changes = [.. changes, .. outsourceChanges];
         await audit.WriteAsync(connection, dbTransaction, actor.Id, "USER_UPDATE", "user", id, new
         {
             updated.EmployeeNo, changedFields = changes.Select(x => x.Field).ToArray(), oldDepartmentId = oldDepartmentIdForAudit,

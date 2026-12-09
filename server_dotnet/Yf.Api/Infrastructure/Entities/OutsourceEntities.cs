@@ -57,6 +57,18 @@ public sealed class OutsourceTypeVendor
     public ulong VendorId { get; set; }
 }
 
+/// <summary>
+/// An internal account that may import (<c>IMPORT</c>) or send (<c>SEND</c>) work orders of one outsourcing type. A type with no
+/// account for an action leaves that action to everyone holding its permission (system administrators always may). Maintained
+/// on the account (user edit dialog), never on the type.
+/// </summary>
+public sealed class OutsourceTypeOwnerUser
+{
+    public ulong TypeId { get; set; }
+    public string Action { get; set; } = null!;
+    public ulong UserId { get; set; }
+}
+
 /// <summary>Internal recipients with standing assignments to outsourcing mail modules.</summary>
 public sealed class OutsourceDefaultCc
 {
@@ -295,6 +307,25 @@ public sealed class OutsourceTypeConfig : IEntityTypeConfiguration<OutsourceType
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)").ValueGeneratedOnAddOrUpdate();
         b.HasIndex(x => x.Code).IsUnique().HasDatabaseName("uk_outsource_types_code");
+    }
+}
+
+public sealed class OutsourceTypeOwnerUserConfig : IEntityTypeConfiguration<OutsourceTypeOwnerUser>
+{
+    public void Configure(EntityTypeBuilder<OutsourceTypeOwnerUser> b)
+    {
+        b.ToTable("outsource_type_owner_users");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => new { x.TypeId, x.Action, x.UserId });
+        b.Property(x => x.TypeId).HasColumnName("type_id");
+        b.Property(x => x.Action).HasColumnName("action").HasMaxLength(16);
+        b.Property(x => x.UserId).HasColumnName("user_id");
+        b.HasIndex(x => x.UserId).HasDatabaseName("idx_outsource_type_owner_users_user");
+        b.HasOne<OutsourceType>().WithMany().HasForeignKey(x => x.TypeId)
+            .HasConstraintName("fk_outsource_type_owner_users_type").OnDelete(DeleteBehavior.Cascade);
+        // Deleting an account removes it from every type's owners.
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId)
+            .HasConstraintName("fk_outsource_type_owner_users_user").OnDelete(DeleteBehavior.Cascade);
     }
 }
 

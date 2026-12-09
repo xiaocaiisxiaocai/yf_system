@@ -772,6 +772,46 @@
         }
       }
     },
+    "/api/v1/admin/users/{id}/outsource-types": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOutsourceTypesResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users/{id}/data-scopes": {
       "get": {
         "tags": [
@@ -21491,11 +21531,59 @@
         },
         "additionalProperties": false
       },
-      "OutsourceTypeResponse": {
+      "OutsourceTypeOptionResponse": {
         "required": [
           "code",
           "id",
           "name",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceTypeOwnerResponse": {
+        "required": [
+          "realName",
+          "status",
+          "userId"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "realName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceTypeResponse": {
+        "required": [
+          "code",
+          "id",
+          "importOwners",
+          "name",
+          "sendOwners",
           "sortNo",
           "status",
           "vendorIds"
@@ -21524,6 +21612,18 @@
             "items": {
               "type": "integer",
               "format": "int64"
+            }
+          },
+          "importOwners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceTypeOwnerResponse"
+            }
+          },
+          "sendOwners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceTypeOwnerResponse"
             }
           }
         },
@@ -24668,6 +24768,8 @@
           "departmentId",
           "email",
           "employeeNo",
+          "outsourceImportTypeIds",
+          "outsourceSendTypeIds",
           "password",
           "realName",
           "roleId",
@@ -24716,6 +24818,53 @@
           "networkScope": {
             "type": "string",
             "nullable": true
+          },
+          "outsourceImportTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "outsourceSendTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "UserOutsourceTypesResponse": {
+        "required": [
+          "importTypeIds",
+          "options",
+          "sendTypeIds"
+        ],
+        "type": "object",
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceTypeOptionResponse"
+            }
+          },
+          "importTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "sendTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         },
         "additionalProperties": false
@@ -24819,6 +24968,8 @@
         "required": [
           "departmentId",
           "email",
+          "outsourceImportTypeIds",
+          "outsourceSendTypeIds",
           "realName",
           "roleId",
           "roleIds",
@@ -24857,6 +25008,22 @@
           },
           "networkScope": {
             "type": "string",
+            "nullable": true
+          },
+          "outsourceImportTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "outsourceSendTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
             "nullable": true
           }
         },
