@@ -998,4 +998,114 @@ public sealed class OutsourceVendorContactSheetTests
         await using (var conn = await host.OpenAsync(ct))
             Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM departments WHERE id = @empty2", new { empty2 }));
     }
+
+    /// <summary>Each row of the first worksheet as its cell texts, by column index.</summary>
+    private static async Task<List<Dictionary<int, string>>> FirstSheetRowsAsync(HttpResponseMessage response, CancellationToken ct)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync(ct)));
+        var xml = System.Xml.Linq.XDocument.Load(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        static int Column(string reference) => reference.TakeWhile(char.IsLetter).Aggregate(0, (n, c) => n * 26 + c - 'A' + 1) - 1;
+        return xml.Descendants(ns + "row").Select(row => row.Elements(ns + "c").ToDictionary(
+            c => Column((string)c.Attribute("r")!), c => string.Concat(c.Descendants(ns + "t").Select(t => t.Value)))).ToList();
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task ExportsWriteEveryCellAndThePortalCopyShowsTheVendorsProjectName()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        var vendor = await host.CreateVendorAsync(admin, "导出厂商", "vs_export", ct);
+        var company = await host.CompanyIdOfAsync("vs_export", ct);
+        var sheet = await EnsureDepartmentAsync(host, admin, company, "电控", ct);
+        var department = sheet["departments"]![0]!;
+        var departmentId = department["id"]!.GetValue<ulong>();
+        var internalColumns = department["internalColumns"]!.AsArray();
+        var vendorColumns = department["vendorColumns"]!.AsArray();
+        ulong ColumnId(JsonArray columns, string name) => columns.Single(c => c!["name"]!.GetValue<string>() == name)!["id"]!.GetValue<ulong>();
+
+        var row = (await admin.PostAsync($"{Base}/vendors/{company}/departments/{departmentId}/rows", new { project = "导出项目" }, ct).Ok())
+            ["departments"]![0]!["rows"]![0]!;
+        var rowId = row["id"]!.GetValue<ulong>();
+        row = (await admin.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[]
+            {
+                new { rowId, columnId = ColumnId(internalColumns, "窗口"), expectedVersion = row["version"]!.GetValue<uint>(), text = "曹士兰\n电话：15900000009" },
+                new { rowId, columnId = ColumnId(vendorColumns, "窗口"), expectedVersion = row["version"]!.GetValue<uint>(), text = "厂商窗口甲" },
+            },
+        }, ct).Ok())["departments"]![0]!["rows"]![0]!;
+        await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects", new
+        {
+            rows = new[] { new { rowId, expectedVersion = row["version"]!.GetValue<uint>() } }, vendorProject = "厂商叫法",
+        }, ct).Ok();
+
+        // Internal export: title row, column names in the sheet's order, the 表头说明 row, then the data with both sides apart.
+        using var internalResponse = await admin.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
+        var rows = await FirstSheetRowsAsync(internalResponse, ct);
+        var vendorStart = internalColumns.Count + 1;
+        Assert.Equal(internalColumns.Select(c => c!["name"]!.GetValue<string>()), Enumerable.Range(0, internalColumns.Count).Select(i => rows[1][i]));
+        Assert.Equal(vendorColumns.Select(c => c!["name"]!.GetValue<string>()), Enumerable.Range(vendorStart, vendorColumns.Count).Select(i => rows[1][i]));
+        Assert.StartsWith("表头说明：", rows[2][0], StringComparison.Ordinal);
+        var data = Assert.Single(rows.Skip(3));
+        int Index(JsonArray columns, string name, int offset) => offset + columns.Select(c => c!["name"]!.GetValue<string>()).ToList().IndexOf(name);
+        Assert.Equal("导出项目", data[Index(internalColumns, "项目", 0)]);
+        Assert.Equal("曹士兰\n电话：15900000009", data[Index(internalColumns, "窗口", 0)]);
+        Assert.Equal("厂商窗口甲", data[Index(vendorColumns, "窗口", vendorStart)]);
+        Assert.Equal("厂商叫法", data[Index(vendorColumns, "厂商项目名", vendorStart)]);
+
+        // The vendor's own copy names the project the vendor's way and still carries the people cells.
+        using var portalResponse = await vendor.Http.GetAsync("/api/v1/oem/contacts/export", ct);
+        var portalRows = await FirstSheetRowsAsync(portalResponse, ct);
+        var portalData = Assert.Single(portalRows.Skip(3));
+        Assert.Equal("厂商叫法", portalData[Index(internalColumns, "项目", 0)]);
+        Assert.Equal("曹士兰\n电话：15900000009", portalData[Index(internalColumns, "窗口", 0)]);
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task ADepartmentMemberImportsTheExportedSheetBackIntoTheirOwnDepartmentOnly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "回导厂商", "vs_roundtrip", ct);
+        var company = await host.CompanyIdOfAsync("vs_roundtrip", ct);
+        var control = await OrgDepartmentAsync(host, "电控", ct);
+        await OrgDepartmentAsync(host, "采购", ct);
+        await host.CreateInternalUserAsync("vs_rt_ctrl", "Manager#2026", ["outsource", "outsource:contact_manage"], control, ct);
+        var member = await host.LoginInternalAsync("vs_rt_ctrl", "Manager#2026", ct);
+        await EnsureDepartmentAsync(host, admin, company, "采购", ct);
+        var sheet = await EnsureDepartmentAsync(host, member, company, "电控", ct);
+        var department = sheet["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        await member.PostAsync($"{Base}/vendors/{company}/departments/{department["id"]!.GetValue<ulong>()}/rows", new { project = "旧项目" }, ct).Ok();
+
+        // The header row exactly as the export writes it, minus the blank trailing cells a spreadsheet drops.
+        using var export = await member.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
+        var exported = await FirstSheetRowsAsync(export, ct);
+        var headers = Enumerable.Range(0, exported[1].Keys.Max() + 1).Select(i => exported[1].GetValueOrDefault(i, "")).ToArray();
+        string[] Row(string project) => headers.Select((_, i) => i == 0 ? project : "").ToArray();
+        object Sheet(string name, params string[] projects) => new
+        {
+            name, headers, headerNote = "说明", vendorHeaderNote = "", rows = projects.Select(Row).ToArray(),
+        };
+        object[] sheets = [Sheet("电控", "新项目一", "新项目二"), Sheet("采购", "越权项目")];
+
+        var preview = await member.PostAsync($"{Base}/vendors/{company}/import/preview", new { sheets }, ct).Ok();
+        Assert.Equal(["READY", "INVALID"], preview["rows"]!.AsArray().Select(r => r!["status"]!.GetValue<string>()));
+        var imported = await member.PostAsync($"{Base}/vendors/{company}/import", new { sheets }, ct).Ok();
+        Assert.Equal((2, 1), (imported["created"]!.GetValue<int>(), imported["failed"]!.GetValue<int>()));
+
+        var after = await member.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        string[] Projects(string name)
+        {
+            var d = after["departments"]!.AsArray().Single(x => x!["name"]!.GetValue<string>() == name)!;
+            var project = d["internalColumns"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "project")!["id"]!.GetValue<ulong>();
+            return d["rows"]!.AsArray().Select(r => r!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == project)!["text"]!.GetValue<string>()).ToArray();
+        }
+        Assert.Equal(["新项目一", "新项目二"], Projects("电控"));
+        Assert.Empty(Projects("采购"));
+        Assert.Equal("说明", after["departments"]!.AsArray().Single(x => x!["name"]!.GetValue<string>() == "电控")!["headerNote"]!.GetValue<string>());
+    }
 }

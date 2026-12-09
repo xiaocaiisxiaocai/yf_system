@@ -122,7 +122,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
           />
         )}
       </div>
-      {dialog === 'import' && <ContactSheetImportDialog vendorId={vendorId} onClose={() => setDialog(null)} onImported={() => { void afterChange() }} />}
+      {dialog === 'import' && <ContactSheetImportDialog vendorId={vendorId} onClose={() => setDialog(null)} onImported={() => { void load() }} />}
       {dialog === 'copy' && <CopyDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
       {dialog === 'copyTo' && <CopyToDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
     </section>

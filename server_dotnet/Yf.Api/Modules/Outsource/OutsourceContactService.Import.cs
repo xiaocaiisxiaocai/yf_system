@@ -302,7 +302,9 @@ public sealed partial class OutsourceContactService
             var expected = department is null
                 ? StandardColumns.Where(c => c.Side == "INTERNAL").Select(c => c.Name).Append("").Concat(StandardColumns.Where(c => c.Side == "VENDOR").Select(c => c.Name)).ToArray()
                 : await ExpectedHeadersAsync(context, department.Id, ct);
-            var error = headers.SequenceEqual(expected) ? null : "表头与部门的列不一致";
+            // Spreadsheets drop empty trailing cells, so the blank gap column of a sheet without vendor columns may be missing.
+            static IEnumerable<string> Trimmed(string[] names) => names.Reverse().SkipWhile(name => name.Length == 0).Reverse();
+            var error = Trimmed(headers).SequenceEqual(Trimmed(expected)) ? null : "表头与部门的列不一致";
             var note = NormalizeText(sheet.HeaderNote, MaximumHeaderNoteLength, "表头说明");
             var vendorNote = NormalizeText(sheet.VendorHeaderNote, MaximumHeaderNoteLength, "厂商表头说明");
             result.Add(new JudgedSheet(name, error, department, note, vendorNote, sheet.Rows ?? [], orgId));
