@@ -40,6 +40,7 @@ const AnnouncementCenter = lazy(() => import('./announcements/AnnouncementCenter
 const AnnouncementDetail = lazy(() => import('./announcements/AnnouncementDetail'))
 const OutsourceManagement = lazy(() => import('./oem/pages/admin/OutsourceManagementPage'))
 const OemRecords = lazy(() => import('./oem/pages/OemHubs').then((m) => ({ default: m.RecordsHub })))
+const ContactSheetPage = lazy(() => import('./outsource/contactSheet/ContactSheetPage'))
 const OutsourceLayout = lazy(() => import('./outsource/OutsourceLayout'))
 const OutsourceLanding = lazy(() => import('./outsource/OutsourceLayout').then((m) => ({ default: m.OutsourceLanding })))
 const OutsourceSettings = lazy(() => import('./outsource/pages/OutsourceSettingsPage'))
@@ -188,6 +189,7 @@ export default function App() {
         <Route path="/outsource" element={<Guard><OutsourceLayout /></Guard>}>
           <Route index element={<OutsourceLanding />} />
           <Route path="items" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><OutsourceList /></Guard>} />
+          <Route path="contacts" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><ContactSheetPage /></Guard>} />
           <Route path="ipms-data" element={<Guard permission={OUTSOURCE_PERMISSIONS.settings}><OutsourceIpmsData /></Guard>} />
           <Route path="settings" element={<Guard permission={OUTSOURCE_PERMISSIONS.settings}><OutsourceSettings /></Guard>} />
         </Route>
