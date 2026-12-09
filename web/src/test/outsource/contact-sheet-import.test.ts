@@ -1,66 +1,81 @@
 import { describe, expect, it } from 'vitest'
-import { createExcelWorkbook } from '../../utils/excelWorkbook'
 import * as XLSX from 'xlsx'
-import { SHEET_HEADERS, headerNoteOf, readContactSheetTable } from '../../outsource/contactSheet/sheetImportReader'
+import { createExcelWorkbook } from '../../utils/excelWorkbook'
+import { EXAMPLE_ROW, TEMPLATE, readContactWorkbook } from '../../outsource/contactSheet/sheetImportReader'
 
-const file = async (rows: string[][], headers: readonly string[] = SHEET_HEADERS, name = '联络表.xlsx') => {
-  const buffer = await createExcelWorkbook([{ name: '厂商甲', headers, rows }])
+const HEADERS = ['项目', '窗口', '主管', '群聊名', '串接工作', '', '厂商项目名', '窗口', '主管', '备注']
+
+/** A sheet laid out like 「导出联络表」: side titles, column names, the 表头说明 row, then the data. */
+const departmentSheet = (rows: string[][], headers: string[] = HEADERS) => XLSX.utils.aoa_to_sheet([
+  ['迅得电控窗口', '', '', '', '', '', '厂商甲窗口', '', '', ''],
+  headers,
+  ['表头说明：网址：http://example.invalid', '', '', '', '', '', '表头说明：厂商说明', '', '', ''],
+  ...rows,
+])
+
+const file = (sheets: Record<string, XLSX.WorkSheet>, name = '对接联络表.xlsx') => {
+  const workbook = XLSX.utils.book_new()
+  for (const [sheetName, sheet] of Object.entries(sheets)) XLSX.utils.book_append_sheet(workbook, sheet, sheetName)
+  const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
   return new File([buffer], name, { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })
 }
 
-describe('readContactSheetTable', () => {
-  it('maps the columns by position even though 窗口 and 主管 repeat', async () => {
-    const rows = await readContactSheetTable(await file([
-      ['机台A', '王小明\n电话：13800000001', '电控课', '专案群', '1.先对图', '厂商窗口\n电话：13900000001', '', '备注', '内部'],
-      ['机台B', '', '', '', '', '', '', '', ''],
-    ]))
-    expect(rows).toHaveLength(2)
-    expect(rows[0].rowNumber).toBe(2)
-    expect(rows[0].values).toMatchObject({
-      项目: '机台A', 内部窗口: '王小明\n电话：13800000001', 内部主管: '电控课', 群聊名: '专案群', 串接工作: '1.先对图',
-      厂商窗口: '厂商窗口\n电话：13900000001', 厂商主管: '', 备注: '备注', 内部备注: '内部',
-    })
-    expect(rows[0].values['串接工作']).toBe('1.先对图')
-  })
-
-  it('takes a file without the optional 内部备注 column and skips empty rows', async () => {
-    const rows = await readContactSheetTable(await file(
-      [['机台A', '', '', '', '', '', '', '备注'], ['', '', '', '', '', '', '', ''], ['机台C', '', '', '', '', '', '', '']],
-      SHEET_HEADERS.slice(0, 8)))
-    expect(rows.map((row) => row.values['项目'])).toEqual(['机台A', '机台C'])
-    expect(rows[0].values['内部备注']).toBe('')
-  })
-
-  it('rejects a workbook without the expected header or with no data', async () => {
-    await expect(readContactSheetTable(await file([['x']], ['别的', '表']))).rejects.toThrow('找不到表头')
-    await expect(readContactSheetTable(await file([]))).rejects.toThrow('没有可导入的数据行')
-    await expect(readContactSheetTable(new File(['x'], '联络表.csv'))).rejects.toThrow('仅支持 .xlsx')
-  })
-
-  it('reads the 表头说明 row under the header and skips it as a data row', async () => {
-    const rows = await readContactSheetTable(await file([
-      ['表头说明：网址：http://example.invalid\n部门主管：周', '', '', '', '', '', '', '', ''],
-      ['机台A', '', '', '', '', '', '', '', ''],
-    ]))
-    expect(rows.map((row) => row.values['项目'])).toEqual(['机台A'])
-    expect(headerNoteOf(rows)).toBe('网址：http://example.invalid\n部门主管：周')
-  })
-
-  it('fills merged cells down and records which cells merge with the row above', async () => {
-    const sheet = XLSX.utils.aoa_to_sheet([
-      [...SHEET_HEADERS],
-      ['机台A', '', '', '同一个群', '1.先对图', '', '', '', ''],
-      ['机台B', '', '', '', '', '', '', '', ''],
-      ['机台C', '', '', '', '', '', '', '', ''],
+describe('readContactWorkbook', () => {
+  it('reads every department sheet of an exported workbook with both header notes and the rows by position', async () => {
+    const sheets = await readContactWorkbook(file({
+      电控: departmentSheet([
+        ['机台A', '王小明\n电话：13800000001', '电控课', '专案群', '1.先对图', '', 'A机', '厂商窗口\n电话：13900000001', '', '备注'],
+        ['', '', '', '', '', '', '', '', '', ''],
+        ['机台B', '', '', '', '', '', '', '', '', ''],
+      ]),
+      说明: XLSX.utils.aoa_to_sheet([['这张不是部门表']]),
+      机构: departmentSheet([['机构项目', '', '', '', '', '', '', '', '', '']]),
+    }))
+    expect(sheets.map((sheet) => sheet.name)).toEqual(['电控', '机构'])
+    const [electric] = sheets
+    expect(electric.headers).toEqual(HEADERS)
+    expect(electric.headerNote).toBe('网址：http://example.invalid')
+    expect(electric.vendorHeaderNote).toBe('厂商说明')
+    expect(electric.rows).toEqual([
+      ['机台A', '王小明\n电话：13800000001', '电控课', '专案群', '1.先对图', '', 'A机', '厂商窗口\n电话：13900000001', '', '备注'],
+      ['机台B', '', '', '', '', '', '', '', '', ''],
     ])
-    // 群聊名 merged over the first two data rows; 串接工作 over all three.
-    sheet['!merges'] = [{ s: { r: 1, c: 3 }, e: { r: 2, c: 3 } }, { s: { r: 1, c: 4 }, e: { r: 3, c: 4 } }]
-    const workbook = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(workbook, sheet, '厂商甲')
-    const buffer = XLSX.write(workbook, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
-    const rows = await readContactSheetTable(new File([buffer], '合并.xlsx'))
-    expect(rows.map((row) => row.values['群聊名'])).toEqual(['同一个群', '同一个群', ''])
-    expect(rows.map((row) => row.values['合并标记'])).toEqual(['0', String(8 | 512), '512'])
-    expect(rows.map((row) => row.values['串接工作'])).toEqual(['1.先对图', '1.先对图', '1.先对图'])
+  })
+
+  it('takes a sheet without the 表头说明 row and drops the trailing blank header of a sheet without vendor columns', async () => {
+    const sheet = XLSX.utils.aoa_to_sheet([['项目', '窗口', '主管', '群聊名', '串接工作', ''], ['机台A', '', '', '', '', '']])
+    const [read] = await readContactWorkbook(file({ 电控: sheet }))
+    expect(read.headers).toEqual(['项目', '窗口', '主管', '群聊名', '串接工作'])
+    expect(read.headerNote).toBe('')
+    expect(read.rows).toEqual([['机台A', '', '', '', '']])
+  })
+
+  it('writes the text of a vertically merged cell into every row it covers', async () => {
+    const sheet = departmentSheet([
+      ['机台A', '', '', '同一个群', '1.先对图', '', '', '', '', ''],
+      ['机台B', '', '', '', '', '', '', '', '', ''],
+    ])
+    sheet['!merges'] = [{ s: { r: 3, c: 3 }, e: { r: 4, c: 3 } }]
+    const [read] = await readContactWorkbook(file({ 电控: sheet }))
+    expect(read.rows.map((row) => row[3])).toEqual(['同一个群', '同一个群'])
+  })
+
+  it('reads the downloaded template and skips its example row', async () => {
+    const [template] = TEMPLATE
+    expect(template.rows).toContainEqual([...EXAMPLE_ROW])
+    const own = ['机台A', '', '', '', '', '', '', '', '', '']
+    const buffer = await createExcelWorkbook([{ ...template, name: '电控', rows: [...template.rows, own] }])
+    const [read] = await readContactWorkbook(new File([buffer], '对接联络表导入模板.xlsx'))
+    expect(read.name).toBe('电控')
+    expect(read.headers).toEqual(HEADERS)
+    expect(read.headerNote).toBe('')
+    expect(read.rows).toEqual([own])
+  })
+
+  it('rejects a workbook without any department sheet, other formats and oversize sheets', async () => {
+    await expect(readContactWorkbook(file({ 别的: XLSX.utils.aoa_to_sheet([['别的', '表']]) }))).rejects.toThrow('找不到表头')
+    await expect(readContactWorkbook(new File(['x'], '联络表.csv'))).rejects.toThrow('仅支持 .xlsx')
+    const many = Array.from({ length: 201 }, (_, index) => [`机台${index}`, '', '', '', '', '', '', '', '', ''])
+    await expect(readContactWorkbook(file({ 电控: departmentSheet(many) }))).rejects.toThrow('超过 200 行')
   })
 })
