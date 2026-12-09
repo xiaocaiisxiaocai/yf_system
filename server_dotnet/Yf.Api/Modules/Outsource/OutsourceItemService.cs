@@ -1066,8 +1066,12 @@ internal sealed class OutsourceReference
         // A sender's "no notice needed" is a new baseline: only edits made after it are marked.
         var skipped = edits.Where(x => x.Field == "sendStatus" && x.NewValue == OutsourceItemService.SkipNoticeLabel)
             .GroupBy(x => x.ItemId).ToDictionary(x => x.Key, x => x.Max(change => change.Id));
+        // As for mailed items, only columns set to notify on change are marked.
+        var noticeKeys = Layout.NoticeKeys;
         var edited = edits.Where(x => x.Field is not ("sendStatus" or "completed") && x.Id > skipped.GetValueOrDefault(x.ItemId))
-            .ToLookup(x => x.ItemId, x => OutsourceItemService.ColumnKey(x.Field));
+            .Select(x => new { x.ItemId, Key = OutsourceItemService.ColumnKey(x.Field) })
+            .Where(x => noticeKeys.Contains(x.Key))
+            .ToLookup(x => x.ItemId, x => x.Key);
         return responses.Select(response => edited[response.Id].Any()
             ? response with { ChangedFields = [.. edited[response.Id].Distinct()] } : response).ToArray();
     }
@@ -1097,13 +1101,17 @@ internal static class OutsourceChangeMarks
 {
     /// <summary>
     /// Marks the columns that differ from the last mail to the item's current vendor (none before it was ever sent).
-    /// Only the columns included in the notice are compared.
+    /// Only the columns set to notify on change are compared: a column whose notice is off is never marked.
     /// </summary>
     internal static OutsourceItemResponse Marked(this OutsourceItemResponse response, OutsourceItem item, OutsourceFieldLayout layout)
     {
         var snapshot = LastNoticeValues(item);
-        return snapshot is null ? response
-            : response with { ChangedFields = [.. OutsourceWorkbook.Changed(response, snapshot, layout.MailWorkbookFields())] };
+        if (snapshot is null) return response;
+        var noticeKeys = layout.NoticeKeys;
+        return response with
+        {
+            ChangedFields = [.. OutsourceWorkbook.Changed(response, snapshot, [.. layout.MailWorkbookFields().Where(x => noticeKeys.Contains(x.Key))])],
+        };
     }
 
     internal static Dictionary<string, string?>? LastNoticeValues(OutsourceItem item)

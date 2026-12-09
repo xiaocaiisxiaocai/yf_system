@@ -655,16 +655,61 @@ public sealed class OutsourceFieldTests
         var a1 = await f.Items.UpdateAsync(f.Buyer, sent["A1"].Id, new(null, sent["A1"].VendorId, null, "只改备注", sent["A1"].Status, sent["A1"].UpdatedAt), ct);
         var b1 = await f.Items.UpdateAsync(f.Buyer, sent["B1"].Id, new(null, sent["B1"].VendorId, null, "备注和暂停", "PAUSED", sent["B1"].UpdatedAt), ct);
         Assert.Equal(("PENDING_NOTICE", "PENDING_NOTICE"), (a1.SendStatus, b1.SendStatus));
+        // C1 was never mailed: its hand-edited remark is yellow while the remark notifies.
+        var c1 = await f.Items.UpdateAsync(f.Buyer, list["C1"].Id, new(null, list["C1"].VendorId, null, "未寄出时改备注", list["C1"].Status, list["C1"].UpdatedAt), ct);
+        Assert.Equal(["remark"], c1.ChangedFields!);
 
         var remark = (await f.Fields.SettingsAsync(f.Admin, ct)).Fields.Single(x => x.Key == "remark");
         await f.Fields.UpdateAsync(f.Admin, remark.Id, new(null, null, null, null, null, null, null, NotifyOnChange: false), ct);
 
         var after = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
         Assert.Equal(("SENT", "PENDING_NOTICE", "UNSENT"), (after["A1"].SendStatus, after["B1"].SendStatus, after["C1"].SendStatus));
-        // The cell still shows it differs from the last mail, and the history says why the status moved.
-        Assert.Contains("remark", after["A1"].ChangedFields!);
+        // A column whose notice is off is no longer yellow; B1 keeps the mark of the pause that still needs a notice.
+        Assert.DoesNotContain("remark", after["A1"].ChangedFields ?? []);
+        Assert.Equal(["status"], after["B1"].ChangedFields!);
+        Assert.DoesNotContain("remark", after["C1"].ChangedFields ?? []);
+        // The history says why A1's status moved.
         Assert.Contains(await f.Items.ChangesAsync(f.Buyer, after["A1"].Id, ct), x => x.Field == "sendStatus" && x.NewValue!.StartsWith("已发送", StringComparison.Ordinal));
         Assert.DoesNotContain(await f.Items.ChangesAsync(f.Buyer, after["B1"].Id, ct), x => x.Field == "sendStatus" && x.NewValue!.StartsWith("已发送", StringComparison.Ordinal));
+
+        // Switching the notice back on brings the marks back, but a released item does not wait for a notice again.
+        await f.Fields.UpdateAsync(f.Admin, remark.Id, new(null, null, null, null, null, null, null, NotifyOnChange: true), ct);
+        var again = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
+        Assert.Equal("SENT", again["A1"].SendStatus);
+        Assert.Equal(["remark"], again["A1"].ChangedFields!);
+        Assert.Equal(["remark"], again["C1"].ChangedFields!);
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task DisablingANotifyingColumnReleasesItemsWaitingForItAlone()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var f = await CreateAsync("outsource_notify_disable", ct);
+        await using var _ = f.Database;
+        var sender = new CurrentUser(9744, "of_sender", "INTERNAL", null);
+        await f.Database.ExecuteAsync("""
+            UPDATE outsource_fields SET notify_on_change = (field_key IN ('status','vendor'));
+            INSERT INTO outsource_fields(field_key,built_in,label,data_type,options,sort_no,status,editor_scope,vendor_visible,vendor_editable,notify_on_change)
+            VALUES('cpacking',0,'包装方式','TEXT',NULL,9999,'ACTIVE','ALL',1,0,1);
+            """, ct);
+        var packing = (await f.Fields.SettingsAsync(f.Admin, ct)).Fields.Single(x => x.Label == "包装方式");
+        foreach (var no in new[] { "P1", "P2" }) await ImportOneAsync(f, no, ct);
+        await f.Database.ExecuteAsync("UPDATE outsource_items SET send_status='PENDING_NOTICE', notified_vendor_id=vendor_id", ct);
+        var list = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
+        var sent = (await f.Items.SkipNoticeAsync(sender, new([new(list["P1"].Id, list["P1"].UpdatedAt), new(list["P2"].Id, list["P2"].UpdatedAt)]), ct))
+            .Items.ToDictionary(x => x.WorkOrderNo);
+        // P1 waits for the packing column alone; P2 also for a pause.
+        var p1 = await f.Items.UpdateAsync(f.Buyer, sent["P1"].Id, new(null, sent["P1"].VendorId, null, null, sent["P1"].Status, sent["P1"].UpdatedAt,
+            Values: new() { [packing.Key] = "木箱" }), ct);
+        var p2 = await f.Items.UpdateAsync(f.Buyer, sent["P2"].Id, new(null, sent["P2"].VendorId, null, null, "PAUSED", sent["P2"].UpdatedAt,
+            Values: new() { [packing.Key] = "纸箱" }), ct);
+        Assert.Equal(("PENDING_NOTICE", "PENDING_NOTICE"), (p1.SendStatus, p2.SendStatus));
+
+        await f.Fields.SetStatusAsync(f.Admin, packing.Id, "DISABLED", ct);
+
+        var after = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
+        Assert.Equal(("SENT", "PENDING_NOTICE"), (after["P1"].SendStatus, after["P2"].SendStatus));
+        Assert.Equal(["status"], after["P2"].ChangedFields!);
     }
 
     [Fact(Timeout = 180_000)]
