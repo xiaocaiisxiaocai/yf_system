@@ -1008,6 +1008,29 @@ describe('外发工令页面', () => {
     expect(screen.getByRole('button', { name: '无需通知 (1)' })).toBeDisabled()
   })
 
+  it.each([
+    { blocked: [], asked: true },
+    { blocked: ['OEMA'], asked: false },
+  ])('保存后询问是否发邮件，所编辑记录的类型由他人负责发送时不再询问 (%o)', async ({ blocked, asked }) => {
+    const user = userEvent.setup()
+    setSession(['outsource:manage', 'outsource:send'])
+    const get = mockApi()
+    const base = get.getMockImplementation()!
+    get.mockImplementation(async (url: string, config) => url === '/outsource/send-queue'
+      ? { data: { count: 1, blockedTypeCodes: blocked } } as never : base(url, config))
+    vi.spyOn(http, 'put').mockResolvedValue({ data: items[0] } as never)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: '编辑工令 21089901' }))
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: /编辑/ })).not.toBeInTheDocument())
+    if (asked) expect(await screen.findByText('是否发送邮件通知厂商？')).toBeVisible()
+    else {
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      expect(screen.queryByText('是否发送邮件通知厂商？')).not.toBeInTheDocument()
+    }
+  })
+
   it('转迅得电控单元格同时有变更时，保留黄色变更高亮与电控标记', async () => {
     setSession([])
     const changedHandoff = { ...items[1], changedFields: ['electricalHandoff'] }
