@@ -16,7 +16,7 @@ const employee = {
   id: 6, employeeNo: 'E06', realName: '导航测试员', email: 'nav@example.test',
   userType: 'INTERNAL' as const, supplierId: null, isSystemAdmin: false,
 }
-const allScreens = ['外发工令', '文件传递单', '审批', '公告中心', '记录', 'IPMS 资料', '外协管理设定', '外发工令设定']
+const allScreens = ['外发工令', '文件传递单', '审批', '对接联络表', '公告中心', '记录', 'IPMS 资料', '外协管理设定', '外发工令设定']
 const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
 
 function Location() {
@@ -73,7 +73,9 @@ describe('工令协作模块导航', () => {
 
   it.each([
     ['', ['公告中心']],
-    ['outsource:view', ['外发工令', '公告中心']],
+    ['outsource:view', ['外发工令', '对接联络表', '公告中心']],
+    // 有厂商目录权限的人在「外协管理设定」里看联络表，不再多一个入口。
+    ['outsource:view,oem:directory_view', ['外发工令', '公告中心', '外协管理设定']],
     ['outsource:manage', ['公告中心']],
     ['outsource:send', ['公告中心', '记录']],
     ['outsource:settings', ['公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']],
@@ -86,7 +88,7 @@ describe('工令协作模块导航', () => {
     ['oem:audit_view', ['公告中心', '记录']],
     ['announcement:reads', ['公告中心']],
   ] as [string, string[]][])('仅显示权限 %s 可用的菜单', (permission, expected) => {
-    useAuth.setState({ permissions: permission ? [permission] : [] })
+    useAuth.setState({ permissions: permission ? permission.split(',') : [] })
     renderWorkArea()
     expect(menuLabels()).toEqual(expected)
   })
@@ -135,6 +137,6 @@ describe('工令协作模块导航', () => {
     renderWorkArea('/profile')
     await user.click(screen.getByRole('button', { name: 'ODM/OEM工令协作' }))
     expect(screen.getByLabelText('当前地址').textContent).toBe('/outsource/items')
-    expect(menuLabels()).toEqual(['外发工令', '记录', 'IPMS 资料', '外发工令设定'])
+    expect(menuLabels()).toEqual(['外发工令', '对接联络表', '记录', 'IPMS 资料', '外发工令设定'])
   })
 })

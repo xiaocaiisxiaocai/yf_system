@@ -19,6 +19,8 @@ export const OUTSOURCE_PERMISSIONS = {
 
 export const OEM_RECORDS_PATH = '/oem/records'
 export const OUTSOURCE_HOME = '/outsource/items'
+/** 对接联络表的只读入口：给看不到「外协管理设定 → 厂商与账号」的人。 */
+export const CONTACT_SHEET_PATH = '/outsource/contacts'
 
 export function outsourceHome(permissions: readonly string[]) {
   if (permissions.includes(OUTSOURCE_PERMISSIONS.view)) return OUTSOURCE_HOME
