@@ -111,10 +111,11 @@ export default function DatabaseBackupPanel() {
         ? <Typography.Text style={{ wordBreak: 'break-all' }}>{row.fileName}{row.fileRemoved ? '（已按保留份数清理）' : ''}</Typography.Text>
         : (row.error ? <Typography.Text type="error" style={{ whiteSpace: 'normal', wordBreak: 'break-all' }}>{row.error}</Typography.Text> : '-')),
     },
-    { title: '大小', dataIndex: 'sizeBytes', width: 100, render: (value: number | null) => (value == null ? '-' : fmtSize(value)) },
+    { title: '大小', dataIndex: 'sizeBytes', width: 90, render: (value: number | null) => (value == null ? '-' : fmtSize(value)) },
     {
-      title: 'SHA-256', dataIndex: 'sha256', width: 150,
-      render: (value: string | null) => (value ? <Typography.Text copyable={{ text: value }}>{value.slice(0, 12)}…</Typography.Text> : '-'),
+      title: 'SHA-256', dataIndex: 'sha256', width: 200,
+      // 复制图标不换行，避免个别行被撑高。
+      render: (value: string | null) => (value ? <Typography.Text style={{ whiteSpace: 'nowrap' }} copyable={{ text: value }}>{value.slice(0, 12)}…</Typography.Text> : '-'),
     },
     { title: '完成时间', dataIndex: 'finishedAt', width: 170, render: (value: string | null) => fmtTime(value) },
   ]
