@@ -46,6 +46,30 @@ function mockSettings() {
   } as never))
 }
 
+describe('外发类型负责人提示', () => {
+  afterEach(() => { vi.restoreAllMocks() })
+
+  it('某个动作已有类型指定了负责人时，没指定的启用类型用黄色标出；全都没指定时不提示', async () => {
+    const owner = [{ userId: 9, realName: '生管甲', status: 'ACTIVE' }]
+    const rows = [
+      { ...types[0], id: 5, code: 'OEMA', name: '进料', importOwners: owner, sendOwners: [] },
+      { ...types[0], id: 6, code: 'ODM', name: '设计', importOwners: [], sendOwners: [] },
+      { ...types[0], id: 7, code: 'OLD', name: '停用', status: 'DISABLED', importOwners: [], sendOwners: [] },
+    ]
+    vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
+      data: url.endsWith('/types') ? rows : url.endsWith('/vendors') ? vendors : [],
+    } as never))
+    render(<OutsourceTypesTab />)
+
+    const odm = within((await screen.findByText('ODM【设计】')).closest('tr')!)
+    // 导入列：别的类型已有负责人，这个启用的类型没指定 → 黄色提示；发送列：谁都没指定 → 仍是“不限”。
+    expect(odm.getAllByText('未指定负责人')).toHaveLength(1)
+    expect(odm.getByText('不限')).toBeInTheDocument()
+    expect(within(screen.getByText('OEMA【进料】').closest('tr')!).queryByText('未指定负责人')).not.toBeInTheDocument()
+    expect(within(screen.getByText('OLD【停用】').closest('tr')!).queryByText('未指定负责人')).not.toBeInTheDocument()
+  })
+})
+
 describe('工令协作入口与外发工令设定', () => {
   afterEach(() => {
     vi.restoreAllMocks()

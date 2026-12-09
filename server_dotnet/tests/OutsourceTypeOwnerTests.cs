@@ -141,12 +141,26 @@ public sealed class OutsourceTypeOwnerTests
         Assert.Equal(403, await StatusOfAsync(() => mails.PreviewAsync(SenderB, new([list["X1"].Id]), ct)));
         Assert.Equal(403, await StatusOfAsync(() => items.SkipNoticeAsync(SenderB, new([new(list["X1"].Id, list["X1"].UpdatedAt)]), ct)));
         Assert.Equal(4, (await items.SendQueueAsync(Admin, ct)).Count);
+        // The queue also tells the list which types to grey the send buttons out for; administrators have none.
+        Assert.Single((await items.SendQueueAsync(SenderA, ct)).BlockedTypeCodes);
+        Assert.Empty((await items.SendQueueAsync(Admin, ct)).BlockedTypeCodes);
 
         // An unknown type cannot be named; clearing the lists hands every type back to everyone holding the permission.
         Assert.Equal(400, await StatusOfAsync(() => users.UpdateAsync(Admin, SenderA.Id, new(OutsourceSendTypeIds: [123456]), ct)));
         await Assign(SenderA, send: []);
         await Assign(SenderB, send: []);
         Assert.Equal(4, (await items.SendQueueAsync(SenderB, ct)).Count);
+        Assert.Empty((await items.SendQueueAsync(SenderB, ct)).BlockedTypeCodes);
+
+        // The mail records tell each sender whether a mail can be sent again: only by someone who may send every type on it.
+        await Assign(SenderA, send: [oema.Id]);
+        await Assign(SenderB, send: [odm.Id]);
+        var toSend = new[] { list["X1"].Id, list["Y3"].Id };
+        var draft = await mails.PreviewAsync(Admin, new(toSend), ct);
+        await mails.SendAsync(Admin, new(toSend, draft.Fingerprint, "owner-test-0001", null), ct);
+        Assert.True(Assert.Single((await mails.ListAsync(SenderA, null, null, 1, 50, 0, ct)).List).CanSend);
+        Assert.False(Assert.Single((await mails.ListAsync(SenderB, null, null, 1, 50, 0, ct)).List).CanSend);
+        Assert.True(Assert.Single((await mails.ListAsync(Admin, null, null, 1, 50, 0, ct)).List).CanSend);
 
         await using var connection = await database.Database.OpenAsync(ct);
         var audits = (await connection.QueryAsync<string>(

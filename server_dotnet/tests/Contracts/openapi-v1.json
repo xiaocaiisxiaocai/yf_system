@@ -20823,6 +20823,7 @@
           "attachmentName",
           "attempts",
           "batchKey",
+          "canSend",
           "createdAt",
           "createdByName",
           "id",
@@ -20897,6 +20898,9 @@
             "type": "string",
             "format": "date-time",
             "nullable": true
+          },
+          "canSend": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -20975,6 +20979,7 @@
       },
       "OutsourceSendQueueResponse": {
         "required": [
+          "blockedTypeCodes",
           "count"
         ],
         "type": "object",
@@ -20982,6 +20987,12 @@
           "count": {
             "type": "integer",
             "format": "int32"
+          },
+          "blockedTypeCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false

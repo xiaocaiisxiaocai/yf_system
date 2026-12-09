@@ -79,7 +79,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         if (await context.OutsourceMailBatches.AnyAsync(x => x.RequestKey == requestKey, ct))
         {
             await transaction.RollbackAsync(ct);
-            return new(await MailsAsync(context, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
+            return new(await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
         }
         var rows = new List<OutsourceItem>(ids.Length);
         foreach (var id in ids.Order())
@@ -91,7 +91,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         if (await context.OutsourceMailBatches.AnyAsync(x => x.RequestKey == requestKey, ct))
         {
             await transaction.RollbackAsync(ct);
-            return new(await MailsAsync(context, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
+            return new(await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
         }
         var plan = await PlanAsync(context, actor, ids, rows, ct);
         if (!string.Equals(plan.Fingerprint, request.Fingerprint, StringComparison.Ordinal))
@@ -147,7 +147,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         await transaction.CommitAsync(ct);
         signal.Wake();
         var mailIds = mails.Select(x => x.Id).ToArray();
-        return new(await MailsAsync(context, context.OutsourceMails.Where(x => mailIds.Contains(x.Id)), ct));
+        return new(await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => mailIds.Contains(x.Id)), ct));
     }
 
     /// <summary>Freezes one vendor-triggered mail in the caller's handoff transaction.</summary>
@@ -286,7 +286,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         if (vendorId is { } vendor) query = query.Where(x => x.VendorId == vendor);
         if (!string.IsNullOrEmpty(status)) query = query.Where(x => x.Status == status);
         var total = (ulong)await query.LongCountAsync(ct);
-        var mails = await MailsAsync(context, query.OrderByDescending(x => x.Id).Page(offset, size), ct);
+        var mails = await MailsAsync(context, actor.Id, query.OrderByDescending(x => x.Id).Page(offset, size), ct);
         return new(mails, total, page, size);
     }
 
@@ -320,7 +320,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             "OUTSOURCE_MAIL_RETRY", "outsource_mail", id, new { targetName = "外协邮件" }, null, ct);
         await transaction.CommitAsync(ct);
         signal.Wake();
-        return (await MailsAsync(context, context.OutsourceMails.Where(x => x.Id == id), ct)).Single();
+        return (await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => x.Id == id), ct)).Single();
     }
 
     public async Task<(byte[] Content, string Name)> AttachmentAsync(CurrentUser actor, ulong id, CancellationToken ct)
@@ -333,7 +333,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         return (row.Attachment, row.AttachmentName);
     }
 
-    private static async Task<OutsourceMailResponse[]> MailsAsync(YfDbContext context, IQueryable<OutsourceMail> query, CancellationToken ct)
+    private static async Task<OutsourceMailResponse[]> MailsAsync(YfDbContext context, ulong actorId, IQueryable<OutsourceMail> query, CancellationToken ct)
     {
         var mails = await query.AsNoTracking().Select(x => new
         {
@@ -345,6 +345,12 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             .OrderBy(x => x.Id).ToArrayAsync(ct)).ToLookup(x => x.MailId);
         var items = (await context.OutsourceMailItems.AsNoTracking().Where(x => ids.Contains(x.MailId))
             .OrderBy(x => x.ItemId).ToArrayAsync(ct)).ToLookup(x => x.MailId);
+        // A failed mail can be sent again only by someone who may send every type on it (外发类型分管).
+        var access = await OutsourceTypeAccess.LoadAsync(context, actorId, OutsourceTypeActions.Send, ct);
+        var itemIds = items.SelectMany(group => group).Select(x => x.ItemId).Distinct().ToArray();
+        var blockedItems = access.BlockedCodes.Length == 0 ? new HashSet<ulong>()
+            : (await context.OutsourceItems.AsNoTracking().Where(x => itemIds.Contains(x.Id)).Select(x => new { x.Id, x.TypeCode }).ToArrayAsync(ct))
+                .Where(x => !access.Allows(x.TypeCode)).Select(x => x.Id).ToHashSet();
         var vendorIds = mails.Select(x => x.VendorId).Distinct().ToArray();
         var vendors = await context.OemCompanies.AsNoTracking().Where(x => vendorIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, x => x.Name, ct);
         var userIds = mails.Where(x => x.CreatedBy.HasValue).Select(x => x.CreatedBy!.Value).Distinct().ToArray();
@@ -356,7 +362,8 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             x.SignerName is { } signer ? $"{vendors.GetValueOrDefault(x.VendorId)}（签名：{signer}）"
                 : x.CreatedBy is { } userId ? users.GetValueOrDefault(userId) : null,
             DateTime.SpecifyKind(x.CreatedAt, DateTimeKind.Utc),
-            x.SentAt is { } sent ? DateTime.SpecifyKind(sent, DateTimeKind.Utc) : null)).ToArray();
+            x.SentAt is { } sent ? DateTime.SpecifyKind(sent, DateTimeKind.Utc) : null,
+            !items[x.Id].Any(i => blockedItems.Contains(i.ItemId)))).ToArray();
     }
 
     // ---- helpers ----

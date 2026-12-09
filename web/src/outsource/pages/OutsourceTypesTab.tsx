@@ -132,6 +132,12 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
     await load()
   })
 
+  // 某个动作已有别的类型指定了负责人，启用的类型却没指定时用黄色标出：它仍对所有有功能权限的人开放。
+  const ownersCell = (type: OutsourceType, key: 'importOwners' | 'sendOwners') => (
+    !type[key].length && type.status === ACTIVE && types.some((row) => row[key].length > 0)
+      ? <Tag color="gold" title="这个类型没有指定负责人，所有有对应功能权限的人都能操作">未指定负责人</Tag>
+      : ownersText(type[key])
+  )
   const vendorName = new Map(vendors.map((vendor) => [vendor.id, vendor.name]))
   const vendorOptions = vendors.filter((vendor) => vendor.status === ACTIVE || editing?.vendorIds.includes(vendor.id))
     .map((vendor) => ({ label: vendor.status === ACTIVE ? vendor.name : `${vendor.name}（已停用）`, value: vendor.id }))
@@ -142,8 +148,8 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
         ? <Space wrap size={4}>{type.vendorIds.map((id) => <Tag key={id}>{vendorName.get(id) ?? id}</Tag>)}</Space>
         : <Typography.Text type="secondary">未设置，任何厂商都无法匹配</Typography.Text>,
     },
-    { title: '导入人员', width: 180, align: 'left', ellipsis: true, render: (_, type) => ownersText(type.importOwners) },
-    { title: '发送人员', width: 180, align: 'left', ellipsis: true, render: (_, type) => ownersText(type.sendOwners) },
+    { title: '导入人员', width: 180, align: 'left', ellipsis: true, render: (_, type) => ownersCell(type, 'importOwners') },
+    { title: '发送人员', width: 180, align: 'left', ellipsis: true, render: (_, type) => ownersCell(type, 'sendOwners') },
     { title: '状态', width: 90, align: 'center', render: (_, type) => <StatusTag status={type.status} /> },
     {
       title: '操作', width: 100, align: 'center', render: (_, type) => actionSlots([

@@ -994,6 +994,20 @@ describe('外发工令页面', () => {
     }))
   })
 
+  it('所选含其他人员负责发送的外发类型时，发送邮件与无需通知变灰并说明原因', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:send'])
+    const get = mockApi()
+    const base = get.getMockImplementation()!
+    get.mockImplementation(async (url: string, config) => url === '/outsource/send-queue'
+      ? { data: { count: 1, blockedTypeCodes: ['OEMA'] } } as never : base(url, config))
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    await user.click(within((await screen.findByText('21089901')).closest('tr')!).getByRole('checkbox'))
+    expect(await screen.findByRole('button', { name: '发送邮件 (1)' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '无需通知 (1)' })).toBeDisabled()
+  })
+
   it('转迅得电控单元格同时有变更时，保留黄色变更高亮与电控标记', async () => {
     setSession([])
     const changedHandoff = { ...items[1], changedFields: ['electricalHandoff'] }
