@@ -299,6 +299,7 @@ public sealed class OutsourceItemTests
             using var styleReader = new StreamReader(zip.GetEntry("xl/styles.xml")!.Open());
             var styles = await styleReader.ReadToEndAsync(ct);
             Assert.Equal(8, System.Text.RegularExpressions.Regex.Matches(styles, "borderId=\"1\"").Count);
+            Assert.Contains("<cellXfs count=\"9\"><xf fillId=\"0\"/>", styles, StringComparison.Ordinal);
         }
 
         // Managing or importing does not grant deletion.
