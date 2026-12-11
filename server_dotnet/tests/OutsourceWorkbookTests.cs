@@ -10,7 +10,7 @@ public sealed class OutsourceWorkbookTests
     public void InternalExportNumbersTheSelectedRowsInTheirGivenOrder()
     {
         var rows = Worksheet(OutsourceWorkbook.Purpose.InternalExport);
-        Assert.Equal(["序号", "工令", "发送状态"], rows[0]);
+        Assert.Equal(["序号", "工令"], rows[0]);
         Assert.Equal([("1", "WO-B"), ("2", "WO-A")], rows.Skip(1).Select(row => (row[0], row[1])));
     }
 
