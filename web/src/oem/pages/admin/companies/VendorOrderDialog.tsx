@@ -28,6 +28,7 @@ export default function VendorOrderDialog({ onClose, onSaved }: { onClose: () =>
   const [conflict, setConflict] = useState(false)
   const [busy, setBusy] = useState(false)
   const dragging = useRef<number | null>(null)
+  const [over, setOver] = useState<number | null>(null)
 
   async function load() {
     setBusy(true)
@@ -81,19 +82,24 @@ export default function VendorOrderDialog({ onClose, onSaved }: { onClose: () =>
         : (
           <ol className="oem-vendor-order" aria-label="厂商顺序">
             {rows.map((row, index) => (
-              <li key={row.id} className="oem-vendor-order-row"
-                onDragOver={(event) => { if (!locked && dragging.current !== null) event.preventDefault() }}
+              // The whole row is the drag source and drop target, so nothing (a tooltip, the handle) gets in the way.
+              <li key={row.id} className={`oem-vendor-order-row${over === row.id ? ' is-drop-target' : ''}`}
+                draggable={!locked} title="拖动调整顺序"
+                onDragStart={(event) => { dragging.current = row.id; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(row.id)) }}
+                onDragEnd={() => { dragging.current = null; setOver(null) }}
+                onDragOver={(event) => {
+                  if (locked || dragging.current === null) return
+                  event.preventDefault()
+                  event.dataTransfer.dropEffect = 'move'
+                  if (over !== row.id) setOver(row.id)
+                }}
                 onDrop={(event) => {
                   event.preventDefault()
                   if (!locked && dragging.current !== null) setRows(moveVendor(rows, dragging.current, row.id))
                   dragging.current = null
+                  setOver(null)
                 }}>
-                <Tooltip content="拖动调整顺序">
-                  <Button type="text" size="mini" icon={<IconDragDotVertical />} draggable={!locked} aria-label={`拖动${row.name}`}
-                    style={{ cursor: 'grab' }}
-                    onDragStart={(event) => { dragging.current = row.id; event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(row.id)) }}
-                    onDragEnd={() => { dragging.current = null }} />
-                </Tooltip>
+                <IconDragDotVertical className="oem-vendor-order-handle" aria-hidden />
                 <span className="oem-vendor-order-index">{index + 1}</span>
                 <span className="oem-vendor-order-name" title={row.name}>{row.name}</span>
                 <StatusTag status={row.status} size="small" />

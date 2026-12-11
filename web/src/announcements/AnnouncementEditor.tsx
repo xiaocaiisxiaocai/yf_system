@@ -23,15 +23,19 @@ interface Props {
   onSaved: () => void
 }
 
+/** Label and value on one line for the short fields (issuer, audience radios). */
+const inline = { layout: 'horizontal', labelAlign: 'left', labelCol: { flex: '128px' }, wrapperCol: { flex: '1' } } as const
+
 export default function AnnouncementEditor({ source, copy, options, onClose, onSaved }: Props) {
   const userId = useAuth(state => state.user?.id)
   const [values, setValues] = useState<DraftValues>(() => {
-    // A new announcement starts from the audience this operator used last time; it stays visible and editable.
+    // A new announcement starts from the internal audience this operator used last time and is visible to every
+    // ODM/OEMA company; the last picked companies stay ready in case the operator switches to 指定.
     const last = source ? null : loadLastAudience(userId, options)
     return {
       title: source?.title ?? '', body: source?.body ?? '', documentJson: source?.documentJson ?? null,
       internalScope: source?.internalScope ?? last?.internalScope ?? 'OWN',
-      externalScope: source?.externalScope ?? last?.externalScope ?? null,
+      externalScope: source?.externalScope ?? 'ALL',
       departmentIds: source?.departments.map(item => item.id) ?? last?.departmentIds ?? [],
       companyIds: source?.companies.map(item => item.id) ?? last?.companyIds ?? [],
     }
@@ -197,7 +201,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
       <Button type="primary" disabled={saving} onClick={submit}>发布</Button></Space>}>
     {error && !confirming && <div role="alert" className="announcement-form-error"><Alert type="error" content={error} /></div>}
     <div className="announcement-compose"><div className="announcement-compose-pane"><Form layout="vertical" disabled={saving}>
-      <Form.Item label="发布部门"><span>{issuer || '未确定部门，请先设置账号所属部门'}</span></Form.Item>
+      <Form.Item {...inline} label="发布部门"><span>{issuer || '未确定部门，请先设置账号所属部门'}</span></Form.Item>
       <Form.Item label="公告标题" required><Input aria-label="公告标题" maxLength={200} value={values.title} onChange={title => change({ title })} /></Form.Item>
       <Form.Item label="公告正文">
         <RichAnnouncementEditor documentJson={values.documentJson} legacyBody={values.body} disabled={saving}
@@ -212,7 +216,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
         <AnnouncementAttachmentsEditor announcementId={assetOwnerId} entries={attachments} setEntries={setAttachments} disabled={saving}
           upload={(file, key, signal, progress) => upload('ATTACHMENT', file, key, signal, progress)} />
       </Form.Item>
-      <Form.Item label="内部可见范围" required><Radio.Group value={values.internalScope} onChange={internalScope => change({ internalScope })}>
+      <Form.Item {...inline} label="内部可见范围" required><Radio.Group value={values.internalScope} onChange={internalScope => change({ internalScope })}>
         <Radio value="OWN">本部门</Radio><Radio value="ALL">全体内部人员</Radio><Radio value="SELECTED">指定部门</Radio>
       </Radio.Group></Form.Item>
       {values.internalScope === 'SELECTED' && <Form.Item label="指定部门" required>
@@ -221,7 +225,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
             ...missingDepartments.map(id => ({ value: id, label: (source?.departments.find(item => item.id === id)?.name ?? id) + '（已停用）' }))]}
           value={values.departmentIds} onChange={departmentIds => change({ departmentIds })} />
       </Form.Item>}
-      <Form.Item label="外部可见范围" required><Radio.Group value={values.externalScope ?? ''} onChange={externalScope => change({ externalScope })}>
+      <Form.Item {...inline} label="外部可见范围" required><Radio.Group value={values.externalScope ?? ''} onChange={externalScope => change({ externalScope })}>
         <Radio value="ALL">全部 ODM/OEMA 公司</Radio><Radio value="SELECTED">指定 ODM/OEMA 公司</Radio>
       </Radio.Group></Form.Item>
       {values.externalScope === 'SELECTED' && <Form.Item label="接收公司" required>

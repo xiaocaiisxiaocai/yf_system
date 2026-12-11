@@ -78,22 +78,18 @@ describe('公告管理端', () => {
     expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
   })
 
-  it('新公告默认本部门，外部必选，发布前预览列出无账号厂商，发布重试复用已保存草稿', async () => {
+  it('新公告默认本部门、全部 ODM/OEMA 公司，发布前预览列出无账号厂商，发布重试复用已保存草稿', async () => {
     const create = vi.spyOn(managementApi, 'create').mockResolvedValue({ ...source, id: 21, version: 1, status: 'DRAFT' })
     const publish = vi.spyOn(managementApi, 'publish').mockRejectedValueOnce(new Error('暂时无法发布')).mockResolvedValue(undefined)
     const saved = vi.fn()
     render(<AnnouncementEditor copy={false} options={options} onClose={vi.fn()} onSaved={saved} />)
     expect(radio('本部门')).toBeChecked()
-    expect(radio('全部 ODM/OEMA 公司')).not.toBeChecked()
+    expect(radio('全部 ODM/OEMA 公司')).toBeChecked()
     fireEvent.change(screen.getByRole('textbox', { name: '公告标题' }), { target: { value: '收货要求' } })
     const user = userEvent.setup()
     const textbox = await screen.findByRole('textbox', { name: '公告正文' })
     act(() => textbox.focus())
     await user.paste('请留存记录')
-    click('发布')
-    expect(screen.getByText('请选择全部或指定 ODM/OEMA 公司')).toBeVisible()
-    expect(create).not.toHaveBeenCalled()
-    fireEvent.click(radio('全部 ODM/OEMA 公司'))
     fireEvent.click(radio('指定部门'))
     click('发布')
     expect(screen.getByText('请选择有效的内部部门')).toBeVisible()
@@ -296,13 +292,14 @@ describe('公告管理端', () => {
     expect(remove).toHaveBeenCalledWith(21)
   })
 
-  it('新公告预填上次发布的范围，范围里已不存在的公司会被剔除', async () => {
+  it('新公告预填上次的内部范围，外部仍默认全部，改选指定时带出上次的公司（已不存在的剔除）', async () => {
     window.localStorage.setItem('yf:announcement-audience:anonymous', JSON.stringify({
       internalScope: 'SELECTED', externalScope: 'SELECTED', departmentIds: [7, 99], companyIds: [8, 77],
     }))
     render(<AnnouncementEditor copy={false} options={options} onClose={vi.fn()} onSaved={vi.fn()} />)
     expect(radio('指定部门')).toBeChecked()
-    expect(radio('指定 ODM/OEMA 公司')).toBeChecked()
+    expect(radio('全部 ODM/OEMA 公司')).toBeChecked()
+    fireEvent.click(radio('指定 ODM/OEMA 公司'))
     expect(screen.getAllByText('甲公司').length).toBeGreaterThan(0)
   })
 

@@ -85,6 +85,18 @@
   border-bottom: 1px solid var(--color-border-1);
 }
 
+.oem-vendor-order-row[draggable='true'] {
+  cursor: grab;
+}
+
+.oem-vendor-order-row.is-drop-target {
+  background: var(--color-primary-light-1);
+}
+
+.oem-vendor-order-handle {
+  color: var(--color-text-3);
+}
+
 .oem-vendor-order-index {
   width: 24px;
   color: var(--color-text-3);
