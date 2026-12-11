@@ -28,12 +28,14 @@ public sealed record XlsxMerge(int StartRow, int StartColumn, int EndRow, int En
 /// </summary>
 public static class SimpleXlsx
 {
+    private const double TableHeaderHeight = 32;
+
     // Style index = fill index for data cells (cellXfs 0..4); header is cellXfs 5.
     private const int HeaderStyle = 5;
 
     public static byte[] Write(string sheetName, IReadOnlyList<string> headers, IReadOnlyList<XlsxRow> rows,
         IReadOnlyList<double>? columnWidths = null, IReadOnlyList<XlsxMerge>? merges = null,
-        bool gridBorders = false, IReadOnlySet<int>? centeredColumns = null)
+        bool gridBorders = false, IReadOnlySet<int>? centeredColumns = null, bool table = false)
     {
         if (string.IsNullOrWhiteSpace(sheetName) || sheetName.Length > 31) throw new ArgumentException("Invalid sheet name.", nameof(sheetName));
         using var buffer = new MemoryStream();
@@ -62,9 +64,10 @@ public static class SimpleXlsx
                     """
                 : """
                     <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-                    <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE0E0"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9D9D9"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6F4EA"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF7D1"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="8"><xf fillId="0"/><xf fillId="1"/><xf fillId="2" applyFill="1"/><xf fillId="3" applyFill="1"/><xf fillId="4" applyFill="1"/><xf fontId="1" applyFont="1"/><xf fillId="5" applyFill="1"/><xf fillId="6" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>
-                    """);
-            Add(zip, "xl/worksheets/sheet1.xml", Sheet(headers, rows, columnWidths, merges, gridBorders, centeredColumns));
+                    <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE0E0"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFD9D9D9"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFFF00"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE6F4EA"/><bgColor indexed="64"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFF7D1"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="2"><border/><border><left style="thin"><color rgb="FF808080"/></left><right style="thin"><color rgb="FF808080"/></right><top style="thin"><color rgb="FF808080"/></top><bottom style="thin"><color rgb="FF808080"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="8"><xf fillId="0"/><xf fillId="1"/><xf fillId="2" applyFill="1"/><xf fillId="3" applyFill="1"/><xf fillId="4" applyFill="1"/><xf fontId="1" applyFont="1"/><xf fillId="5" applyFill="1"/><xf fillId="6" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>
+                    """.Replace("<xf fontId=\"1\" applyFont=\"1\"/>", table ? "<xf fontId=\"1\" borderId=\"1\" applyFont=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\" wrapText=\"1\"/></xf>" : "<xf fontId=\"1\" applyFont=\"1\"/>")
+                    .Replace("<xf fillId=", table ? "<xf borderId=\"1\" applyBorder=\"1\" fillId=" : "<xf fillId="));
+            Add(zip, "xl/worksheets/sheet1.xml", Sheet(headers, rows, columnWidths, merges, gridBorders, centeredColumns, table));
         }
         return buffer.ToArray();
     }
@@ -120,7 +123,7 @@ public static class SimpleXlsx
     }
 
     private static string Sheet(IReadOnlyList<string> headers, IReadOnlyList<XlsxRow> rows,
-        IReadOnlyList<double>? widths, IReadOnlyList<XlsxMerge>? merges, bool gridBorders, IReadOnlySet<int>? centeredColumns)
+        IReadOnlyList<double>? widths, IReadOnlyList<XlsxMerge>? merges, bool gridBorders, IReadOnlySet<int>? centeredColumns, bool table = false)
     {
         var xml = new StringBuilder();
         xml.Append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""");
@@ -133,7 +136,7 @@ public static class SimpleXlsx
             xml.Append("</cols>");
         }
         xml.Append("<sheetData>");
-        AppendRow(xml, 1, headers, _ => gridBorders ? 2 : HeaderStyle);
+        AppendRow(xml, 1, headers, _ => gridBorders ? 2 : HeaderStyle, table ? TableHeaderHeight : null);
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
@@ -142,6 +145,8 @@ public static class SimpleXlsx
                 : (row.HighlightedCells?.Contains(column) == true ? (int)row.HighlightFill : (int)row.RowFill));
         }
         xml.Append("</sheetData>");
+        if (table && headers.Count > 0)
+            xml.Append("<autoFilter ref=\"A1:").Append(ColumnName(headers.Count - 1)).Append(Math.Max(rows.Count + 1, 1)).Append("\"/>");
         if (merges is { Count: > 0 })
         {
             xml.Append("<mergeCells count=\"").Append(merges.Count).Append("\">");
@@ -158,9 +163,11 @@ public static class SimpleXlsx
         return xml.ToString();
     }
 
-    private static void AppendRow(StringBuilder xml, int rowNumber, IReadOnlyList<string?> cells, Func<int, int> style)
+    private static void AppendRow(StringBuilder xml, int rowNumber, IReadOnlyList<string?> cells, Func<int, int> style, double? height = null)
     {
-        xml.Append("<row r=\"").Append(rowNumber).Append("\">");
+        xml.Append("<row r=\"").Append(rowNumber).Append('"');
+        if (height is { } ht) xml.Append(System.FormattableString.Invariant($" ht=\"{ht:0.##}\" customHeight=\"1\""));
+        xml.Append('>');
         for (var column = 0; column < cells.Count; column++)
         {
             var reference = ColumnName(column) + rowNumber;

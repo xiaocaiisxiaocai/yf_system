@@ -1178,7 +1178,7 @@ internal static class OutsourceWorkbook
                 [number.ToString(CultureInfo.InvariantCulture), .. fields.Select(field => field.Value(item))],
                 RowFill(item.Status), highlighted);
         }).ToArray();
-        return SimpleXlsx.Write("外协清单", headers, rows, widths);
+        return SimpleXlsx.Write("外协清单", headers, rows, widths, table: true);
     }
 }
 

@@ -294,6 +294,11 @@ public sealed class OutsourceItemTests
             Assert.DoesNotContain("历史机构测试课", sheet, StringComparison.Ordinal);
             Assert.Contains("超穎(泰國)", sheet, StringComparison.Ordinal);
             Assert.Contains("<c r=\"A2\" s=\"7\"", sheet, StringComparison.Ordinal);
+            Assert.Contains("<autoFilter ref=\"A1:", sheet, StringComparison.Ordinal);
+            Assert.Contains("<row r=\"1\" ht=\"32\" customHeight=\"1\">", sheet, StringComparison.Ordinal);
+            using var styleReader = new StreamReader(zip.GetEntry("xl/styles.xml")!.Open());
+            var styles = await styleReader.ReadToEndAsync(ct);
+            Assert.Equal(8, System.Text.RegularExpressions.Regex.Matches(styles, "borderId=\"1\"").Count);
         }
 
         // Managing or importing does not grant deletion.
