@@ -1128,8 +1128,6 @@ internal static class OutsourceWorkbook
 
     internal sealed record Field(string Key, string Header, double Width, Func<OutsourceItemResponse, string?> Value);
 
-    private static readonly Field SendStatus = new("sendStatus", "发送状态", 14, x => OutsourceSendStatuses.Label(x.SendStatus));
-
     /// <summary>Columns of the vendor mail body table.</summary>
     internal static readonly string[] MailBodyKeys = ["workOrderNo", "customer", "machineModel", "type", "quantity", "latestDueDate", "status", "remark"];
 
@@ -1165,7 +1163,7 @@ internal static class OutsourceWorkbook
     internal static byte[] Build(IReadOnlyList<OutsourceItemResponse> items, IReadOnlyDictionary<ulong, IReadOnlySet<string>>? changed,
         IReadOnlyList<Field> columns, Purpose purpose = Purpose.InternalExport)
     {
-        var fields = purpose == Purpose.InternalExport ? [.. columns, SendStatus] : columns.ToArray();
+        var fields = columns.ToArray();
         var headers = new[] { "序号" }.Concat(fields.Select(field => field.Header)).ToArray();
         var widths = new[] { 6d }.Concat(fields.Select(field => field.Width)).ToArray();
         var rows = items.Select((item, index) =>
