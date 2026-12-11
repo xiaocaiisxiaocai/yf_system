@@ -905,7 +905,8 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.AuditView, ct);
         var query = uow.Db.AuditLogs.AsNoTracking().Where(log => log.ActorRealm == AuditScopes.OemRealm
-            || log.Action.StartsWith(AuditScopes.OemActionPrefix) || log.Action == "DEPT_LEADER_CHANGE");
+            || log.Action.StartsWith(AuditScopes.OemActionPrefix) || log.Action.StartsWith("OUTSOURCE_")
+            || log.Action == "DEPT_LEADER_CHANGE");
         var action = request.Query["action"].ToString().Trim();
         if (action.Length > 0) query = query.Where(log => log.Action == action);
         var targetId = request.Query["targetId"].ToString().Trim();
