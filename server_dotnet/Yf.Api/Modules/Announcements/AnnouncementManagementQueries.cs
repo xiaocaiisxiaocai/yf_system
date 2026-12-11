@@ -8,7 +8,7 @@ namespace Yf.Api.Modules.Announcements;
 public sealed partial class AnnouncementManagementService
 {
     public async Task<PageResponse<AnnouncementManagementRow>> ListAsync(CurrentUser actor, string? keyword,
-        string? status, int? page, int? pageSize, CancellationToken ct)
+        string? status, int? page, int? pageSize, CancellationToken ct, DateOnly? publishedFrom = null, DateOnly? publishedTo = null)
     {
         var (number, size, offset) = AnnouncementPaging.Get(page, pageSize);
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
@@ -21,11 +21,7 @@ public sealed partial class AnnouncementManagementService
                 throw ApiException.BadRequest("公告状态无效");
             query = query.Where(a => a.Status == status);
         }
-        if (!string.IsNullOrWhiteSpace(keyword))
-        {
-            var pattern = QueryValues.ContainsPattern(keyword.Trim());
-            query = query.Where(a => EF.Functions.Like(a.Title, pattern, QueryValues.LikeEscape));
-        }
+        query = query.MatchKeyword(keyword).PublishedBetween(publishedFrom, publishedTo);
         var total = (ulong)await query.LongCountAsync(ct);
         // Body can be long text; the list needs only its summary and the fields for action permissions.
         var items = await query.OrderByDescending(a => a.UpdatedAt).ThenByDescending(a => a.Id)
@@ -36,7 +32,14 @@ public sealed partial class AnnouncementManagementService
                 PublisherName = a.PublisherName, PublishedAt = a.PublishedAt, PinnedAt = a.PinnedAt,
                 UpdatedAt = a.UpdatedAt,
             }).ToArrayAsync(ct);
-        return new(items.Select(a => Row(a, access)).ToArray(), total, number, size);
+        var rows = items.Select(a => Row(a, access)).ToArray();
+        var countable = rows.Where(row => row.CanReadDetails).Select(row => row.Id).ToArray();
+        var counts = countable.Length == 0 ? new Dictionary<ulong, long>()
+            : await uow.Db.AnnouncementReads.AsNoTracking().Where(r => countable.Contains(r.AnnouncementId))
+                .GroupBy(r => r.AnnouncementId).Select(g => new { g.Key, Count = g.LongCount() })
+                .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        return new(rows.Select(row => row.CanReadDetails ? row with { ReadCount = (ulong)counts.GetValueOrDefault(row.Id) } : row).ToArray(),
+            total, number, size);
     }
 
     public async Task<AnnouncementManagementDetailResponse> DetailAsync(CurrentUser actor, ulong id, CancellationToken ct)

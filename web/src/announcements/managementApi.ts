@@ -19,7 +19,7 @@ export interface DraftValues {
 }
 
 export const managementApi = {
-  async list(params: { keyword: string; status?: string; page: number; pageSize: number }, signal: AbortSignal) {
+  async list(params: { keyword: string; status?: string; publishedFrom?: string; publishedTo?: string; page: number; pageSize: number }, signal: AbortSignal) {
     return (await http.get<ApiResponses['GET /announcements/manage']>('/announcements/manage', { params, signal })).data
   },
   async options(signal: AbortSignal) {

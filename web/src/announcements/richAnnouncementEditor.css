@@ -33,6 +33,21 @@
 .rich-announcement-editor button:disabled { cursor: default; color: var(--color-text-4); }
 .rich-announcement-toolbar button[aria-pressed="true"] { border-color: rgb(var(--primary-6)); color: rgb(var(--primary-6)); }
 .rich-announcement-toolbar .rich-block-grip { cursor: grab; }
+.rich-announcement-toolbar .rich-tool-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  font-size: 15px;
+}
+.rich-announcement-toolbar .rich-tool-icon:not(:disabled):hover { background: var(--color-fill-3); }
+.rich-announcement-toolbar .rich-tool-icon[aria-pressed="true"] { border-color: transparent; background: rgb(var(--primary-1)); }
+.rich-toolbar-divider { width: 1px; height: 18px; margin: 0 4px; background: var(--color-border-3); }
+.rich-announcement-toolbar .rich-color-swatch { width: 28px; font-weight: 600; }
+.rich-announcement-toolbar .rich-color-swatch[aria-pressed="true"] { border-color: currentColor; }
 .rich-announcement-document {
   min-height: 170px;
   max-height: min(44dvh, 480px);
@@ -48,6 +63,13 @@
 .rich-announcement-document table { border-collapse: collapse; margin: 6px 0; width: 100%; }
 .rich-announcement-document td, .rich-announcement-document th { border: 1px solid var(--color-border-3); padding: 4px; vertical-align: top; }
 .rich-announcement-document th { background: var(--color-fill-2); }
+.rich-announcement-document blockquote {
+  margin: 6px 0;
+  padding: 2px 12px;
+  border-left: 3px solid var(--color-border-3);
+  color: var(--color-text-2);
+}
+.rich-announcement-document hr { border: 0; border-top: 1px solid var(--color-border-3); margin: 10px 0; }
 .rich-image { margin: 8px 0; padding: 5px; border: 1px solid var(--color-border-2); }
 .rich-image--selected { border-color: rgb(var(--primary-6)); }
 .rich-image-frame img { display: block; width: 100%; max-height: 340px; object-fit: contain; object-position: left; }

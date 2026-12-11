@@ -71,6 +71,25 @@ describe('公告图文编辑器', () => {
     await waitFor(() => expect(first()).toMatchObject({ type: 'heading', attrs: { level: 2, align: 'center' } }))
   })
 
+  it('选中文字后可加斜体、下划线、删除线和调色板里的颜色；引用和分割线是独立的块', async () => {
+    const { value } = setup()
+    const textbox = screen.getByRole('textbox', { name: '公告正文' })
+    act(() => textbox.focus())
+    fireEvent.keyDown(textbox, { key: 'a', ctrlKey: true })
+    for (const name of ['斜体', '下划线', '删除线']) fireEvent.click(screen.getByRole('button', { name }))
+    fireEvent.click(screen.getByRole('button', { name: '文字颜色' }))
+    expect(screen.getAllByRole('button', { name: /^(红色|橙色|绿色|蓝色|灰色)$/ })).toHaveLength(5)
+    fireEvent.click(screen.getByRole('button', { name: '红色' }))
+    await waitFor(() => expect(value().content![0].content![0].marks).toHaveLength(4))
+    expect(value().content![0].content![0].marks).toEqual(expect.arrayContaining([
+      { type: 'italic' }, { type: 'underline' }, { type: 'strike' }, { type: 'textColor', attrs: { color: '#d92d20' } },
+    ]))
+    fireEvent.click(screen.getByRole('button', { name: '引用' }))
+    await waitFor(() => expect(value().content![0].type).toBe('blockquote'))
+    fireEvent.click(screen.getByRole('button', { name: '分割线' }))
+    await waitFor(() => expect(value().content!.some(node => node.type === 'horizontalRule')).toBe(true))
+  })
+
   it('顺序粘贴的两张图反序上传完成时仍保留原位；失败项复用原请求号重试', async () => {
     const first = deferred<number>(), second = deferred<number>()
     const upload = vi.fn<React.ComponentProps<typeof RichAnnouncementEditor>['uploadImage']>()

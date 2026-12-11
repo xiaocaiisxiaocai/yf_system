@@ -68,6 +68,7 @@ export interface AnnouncementManagementDetailResponse {
   canPin: boolean
   canReadDetails: boolean
   canDelete: boolean
+  readCount?: number | null
   body: string
   documentJson: string | null
   assets: Array<AnnouncementAssetResponse>
@@ -97,6 +98,7 @@ export interface AnnouncementManagementRow {
   canPin: boolean
   canReadDetails: boolean
   canDelete: boolean
+  readCount?: number | null
 }
 
 export interface AnnouncementOption {
@@ -178,6 +180,7 @@ export interface AnnouncementReaderPageResponse {
   page: number
   pageSize: number
   unreadCount: number
+  departments: Array<string>
 }
 
 export interface ApiErrorResponse {

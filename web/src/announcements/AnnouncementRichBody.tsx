@@ -8,6 +8,7 @@ import { FileBlobPreview } from '../oem/components/OemFilePreview'
 import { oemPreviewKind } from '../oem/components/oemPreview'
 import AnnouncementAssetImage from './AnnouncementAssetImage'
 import { loadAnnouncementAsset, type AnnouncementAccess, type AnnouncementAsset } from './announcementAssetContent'
+import { isTextColor } from './richEditorColor'
 import './announcementRichBody.css'
 
 interface DocumentNode {
@@ -33,6 +34,10 @@ function markedText(node: DocumentNode): ReactNode {
   for (const mark of Array.isArray(node.marks) ? node.marks : []) {
     if (!mark) continue
     if (mark.type === 'bold') text = <strong>{text}</strong>
+    if (mark.type === 'italic') text = <em>{text}</em>
+    if (mark.type === 'underline') text = <u>{text}</u>
+    if (mark.type === 'strike') text = <s>{text}</s>
+    if (mark.type === 'textColor' && isTextColor(mark.attrs?.color)) text = <span style={{ color: mark.attrs.color }}>{text}</span>
     const href = mark.attrs?.href
     if (mark.type === 'link' && typeof href === 'string' && /^(https?:\/\/|mailto:)/i.test(href)) {
       text = <a href={href} target="_blank" rel="noopener noreferrer">{text}</a>
@@ -82,6 +87,8 @@ function renderNode(node: DocumentNode, renderImage: (attrs: Record<string, unkn
       return <ol start={positiveInt(node.attrs?.start)} type={type}>{children}</ol>
     }
     case 'listItem': return <li>{children}</li>
+    case 'blockquote': return <blockquote>{children}</blockquote>
+    case 'horizontalRule': return <hr />
     case 'table': return <div className="announcement-table-scroll"><table><tbody>{children}</tbody></table></div>
     case 'tableRow': return <tr>{children}</tr>
     case 'tableCell':

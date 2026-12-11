@@ -1631,3 +1631,10 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .mobile-card-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--app-border); }
 .mobile-card-empty { padding: 32px 0; }
 .mobile-card-pagination { justify-content: center; }
+
+.search-hit {
+  padding: 0 1px;
+  border-radius: 2px;
+  background: rgb(var(--orange-2));
+  color: inherit;
+}

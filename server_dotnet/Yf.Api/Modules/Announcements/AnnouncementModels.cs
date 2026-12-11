@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
+using Yf.Api.Infrastructure.Entities;
 
 namespace Yf.Api.Modules.Announcements;
 
@@ -33,6 +34,9 @@ public record AnnouncementManagementRow
     public bool CanPin { get; init; }
     public bool CanReadDetails { get; init; }
     public bool CanDelete { get; init; }
+    /// <summary>How many accounts have opened it; only in the list, and only where the viewer may see the read details.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ulong? ReadCount { get; init; }
 }
 
 public sealed record AnnouncementManagementDetailResponse : AnnouncementManagementRow
@@ -76,6 +80,42 @@ internal static class AnnouncementOrganization
                 where member.Kind == "DEPARTMENT" && member.Id == department.Id
                    || member.Kind == "SECTION" && member.ParentId == department.Id
                 select new AnnouncementOption(department.Id, department.Name)).SingleOrDefaultAsync(ct);
+    }
+}
+
+internal static class AnnouncementFilters
+{
+    /// <summary>
+    /// Space-separated words; each must appear in the title, the text or the issuing department (contains, case per collation).
+    /// </summary>
+    public static IQueryable<Announcement> MatchKeyword(this IQueryable<Announcement> query, string? keyword)
+    {
+        if (string.IsNullOrWhiteSpace(keyword)) return query;
+        foreach (var term in keyword.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Distinct().Take(5))
+        {
+            var pattern = QueryValues.ContainsPattern(term);
+            query = query.Where(a => EF.Functions.Like(a.Title, pattern, QueryValues.LikeEscape)
+                || EF.Functions.Like(a.Body, pattern, QueryValues.LikeEscape)
+                || EF.Functions.Like(a.DepartmentName, pattern, QueryValues.LikeEscape));
+        }
+        return query;
+    }
+
+    /// <summary>Published within the business days (UTC+8) from..to, both inclusive; published_at is stored in UTC.</summary>
+    public static IQueryable<Announcement> PublishedBetween(this IQueryable<Announcement> query, DateOnly? from, DateOnly? to)
+    {
+        if (from > to) throw ApiException.BadRequest("发布时间范围无效");
+        if (from is { } start)
+        {
+            var fromUtc = start.ToDateTime(TimeOnly.MinValue).AddHours(-8);
+            query = query.Where(a => a.PublishedAt >= fromUtc);
+        }
+        if (to is { } end)
+        {
+            var toUtc = end.AddDays(1).ToDateTime(TimeOnly.MinValue).AddHours(-8);
+            query = query.Where(a => a.PublishedAt < toUtc);
+        }
+        return query;
     }
 }
 

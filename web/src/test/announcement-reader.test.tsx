@@ -77,7 +77,7 @@ describe('公告读者端', () => {
     mount()
     expect(await screen.findByText('未读 1 条')).toBeVisible()
     expect(screen.getByText('置顶')).toBeVisible()
-    const search = screen.getByRole('textbox', { name: '搜索公告标题' })
+    const search = screen.getByRole('textbox', { name: '搜索公告' })
     await user.type(search, '包装')
     fireEvent.keyDown(search, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13 })
     await user.click(screen.getByRole('checkbox', { name: '只看未读' }))
@@ -90,7 +90,7 @@ describe('公告读者端', () => {
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
     await user.click(screen.getByRole('button', { name: '返回公告中心' }))
     expect(await screen.findByText('未读 0 条')).toBeVisible()
-    expect(await screen.findByText('暂无未读公告')).toBeVisible()
+    expect(await screen.findByText('没有符合条件的公告')).toBeVisible()
   })
 
   it('下架后从相同门户链接再次进入，隐藏旧正文且不再记阅读', async () => {

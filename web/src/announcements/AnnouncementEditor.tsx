@@ -24,6 +24,8 @@ interface Props {
 }
 
 /** Label and value on one line for the short fields (issuer, audience radios). */
+const PREVIEW_KEY = 'yf:announcement-compose-preview'
+
 const inline = { layout: 'horizontal', labelAlign: 'left', labelCol: { flex: '128px' }, wrapperCol: { flex: '1' } } as const
 
 export default function AnnouncementEditor({ source, copy, options, onClose, onSaved }: Props) {
@@ -41,6 +43,13 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     }
   })
   const [confirming, setConfirming] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(() => {
+    try { return window.localStorage.getItem(PREVIEW_KEY) !== 'hidden' } catch { return true }
+  })
+  const togglePreview = () => setPreviewOpen(open => {
+    try { window.localStorage.setItem(PREVIEW_KEY, open ? 'hidden' : 'shown') } catch { /* 不能存储时只在本次生效 */ }
+    return !open
+  })
   const [discarding, setDiscarding] = useState(false)
   const [initial] = useState(() => JSON.stringify([source?.title ?? '', source?.body ?? '', source?.documentJson ?? null,
     source?.assets?.filter(a => a.kind === 'IMAGE').length ?? 0, source?.assets?.filter(a => a.kind === 'ATTACHMENT').length ?? 0]))
@@ -197,10 +206,13 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
   const title = copy ? '复制为新公告' : '新建公告'
   return <Modal className="announcement-dialog announcement-dialog--compose" title={title} visible onCancel={cancel} style={{ width: 'min(1180px, 96vw)' }}
     maskClosable={false} escToExit={!saving} closable={!saving}
-    footer={<Space><Button disabled={saving} onClick={cancel}>取消</Button>
-      <Button type="primary" disabled={saving} onClick={submit}>发布</Button></Space>}>
+    footer={<div className="announcement-compose-footer">
+      <Button type="text" onClick={togglePreview}>{previewOpen ? '收起预览' : '显示预览'}</Button>
+      <Space><Button disabled={saving} onClick={cancel}>取消</Button>
+        <Button type="primary" disabled={saving} onClick={submit}>发布</Button></Space>
+    </div>}>
     {error && !confirming && <div role="alert" className="announcement-form-error"><Alert type="error" content={error} /></div>}
-    <div className="announcement-compose"><div className="announcement-compose-pane"><Form layout="vertical" disabled={saving}>
+    <div className={`announcement-compose${previewOpen ? '' : ' is-preview-hidden'}`}><div className="announcement-compose-pane"><Form layout="vertical" disabled={saving}>
       <Form.Item {...inline} label="发布部门"><span>{issuer || '未确定部门，请先设置账号所属部门'}</span></Form.Item>
       <Form.Item label="公告标题" required><Input aria-label="公告标题" maxLength={200} value={values.title} onChange={title => change({ title })} /></Form.Item>
       <Form.Item label="公告正文">
@@ -235,7 +247,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
           value={values.companyIds} onChange={companyIds => change({ companyIds })} />
       </Form.Item>}
     </Form></div>
-    <aside className="announcement-compose-pane announcement-compose-preview" aria-label="实时预览">
+    {previewOpen && <aside className="announcement-compose-pane announcement-compose-preview" aria-label="实时预览">
       <h3 className="announcement-title">{shown.title || '（未填写标题）'}</h3>
       <dl className="announcement-metadata">
         <dt>发布部门</dt><dd>{issuer}</dd>
@@ -245,7 +257,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
       {emptyCompanies.length > 0 && <Alert type="warning" content={'暂无可登录账号：' + emptyCompanies.map(item => item.name).join('、')} />}
       <AnnouncementRichBody announcementId={assetOwnerId} access="manage" body={shown.body} documentJson={shown.documentJson}
         assets={[...images, ...readyAttachments]} />
-    </aside></div>
+    </aside>}</div>
     <Modal title="确认发布公告？" visible={confirming} okText="确认发布" cancelText="返回编辑" confirmLoading={saving}
       maskClosable={false} closable={!saving} onCancel={() => { if (!lock.current) setConfirming(false) }} onOk={() => void publish()}>
       <p>《{values.title.trim()}》将发布给：</p>

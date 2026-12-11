@@ -1,4 +1,9 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  IconAlignCenter, IconAlignLeft, IconAlignRight, IconApps, IconArrowDown, IconArrowUp, IconBold, IconDragDotVertical,
+  IconFontColors, IconImage, IconItalic, IconLink, IconMinus, IconOrderedList, IconQuote, IconRedo, IconStrikethrough,
+  IconUnderline, IconUndo, IconUnorderedList,
+} from '@arco-design/web-react/icon'
 import type { Editor } from '@tiptap/core'
 import { closeHistory } from '@tiptap/pm/history'
 import { TableKit } from '@tiptap/extension-table'
@@ -9,6 +14,7 @@ import { requestErrorMessage } from '../api/requestError'
 import { ImageControlsContext, imageFormats, type ImageTask } from './richEditorImageContext'
 import { UploadedImage, UploadPlaceholder } from './richEditorImageNodes'
 import { BlockAlignment, type BlockAlign } from './richEditorAlign'
+import { TEXT_COLORS, TextColor } from './richEditorColor'
 import { dropSelectedBlock, editorDocument, moveSelectedBlock, persistedDocument, selectedBlock } from './richEditorBlocks'
 import './richAnnouncementEditor.css'
 
@@ -29,10 +35,10 @@ function allowedLink(value: string) {
 const extensions = [
   StarterKit.configure({
     heading: { levels: [2, 3] },
-    blockquote: false, code: false, codeBlock: false, horizontalRule: false, italic: false, strike: false, underline: false,
+    code: false, codeBlock: false,
     link: { openOnClick: false, autolink: false, linkOnPaste: false, isAllowedUri: allowedLink },
   }),
-  TableKit, BlockAlignment, UploadedImage, UploadPlaceholder,
+  TableKit, BlockAlignment, TextColor, UploadedImage, UploadPlaceholder,
 ]
 
 function pendingImages(editor: Editor) {
@@ -53,6 +59,7 @@ export default function RichAnnouncementEditor(props: Props) {
   const [tasks, setTasks] = useState<ReadonlyMap<string, ImageTask>>(new Map())
   const [link, setLink] = useState<string | null>(null)
   const [linkError, setLinkError] = useState('')
+  const [palette, setPalette] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const drag = useRef<{ from: number; doc: Editor['state']['doc'] } | null>(null)
   const load = useCallback((id: number, signal: AbortSignal) => latest.current.loadImage(id, signal), [])
@@ -158,6 +165,13 @@ export default function RichAnnouncementEditor(props: Props) {
     return <button type="button" aria-pressed={active} disabled={props.disabled || unavailable}
       onMouseDown={e => e.preventDefault()} onClick={action}>{label}</button>
   }
+  /** Icon-only toolbar button; the label is its accessible name and hover hint. */
+  function icon(label: string, glyph: ReactNode, action: () => void, active?: boolean, unavailable = false) {
+    return <button type="button" className="rich-tool-icon" aria-label={label} title={label} aria-pressed={active}
+      disabled={props.disabled || unavailable} onMouseDown={e => e.preventDefault()} onClick={action}>{glyph}</button>
+  }
+  const divider = <span className="rich-toolbar-divider" aria-hidden />
+  const activeColor = editor.getAttributes('textColor').color as string | undefined
   const block = selectedBlock(editor)
   const alignActive = (align: BlockAlign) =>
     editor.isActive('paragraph', { align }) || editor.isActive('heading', { align })
@@ -183,30 +197,52 @@ export default function RichAnnouncementEditor(props: Props) {
           : editor.chain().focus().setHeading({ level: e.target.value === '2' ? 2 : 3 }).run()}>
         <option value="p">正文</option><option value="2">小标题</option><option value="3">次级标题</option>
       </select>
-      {tool('加粗', () => editor.chain().focus().toggleBold().run(), editor.isActive('bold'))}
-      {tool('左对齐', () => setAlign('left'), !alignActive('center') && !alignActive('right'))}
-      {tool('居中', () => setAlign('center'), alignActive('center'))}
-      {tool('右对齐', () => setAlign('right'), alignActive('right'))}
-      {tool('编号列表', () => editor.chain().focus().toggleOrderedList().run(), editor.isActive('orderedList'))}
-      {tool('项目符号', () => editor.chain().focus().toggleBulletList().run(), editor.isActive('bulletList'))}
-      {tool('表格', () => editor.chain().focus().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run())}
-      {tool('链接', () => { setLink(editor.getAttributes('link').href ?? ''); setLinkError('') }, editor.isActive('link'))}
-      <button type="button" disabled={props.disabled} onMouseDown={event => event.preventDefault()}
-        onClick={() => picker.current?.click()}>插入图片</button>
-      {tool('撤销', () => editor.chain().focus().undo().run(), undefined, !editor.can().undo())}
-      {tool('重做', () => editor.chain().focus().redo().run(), undefined, !editor.can().redo())}
-      {tool('上移', () => moveSelectedBlock(editor, -1), undefined, block.index <= 0)}
-      {tool('下移', () => moveSelectedBlock(editor, 1), undefined, block.index >= block.parent.childCount - 1)}
+      {divider}
+      {icon('加粗', <IconBold />, () => editor.chain().focus().toggleBold().run(), editor.isActive('bold'))}
+      {icon('斜体', <IconItalic />, () => editor.chain().focus().toggleItalic().run(), editor.isActive('italic'))}
+      {icon('下划线', <IconUnderline />, () => editor.chain().focus().toggleUnderline().run(), editor.isActive('underline'))}
+      {icon('删除线', <IconStrikethrough />, () => editor.chain().focus().toggleStrike().run(), editor.isActive('strike'))}
+      <button type="button" className="rich-tool-icon" aria-label="文字颜色" title="文字颜色" aria-expanded={palette}
+        aria-pressed={!!activeColor} disabled={props.disabled} onMouseDown={e => e.preventDefault()} onClick={() => setPalette(open => !open)}>
+        <IconFontColors style={activeColor ? { color: activeColor } : undefined} />
+      </button>
+      {divider}
+      {icon('左对齐', <IconAlignLeft />, () => setAlign('left'), !alignActive('center') && !alignActive('right'))}
+      {icon('居中', <IconAlignCenter />, () => setAlign('center'), alignActive('center'))}
+      {icon('右对齐', <IconAlignRight />, () => setAlign('right'), alignActive('right'))}
+      {divider}
+      {icon('编号列表', <IconOrderedList />, () => editor.chain().focus().toggleOrderedList().run(), editor.isActive('orderedList'))}
+      {icon('项目符号', <IconUnorderedList />, () => editor.chain().focus().toggleBulletList().run(), editor.isActive('bulletList'))}
+      {icon('引用', <IconQuote />, () => editor.chain().focus().toggleBlockquote().run(), editor.isActive('blockquote'))}
+      {icon('分割线', <IconMinus />, () => editor.chain().focus().setHorizontalRule().run())}
+      {divider}
+      {icon('表格', <IconApps />, () => editor.chain().focus().insertTable({ rows: 2, cols: 2, withHeaderRow: true }).run())}
+      {icon('链接', <IconLink />, () => { setLink(editor.getAttributes('link').href ?? ''); setLinkError('') }, editor.isActive('link'))}
+      <button type="button" className="rich-tool-icon" aria-label="插入图片" title="插入图片" disabled={props.disabled}
+        onMouseDown={event => event.preventDefault()} onClick={() => picker.current?.click()}><IconImage /></button>
+      {divider}
+      {icon('撤销', <IconUndo />, () => editor.chain().focus().undo().run(), undefined, !editor.can().undo())}
+      {icon('重做', <IconRedo />, () => editor.chain().focus().redo().run(), undefined, !editor.can().redo())}
+      {divider}
+      {icon('上移', <IconArrowUp />, () => moveSelectedBlock(editor, -1), undefined, block.index <= 0)}
+      {icon('下移', <IconArrowDown />, () => moveSelectedBlock(editor, 1), undefined, block.index >= block.parent.childCount - 1)}
       <button type="button" draggable={!props.disabled} disabled={props.disabled || block.parent.childCount < 2}
         aria-label="拖动当前段落或步骤" title="选中段落、图片或编号步骤后，拖到目标位置"
-        className="rich-block-grip"
+        className="rich-tool-icon rich-block-grip"
         onDragEnd={() => { drag.current = null }}
         onDragStart={e => {
           drag.current = { from: editor.state.selection.from, doc: editor.state.doc }
           e.dataTransfer.setData(dragType, 'move')
           e.dataTransfer.effectAllowed = 'move'
-        }}>⠿ 拖动</button>
+        }}><IconDragDotVertical /></button>
     </div>
+    {palette && <div className="rich-announcement-toolbar" role="toolbar" aria-label="文字颜色">
+      {TEXT_COLORS.map(color => <button key={color.value} type="button" className="rich-color-swatch" aria-label={color.name}
+        title={color.name} aria-pressed={activeColor === color.value} style={{ color: color.value }} disabled={props.disabled}
+        onMouseDown={e => e.preventDefault()}
+        onClick={() => { editor.chain().focus().setMark('textColor', { color: color.value }).run(); setPalette(false) }}>A</button>)}
+      {tool('默认颜色', () => { editor.chain().focus().unsetMark('textColor').run(); setPalette(false) }, !activeColor)}
+    </div>}
     {editor.isActive('table') && <div className="rich-announcement-toolbar" role="toolbar" aria-label="表格操作">
       {tool('增加行', () => editor.chain().focus().addRowAfter().run())}
       {tool('增加列', () => editor.chain().focus().addColumnAfter().run())}

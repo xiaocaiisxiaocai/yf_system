@@ -12140,6 +12140,29 @@
             }
           },
           {
+            "name": "department",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedFrom",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedTo",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -12516,6 +12539,22 @@
             "in": "query",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "publishedFrom",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedTo",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
             }
           },
           {
@@ -13004,6 +13043,29 @@
             }
           },
           {
+            "name": "department",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "publishedFrom",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "publishedTo",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -13489,6 +13551,11 @@
           "canDelete": {
             "type": "boolean"
           },
+          "readCount": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
           "body": {
             "type": "string"
           },
@@ -13617,6 +13684,11 @@
           },
           "canDelete": {
             "type": "boolean"
+          },
+          "readCount": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -13925,6 +13997,7 @@
       },
       "AnnouncementReaderPageResponse": {
         "required": [
+          "departments",
           "list",
           "page",
           "pageSize",
@@ -13954,6 +14027,12 @@
           "unreadCount": {
             "type": "integer",
             "format": "int64"
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
