@@ -4288,6 +4288,12 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("varchar(512)")
                         .HasColumnName("remark");
 
+                    b.Property<int>("SortNo")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("sort_no");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .ValueGeneratedOnAdd()

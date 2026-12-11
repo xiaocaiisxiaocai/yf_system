@@ -67,7 +67,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
-        return await context.OemCompanies.AsNoTracking().OrderBy(v => v.Name)
+        return await context.OemCompanies.AsNoTracking().OrderBy(v => v.SortNo).ThenBy(v => v.Id)
             .Select(v => new OutsourceContactVendorOption(v.Id, v.Name, v.Status)).ToArrayAsync(ct);
     }
 

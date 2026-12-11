@@ -49,6 +49,7 @@ export const OEM_ACTIONS: Record<string, ActionMeta> = {
   OEM_COMPANY_UPDATE: action('更新厂商', 'DIRECTORY', '厂商与账号', 'purple'),
   OEM_COMPANY_STATUS: action('变更厂商状态', 'DIRECTORY', '厂商与账号', 'orange'),
   OEM_COMPANY_DELETE: action('删除厂商', 'DIRECTORY', '厂商与账号', 'red'),
+  OEM_COMPANY_REORDER: action('调整厂商顺序', 'DIRECTORY', '厂商与账号', 'purple'),
   OEM_ACCOUNT_CREATE: action('创建厂商账号', 'DIRECTORY', '厂商与账号', 'arcoblue'),
   OEM_ACCOUNT_UPDATE: action('更新厂商账号', 'DIRECTORY', '厂商与账号', 'purple'),
   OEM_ACCOUNT_STATUS: action('变更厂商账号状态', 'DIRECTORY', '厂商与账号', 'orange'),

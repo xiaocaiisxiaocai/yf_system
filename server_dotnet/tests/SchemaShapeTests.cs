@@ -116,6 +116,7 @@ public sealed class SchemaShapeTests
         "20261208072819_AddDatabaseBackup",
         "20261209010000_AlignOutsourceLatestDueDateToIpms",
         "20261209020000_AddOutsourceTypeOwners",
+        "20261211073059_AddOemCompanySortNo",
     ];
 
     [Fact]

@@ -14,6 +14,10 @@ internal static class OemDirectoryEndpoints
         }).Produces<OemPageResponse<OemCompanyListItemResponse>>();
         oem.MapGet("/company-options", (HttpContext c, OemDirectoryService s, CancellationToken ct) =>
             s.CompanyOptionsAsync(OemActorAccessor.Get(c), ct)).Produces<IReadOnlyList<OemCompanyOptionResponse>>();
+        oem.MapGet("/companies/order", (HttpContext c, OemDirectoryService s, CancellationToken ct) =>
+            s.CompanyOrderAsync(OemActorAccessor.Get(c), ct)).Produces<IReadOnlyList<OemCompanyOrderItemResponse>>();
+        oem.MapPut("/companies/order", (OemCompanyOrderRequest r, HttpContext c, OemDirectoryService s, CancellationToken ct) =>
+            s.ReorderCompaniesAsync(OemActorAccessor.Get(c), r, ct)).Produces<IReadOnlyList<OemCompanyOrderItemResponse>>();
         oem.MapPost("/companies", (OemCompanyUpsert r, HttpContext c, OemDirectoryService s, CancellationToken ct) =>
             s.CreateCompanyAsync(OemActorAccessor.Get(c), r, ct)).Produces<OemCompanyResponse>();
         oem.MapPost("/companies/import", (OemCompanyImportRequest r, HttpContext c, OemDirectoryService s, CancellationToken ct) =>
