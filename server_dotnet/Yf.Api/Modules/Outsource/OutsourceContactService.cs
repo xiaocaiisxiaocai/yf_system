@@ -78,7 +78,13 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         var sheet = await LoadSheetAsync(context, actor, vendorId, false, ct);
         var bytes = OutsourceSheetExport.BuildDepartments(sheet);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");
-        return new(bytes, $"对接联络表_{sheet.VendorName}_{today}.xlsx");
+        var fileName = $"对接联络表_{sheet.VendorName}_{today}.xlsx";
+        await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
+        await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
+            "OUTSOURCE_CONTACT_EXPORT", "oem_company", vendorId,
+            new { targetName = sheet.VendorName, fileName }, null, ct);
+        await transaction.CommitAsync(ct);
+        return new(bytes, fileName);
     }
 
     private static async Task<OutsourceVendorSheetResponse> LoadSheetAsync(

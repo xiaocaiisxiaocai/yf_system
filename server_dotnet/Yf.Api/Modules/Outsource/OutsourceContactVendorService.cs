@@ -145,7 +145,10 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
             account.CompanyId, sheet.VendorName, sheet.HeaderNote, sheet.VendorHeaderNote, sheet.Version, [], false, sheet.Departments),
             preferVendorProject: true);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");
-        return new(bytes, $"对接联络表_{today}.xlsx");
+        var fileName = $"对接联络表_{today}.xlsx";
+        await audit.WriteAsync(uow, account, "OUTSOURCE_CONTACT_EXPORT", "oem_company", account.CompanyId,
+            new { targetName = sheet.VendorName, fileName }, ct);
+        return new(bytes, fileName);
     }
 
     private static async Task<OemAccountActor> RequireVendorAsync(OemUnitOfWork uow, OemActor actor, CancellationToken ct) =>

@@ -384,7 +384,16 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
                 : field).ToArray());
         var vendorPart = query.VendorId is { } vendorId && reference.VendorNames.TryGetValue(vendorId, out var name) ? "_" + name : "";
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        return new(content, $"外协清单{vendorPart}_{today}.xlsx");
+        var fileName = $"外协清单{vendorPart}_{today}.xlsx";
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
+            "OUTSOURCE_EXPORT", "outsource_item", null, new
+            {
+                targetName = "外发工令清单", fileName, rows = rows.Length,
+                vendor = query.VendorId is { } vid ? reference.VendorNames.GetValueOrDefault(vid) : null,
+            }, null, ct);
+        await transaction.CommitAsync(ct);
+        return new(content, fileName);
     }
 
     /// <summary>List and export order (外协清单契约 → 清单排序): vendor name, then newest outsourcing date, then work order.</summary>
