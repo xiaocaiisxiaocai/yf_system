@@ -26,6 +26,10 @@ public sealed class AnnouncementDocumentTests
     [InlineData("""{"type":"doc","content":[{"type":"image","attrs":{"assetId":1,"width":155}}]}""")]
     [InlineData("""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"文","marks":[{"type":"link","attrs":{"href":"javascript:invalid"}}]}]}]}""")]
     [InlineData("""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"文","marks":[{"type":"link","attrs":{"href":"//other.site/relative"}}]}]}]}""")]
+    [InlineData("""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"文","marks":[{"type":"textColor","attrs":{"color":"#123456"}}]}]}]}""")]
+    [InlineData("""{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"文","marks":[{"type":"code"}]}]}]}""")]
+    [InlineData("""{"type":"doc","content":[{"type":"blockquote","content":[]}]}""")]
+    [InlineData("""{"type":"doc","content":[{"type":"horizontalRule","content":[{"type":"paragraph"}]}]}""")]
     public void MalformedContentIsRejectedBeforePersistence(string json)
     {
         Assert.Equal(400, Assert.Throws<ApiException>(() => Parse(json)).Status);
@@ -53,5 +57,27 @@ public sealed class AnnouncementDocumentTests
         var attrs = blocks[0]!["content"]![1]!["marks"]![0]!["attrs"]!.AsObject();
         Assert.Single(attrs);
         Assert.Equal("https://example.com/doc", attrs["href"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public void TextStylesQuotesAndRulesAreKeptWithOnlyPaletteColours()
+    {
+        const string json = """
+            {"type":"doc","content":[
+              {"type":"blockquote","content":[{"type":"paragraph","content":[
+                {"type":"text","text":"注意","marks":[{"type":"italic"},{"type":"underline"},{"type":"strike"},
+                  {"type":"textColor","attrs":{"color":"#d92d20","style":"ignored"}}]}]}]},
+              {"type":"horizontalRule"},
+              {"type":"paragraph","content":[{"type":"text","text":"结束"}]}]}
+            """;
+        var parsed = Parse(json);
+        Assert.Equal("注意\n\n结束", parsed.Text);
+        var blocks = JsonNode.Parse(parsed.Json!)!["content"]!.AsArray();
+        Assert.Equal(["blockquote", "horizontalRule", "paragraph"], blocks.Select(block => block!["type"]!.GetValue<string>()));
+        var marks = blocks[0]!["content"]![0]!["content"]![0]!["marks"]!.AsArray();
+        Assert.Equal(["italic", "underline", "strike", "textColor"], marks.Select(mark => mark!["type"]!.GetValue<string>()));
+        var color = marks[3]!["attrs"]!.AsObject();
+        Assert.Single(color);
+        Assert.Equal("#d92d20", color["color"]!.GetValue<string>());
     }
 }

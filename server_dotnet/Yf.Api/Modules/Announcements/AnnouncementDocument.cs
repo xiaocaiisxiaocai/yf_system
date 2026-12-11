@@ -11,6 +11,8 @@ internal sealed record AnnouncementDocument(string? Json, string Text, ulong[] I
 {
     private const int MaxText = 20_000;
     private const int MaxDocumentBytes = 512 * 1024;
+    /// <summary>The editor's text colour palette (web/src/announcements/richEditorColor.ts); nothing else is stored.</summary>
+    private static readonly HashSet<string> TextColors = new(StringComparer.Ordinal) { "#d92d20", "#e8590c", "#2f9e44", "#165dff", "#86909c" };
     private static readonly JsonSerializerOptions StorageJson = new() { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     internal static AnnouncementDocument FromDraft(AnnouncementDraftRequest draft)
@@ -77,6 +79,9 @@ internal sealed record AnnouncementDocument(string? Json, string Text, ulong[] I
                 case "hardBreak":
                     Append("\n");
                     break;
+                case "horizontalRule":
+                    Append("\n");
+                    break;
                 case "paragraph":
                     if (BlockAlign(attrs) is { } paragraphAlign) output["attrs"] = new JsonObject { ["align"] = paragraphAlign };
                     break;
@@ -102,12 +107,12 @@ internal sealed record AnnouncementDocument(string? Json, string Text, ulong[] I
 
             if (source.TryGetProperty("content", out var content))
             {
-                if (content.ValueKind != JsonValueKind.Array || type is "text" or "hardBreak" or "image") throw Invalid();
+                if (content.ValueKind != JsonValueKind.Array || type is "text" or "hardBreak" or "image" or "horizontalRule") throw Invalid();
                 var children = new JsonArray();
                 foreach (var child in content.EnumerateArray()) children.Add(Node(child, type));
                 output["content"] = children;
             }
-            if (type is "table" or "tableRow" or "tableCell" or "tableHeader" or "listItem" or "orderedList" or "bulletList"
+            if (type is "table" or "tableRow" or "tableCell" or "tableHeader" or "listItem" or "orderedList" or "bulletList" or "blockquote"
                 && output["content"] is not JsonArray { Count: > 0 })
                 throw Invalid();
             if (type is "paragraph" or "heading") Append("\n");
@@ -124,7 +129,8 @@ internal sealed record AnnouncementDocument(string? Json, string Text, ulong[] I
         {
             null => child == "doc",
             "doc" or "listItem" or "tableCell" or "tableHeader" =>
-                child is "paragraph" or "heading" or "bulletList" or "orderedList" or "image" or "table",
+                child is "paragraph" or "heading" or "bulletList" or "orderedList" or "image" or "table" or "blockquote" or "horizontalRule",
+            "blockquote" => child is "paragraph" or "heading" or "bulletList" or "orderedList" or "horizontalRule",
             "paragraph" or "heading" => child is "text" or "hardBreak",
             "bulletList" or "orderedList" => child == "listItem",
             "table" => child == "tableRow",
@@ -165,13 +171,13 @@ internal sealed record AnnouncementDocument(string? Json, string Text, ulong[] I
 
         private static JsonArray Marks(JsonElement source)
         {
-            if (source.ValueKind != JsonValueKind.Array || source.GetArrayLength() > 2) throw Invalid();
+            if (source.ValueKind != JsonValueKind.Array || source.GetArrayLength() > 6) throw Invalid();
             var marks = new JsonArray();
             var seen = new HashSet<string>();
             foreach (var mark in source.EnumerateArray())
             {
                 var type = String(mark, "type");
-                if (type is not ("bold" or "link") || !seen.Add(type)) throw Invalid();
+                if (type is not ("bold" or "italic" or "underline" or "strike" or "textColor" or "link") || !seen.Add(type)) throw Invalid();
                 var allowed = new JsonObject { ["type"] = type };
                 if (type == "link")
                 {
@@ -180,6 +186,12 @@ internal sealed record AnnouncementDocument(string? Json, string Text, ulong[] I
                         || !Uri.TryCreate(href, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http" or "mailto"))
                         throw ApiException.BadRequest("公告链接仅支持 http、https 或 mailto 地址");
                     allowed["attrs"] = new JsonObject { ["href"] = uri.AbsoluteUri };
+                }
+                if (type == "textColor")
+                {
+                    var color = String(Property(mark, "attrs"), "color");
+                    if (color is null || !TextColors.Contains(color)) throw Invalid();
+                    allowed["attrs"] = new JsonObject { ["color"] = color };
                 }
                 marks.Add(allowed);
             }

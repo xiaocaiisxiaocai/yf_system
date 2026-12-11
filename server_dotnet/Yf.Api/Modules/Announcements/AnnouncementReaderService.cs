@@ -10,7 +10,8 @@ public sealed record AnnouncementReaderItemResponse(
     ulong? FirstImageId, int ImageCount, int AttachmentCount, string? FirstAttachmentName);
 
 public sealed record AnnouncementReaderPageResponse(
-    IReadOnlyList<AnnouncementReaderItemResponse> List, ulong Total, ulong Page, ulong PageSize, ulong UnreadCount);
+    IReadOnlyList<AnnouncementReaderItemResponse> List, ulong Total, ulong Page, ulong PageSize, ulong UnreadCount,
+    IReadOnlyList<string> Departments);
 
 public sealed record AnnouncementReaderDetailResponse(
     ulong Id, string Title, string DepartmentName, DateTime PublishedAt, DateTime? PinnedAt, bool IsRead, string Body,
@@ -24,7 +25,8 @@ public sealed class AnnouncementReaderService(IDbContextFactory<YfDbContext> dbF
     private const int PreviewLength = 160;
 
     public async Task<AnnouncementReaderPageResponse> ListAsync(
-        OemActor actor, string? keyword, bool? unreadOnly, int? page, int? pageSize, CancellationToken ct)
+        OemActor actor, string? keyword, bool? unreadOnly, int? page, int? pageSize, CancellationToken ct,
+        string? department = null, DateOnly? publishedFrom = null, DateOnly? publishedTo = null)
     {
         var (number, size, offset) = AnnouncementPaging.Get(page, pageSize);
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
@@ -32,14 +34,16 @@ public sealed class AnnouncementReaderService(IDbContextFactory<YfDbContext> dbF
         var readIds = ReadIds(uow.Db, actor);
         var unread = visible.Where(item => !readIds.Contains(item.Id));
         var unreadCount = (ulong)await unread.LongCountAsync(ct);
-        var query = unreadOnly is true ? unread : visible;
-        if (!string.IsNullOrWhiteSpace(keyword))
+        var query = (unreadOnly is true ? unread : visible).MatchKeyword(keyword).PublishedBetween(publishedFrom, publishedTo);
+        if (!string.IsNullOrWhiteSpace(department))
         {
-            var pattern = QueryValues.ContainsPattern(keyword.Trim());
-            query = query.Where(item => EF.Functions.Like(item.Title, pattern, QueryValues.LikeEscape));
+            var name = department.Trim();
+            query = query.Where(item => item.DepartmentName == name);
         }
-        var total = unreadOnly is true && string.IsNullOrWhiteSpace(keyword)
-            ? unreadCount : (ulong)await query.LongCountAsync(ct);
+        var filtered = !string.IsNullOrWhiteSpace(keyword) || !string.IsNullOrWhiteSpace(department) || publishedFrom is not null || publishedTo is not null;
+        var total = unreadOnly is true && !filtered ? unreadCount : (ulong)await query.LongCountAsync(ct);
+        // The department filter offers the issuers of what this reader can see, not every organisation.
+        var departments = await visible.Select(item => item.DepartmentName).Distinct().OrderBy(name => name).ToArrayAsync(ct);
         var savedAssets = uow.Db.AnnouncementAssetLinks.Where(link => link.SortOrder != null);
         var images = savedAssets.Where(link => link.Asset.Kind == "IMAGE");
         var attachments = savedAssets.Where(link => link.Asset.Kind == "ATTACHMENT");
@@ -54,7 +58,7 @@ public sealed class AnnouncementReaderService(IDbContextFactory<YfDbContext> dbF
                 attachments.Count(link => link.AnnouncementId == item.Id),
                 attachments.Where(link => link.AnnouncementId == item.Id).OrderBy(link => link.SortOrder)
                     .Select(link => link.Asset.FileName).FirstOrDefault())).ToArrayAsync(ct);
-        return new(items, total, number, size, unreadCount);
+        return new(items, total, number, size, unreadCount, departments);
     }
 
     public async Task<AnnouncementReaderDetailResponse> DetailAsync(OemActor actor, ulong id, CancellationToken ct)

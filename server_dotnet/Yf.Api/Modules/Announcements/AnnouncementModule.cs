@@ -19,7 +19,8 @@ public static class AnnouncementModule
         AnnouncementAssetEndpoints.MapManagement(management);
         management.MapAnnouncementOrdering();
         management.MapGet("", (HttpContext c, AnnouncementManagementService s, string? keyword, string? status,
-            int? page, int? pageSize, CancellationToken ct) => s.ListAsync(AccessService.GetCurrent(c), keyword, status, page, pageSize, ct));
+            DateOnly? publishedFrom, DateOnly? publishedTo, int? page, int? pageSize, CancellationToken ct) =>
+            s.ListAsync(AccessService.GetCurrent(c), keyword, status, page, pageSize, ct, publishedFrom, publishedTo));
         management.MapGet("/options", (HttpContext c, AnnouncementManagementService s, CancellationToken ct) =>
             s.OptionsAsync(AccessService.GetCurrent(c), ct));
         management.MapGet("/{id:long}", (ulong id, HttpContext c, AnnouncementManagementService s, CancellationToken ct) =>
@@ -50,8 +51,9 @@ public static class AnnouncementModule
             if (!portal) return OemActorAccessor.GetInternal(context);
             return OemActorAccessor.Get(context) as OemAccountActor ?? throw ApiException.Forbidden();
         }
-        group.MapGet("", (HttpContext c, AnnouncementReaderService s, string? keyword, bool? unreadOnly, int? page,
-            int? pageSize, CancellationToken ct) => s.ListAsync(Actor(c), keyword, unreadOnly, page, pageSize, ct));
+        group.MapGet("", (HttpContext c, AnnouncementReaderService s, string? keyword, bool? unreadOnly, string? department,
+            DateOnly? publishedFrom, DateOnly? publishedTo, int? page, int? pageSize, CancellationToken ct) =>
+            s.ListAsync(Actor(c), keyword, unreadOnly, page, pageSize, ct, department, publishedFrom, publishedTo));
         AnnouncementAssetEndpoints.MapReader(group, Actor);
         group.MapGet("/{id:long}", (ulong id, HttpContext c, AnnouncementReaderService s, CancellationToken ct) =>
             s.DetailAsync(Actor(c), id, ct));

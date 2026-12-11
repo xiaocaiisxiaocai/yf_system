@@ -1,13 +1,14 @@
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react'
-import { Button, Card, Empty, Input, Message, Modal, Select, Space, Spin, Tag, Typography } from '@arco-design/web-react'
-import { IconPlus } from '@arco-design/web-react/icon'
+import { Button, Card, Dropdown, Empty, Input, Menu, Message, Modal, Select, Space, Spin, Tag, Typography } from '@arco-design/web-react'
+import { IconDown, IconPlus } from '@arco-design/web-react/icon'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSessionQueryScope } from '../api/queryClient'
 import { fmtTime } from '../api/types'
 import LoadError from '../components/LoadError'
 import ResizableTable from '../components/ResizableTable'
+import SearchHighlight from '../components/SearchHighlight'
 import { actionSlots } from '../components/ActionSlots'
-import DangerPopconfirm from '../components/DangerPopconfirm'
+import { SmartRangePicker } from '../components/SmartDatePicker'
 import { DEFAULT_PAGE_SIZE } from '../components/tablePagination'
 import { useAuth } from '../store/auth'
 import { ANNOUNCEMENT_PERMISSIONS } from './announcementPermissions'
@@ -22,7 +23,7 @@ import './announcementManagement.css'
 const AnnouncementEditor = lazy(() => import('./AnnouncementEditor'))
 const states: Record<string, string> = { PUBLISHED: '已发布', WITHDRAWN: '已下架' }
 type DetailPanel = { mode: 'new' } | { mode: 'preview' | 'copy'; row: ManageRow }
-type Panel = DetailPanel | { mode: 'reads' | 'withdraw'; row: ManageRow } | { mode: 'ordering' }
+type Panel = DetailPanel | { mode: 'reads' | 'withdraw' | 'remove'; row: ManageRow } | { mode: 'ordering' }
 
 function ManagementPreview({ detail, onClose }: { detail: ManageDetail; onClose: () => void }) {
   const external = detail.externalScope === 'ALL' ? '全部 ODM/OEMA 公司'
@@ -81,6 +82,7 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
   const [searchInput, setSearchInput] = useState('')
   const [keyword, setKeyword] = useState('')
   const [status, setStatus] = useState<string>()
+  const [published, setPublished] = useState<[string, string]>()
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE)
   const [panel, setPanel] = useState<Panel | null>(null)
@@ -88,10 +90,10 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
   const writing = useRef(false)
   const client = useQueryClient()
   const list = useQuery({
-    queryKey: ['announcement-management-list', ...scope, keyword, status, page, pageSize],
+    queryKey: ['announcement-management-list', ...scope, keyword, status, published, page, pageSize],
     queryFn: async ({ signal }) => {
       try {
-        return await managementApi.list({ keyword, status, page, pageSize }, signal)
+        return await managementApi.list({ keyword, status, publishedFrom: published?.[0], publishedTo: published?.[1], page, pageSize }, signal)
       } catch (error) {
         const failure = error as { code?: string; response?: { status?: number } } | null
         const status = failure?.response?.status
@@ -137,11 +139,13 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
   return <Card className="page-card page-card--table announcement-management">
     {heading}
     <div className="page-toolbar responsive-toolbar"><Space wrap>
-      <Input.Search aria-label="搜索公告标题" allowClear value={searchInput} placeholder="搜索公告标题" style={{ width: 260 }}
+      <Input.Search aria-label="搜索公告" allowClear value={searchInput} placeholder="搜索标题、内容或部门" style={{ width: 280 }}
         onChange={value => { setSearchInput(value); if (!value) { setKeyword(''); setPage(1) } }} onSearch={search} />
       <Select aria-label="公告状态" placeholder="全部状态" allowClear style={{ width: 130 }}
         value={status} onChange={value => { setStatus(value || undefined); setPage(1) }}
         options={Object.entries(states).map(([value, label]) => ({ value, label }))} />
+      <SmartRangePicker aria-label="发布时间" style={{ width: 240 }} placeholder={['发布时间起', '发布时间止']} value={published}
+        onChange={value => { setPublished(value?.length === 2 ? [value[0], value[1]] : undefined); setPage(1) }} />
       {pin && <Button onClick={() => setPanel({ mode: 'ordering' })}>调整顺序</Button>}
     </Space>{publish && <Button type="primary" icon={<IconPlus />} onClick={() => setPanel({ mode: 'new' })}>新建公告</Button>}</div>
     {list.isRefetchError && <div role="status"><Space>
@@ -153,26 +157,33 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
           scroll={{ x: 1000, y: 'var(--page-table-scroll-y)' }}
           columns={[
             { title: '标题', key: 'title', width: 230, render: (_, row) =>
-              <button type="button" className="table-link announcement-title-link" onClick={() => setPanel({ mode: 'preview', row })}>{row.title}</button> },
-            { title: '发布部门', dataIndex: 'departmentName', width: 120 },
+              <button type="button" className="table-link announcement-title-link" onClick={() => setPanel({ mode: 'preview', row })}><SearchHighlight text={row.title} keyword={keyword} /></button> },
+            { title: '发布部门', dataIndex: 'departmentName', width: 120, render: (name: string) => <SearchHighlight text={name} keyword={keyword} /> },
             { title: '发布人', dataIndex: 'publisherName', width: 100, render: name => name || '—' },
             { title: '状态', dataIndex: 'status', width: 90, render: value => states[value] ?? value },
             { title: '发布时间', dataIndex: 'publishedAt', width: 170, render: fmtTime },
             { title: '置顶状态', dataIndex: 'pinnedAt', width: 95, render: at => at ? <Tag color="orange">已置顶</Tag> : '—' },
-            { title: '操作', key: 'actions', width: 75 * [publish, withdraw, pin, withdraw, reads].filter(Boolean).length + 24, fixed: 'right',
+            ...(reads ? [{ title: '已读人数', key: 'readCount', width: 90, render: (_: unknown, row: ManageRow) => row.readCount == null ? '—'
+              : <button type="button" className="table-link" aria-label={`${row.title}已读 ${row.readCount} 人`}
+                onClick={() => setPanel({ mode: 'reads', row })}>{row.readCount}</button> }] : []),
+            { title: '操作', key: 'actions', width: 75 * [publish, reads, pin || withdraw].filter(Boolean).length + 24, fixed: 'right',
               render: (_, row) => actionSlots([
                 publish && <Button key="copy" size="mini" type="text" disabled={busy}
                   onClick={() => setPanel({ mode: 'copy', row })}>复制</Button>,
-                withdraw && <DangerPopconfirm key="delete" title={`删除公告《${row.title}》？阅读明细会一并删除，无法恢复。`} okText="确认删除"
-                  onOk={() => changeState(row, 'remove')}>
-                  <Button size="mini" type="text" status="danger" disabled={busy || !row.canDelete}>删除</Button>
-                </DangerPopconfirm>,
-                pin && <Button key="pin" size="mini" type="text" disabled={busy || !row.canPin}
-                  onClick={() => void changeState(row, row.pinnedAt ? 'unpin' : 'pin')}>{row.pinnedAt ? '取消置顶' : '置顶'}</Button>,
-                withdraw && <Button key="withdraw" size="mini" type="text" status="danger" disabled={busy || !row.canWithdraw}
-                  onClick={() => setPanel({ mode: 'withdraw', row })}>下架</Button>,
                 reads && <Button key="reads" size="mini" type="text" disabled={busy || !row.canReadDetails}
                   onClick={() => setPanel({ mode: 'reads', row })}>阅读明细</Button>,
+                (pin || withdraw) && <Dropdown key="more" trigger="click" position="br" disabled={busy} droplist={
+                  <Menu onClickMenuItem={key => {
+                    if (key === 'pin') void changeState(row, row.pinnedAt ? 'unpin' : 'pin')
+                    else if (key === 'withdraw') setPanel({ mode: 'withdraw', row })
+                    else if (key === 'remove') setPanel({ mode: 'remove', row })
+                  }}>
+                    {pin && <Menu.Item key="pin" disabled={!row.canPin}>{row.pinnedAt ? '取消置顶' : '置顶'}</Menu.Item>}
+                    {withdraw && <Menu.Item key="withdraw" disabled={!row.canWithdraw}>下架</Menu.Item>}
+                    {withdraw && <Menu.Item key="remove" disabled={!row.canDelete}>删除</Menu.Item>}
+                  </Menu>}>
+                  <Button size="mini" type="text" aria-label={`${row.title}更多操作`} disabled={busy}>更多<IconDown /></Button>
+                </Dropdown>,
               ], 'account') },
           ]}
           pagination={{ current: page, pageSize, total: list.data?.total ?? 0,
@@ -181,6 +192,11 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
         okButtonProps={{ status: 'danger' }} confirmLoading={busy} maskClosable={false} closable={!busy}
         onCancel={() => { if (!writing.current) setPanel(null) }} onOk={() => changeState(panel.row, 'withdraw')}>
       下架《{panel.row.title}》后，所有读者将无法再查看此公告，已有阅读记录将保留。
+    </Modal>}
+    {panel?.mode === 'remove' && <Modal visible title="确认删除公告？" okText="确认删除" cancelText="取消"
+        okButtonProps={{ status: 'danger' }} confirmLoading={busy} maskClosable={false} closable={!busy}
+        onCancel={() => { if (!writing.current) setPanel(null) }} onOk={() => changeState(panel.row, 'remove')}>
+      删除《{panel.row.title}》后，阅读明细会一并删除，无法恢复。
     </Modal>}
     {pin && panel?.mode === 'ordering' && <AnnouncementOrderDialog onClose={() => setPanel(null)} onSaved={finish} />}
     {panel?.mode === 'reads' && <AnnouncementReadDetails row={panel.row} onClose={() => setPanel(null)} />}

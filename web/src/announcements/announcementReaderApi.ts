@@ -11,7 +11,7 @@ export type AnnouncementContent = ApiResponses[DetailPath]
 const quiet: QuietRequestConfig = { quietClientError: true, quietNetworkError: true }
 
 export async function listAnnouncements(http: AxiosInstance, realm: Realm, params: {
-  keyword: string; unreadOnly: boolean; page: number; pageSize: number
+  keyword: string; unreadOnly: boolean; department?: string; publishedFrom?: string; publishedTo?: string; page: number; pageSize: number
 }, signal: AbortSignal) {
   const config = { ...quiet, params, signal }
   return realm === 'oem'
