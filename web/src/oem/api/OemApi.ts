@@ -3,7 +3,7 @@ import type { QuietRequestConfig } from '../../api/client'
 import type * as Api from '../../api/generated/api-types'
 import type {
   AccountCreate, ActiveStatus, ApiResponses, ApiRoute, ApprovalStatus, ApproverOption, AuditRow, Company,
-  CompanyListItem, CompanyOption, CompanyUpsert, DepartmentNode, DownloadSession, FlowNodeInput, FlowTemplate,
+  CompanyListItem, CompanyOption, CompanyOrderItem, CompanyUpsert, DepartmentNode, DownloadSession, FlowNodeInput, FlowTemplate,
   FlowTemplateCreate, FlowTemplateDefinitionUpdate, FlowTemplateUpdate, InternalUserOption, Page, PendingTask,
   RetentionTemplate, RetentionTemplateCreate, RetentionTemplateUpdate, RoutingPreview, SendableItem, SettingItem, SettingUpdateItem,
   TransferCreate, TransferDetail, TransferSummary, TransferUpdate, UploadedFile, UploadInit, UploadInitRequest,
@@ -189,6 +189,9 @@ export class OemApi {
     this.put<'PUT /oem/companies/{id}/status', Company>(`/oem/companies/${id}/status`, { status } satisfies Api.OemStatusRequest)
   setCompanyElectricalHandoff = (id: number, allow: boolean) =>
     this.put<'PUT /oem/companies/{id}/electrical-handoff', Company>(`/oem/companies/${id}/electrical-handoff`, { allow } satisfies Api.OemElectricalHandoffSwitchRequest)
+  companyOrder = () => this.get<'GET /oem/companies/order', CompanyOrderItem[]>('/oem/companies/order')
+  saveCompanyOrder = (ids: number[]) =>
+    this.put<'PUT /oem/companies/order', CompanyOrderItem[]>('/oem/companies/order', { ids } satisfies Api.OemCompanyOrderRequest)
   deleteCompany = (id: number) => this.delete<'DELETE /oem/companies/{id}'>(`/oem/companies/${id}`)
   accounts = (companyId: number) => this.get<'GET /oem/companies/{id}/accounts', VendorAccount[]>(`/oem/companies/${companyId}/accounts`)
   importAccounts = (companyId: number, rows: Api.OemAccountImportRow[]) =>

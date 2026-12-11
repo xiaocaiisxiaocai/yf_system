@@ -51,7 +51,7 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
             .Where(d => d.Status == AccountStatuses.Active && d.Kind == "DEPARTMENT")
             .OrderBy(d => d.Name).ThenBy(d => d.Id).Select(d => new AnnouncementOption(d.Id, d.Name)).ToArrayAsync(ct);
         var companies = await db.OemCompanies.AsNoTracking().Where(c => c.Status == OemStatus.Active)
-            .OrderBy(c => c.Name).ThenBy(c => c.Id).Select(c => new AnnouncementCompanyOption(c.Id, c.Name,
+            .OrderBy(c => c.SortNo).ThenBy(c => c.Id).Select(c => new AnnouncementCompanyOption(c.Id, c.Name,
                 db.OemAccounts.Count(a => a.Status == OemStatus.Active && a.OemCompanyId == c.Id))).ToArrayAsync(ct);
         return new(department?.Id, department?.Name, departments, companies);
     }

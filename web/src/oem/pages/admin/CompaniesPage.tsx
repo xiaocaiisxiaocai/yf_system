@@ -22,6 +22,7 @@ import CompanyFormDialog from './companies/CompanyFormDialog'
 import ContactSheetPanel from '../../../outsource/contactSheet/ContactSheetPanel'
 import InternalRecipientsDrawer from './companies/InternalRecipientsDrawer'
 import VendorListPanel from './companies/VendorListPanel'
+import VendorOrderDialog from './companies/VendorOrderDialog'
 import {
   exportAllAccounts, exportAllContacts, exportCompanies, importAccounts, importCompanies, importContacts,
   OEM_ACCOUNT_EXPORT_HEADERS, OEM_ACCOUNT_IMPORT_HEADERS, OEM_ACCOUNT_WORKBOOK,
@@ -61,6 +62,7 @@ export default function CompaniesPage() {
   const [accountImportOpen, setAccountImportOpen] = useState(false)
   const [contactImportOpen, setContactImportOpen] = useState(false)
   const [recipientsOpen, setRecipientsOpen] = useState(false)
+  const [orderOpen, setOrderOpen] = useState(false)
   const [exporting, setExporting] = useState<Record<ExportKind, boolean>>({ companies: false, accounts: false, contacts: false })
   const [accountsRefreshVersion, setAccountsRefreshVersion] = useState(0)
   const [contactsRefreshVersion, setContactsRefreshVersion] = useState(0)
@@ -73,6 +75,7 @@ export default function CompaniesPage() {
   if (accountImportOpen && !can.manageAccounts) setAccountImportOpen(false)
   if (contactImportOpen && !can.manageCompanies) setContactImportOpen(false)
   if (recipientsOpen && !can.manageCompanies) setRecipientsOpen(false)
+  if (orderOpen && !can.manageCompanies) setOrderOpen(false)
 
   const selectCompany = (id: number | null) => {
     setVendorRaw(id ? String(id) : undefined)
@@ -275,6 +278,7 @@ export default function CompaniesPage() {
             can.manageAccounts && { key: 'accounts', label: '导出账号', loading: exporting.accounts, onClick: () => void runExport('accounts', () => exportAllAccounts(api, keyword, status)) },
             can.manageCompanies && { key: 'contacts', label: '导出联络人', loading: exporting.contacts, onClick: () => void runExport('contacts', () => exportAllContacts(api, keyword, status)) },
           ]} />
+          {can.manageCompanies && <Button onClick={() => setOrderOpen(true)}>厂商排序</Button>}
           {can.manageCompanies && <Button onClick={() => setRecipientsOpen(true)}>可通知人员（全部厂商）</Button>}
           {can.manageCompanies && (
             <Button type="primary" icon={<IconPlus />} onClick={() => setFormTarget({ company: null })}>新增厂商</Button>
@@ -456,6 +460,8 @@ export default function CompaniesPage() {
         />
       )}
       <InternalRecipientsDrawer open={recipientsOpen} onClose={() => setRecipientsOpen(false)} />
+      {orderOpen && <VendorOrderDialog onClose={() => setOrderOpen(false)}
+        onSaved={() => { setOrderOpen(false); Message.success('厂商顺序已保存'); void load().catch(() => undefined) }} />}
     </>
   )
 }

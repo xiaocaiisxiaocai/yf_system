@@ -68,3 +68,33 @@
   display: block;
   margin-bottom: 12px;
 }
+
+.oem-vendor-order {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 60vh;
+  overflow-y: auto;
+}
+
+.oem-vendor-order-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--color-border-1);
+}
+
+.oem-vendor-order-index {
+  width: 24px;
+  color: var(--color-text-3);
+  text-align: right;
+}
+
+.oem-vendor-order-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

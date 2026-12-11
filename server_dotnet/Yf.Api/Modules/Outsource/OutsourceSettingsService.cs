@@ -60,7 +60,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings, OutsourcePermissions.Send);
-        return await context.OemCompanies.AsNoTracking().OrderBy(x => x.Name).ThenBy(x => x.Id)
+        return await context.OemCompanies.AsNoTracking().OrderBy(x => x.SortNo).ThenBy(x => x.Id)
             .Select(x => new OutsourceVendorResponse(x.Id, x.Name, x.Status)).ToArrayAsync(ct);
     }
 

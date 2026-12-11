@@ -936,6 +936,16 @@ export interface OemCompanyOptionResponse {
   unavailableReason: string | null
 }
 
+export interface OemCompanyOrderItemResponse {
+  id: number
+  name: string
+  status: string
+}
+
+export interface OemCompanyOrderRequest {
+  ids?: Array<number> | null
+}
+
 export interface OemCompanyResponse {
   id: number
   name: string
@@ -3007,6 +3017,8 @@ export interface ApiResponses {
   "GET /oem/companies": OemPageResponseOfOemCompanyListItemResponse
   "POST /oem/companies": OemCompanyResponse
   "POST /oem/companies/import": OemImportResponse
+  "GET /oem/companies/order": Array<OemCompanyOrderItemResponse>
+  "PUT /oem/companies/order": Array<OemCompanyOrderItemResponse>
   "DELETE /oem/companies/{id}": EmptyResponse
   "GET /oem/companies/{id}": OemCompanyResponse
   "PUT /oem/companies/{id}": OemCompanyResponse

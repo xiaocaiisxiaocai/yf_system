@@ -29,7 +29,7 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261209020000_AddOutsourceTypeOwners";
+    private const string Latest = "20261211073059_AddOemCompanySortNo";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -426,6 +426,7 @@ public sealed class MigrationRoundTripTests
         // + AddDatabaseBackup (Down drops the two backup tables, keeping the backup:manage permission and its administrator grant).
         // + AlignOutsourceLatestDueDateToIpms (data only; Down keeps the aligned due dates).
         // + AddOutsourceTypeOwners (Down drops the type owner table, keeping the outsource:type_owner_manage permission and its administrator grant).
+        // + AddOemCompanySortNo (Down drops oem_companies.sort_no).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);

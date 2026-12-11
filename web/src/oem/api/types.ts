@@ -73,6 +73,8 @@ export type RetentionTemplate = Narrow<Api.OemRetentionTemplateResponse, { mode:
 export type Company = Narrow<Api.OemCompanyResponse, { status: ActiveStatus }>
   & Partial<Pick<Api.OemCompanyListItemResponse, 'accountCount' | 'activeAccountCount' | 'contactCount'>>
 
+export type CompanyOrderItem = Narrow<Api.OemCompanyOrderItemResponse, { status: ActiveStatus }>
+
 export type CompanyListItem = Narrow<Api.OemCompanyListItemResponse, { status: ActiveStatus }>
 
 export type VendorAccount = Narrow<Api.OemAccountResponse, { status: ActiveStatus }>

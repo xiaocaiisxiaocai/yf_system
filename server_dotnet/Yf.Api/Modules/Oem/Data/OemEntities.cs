@@ -12,6 +12,8 @@ public sealed class OemCompany
     public string Status { get; set; } = null!;
     /// <summary>Whether this outsourcing vendor may hand its work orders off to 迅得电控研发设计 in the vendor portal.</summary>
     public bool AllowElectricalHandoff { get; set; }
+    /// <summary>Position in every vendor list (tabs, pickers); set on the vendor directory, new vendors go last.</summary>
+    public int SortNo { get; set; }
     public ulong? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }

@@ -14,6 +14,9 @@ namespace Yf.Api.Modules.Oem.Admin;
 public sealed record OemCompanyUpsert(string Name, string? Remark);
 public sealed record OemElectricalHandoffSwitchRequest(bool Allow);
 public sealed record OemStatusRequest(string Status);
+/// <summary>Every vendor id, in the new order; the list must match the current vendors exactly.</summary>
+public sealed record OemCompanyOrderRequest(ulong[]? Ids);
+public sealed record OemCompanyOrderItemResponse(ulong Id, string Name, string Status);
 public sealed record OemAccountCreate(
     [property: JsonRequired] string EmployeeNo,
     [property: JsonRequired] string Password);
@@ -96,7 +99,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
             query = query.Where(company => company.Status == normalized);
         }
         var total = (ulong)await query.LongCountAsync(ct);
-        var rows = await query.OrderByDescending(company => company.Id).Page(offset, size)
+        var rows = await query.OrderBy(company => company.SortNo).ThenBy(company => company.Id).Page(offset, size)
             .Select(company => new OemCompanyListItemResponse(
                 company.Id, company.Name, company.Remark,
                 company.Status, company.CreatedAt, company.UpdatedAt,
@@ -118,7 +121,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
             && !await OemAuthorizer.HasAsync(uow, current, OemPermissions.DirectoryView, ct))
             throw ApiException.Forbidden();
         var companies = await uow.Db.OemCompanies.AsNoTracking().Where(company => company.Status == OemStatus.Active)
-            .OrderBy(company => company.Name).Select(company => new
+            .OrderBy(company => company.SortNo).ThenBy(company => company.Id).Select(company => new
             {
                 company.Id, company.Name,
                 CanReceive = uow.Db.OemAccounts.Any(account => account.OemCompanyId == company.Id && account.Status == OemStatus.Active),
@@ -144,6 +147,8 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         var company = new OemCompany
         {
             Name = input.Name,
+            // The management lock serialises creates, so max + 1 cannot collide.
+            SortNo = (await uow.Db.OemCompanies.MaxAsync(item => (int?)item.SortNo, ct) ?? 0) + 1,
             Remark = input.Remark, Status = OemStatus.Active, CreatedBy = current.User.Id, CreatedAt = uow.Now, UpdatedAt = uow.Now,
         };
         uow.Db.OemCompanies.Add(company);
@@ -267,6 +272,51 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     }
 
     /// <summary>Turns 转迅得电控 on or off for one outsourcing vendor; only an active vendor can be switched on (switching off is always allowed).</summary>
+    /// <summary>All vendors (any status) in list order, for the reorder dialog.</summary>
+    public async Task<IReadOnlyList<OemCompanyOrderItemResponse>> CompanyOrderAsync(OemActor actor, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
+        await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        return await OrderedCompaniesAsync(uow, ct);
+    }
+
+    public async Task<IReadOnlyList<OemCompanyOrderItemResponse>> ReorderCompaniesAsync(OemActor actor, OemCompanyOrderRequest request, CancellationToken ct)
+    {
+        var ids = request.Ids ?? throw ApiException.BadRequest("缺少厂商顺序");
+        if (ids.Distinct().Count() != ids.Length) throw ApiException.BadRequest("厂商顺序中有重复的厂商");
+        await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
+        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        var companies = await uow.Db.OemCompanies.ToDictionaryAsync(company => company.Id, ct);
+        if (companies.Count != ids.Length || ids.Any(id => !companies.ContainsKey(id)))
+            throw ApiException.VersionConflict("厂商列表已变化，请刷新后重新排序");
+        var before = companies.Values.OrderBy(company => company.SortNo).ThenBy(company => company.Id).Select(company => company.Name).ToArray();
+        var changed = false;
+        for (var index = 0; index < ids.Length; index++)
+        {
+            var company = companies[ids[index]];
+            if (company.SortNo == index + 1) continue;
+            company.SortNo = index + 1;
+            changed = true;
+        }
+        if (changed)
+        {
+            await uow.Db.SaveChangesAsync(ct);
+            await audit.WriteAsync(uow, current, "OEM_COMPANY_REORDER", "oem_company", null,
+                new
+                {
+                    changes = new[] { new AuditChange("order", "厂商顺序", string.Join("、", before),
+                        string.Join("、", ids.Select(id => companies[id].Name))) },
+                }, ct);
+        }
+        var result = await OrderedCompaniesAsync(uow, ct);
+        await uow.CommitAsync(ct);
+        return result;
+    }
+
+    private static async Task<IReadOnlyList<OemCompanyOrderItemResponse>> OrderedCompaniesAsync(OemUnitOfWork uow, CancellationToken ct) =>
+        await uow.Db.OemCompanies.AsNoTracking().OrderBy(company => company.SortNo).ThenBy(company => company.Id)
+            .Select(company => new OemCompanyOrderItemResponse(company.Id, company.Name, company.Status)).ToArrayAsync(ct);
+
     public async Task<OemCompanyResponse> SetCompanyElectricalHandoffAsync(OemActor actor, ulong id, bool allow, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);

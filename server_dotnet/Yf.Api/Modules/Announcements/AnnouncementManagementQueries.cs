@@ -98,7 +98,9 @@ public sealed partial class AnnouncementManagementService
             .OrderBy(d => d.DepartmentName).ThenBy(d => d.DepartmentId)
             .Select(d => new AnnouncementOption(d.DepartmentId, d.DepartmentName)).ToArrayAsync(ct);
         var companies = await uow.Db.AnnouncementCompanies.AsNoTracking().Where(c => c.AnnouncementId == entity.Id)
-            .OrderBy(c => c.CompanyName).ThenBy(c => c.CompanyId)
+            // Vendor list order; a deleted vendor (name snapshot only) goes last.
+            .OrderBy(c => uow.Db.OemCompanies.Where(o => o.Id == c.CompanyId).Select(o => (int?)o.SortNo).FirstOrDefault() ?? int.MaxValue)
+            .ThenBy(c => c.CompanyName).ThenBy(c => c.CompanyId)
             .Select(c => new AnnouncementOption(c.CompanyId, c.CompanyName)).ToArrayAsync(ct);
         return new(Row(entity, access), entity.Body, entity.InternalScope, entity.ExternalScope, departments,
             companies, entity.WithdrawnAt, entity.WithdrawnByName)
