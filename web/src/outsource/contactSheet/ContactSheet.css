@@ -18,6 +18,7 @@
 .contact-sheet-person-lines { min-width: 0; font-size: 12px; color: var(--color-text-1, #1d2129); }
 .contact-sheet-person-lines > div { min-height: 18px; padding: 1px 8px; }
 .contact-sheet-person-lines > div + div { border-top: 1px solid var(--color-border-1, #f2f3f5); }
+.contact-sheet-person-field { white-space: nowrap; }
 .contact-sheet-person-lines > div > span { color: var(--color-text-3, #86909c); }
 .contact-sheet-new-input { width: 100%; box-sizing: border-box; border: 0; outline: 0; padding: 8px; background: transparent; font: inherit; }
 .contact-sheet-new-row td { background: var(--color-fill-1, #f7f8fa); }
@@ -25,7 +26,7 @@
 .contact-sheet-tag { margin-left: 6px; padding: 0 6px; border-radius: 10px; font-size: 11px; font-weight: 400; color: var(--color-text-2, #4e5969); background: var(--color-fill-3, #e5e6eb); }
 .contact-sheet-empty, .contact-sheet-muted { color: var(--color-text-3, #86909c); text-align: center; padding: 28px 12px !important; }
 .contact-sheet thead tr:nth-child(2) th:first-child { min-width: 90px; }
-.contact-sheet thead th.is-people { min-width: 170px; }
+.contact-sheet thead th.is-people { min-width: 300px; }
 .contact-sheet thead th.is-wide { min-width: 110px; }
 .contact-sheet thead th.is-handoff { min-width: 280px; }
 .contact-sheet-box { outline: none; }

@@ -69,9 +69,9 @@ function People({ text }: { text: string }) {
           <span className="contact-sheet-person-name">{person.name}</span>
           <div className="contact-sheet-person-lines">
             {person.notes.map((note) => <div key={note} className="contact-sheet-person-note">{note}</div>)}
-            {person.phone && <div><span>电话：</span>{person.phone}</div>}
-            {person.email && <div><span>邮箱：</span>{person.email}</div>}
-            {person.wechat && <div><span>微信：</span>{person.wechat}</div>}
+            {person.phone && <div className="contact-sheet-person-field"><span>电话：</span>{person.phone}</div>}
+            {person.email && <div className="contact-sheet-person-field"><span>邮箱：</span>{person.email}</div>}
+            {person.wechat && <div className="contact-sheet-person-field"><span>微信：</span>{person.wechat}</div>}
             {person.others.map((line) => <div key={line}>{line}</div>)}
           </div>
         </div>
