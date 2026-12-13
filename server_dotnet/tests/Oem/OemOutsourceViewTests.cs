@@ -84,6 +84,13 @@ public sealed class OemOutsourceViewTests
         Assert.Contains(Cell("转迅得研发电控设计"), sheet, StringComparison.Ordinal);
         await admin.GetAsync("/api/v1/oem/outsource-items/export", ct).Status(HttpStatusCode.Forbidden);
 
+        // The export leaves an audit row, and the OEM audit page lists it.
+        await using (var conn = await host.OpenAsync(ct))
+            Assert.Equal(1, await conn.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM audit_logs WHERE action='OUTSOURCE_EXPORT' AND actor_realm='oem'"));
+        var audit = await admin.GetAsync("/api/v1/oem/audit-logs?action=OUTSOURCE_EXPORT", ct).Ok();
+        Assert.Equal(1UL, audit["total"]!.GetValue<ulong>());
+
         // A disabled vendor loses access at once.
         await admin.PutAsync($"/api/v1/oem/companies/{companyA}/status", new { status = "DISABLED" }, ct).Ok();
         await vendor.GetAsync("/api/v1/oem/outsource-items", ct).Status(HttpStatusCode.Unauthorized);
@@ -281,6 +288,9 @@ public sealed class OemOutsourceViewTests
             Assert.Contains(Cell("转迅得研发电控设计"), sheet, StringComparison.Ordinal);
             Assert.Contains(Cell("是"), sheet, StringComparison.Ordinal);
         }
+        await using (var conn = await host.OpenAsync(ct))
+            Assert.Equal(1, await conn.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM audit_logs WHERE action='OUTSOURCE_EXPORT' AND (actor_realm IS NULL OR actor_realm<>'oem')"));
 
         var mail = Assert.Single((await admin.GetAsync(mailsPath, ct).Ok())["list"]!.AsArray(), x =>
             x!["kind"]!.GetValue<string>() == "ELECTRICAL_HANDOFF")!;

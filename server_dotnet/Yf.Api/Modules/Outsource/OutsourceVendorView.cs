@@ -58,7 +58,7 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
     public async Task<OutsourceExport> ExportAsync(OemActor actor, HttpRequest request, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
-        var (db, reference, items, _) = await FilteredAsync(uow, actor, request, ct);
+        var (db, reference, items, companyId) = await FilteredAsync(uow, actor, request, ct);
         if (await items.CountAsync(ct) > OutsourceItemService.MaximumExportRows)
             throw ApiException.BadRequest($"一次最多导出 {OutsourceItemService.MaximumExportRows} 条，请缩小筛选范围");
         var rows = await items.OrderBy(x => x.SerialNo).ThenBy(x => x.Id).ToArrayAsync(ct);
@@ -68,7 +68,10 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
                 ? field with { Value = item => HandoffAvailable(reference, item) ? field.Value(item) : null }
                 : field).ToArray(), OutsourceWorkbook.Purpose.VendorExport);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
-        return new(content, $"外协清单_{today}.xlsx");
+        var fileName = $"外协清单_{today}.xlsx";
+        await audit.WriteAsync(uow, actor, "OUTSOURCE_EXPORT", "oem_company", companyId,
+            new { targetName = "外发工令清单", fileName, rows = rows.Length }, ct);
+        return new(content, fileName);
     }
 
     public async Task<OutsourceVendorRow> SetElectricalHandoffAsync(

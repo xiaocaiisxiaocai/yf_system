@@ -330,6 +330,11 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         var row = await context.OutsourceMails.AsNoTracking().Where(x => x.Id == id)
             .Select(x => new { x.Attachment, x.AttachmentName }).SingleOrDefaultAsync(ct);
         if (row?.Attachment is null || row.AttachmentName is null) throw ApiException.NotFound("该邮件没有附件");
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
+            "OUTSOURCE_MAIL_ATTACHMENT_DOWNLOAD", "outsource_mail", id,
+            new { targetName = "外协邮件附件", fileName = row.AttachmentName }, null, ct);
+        await transaction.CommitAsync(ct);
         return (row.Attachment, row.AttachmentName);
     }
 

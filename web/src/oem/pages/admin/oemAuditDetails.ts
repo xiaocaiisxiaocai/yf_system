@@ -2,6 +2,7 @@ import type { AuditRow } from '../../api/types'
 import { DIRECTION_LABEL, VALIDATION } from '../../components/statusLabels'
 import { fmtTime } from '../../../api/types'
 import {
+  ACTIONS, detailNotes, detailSummary,
   actorIdentity, displayChanges, formatAuditValue, formatByteSize, formatChangeValue, formatDuration, formatSpeed, targetIdentity,
   type ActionMeta, type AuditLogRow, type DetailNote, type DisplayIdentity,
 } from '../../../pages/system/auditLogDetails'
@@ -14,6 +15,8 @@ const action = (label: string, categoryCode: string, categoryLabel: string, colo
 
 /** OEM 审计动作编码 → 中文名称与分类；编码取自服务端 OemAuditWriter 的全部写入点。 */
 export const OEM_ACTIONS: Record<string, ActionMeta> = {
+  // 外发工令动作与系统审计页共用同一份名称表，两处不会各自漏项。
+  ...Object.fromEntries(Object.entries(ACTIONS).filter(([code]) => code.startsWith('OUTSOURCE_'))),
   OUTSOURCE_ELECTRICAL_HANDOFF: action('转迅得电控', 'OUTSOURCE', '外发工令', 'arcoblue'),
   OUTSOURCE_ELECTRICAL_HANDOFF_WITHDRAW: action('撤回转迅得电控', 'OUTSOURCE', '外发工令', 'orange'),
   OEM_LOGIN: action('登录成功', 'AUTH', '认证安全', 'green'),
@@ -33,6 +36,7 @@ export const OEM_ACTIONS: Record<string, ActionMeta> = {
   OEM_TRANSFER_BLOCK: action('文件阻断', 'TRANSFER', '传递单', 'red'),
   OEM_TRANSFER_CANCEL: action('终止传递单', 'TRANSFER', '传递单', 'red'),
   OEM_TRANSFER_ABANDON: action('废弃草稿', 'TRANSFER', '传递单', 'gray'),
+  OEM_TRANSFER_WITHDRAW: action('撤回传递单', 'TRANSFER', '传递单', 'orange'),
   OEM_APPROVAL_APPROVE: action('审批通过', 'APPROVAL', '审批', 'green'),
   OEM_APPROVAL_AUTO_APPROVE: action('自动通过', 'APPROVAL', '审批', 'green'),
   OEM_APPROVAL_REASSIGN: action('转交审批', 'APPROVAL', '审批', 'purple'),
@@ -50,6 +54,11 @@ export const OEM_ACTIONS: Record<string, ActionMeta> = {
   OEM_COMPANY_STATUS: action('变更厂商状态', 'DIRECTORY', '厂商与账号', 'orange'),
   OEM_COMPANY_DELETE: action('删除厂商', 'DIRECTORY', '厂商与账号', 'red'),
   OEM_COMPANY_REORDER: action('调整厂商顺序', 'DIRECTORY', '厂商与账号', 'purple'),
+  OEM_COMPANY_CONTACT_CREATE: action('新增厂商联络人', 'DIRECTORY', '厂商与账号', 'arcoblue'),
+  OEM_COMPANY_CONTACT_UPDATE: action('更新厂商联络人', 'DIRECTORY', '厂商与账号', 'purple'),
+  OEM_COMPANY_CONTACT_STATUS: action('变更联络人状态', 'DIRECTORY', '厂商与账号', 'orange'),
+  OEM_INTERNAL_RECIPIENT_REMOVE_ALL: action('移出通知名单', 'DIRECTORY', '厂商与账号', 'orange'),
+  OEM_INTERNAL_RECIPIENT_RESTORE_ALL: action('恢复通知名单', 'DIRECTORY', '厂商与账号', 'green'),
   OEM_ACCOUNT_CREATE: action('创建厂商账号', 'DIRECTORY', '厂商与账号', 'arcoblue'),
   OEM_ACCOUNT_UPDATE: action('更新厂商账号', 'DIRECTORY', '厂商与账号', 'purple'),
   OEM_ACCOUNT_STATUS: action('变更厂商账号状态', 'DIRECTORY', '厂商与账号', 'orange'),
@@ -68,6 +77,8 @@ export const OEM_ACTIONS: Record<string, ActionMeta> = {
   OEM_RECONCILE_COMPLETED: action('存储核对完成', 'SYSTEM', '系统维护', 'green'),
   OEM_RECONCILE_FILE_RELOCATED: action('文件位置已修复', 'SYSTEM', '系统维护', 'arcoblue'),
   OEM_RECONCILE_ORPHAN_PURGED: action('清理孤立文件', 'SYSTEM', '系统维护', 'gray'),
+  OEM_FILE_STORAGE_RESTORED: action('文件存储已恢复', 'SYSTEM', '系统维护', 'green'),
+  OEM_RECONCILE_STORAGE_SUSPECT: action('存储核对暂停（疑似大量丢失）', 'SYSTEM', '系统维护', 'red'),
   OEM_FILE_STORAGE_LOST: action('文件存储丢失', 'SYSTEM', '系统维护', 'red'),
   OEM_FILE_MISSING_UNVERIFIED: action('文件缺失待核实', 'SYSTEM', '系统维护', 'red'),
 }
@@ -87,7 +98,11 @@ const OEM_TARGET_LABELS: Record<string, string> = {
   oem_transfer: '传递单', oem_file: '文件', oem_company: '厂商', oem_account: '厂商账号',
   oem_flow_template: '审批流程', oem_retention_template: '删除策略', oem_settings: '设置', oem_storage: '存储',
   department: '组织', user: '用户', outsource_item: '外发工令',
+  outsource_mail: '外协邮件', oem_company_contact: '厂商联络人',
 }
+
+/** 外发工令动作沿用系统审计页的解读，厂商端的转迅得电控仍走 OEM 的变更摘要。 */
+const usesOutsourceDetails = (action: string) => action.startsWith('OUTSOURCE_') && !action.startsWith('OUTSOURCE_ELECTRICAL_HANDOFF')
 
 const PURPOSE_LABELS: Record<string, string> = { RECIPIENT: '接收方', SENDER: '发送方', REVIEW: '审批人', NONE: '无', DOWNLOAD: '下载', PREVIEW: '预览' }
 const SEND_APPROVAL_LABELS: Record<string, string> = { REQUIRED: '需要审批', NOT_REQUIRED: '无需审批', SKIPPED: '按策略免审' }
@@ -183,6 +198,7 @@ function join(...parts: (string | undefined | false)[]) {
 }
 
 export function oemDetailSummary(row: AuditLogRow): string {
+  if (usesOutsourceDetails(row.action)) return detailSummary(row)
   if (row.action.startsWith('OEM_EMAIL_')) return [row.detail?.recipient ? `收件人 ${formatAuditValue(row.detail.recipient)}` : '', row.detail?.error ? formatAuditValue(row.detail.error) : row.detail?.reason ? mailReasonText(row.detail.reason) || formatAuditValue(row.detail.reason) : '', row.detail?.retryCount ? `尝试次数 ${formatAuditValue(row.detail.retryCount)}` : ''].filter(Boolean).join('；') || '邮件处理记录'
   const detail = row.detail ?? {}
   const reason = text(detail.reason)
@@ -280,6 +296,7 @@ const DANGER_ACTIONS = new Set([
 ])
 
 export function oemDetailNotes(row: AuditLogRow): DetailNote[] {
+  if (usesOutsourceDetails(row.action)) return detailNotes(row)
   const detail = row.detail
   if (!detail) return []
   const notes: DetailNote[] = []
