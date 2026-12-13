@@ -212,6 +212,9 @@ export const ACTIONS: Record<string, ActionMeta> = {
   OUTSOURCE_CONTACT_PERSON: action('维护联络人员', 'OUTSOURCE', '外发工令', 'purple'),
   OUTSOURCE_CONTACT_HANDOVER: action('交接联络表', 'OUTSOURCE', '外发工令', 'purple'),
   OUTSOURCE_CONTACT_IMPORT: action('导入联络表', 'OUTSOURCE', '外发工令', 'arcoblue'),
+  OUTSOURCE_EXPORT: action('导出外发工令', 'OUTSOURCE', '外发工令', 'cyan'),
+  OUTSOURCE_CONTACT_EXPORT: action('导出联络表', 'OUTSOURCE', '外发工令', 'cyan'),
+  OUTSOURCE_MAIL_ATTACHMENT_DOWNLOAD: action('下载外发邮件附件', 'OUTSOURCE', '外发工令', 'cyan'),
 }
 
 export const CATEGORY_OPTIONS = [
@@ -625,6 +628,10 @@ export function detailSummary(row: AuditLogRow): string {
   if (row.action.startsWith('OUTSOURCE_') && typeof detail?.count === 'number' && Array.isArray(detail.workOrders)) {
     const orders = detail.workOrders.slice(0, 5).map(String).join('、')
     return `${detail.count} 笔${orders ? `：${orders}${detail.count > detail.workOrders.slice(0, 5).length ? ' 等' : ''}` : ''}`
+  }
+  if (row.action === 'OUTSOURCE_EXPORT' || row.action === 'OUTSOURCE_CONTACT_EXPORT' || row.action === 'OUTSOURCE_MAIL_ATTACHMENT_DOWNLOAD') {
+    return [cleanText(detail?.fileName), typeof detail?.rows === 'number' && `${detail.rows} 笔`, cleanText(detail?.vendor) && `厂商 ${cleanText(detail?.vendor)}`]
+      .filter(Boolean).join(' · ') || '-'
   }
   if (row.action === 'AUDIT_LOG_RETENTION' && typeof detail?.deleted === 'number') {
     return `已自动清理 ${detail.deleted} 条超过 ${formatAuditValue(detail.retentionDays)} 天的操作日志`
