@@ -44,8 +44,8 @@ internal static class OutsourceTypeOwners
         var changes = new List<AuditChange>();
         foreach (var (action, field, label, requested) in new[]
         {
-            (OutsourceTypeActions.Import, "outsourceImportTypes", "负责导入的外发类型", importTypeIds),
-            (OutsourceTypeActions.Send, "outsourceSendTypes", "负责发送的外发类型", sendTypeIds),
+            (OutsourceTypeActions.Import, "outsourceImportTypes", "导入分工", importTypeIds),
+            (OutsourceTypeActions.Send, "outsourceSendTypes", "发送分工", sendTypeIds),
         })
         {
             if (requested is null) continue;

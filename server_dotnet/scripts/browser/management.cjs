@@ -29,54 +29,69 @@ await record('角色编辑保存并重新读取',async()=>{
 });
 await row().getByRole('button',{name:'分配权限',exact:true}).click();
 
-await record('查看项单独勾选、模块标题整组勾选及保存回显',async()=>{
- const drawer=p.locator('.arco-drawer');
- const permissions=await(await api(c,'GET','/permissions',undefined,auth.accessToken)).json();
- const view=permissions.find(x=>x.code==='project:view');assert.ok(view);
- const dependents=permissions.filter(x=>x.parentId===view.id);assert.ok(dependents.length>1);
- const checkbox=name=>drawer.getByText(name,{exact:true}).locator('xpath=ancestor::*[@role="treeitem"][1]').getByRole('checkbox');
- const click=name=>checkbox(name).locator('..').click();
- const partial=name=>checkbox(name).evaluate(el=>el.closest('label').classList.contains('arco-checkbox-indeterminate'));
- const grants=async()=>(await(await api(c,'GET','/admin/roles',undefined,auth.accessToken)).json()).list.find(x=>x.id===role.id).permissionIds.sort((a,b)=>a-b);
- const save=()=>action(p,'/admin/roles/'+role.id+'/authorization','PUT',()=>p.getByRole('button',{name:'保存权限',exact:true}).click());
- const reopen=()=>row().getByRole('button',{name:'分配权限',exact:true}).click();
- // 勾选查看只授予查看本身，并显示为已勾选而不是半选。
- await click(view.name);
- for(const child of dependents)assert.equal(await checkbox(child.name).isChecked(),false,child.name);
- await save();assert.deepEqual(await grants(),[view.id]);
+const drawer=p.locator('.arco-drawer');
+const openPage=name=>drawer.getByRole('navigation',{name:'权限页面'}).getByRole('button',{name:new RegExp('^'+name+' ')}).click();
+const box=name=>drawer.getByRole('checkbox',{name,exact:true});
+const click=name=>box(name).locator('..').click();
+const catalog=await(await api(c,'GET','/permissions',undefined,auth.accessToken)).json();
+const idsOf=(...codes)=>codes.map(code=>{const found=catalog.find(x=>x.code===code);assert.ok(found,code);return found.id;}).sort((a,b)=>a-b);
+const grants=async()=>(await(await api(c,'GET','/admin/roles',undefined,auth.accessToken)).json()).list.find(x=>x.id===role.id).permissionIds.sort((a,b)=>a-b);
+const save=()=>action(p,'/admin/roles/'+role.id+'/authorization','PUT',()=>p.getByRole('button',{name:'保存权限',exact:true}).click());
+const reopen=()=>row().getByRole('button',{name:'分配权限',exact:true}).click();
+
+await record('按页面授权：查看单独授予、前提补齐与取消联动',async()=>{
+ await openPage('Robot 项目');
+ await drawer.getByRole('button',{name:'查看项目的说明',exact:true}).hover();
+ await p.getByRole('tooltip').getByText('项目负责人可确认',{exact:false}).waitFor();
+ await p.screenshot({path:OUT+'/permission-pages.png',fullPage:true});
+ await click('查看项目');
+ assert.equal(await box('删除项目').isChecked(),false);
+ await save();assert.deepEqual(await grants(),idsOf('project:view'));
  await reopen();
- assert.equal(await checkbox(view.name).isChecked(),true);assert.equal(await partial(view.name),false);
- // 取消查看会一并取消依赖它的操作。
- await click(dependents[0].name);await click(view.name);
- assert.equal(await checkbox(dependents[0].name).isChecked(),false);
- // 模块标题仍可整组勾选，部分勾选时显示半选。
- const heading='ODM/OEM工令协作';
- const module=permissions.find(x=>x.code==='oem');assert.ok(module);
- const actions=permissions.filter(x=>x.parentId===module.id);assert.ok(actions.length>1);
- await click(heading);
- for(const item of actions)assert.equal(await checkbox(item.name).isChecked(),true,item.name);
- await click(actions[0].name);
- assert.equal(await partial(heading),true);
- await save();assert.deepEqual(await grants(),actions.slice(1).map(x=>x.id).sort((a,b)=>a-b));
+ assert.equal(await box('查看项目').isChecked(),true);
+ await click('删除项目');await click('查看项目');
+ assert.equal(await box('删除项目').isChecked(),false);
+ await openPage('外发工令');
+ await click('导出工令');
+ assert.equal(await box('查看工令').isChecked(),true,'the prerequisite is added with the action');
+ await save();assert.deepEqual(await grants(),idsOf('outsource:view','outsource:export'));
  await reopen();
- assert.equal(await partial(heading),true);
- await checkbox(heading).locator('..').click({trial:true});
- await p.screenshot({path:OUT+'/permission-parent-partial.png',fullPage:true});
- await click(heading);
- assert.equal(await checkbox(actions[0].name).isChecked(),true);
- await click(heading);
- for(const item of actions)assert.equal(await checkbox(item.name).isChecked(),false,item.name+' cleared');
+});
+
+await record('全选本页与清空本页保存回显',async()=>{
+ await openPage('外发工令');
+ await drawer.getByRole('button',{name:'全选本页',exact:true}).click();
+ await save();assert.equal((await grants()).length,10);
+ await reopen();await openPage('外发工令');
+ assert.equal(await box('删除工令').isChecked(),true);
+ await drawer.getByRole('button',{name:'清空本页',exact:true}).click();
  await save();assert.deepEqual(await grants(),[]);
  await reopen();
 });
 
 await record('角色单项权限授予和撤销保存',async()=>{
- const drawer=p.locator('.arco-drawer');await drawer.getByRole('treeitem',{name:'日志查看',exact:true}).getByRole('checkbox').locator('..').click();
- await action(p,'/admin/roles/'+role.id+'/authorization','PUT',()=>p.getByRole('button',{name:'保存权限',exact:true}).click());
- let r=await(await api(c,'GET','/admin/roles',undefined,auth.accessToken)).json();assert.equal(r.list.find(x=>x.id===role.id).permissionIds.length,1);
- await row().getByRole('button',{name:'分配权限',exact:true}).click();await drawer.getByRole('treeitem',{name:'日志查看',exact:true}).getByRole('checkbox').locator('..').click();
- await action(p,'/admin/roles/'+role.id+'/authorization','PUT',()=>p.getByRole('button',{name:'保存权限',exact:true}).click());
- r=await(await api(c,'GET','/admin/roles',undefined,auth.accessToken)).json();assert.equal(r.list.find(x=>x.id===role.id).permissionIds.length,0);
+ await openPage('操作日志');await click('查看日志');
+ await save();
+ assert.deepEqual(await grants(),idsOf('log:view'));
+ await reopen();await openPage('操作日志');await click('查看日志');
+ await save();
+ assert.deepEqual(await grants(),[]);
+});
+
+await record('用户权限页签按页面显示角色来源与数据范围',async()=>{
+ const users=(await(await api(c,'GET','/admin/users?page=1&pageSize=100',undefined,auth.accessToken)).json()).list;
+ const target=users.find(x=>x.employeeNo!=='admin'&&x.status==='ACTIVE');assert.ok(target,'an internal account fixture is required');
+ await navigate(p,'/org/users');
+ await p.getByRole('row').filter({hasText:target.employeeNo}).getByRole('button',{name:'编辑',exact:true}).click();
+ const dialog=p.getByRole('dialog');
+ await dialog.getByRole('tab',{name:'权限',exact:true}).click();
+ await dialog.getByRole('navigation',{name:'权限页面'}).getByRole('button',{name:/^Robot 项目 /}).click();
+ await dialog.getByRole('combobox',{name:'可查看的项目',exact:true}).waitFor();
+ await dialog.getByRole('combobox',{name:'查看项目的个人调整',exact:true}).waitFor();
+ await p.screenshot({path:OUT+'/permission-person.png',fullPage:true});
+ await dialog.getByRole('button',{name:'取消',exact:true}).click();
+ await dialog.waitFor({state:'hidden'});
+ await navigate(p,'/rbac/roles');
 });
 for(const label of ['停用','启用'])await record('角色'+label+'和状态持久化',async()=>{
  await row().getByRole('button',{name:label,exact:true}).click();await action(p,'/admin/roles/'+role.id+'/status','PUT',()=>p.locator('.arco-popconfirm:visible').last().getByRole('button',{name:'确定',exact:true}).click());

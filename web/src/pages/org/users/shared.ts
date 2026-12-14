@@ -33,7 +33,7 @@ export interface RoleOpt {
 export const EMPTY_ROLE_OPTIONS: RoleOpt[] = []
 
 export const MAX_BATCH_USERS = 100
-export const BATCH_EDIT_LABELS = { roleId: '更换角色', networkScope: '设置访问范围', departmentId: '调整组织' } as const
+export const BATCH_EDIT_LABELS = { roleId: '更换角色', networkScope: '设置登录网络', departmentId: '调整组织' } as const
 export type BatchEditField = keyof typeof BATCH_EDIT_LABELS
 export type BatchChanges = Omit<UserBatchUpdate, 'userIds'>
 

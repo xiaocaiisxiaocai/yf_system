@@ -19,7 +19,7 @@ internal static class AccountNetworkAccess
     internal const string InternalOnly = "INTERNAL_ONLY";
 
     internal static string ValidateScope(string value) => value is Any or InternalOnly
-        ? value : throw ApiException.BadRequest("访问范围只能为 INTERNAL_ONLY 或 ANY");
+        ? value : throw ApiException.BadRequest("登录网络只能为 INTERNAL_ONLY 或 ANY");
 
     internal static bool RequiresInternalNetwork(string userType, string scope) =>
         userType == UserTypes.Internal && scope == InternalOnly;

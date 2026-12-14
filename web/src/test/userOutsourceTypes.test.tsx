@@ -42,8 +42,8 @@ describe('账号编辑：负责的外发类型', () => {
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: {} } as never)
     renderDialog(['user:manage', 'outsource:type_owner_manage'])
 
-    const send = await screen.findByRole('combobox', { name: '负责发送的外发类型' })
-    expect(screen.getByRole('combobox', { name: '负责导入的外发类型' })).toBeInTheDocument()
+    const send = await screen.findByRole('combobox', { name: '发送分工' })
+    expect(screen.getByRole('combobox', { name: '导入分工' })).toBeInTheDocument()
     await user.click(send)
     fireEvent.click((await screen.findAllByRole('option')).at(-1)!.querySelector('.arco-select-option')!)
     await user.click(screen.getByRole('button', { name: '保存用户' }))
@@ -60,7 +60,7 @@ describe('账号编辑：负责的外发类型', () => {
     renderDialog(['user:manage', 'outsource:settings'])
 
     expect(await screen.findByRole('dialog', { name: '编辑用户' })).toBeInTheDocument()
-    expect(screen.queryByRole('combobox', { name: '负责导入的外发类型' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: '导入分工' })).not.toBeInTheDocument()
     expect(get.mock.calls.some(([url]) => String(url).endsWith('/outsource-types'))).toBe(false)
   })
 })

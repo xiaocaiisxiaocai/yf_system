@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Form, Input, Message, Modal, Radio, Select, Tabs, Tooltip, TreeSelect } from '@arco-design/web-react'
-import { IconQuestionCircle } from '@arco-design/web-react/icon'
+import { Form, Input, Message, Modal, Radio, Select, Tabs, TreeSelect } from '@arco-design/web-react'
 import { useMutation } from '@tanstack/react-query'
 import http, { type QuietRequestConfig } from '../../../api/client'
 import { queryClient } from '../../../api/queryClient'
@@ -10,7 +9,9 @@ import type { ApiResponses } from '../../../api/types'
 import type { DataScopeResponse } from '../../../api/generated/api-types'
 import EnterSubmit from '../../../components/EnterSubmit'
 import ScopeSelect from '../../../components/ScopeSelect'
-import { draftsOf, sameScope, scopePayload, SCOPE_DOMAINS, type ScopeDraft } from '../../../components/dataScope'
+import { draftsOf, sameScope, scopeHelp, scopePayload, SCOPE_DOMAINS, type ScopeDraft } from '../../../components/dataScope'
+import HelpTip from '../../../components/HelpTip'
+import type { ScopeDomain } from '../../../components/permissions/permissionCatalog'
 import { useDiscardGuard } from '../../../hooks/useDiscardGuard'
 import PasswordInput from '../../../components/PasswordInput'
 import { ACCOUNT_NAME_MESSAGE, ACCOUNT_NAME_PATTERN, ACCOUNT_NAME_PLACEHOLDER } from '../../../utils/accountName'
@@ -211,12 +212,31 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   }
 
   // 控件被禁用时说明缺哪项权限：新建账号可以选角色，但数据范围仍要授权权限。
-  const grantHint = !canGrant && (
-    <Tooltip content="需要「分配角色、个人权限与数据范围」权限">
-      <IconQuestionCircle className="form-label-help" aria-label="缺少授权权限" tabIndex={0} />
-    </Tooltip>
-  )
+  const grantHint = !canGrant && <HelpTip label="缺少授权权限" content="需要「分配角色、个人权限与数据范围」权限" />
   const roleLocked = editing !== null && !canGrant
+  // 能调整个人权限时，数据范围随权限一起放在所属页面里；否则留在基本资料里。
+  const scopeInPanel = Boolean(editing && canGrant)
+  const scopeSelect = (domain: ScopeDomain) => (
+    <ScopeSelect
+      label={SCOPE_DOMAINS.find((item) => item.domain === domain)!.label}
+      orgs={formDeptTreeData}
+      value={scopeValues[domain]}
+      loading={scopesLoading}
+      disabled={!canGrant || scopesLoading || (editing !== null && scopeLoadedFor !== editing.id)}
+      defaultLabel={previewRoleId !== undefined ? '跟随角色默认（保存后按新角色计算）'
+        : `跟随角色默认${scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}`}
+      onChange={(next) => setScopeValues((prev) => ({ ...prev, [domain]: next }))}
+    />
+  )
+  const panelScope = (domain: ScopeDomain) => {
+    const { label } = SCOPE_DOMAINS.find((item) => item.domain === domain)!
+    return (
+      <div className="perm-scope">
+        <span className="perm-scope-label">{label}<HelpTip label={label} content={scopeHelp(domain, false)} /></span>
+        <div className="perm-scope-control">{scopeSelect(domain)}</div>
+      </div>
+    )
+  }
 
   const profileForm = (
   <Form onSubmit={() => void submit()} form={form} layout="vertical" initialValues={initialValues}>
@@ -259,35 +279,25 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
           ))}
         </Select>
       </Form.Item>
-      <Form.Item className="form-grid-full" label="访问范围" field="networkScope">
-        <Radio.Group aria-label="访问范围">
+      <Form.Item className="form-grid-full" label="登录网络" field="networkScope">
+        <Radio.Group aria-label="登录网络">
           <Radio value="INTERNAL_ONLY">{NETWORK_SCOPE_LABELS.INTERNAL_ONLY}</Radio>
           <Radio value="ANY">{NETWORK_SCOPE_LABELS.ANY}</Radio>
         </Radio.Group>
       </Form.Item>
-      {canManage && SCOPE_DOMAINS.map(({ domain, label, mine }) => (
-        <Form.Item key={domain} label={<>{label}{grantHint}</>}>
-          <ScopeSelect
-            label={label}
-            mine={mine}
-            orgs={formDeptTreeData}
-            value={scopeValues[domain]}
-            loading={scopesLoading}
-            disabled={!canGrant || scopesLoading || (editing !== null && scopeLoadedFor !== editing.id)}
-            defaultLabel={previewRoleId !== undefined ? '跟随角色默认（保存后按新角色计算）'
-              : `跟随角色默认${scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}`}
-            onChange={(next) => setScopeValues((prev) => ({ ...prev, [domain]: next }))}
-          />
+      {canManage && !scopeInPanel && SCOPE_DOMAINS.map(({ domain, label }) => (
+        <Form.Item key={domain} label={<>{label}{grantHint || <HelpTip label={label} content={scopeHelp(domain, false)} />}</>}>
+          {scopeSelect(domain)}
         </Form.Item>
       ))}
     </div>
     {editing && canAssignOutsource && outsourceTypes && (
       <div className="form-grid">
         {([
-          ['负责导入的外发类型', importTypeIds, setImportTypeIds],
-          ['负责发送的外发类型', sendTypeIds, setSendTypeIds],
-        ] as const).map(([label, value, setValue]) => (
-          <Form.Item key={label} label={label}>
+          ['导入分工', importTypeIds, setImportTypeIds, '指定该账号负责导入的外发类型；仍需有导入的功能权限。'],
+          ['发送分工', sendTypeIds, setSendTypeIds, '指定该账号负责发送邮件的外发类型；仍需有发送的功能权限。'],
+        ] as const).map(([label, value, setValue, help]) => (
+          <Form.Item key={label} label={<>{label}<HelpTip label={label} content={help} /></>}>
             <Select
               aria-label={label}
               mode="multiple"
@@ -304,14 +314,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       </div>
     )}
     {editing && canAssignOutsource && outsourceTypes && (
-      <div className="dialog-note">
-        某个外发类型一旦有人负责，该动作就只有负责的人（和系统管理员）能做，且仍需有导入或发送的功能权限；没人负责的类型，有功能权限的人都能做。
-      </div>
-    )}
-    {editing && (
-      <div className="dialog-note">
-        数据范围决定能看到谁的项目/传递单；“全部”只扩大可见范围，不会让账号获得编辑他人数据的权限。
-      </div>
+      <div className="dialog-note">外发类型一旦有人负责，该动作就只有负责的人和系统管理员能做。</div>
     )}
     {!editing && <div className="dialog-note">新用户首次登录时需要修改初始密码。</div>}
     <EnterSubmit />
@@ -321,6 +324,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   return (
     <Modal
       className="form-dialog"
+      style={scopeInPanel ? { width: 'min(920px, calc(100vw - 32px))' } : undefined}
       title={editing ? '编辑用户' : '新增用户'}
       visible
       unmountOnExit
@@ -337,7 +341,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
         <Tabs defaultActiveTab="profile">
           <Tabs.TabPane key="profile" title="基本资料">{profileForm}</Tabs.TabPane>
           <Tabs.TabPane key="access" title="权限">
-            <PermissionOverridesPanel userId={editing.id} previewRoleId={previewRoleId} value={overrides} onChange={setOverrides} onLoaded={onAccessLoaded} disabled={saving} />
+            <PermissionOverridesPanel userId={editing.id} previewRoleId={previewRoleId} value={overrides} onChange={setOverrides} onLoaded={onAccessLoaded} disabled={saving} renderScope={panelScope} />
           </Tabs.TabPane>
         </Tabs>
       ) : profileForm}

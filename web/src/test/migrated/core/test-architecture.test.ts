@@ -39,3 +39,16 @@ test('regressions import real modules instead of a source-transpiling or rendere
   }
   expect(violations).toEqual([])
 })
+
+// Windows 文件名不分大小写：`PermissionPages.tsx` 旁放 `permissionPages.ts`，无扩展名的导入会解析到错的那个。
+test('同一目录下没有只差大小写或扩展名的模块', () => {
+  const seen = new Map<string, string>()
+  const clashes: string[] = []
+  for (const file of sourceFiles('src')) {
+    const key = file.replace(/\.[^.]+$/, '').toLowerCase()
+    const other = seen.get(key)
+    if (other) clashes.push(`${other} <> ${file}`)
+    seen.set(key, file)
+  }
+  expect(clashes).toEqual([])
+})

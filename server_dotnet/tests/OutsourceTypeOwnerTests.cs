@@ -177,7 +177,7 @@ public sealed class OutsourceTypeOwnerTests
         await using var connection = await database.Database.OpenAsync(ct);
         var audits = (await connection.QueryAsync<string>(
             "SELECT detail FROM audit_logs WHERE action='USER_UPDATE' ORDER BY id")).ToArray();
-        Assert.Contains(audits, x => x.Contains("负责发送的外发类型") && x.Contains("ODM"));
+        Assert.Contains(audits, x => x.Contains("发送分工") && x.Contains("ODM"));
 
     }
 }

@@ -36,7 +36,7 @@ export function buildUserColumns({ canManage, canDelete, currentUserId, onEdit, 
     },
     { title: '邮箱', dataIndex: 'email', width: 220, align: 'left' as const, ellipsis: true, render: (v?: string) => v || '-' },
     {
-      title: '访问范围', dataIndex: 'networkScope', width: 112,
+      title: '登录网络', dataIndex: 'networkScope', width: 112,
       render: (value: NetworkScope) => <Tag size="small" color={value === 'INTERNAL_ONLY' ? 'orange' : undefined}>
         {NETWORK_SCOPE_LABELS[value ?? 'ANY']}
       </Tag>,

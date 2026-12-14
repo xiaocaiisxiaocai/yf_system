@@ -56,12 +56,12 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
-function treeNode(label: string) {
-  return screen.getByText(label).closest<HTMLElement>('.arco-tree-node')!
+function box(label: string) {
+  return screen.getByRole<HTMLInputElement>('checkbox', { name: label })
 }
 
-function treeCheckbox(label: string) {
-  return treeNode(label).querySelector<HTMLInputElement>('input[type="checkbox"]')!
+function openPage(name: string) {
+  fireEvent.click(within(screen.getByRole('navigation', { name: '权限页面' })).getByRole('button', { name: new RegExp(`^${name}`) }))
 }
 
 function moreTrigger() {
@@ -78,6 +78,7 @@ function installDefaultGet() {
     if (url === '/admin/users') return { data: page(mocks.users) }
     if (url === '/admin/suppliers') return { data: page(mocks.suppliers) }
     if (url === '/supplier-options' || url === '/project-dictionaries') return { data: [] }
+    if (url.endsWith('/access')) return { data: { isSystemAdmin: false, roleNames: [], permissions: [] } }
     if (url.endsWith('/accounts') || url.endsWith('/contacts') || url.endsWith('/data-scopes')) return { data: [] }
     return { data: page() }
   })
@@ -399,22 +400,21 @@ describe('组织、角色与权限行为', () => {
     await waitFor(() => expect(mocks.delete).toHaveBeenCalledWith('/admin/departments/1'))
   })
 
-  it('permission tree keeps menu-only grants, adds a parent for actions and removes actions with an unchecked parent', async () => {
+  it('adds the view permission an action depends on and removes the action with it', async () => {
     mocks.permissions = ['role:manage']
-    mocks.roles = [{ id: 7, name: '测试', isBuiltIn: false, permissionIds: [5], assignedUserCount: 0, status: 'ACTIVE' }]
+    mocks.roles = [{ id: 7, name: '测试', isBuiltIn: false, permissionIds: [], assignedUserCount: 0, status: 'ACTIVE' }]
     mocks.permissionCatalog = [
-      { id: 5, code: 'dept:view', name: '部门', type: 'MENU', parentId: null, grantable: true, supplierAssignable: true },
+      { id: 5, code: 'dept:view', name: '部门', type: 'ACTION', parentId: null, grantable: true, supplierAssignable: true },
       { id: 24, code: 'dept:manage', name: '管理部门', type: 'ACTION', parentId: 5, grantable: true, supplierAssignable: true },
     ]
     const user = userEvent.setup()
     render(<MemoryRouter><RoleList /></MemoryRouter>)
     await openRolePermissions(user)
-
-    expect(treeCheckbox('部门').parentElement).toHaveClass('arco-checkbox-indeterminate')
-    await user.click(treeCheckbox('管理部门'))
-    expect(treeCheckbox('部门').checked).toBe(true)
-    await user.click(treeCheckbox('部门'))
-    expect(treeCheckbox('管理部门').checked).toBe(false)
+    openPage('组织架构')
+    await user.click(box('维护组织'))
+    expect(box('查看组织').checked).toBe(true)
+    await user.click(box('查看组织'))
+    expect(box('维护组织').checked).toBe(false)
   })
 
   it('supplier route accepts either supplier capability while account-only UI keeps supplier writes hidden', async () => {
@@ -441,9 +441,9 @@ describe('组织、角色与权限行为', () => {
       { id: 1, name: '系统管理员', isBuiltIn: true, permissionIds: [6, 32], assignedUserCount: 1, status: 'ACTIVE', canManage: false, supplierRestricted: false },
     ]
     mocks.permissionCatalog = [
-      { id: 2, code: 'project:view', name: '项目协作', type: 'MENU', parentId: null, grantable: true, supplierAssignable: true },
+      { id: 2, code: 'project:view', name: '查看项目', type: 'ACTION', parentId: null, grantable: true, supplierAssignable: true },
       { id: 9, code: 'file:upload', name: '上传文件', type: 'ACTION', parentId: 2, grantable: true, supplierAssignable: true },
-      { id: 39, code: 'project:confirm', name: '确认验收', type: 'ACTION', parentId: 2, grantable: true, supplierAssignable: false },
+      { id: 11, code: 'project:delete', name: '删除项目', type: 'ACTION', parentId: 2, grantable: true, supplierAssignable: false },
     ]
     const user = userEvent.setup()
     render(<MemoryRouter><RoleList /></MemoryRouter>)
@@ -452,10 +452,11 @@ describe('组织、角色与权限行为', () => {
     expect(within(protectedRow).getByRole('button', { name: '编辑' })).toBeDisabled()
 
     await openRolePermissions(user, '供应商人员')
-    expect(treeCheckbox('确认验收')).toBeDisabled()
-    await user.click(treeCheckbox('项目协作'))
-    expect(treeCheckbox('上传文件').checked).toBe(true)
-    expect(treeCheckbox('确认验收').checked).toBe(false)
+    openPage('Robot 项目')
+    expect(box('删除项目')).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '全选本页' }))
+    expect(box('上传文件').checked).toBe(true)
+    expect(box('删除项目').checked).toBe(false)
   })
 
   it('checking a view permission grants only itself, unchecking it removes what depends on it', async () => {
@@ -470,22 +471,20 @@ describe('组织、角色与权限行为', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><RoleList /></MemoryRouter>)
     await openRolePermissions(user)
-    // Holding only the view permission reads as checked, not as partially granted.
-    expect(treeCheckbox('部门').checked).toBe(true)
-    expect(treeCheckbox('部门').parentElement).not.toHaveClass('arco-checkbox-indeterminate')
-
-    // A heading with nothing under it cannot grant anything, so it is not listed.
+    openPage('组织架构')
+    expect(box('查看组织').checked).toBe(true)
+    // 模块标题不是权限，不出现在页面里。
     expect(screen.queryByText('工作台')).not.toBeInTheDocument()
 
-    await user.click(treeCheckbox('删除部门'))
-    await user.click(treeCheckbox('部门'))
-    expect(treeCheckbox('删除部门').checked).toBe(false)
+    await user.click(box('删除组织'))
+    await user.click(box('查看组织'))
+    expect(box('删除组织').checked).toBe(false)
 
-    await user.click(treeCheckbox('部门'))
-    expect(treeCheckbox('管理部门').checked).toBe(false)
-    expect(treeCheckbox('删除部门').checked).toBe(false)
+    await user.click(box('查看组织'))
+    expect(box('维护组织').checked).toBe(false)
+    expect(box('删除组织').checked).toBe(false)
 
-    await user.click(treeCheckbox('管理部门'))
+    await user.click(box('维护组织'))
     await user.click(screen.getByRole('button', { name: '保存权限' }))
     await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/roles/7/authorization', {
       permissionIds: [5, 24],
@@ -505,7 +504,8 @@ describe('组织、角色与权限行为', () => {
     expect(within(row).getByRole('button', { name: '编辑' })).toBeEnabled()
     await openRolePermissions(user, '系统管理员')
     expect(screen.getByText('系统管理员固定拥有全部权限')).toBeVisible()
-    expect(treeCheckbox('管理部门').checked).toBe(true)
+    openPage('组织架构')
+    expect(box('维护组织').checked).toBe(true)
     expect(screen.queryByRole('button', { name: '保存权限' })).not.toBeInTheDocument()
   })
 
@@ -528,7 +528,7 @@ describe('组织、角色与权限行为', () => {
     expect(screen.queryByRole('button', { name: '更换角色' })).not.toBeInTheDocument()
     await user.click(within(row).getByRole('button', { name: '编辑' }))
     await waitFor(() => expect(roleCombo()).toHaveClass('arco-select-disabled'))
-    expect(comboOf('项目范围').closest('.arco-select')).toHaveClass('arco-select-disabled')
+    expect(comboOf('可查看的项目').closest('.arco-select')).toHaveClass('arco-select-disabled')
     view.unmount()
 
     mocks.permissions = ['user:manage', 'user:import', 'user:grant']
@@ -538,8 +538,9 @@ describe('组织、角色与权限行为', () => {
     await user.click(within(granted).getByRole('checkbox'))
     expect(screen.getByRole('button', { name: '更换角色' })).toBeInTheDocument()
     await user.click(within(granted).getByRole('button', { name: '编辑' }))
-    await waitFor(() => expect(comboOf('项目范围').closest('.arco-select')).not.toHaveClass('arco-select-disabled'))
     expect(roleCombo()).not.toHaveClass('arco-select-disabled')
+    await user.click(screen.getByRole('tab', { name: '权限' }))
+    await waitFor(() => expect(comboOf('可查看的项目').closest('.arco-select')).not.toHaveClass('arco-select-disabled'))
   })
 
   it('disabled users can keep their unavailable role while editing profile, but cannot choose another unavailable role', async () => {
