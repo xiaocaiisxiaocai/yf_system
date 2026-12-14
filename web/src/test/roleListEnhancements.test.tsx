@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   delete: vi.fn(),
   auth: {
     user: { id: 1, realName: '管理员', userType: 'INTERNAL' },
-    permissions: ['role:manage', 'role:delete'],
+    permissions: ['role:manage', 'role:grant', 'role:delete'],
     hasPerm: (code: string): boolean => mocks.auth.permissions.includes(code),
   },
 }))
@@ -31,6 +31,7 @@ vi.mock('../store/auth', () => ({
 import RoleList from '../pages/rbac/RoleList'
 
 let viewGrantable = true
+let initialPermissions: number[]
 const box = (name: string) => screen.getByRole('checkbox', { name })
 const openPage = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: '权限页面' }))
   .getByRole('button', { name: new RegExp(`^${name}`) }))
@@ -42,9 +43,10 @@ async function openDrawer(button: string | RegExp = '分配权限') {
 describe('角色权限按页面配置', () => {
   beforeEach(() => {
     viewGrantable = true
+    initialPermissions = [2]
     mocks.put.mockReset()
     mocks.put.mockResolvedValue({ data: {} })
-    mocks.auth.permissions = ['role:manage', 'role:delete']
+    mocks.auth.permissions = ['role:manage', 'role:grant', 'role:delete']
     mocks.get.mockImplementation(async (url: string) => {
       if (url === '/admin/roles') {
         return {
@@ -56,7 +58,8 @@ describe('角色权限按页面配置', () => {
                 description: '负责工程技术把关',
                 isBuiltIn: false,
                 status: 'ACTIVE',
-                permissionIds: [2],
+                permissionIds: initialPermissions,
+                authorizationVersion: 'snapshot-A',
                 assignedUserCount: 8,
                 canManage: true,
               },
@@ -81,11 +84,25 @@ describe('角色权限按页面配置', () => {
             row(235, 'outsource:view', '查看外发工令', viewGrantable),
             row(236, 'outsource:export', '导出外发工令'),
             row(237, 'outsource:import', '导入外发工令'),
+            row(238, 'outsource:sync', '同步 IPMS'),
+            row(239, 'outsource:ipms_settings', 'IPMS 连接设置'),
+            row(240, 'outsource:delete', '删除外发工令'),
+            row(241, 'role:manage', '维护角色'),
+            row(242, 'role:grant', '分配角色权限'),
           ],
         }
       }
       return { data: [] }
     })
+  })
+
+  it('只能维护角色时仍允许编辑资料，不能修改权限及范围', async () => {
+    mocks.auth.permissions = ['role:manage']
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer('查看权限')
+    expect(screen.getByText('缺少「分配角色权限」，仅可查看。')).toBeVisible()
+    expect(box('查看项目')).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '保存权限' })).not.toBeInTheDocument()
   })
 
   it('查看与删除授权不能代替管理权，即使目标角色在委派范围内', async () => {
@@ -129,6 +146,7 @@ describe('角色权限按页面配置', () => {
     expect(screen.getByText('没有改动')).toBeVisible()
     fireEvent.click(box('删除项目'))
     fireEvent.click(box('查看项目'))
+    fireEvent.click(await screen.findByRole('button', { name: '确认移除' }))
     const summary = screen.getByRole('status', { name: '本次改动' })
     expect(summary).toHaveTextContent('移除 Robot 项目 · 查看项目')
     fireEvent.click(box('编辑项目'))
@@ -164,12 +182,14 @@ describe('角色权限按页面配置', () => {
     fireEvent.click(box('导出工令'))
     expect(box('查看工令')).toBeChecked()
     fireEvent.click(box('查看工令'))
+    fireEvent.click(await screen.findByRole('button', { name: '确认移除' }))
     expect(box('导出工令')).not.toBeChecked()
     fireEvent.click(box('发送邮件'))
     fireEvent.click(screen.getByRole('button', { name: '保存权限' }))
     await vi.waitFor(() => expect(mocks.put).toHaveBeenCalled())
     const [, body] = mocks.put.mock.calls[0] as [string, { permissionIds: number[] }]
     expect([...body.permissionIds].sort((a, b) => a - b)).toEqual([2, 221, 232, 235])
+    expect(body).toMatchObject({ expectedAuthorizationVersion: 'snapshot-A' })
   })
 
   it('补不了前提时直接提示，保留管理员选择的范围', async () => {
@@ -187,11 +207,114 @@ describe('角色权限按页面配置', () => {
     render(<MemoryRouter><RoleList /></MemoryRouter>)
     await openDrawer()
     fireEvent.change(screen.getByPlaceholderText('筛选权限名称或标识'), { target: { value: '删除项目' } })
-    fireEvent.click(screen.getByRole('button', { name: '全选本页' }))
+    fireEvent.click(screen.getByRole('button', { name: '全选筛选结果' }))
     fireEvent.click(screen.getByRole('button', { name: '保存权限' }))
     await vi.waitFor(() => expect(mocks.put).toHaveBeenCalled())
     const [, body] = mocks.put.mock.calls[0] as [string, { permissionIds: number[] }]
     // 删除项目及其前提，隐藏中的编辑项目不动。
     expect([...body.permissionIds].sort((a, b) => a - b)).toEqual([2, 3])
+  })
+
+  it('同步保留设置页入口，既不自动获得列表也不随列表查看一起撤销', async () => {
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer()
+    openPage('外发工令 ')
+    fireEvent.click(box('同步 IPMS'))
+    expect(box('查看工令')).not.toBeChecked()
+    expect(screen.getByText(/同步 IPMS 还需要/)).toBeVisible()
+    openPage('IPMS 资料')
+    fireEvent.click(box('IPMS 连接设置'))
+    expect(screen.queryByText(/同步 IPMS 还需要/)).not.toBeInTheDocument()
+    openPage('外发工令 ')
+    fireEvent.click(box('查看工令'))
+    fireEvent.click(box('查看工令'))
+    expect(box('同步 IPMS')).toBeChecked()
+  })
+
+  it('搜索时补选隐藏前提需要确认，重要前提只提示', async () => {
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer()
+    const filter = screen.getByPlaceholderText('筛选权限名称或标识')
+    fireEvent.change(filter, { target: { value: 'outsource:export' } })
+    fireEvent.click(box('导出工令'))
+    expect(await screen.findByText('外发工令 · 查看工令（未显示）')).toBeVisible()
+    expect(box('导出工令')).not.toBeChecked()
+    fireEvent.click(screen.getByRole('button', { name: '确认新增' }))
+    expect(box('导出工令')).toBeChecked()
+    fireEvent.change(filter, { target: { value: '角色与权限' } })
+    fireEvent.click(box('分配角色权限'))
+    expect(box('维护角色')).not.toBeChecked()
+    expect(screen.getByText('还需要：角色与权限 · 维护角色')).toBeVisible()
+  })
+
+  it('按查看码筛选后清空列出所有隐藏影响，取消不修改，确认后摘要可展开全部变更', async () => {
+    initialPermissions = [2, 220, 232, 235, 236, 237, 238, 240]
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer()
+    fireEvent.change(screen.getByPlaceholderText('筛选权限名称或标识'), { target: { value: 'outsource:view' } })
+    expect(screen.getByRole('button', { name: '外发工令 7/7' })).toBeVisible()
+    const clear = screen.getByRole('button', { name: '清空筛选结果' })
+    fireEvent.click(clear)
+    expect(await screen.findByText('确认移除以下 6 项权限？')).toBeVisible()
+    expect(screen.getByText('其中 5 项未在当前筛选结果中显示。')).toBeVisible()
+    const list = screen.getByRole('list', { name: '受影响的权限' })
+    expect(within(list).getAllByRole('listitem')).toHaveLength(6)
+    expect(list).toHaveTextContent('删除工令（未显示）')
+    expect(list).not.toHaveTextContent('同步 IPMS')
+    fireEvent.click(within(list.closest<HTMLElement>('.arco-modal')!).getByRole('button', { name: '取消' }))
+    await vi.waitFor(() => expect(screen.queryByText('确认移除以下 6 项权限？')).not.toBeInTheDocument())
+    expect(box('查看工令')).toBeChecked()
+    fireEvent.click(clear)
+    fireEvent.click(await screen.findByRole('button', { name: '确认移除' }))
+    expect(box('查看工令')).not.toBeChecked()
+    const summary = screen.getByRole('status', { name: '本次改动' })
+    fireEvent.click(within(summary).getByText(/查看全部/))
+    expect(summary).toHaveTextContent('外发工令 · 删除工令')
+    expect(summary).not.toHaveTextContent('同步 IPMS')
+  })
+
+  it('未保存关闭要确认，授权冲突后不能用旧草稿再提交', async () => {
+    mocks.put.mockRejectedValueOnce({ isAxiosError: true, response: { data: { code: 40903 } } })
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer()
+    fireEvent.click(box('编辑项目'))
+    const save = screen.getByRole('button', { name: '保存权限' })
+    fireEvent.click(save)
+    expect(await screen.findByText(/授权已被他人修改/)).toBeVisible()
+    expect(save).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(await screen.findByRole('button', { name: '继续编辑' }))
+    expect(box('编辑项目')).toBeChecked()
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+  })
+
+  it('重开抽屉后丢弃上次的迟到范围，读取失败不显示旧值且可重试', async () => {
+    const get = mocks.get.getMockImplementation()!
+    let done!: (result: unknown) => void
+    const first = new Promise((resolve) => { done = resolve })
+    let reads = 0
+    mocks.get.mockImplementation(async (url: string) => {
+      if (!url.endsWith('/data-scopes')) return get(url)
+      if (++reads === 1) return first
+      if (reads === 3) throw new Error('scopes unavailable')
+      return { data: [{ domain: 'project', localScope: 'SELF' }] }
+    })
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer()
+    const close = async () => {
+      fireEvent.click(screen.getByRole('button', { name: '取消' }))
+      await vi.waitFor(() => expect(screen.queryByRole('navigation', { name: '权限页面' })).not.toBeInTheDocument())
+    }
+    await close()
+    await openDrawer()
+    expect(await screen.findByText('仅与我相关')).toBeVisible()
+    await act(async () => { done({ data: [{ domain: 'project', localScope: 'ALL' }] }) })
+    expect(screen.getByText('仅与我相关')).toBeVisible()
+    await close()
+    await openDrawer()
+    expect(await screen.findByText(/数据范围加载失败/)).toBeVisible()
+    expect(screen.queryByRole('combobox', { name: '可查看的项目' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '重试' }))
+    expect(await screen.findByText('仅与我相关')).toBeVisible()
   })
 })

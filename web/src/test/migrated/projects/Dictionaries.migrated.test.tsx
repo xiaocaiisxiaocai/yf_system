@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   post: vi.fn(),
   put: vi.fn(),
   delete: vi.fn(),
+  permissions: [] as string[],
 }))
 
 vi.mock('../../../api/client', () => ({
@@ -17,7 +18,7 @@ vi.mock('../../../api/client', () => ({
 
 vi.mock('../../../store/auth', () => ({
   useAuth: (selector?: (state: { hasPerm: (code: string) => boolean }) => unknown) => {
-    const state = { hasPerm: (code: string) => code === 'dict:manage' || code === 'dict:delete' }
+    const state = { hasPerm: (code: string) => mocks.permissions.includes(code) }
     return selector ? selector(state) : state
   },
 }))
@@ -45,10 +46,35 @@ function successfulGet(url: string) {
 
 describe('Dictionaries migrated behavior', () => {
   beforeEach(() => {
+    mocks.permissions = ['dict:manage', 'dict:create', 'dict:delete']
     mocks.get.mockImplementation(successfulGet)
     mocks.post.mockResolvedValue({ data: {} })
     mocks.put.mockResolvedValue({ data: {} })
     mocks.delete.mockResolvedValue({ data: {} })
+  })
+
+  it.each([
+    ['dict:view', false, false],
+    ['dict:create', true, false],
+    ['dict:manage', false, true],
+  ] as const)('字典与料号按 %s 独立控制新增和编辑，删除还需要删除权限', async (permission, create, edit) => {
+    mocks.permissions = [permission]
+    mocks.get.mockImplementation((url: string) => {
+      if (url === '/robot-parts') return Promise.resolve({ data: [{ ...part, inUse: false }] })
+      if (url === '/project-dictionaries') return Promise.resolve({ data: [{ id: 31, name: '测试类型', enabled: true, sortNo: 1 }] })
+      return successfulGet(url)
+    })
+    render(<MemoryRouter><Dictionaries /></MemoryRouter>)
+    const check = async (row: string) => {
+      expect(await screen.findByText(row)).toBeVisible()
+      expect(Boolean(screen.queryByRole('button', { name: /^新增/ }))).toBe(create)
+      expect(Boolean(screen.queryByRole('button', { name: '编辑' }))).toBe(edit)
+      expect(screen.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+      expect(screen.getByText('启用')).toBeVisible()
+    }
+    await check('测试类型')
+    fireEvent.click(screen.getByText('Robot 料号', { selector: '.arco-tabs-header-title-text' }))
+    await check(part.partNumber)
   })
 
   it('priority save blocks duplicates and retains failed form before retry', async () => {

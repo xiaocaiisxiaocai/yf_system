@@ -17,11 +17,12 @@ public sealed class AdminImportService(
         CurrentUser actor, InternalUserImportRequest request, CancellationToken ct)
     {
         var rows = RequireRows(request.Rows);
-        // This read checks permission before the duplicate lookup can reveal whether an account exists.
-        await users.RoleOptionsAsync(actor, null, ct);
+        // Check both grants before looking up duplicates, then recheck them in each row transaction.
+        AccessService.RequireInternal(actor);
         await using (var context = await dbFactory.CreateDbContextAsync(ct))
         {
             await context.Database.OpenConnectionAsync(ct);
+            await AccessService.RequirePermissionAsync(context.Database.Connection(), null, actor, "user:create", ct);
             await AccessService.RequirePermissionAsync(context.Database.Connection(), null, actor, "user:import", ct);
         }
         var existing = await ExistingEmployeeNumbersAsync(rows.Select(row => row.EmployeeNo), ct);

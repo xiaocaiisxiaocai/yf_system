@@ -66,7 +66,7 @@ public sealed class OemDeliveryService(
         await using (var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct))
         {
             var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
-            var (loaded, _, capabilities) = await LoadReadableAsync(uow, current, fileId, ct);
+            var (loaded, _, capabilities) = await LoadReadableAsync(uow, current, fileId, preview: true, ct);
             file = loaded;
             if (!OemPreviewFormats.IsPreviewableExtension(file.Ext))
                 throw ApiException.BadRequest("该文件格式不支持在线预览，请下载后查看");
@@ -83,8 +83,7 @@ public sealed class OemDeliveryService(
             await audit.WriteAsync(uow, current, "OEM_FILE_PREVIEW", "oem_file", fileId, new
             {
                 targetName = file.OriginalName, transferId = file.TransferId,
-                purpose = capabilities.ContentAccess == ContentPurpose.Reference
-                    ? DownloadPurposes.Reference : capabilities.ContentAccess.ToString().ToUpperInvariant(),
+                purpose = capabilities.PreviewAccess.ToString().ToUpperInvariant(),
             }, ct);
             await uow.CommitAsync(ct);
         }
@@ -110,7 +109,7 @@ public sealed class OemDeliveryService(
         var appAnchor = DateTimeOffset.UtcNow;
         await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
         var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
-        var (file, transfer, capabilities) = await LoadReadableAsync(uow, current, fileId, ct);
+        var (file, transfer, capabilities) = await LoadReadableAsync(uow, current, fileId, preview: false, ct);
         var settings = await OemSettings.LoadAsync(uow.Db, ct);
         var deadline = uow.Now.Add(settings.DownloadSessionTtl);
         // The session (and later its first receipt) references the downloader; the account is
@@ -121,7 +120,7 @@ public sealed class OemDeliveryService(
         {
             Id = Guid.NewGuid().ToString("D"), FileId = file.Id, FileStoredName = file.StoredName, FileSha256 = file.Sha256,
             ActorRealm = current.Realm, ActorId = current.Id, LoginSessionId = current.LoginSessionId,
-            Purpose = capabilities.ContentAccess switch
+            Purpose = capabilities.DownloadAccess switch
             {
                 ContentPurpose.Reference => DownloadPurposes.Reference,
                 ContentPurpose.Review => DownloadPurposes.Review,
@@ -177,7 +176,7 @@ public sealed class OemDeliveryService(
             var settings = await OemSettings.LoadAsync(uow.Db, ct);
             if (!rateLimiter.Allow(actor.Realm, actor.Id, settings.MaxRequestsPerMinute))
                 throw new ApiException(429, 42901, "下载请求过于频繁，请稍后再试");
-            var (readable, _, capabilities) = await LoadReadableAsync(uow, actor, fileId, ct);
+            var (readable, _, capabilities) = await LoadReadableAsync(uow, actor, fileId, preview: false, ct);
             file = readable;
             if (file.StoredName != session.FileStoredName || file.Sha256 != session.FileSha256) throw new ApiException(410, 41002, "文件已变化，请重新发起下载");
             // The receipt side is decided by live capabilities, never by the client.
@@ -443,7 +442,7 @@ public sealed class OemDeliveryService(
 
     /// <summary>File, transfer and capability for a content read; throws unless the caller may read a ready, unexpired file.</summary>
     private static async Task<(OemTransferFile File, OemTransfer Transfer, TransferCapabilities Capabilities)> LoadReadableAsync(
-        OemUnitOfWork uow, OemActor actor, ulong fileId, CancellationToken ct)
+        OemUnitOfWork uow, OemActor actor, ulong fileId, bool preview, CancellationToken ct)
     {
         if ((await OemSettings.LoadAsync(uow.Db, ct)).ReconcileRequired)
             throw new ApiException(503, 50302, "系统正在进行存储核对，暂时不能读取文件");
@@ -453,7 +452,8 @@ public sealed class OemDeliveryService(
         var capabilities = await OemTransferReader.CapabilitiesAsync(uow, actor, transfer, ct);
         if (!capabilities.View && !capabilities.CanReadContent) throw HiddenFile();
         if (file.PurgeReason == PurgeReasons.FileRemoved) throw ApiException.NotFound();
-        if (!capabilities.CanReadContent) throw ApiException.Forbidden("无权读取该文件内容");
+        if (preview ? !capabilities.CanPreview : !capabilities.CanDownload)
+            throw ApiException.Forbidden("无权读取该文件内容");
         if (file.ScanStatus != ValidationStatuses.Valid || file.PayloadStatus != PayloadStatuses.Available)
             throw new ApiException(409, 40910, "文件尚未通过文件校验或已不可用");
         if (file.PurgeDueAt is DateTime due && due <= uow.Now) throw new ApiException(410, 41003, "文件已到期或不可用");

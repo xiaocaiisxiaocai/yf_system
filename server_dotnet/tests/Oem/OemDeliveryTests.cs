@@ -158,6 +158,52 @@ public sealed class OemDeliveryTests
     }
 
     [Fact(Timeout = 240_000)]
+    public async Task ViewerPreviewAndDownloadAreIndependentAndRecheckedWhenReusingADownloadGrant()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        var (transferId, fileId, _) = await ReleasedInboundAsync(world, ct);
+        var filePath = $"/api/v1/oem/files/{fileId}";
+
+        async Task CheckViewerAsync(bool preview, bool download)
+        {
+            var detail = await world.Viewer.GetAsync($"/api/v1/oem/transfers/{transferId}", ct).Ok();
+            var file = Assert.Single(detail["files"]!.AsArray())!;
+            Assert.Equal(preview, file["previewable"]!.GetValue<bool>());
+            Assert.Equal(download, file["downloadable"]!.GetValue<bool>());
+            var list = (await world.Viewer.GetAsync("/api/v1/oem/transfers", ct).Ok())["list"]!.AsArray();
+            var row = Assert.Single(list, item => item!.Id() == transferId)!;
+            Assert.Equal(preview ? 1 : 0, row["previewableCount"]!.GetValue<int>());
+            Assert.Equal(download ? 1 : 0, row["downloadableCount"]!.GetValue<int>());
+            await world.Viewer.GetAsync($"{filePath}/content", ct).Status(preview ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+        }
+
+        // Change the notified viewer's role after release. Their membership in the original audience stays fixed.
+        await using var conn = await host.OpenAsync(ct);
+        var roleId = await conn.ExecuteScalarAsync<ulong>("SELECT ur.role_id FROM user_roles ur JOIN users u ON u.id=ur.user_id WHERE u.employee_no='zp_viewer'");
+        Assert.Equal(1, await conn.ExecuteAsync("""
+            DELETE FROM role_permissions WHERE role_id=@roleId
+                AND permission_id=(SELECT id FROM permissions WHERE code='oem:file_preview')
+            """, new { roleId }));
+        await CheckViewerAsync(preview: false, download: true);
+        await world.Viewer.PostAsync($"{filePath}/download-sessions", null, ct).Ok();
+        using (var first = await DownloadAsync(world.Viewer, fileId, "bytes=0-99", ct))
+            Assert.Equal(HttpStatusCode.PartialContent, first.StatusCode);
+
+        Assert.Equal(1, await conn.ExecuteAsync("""
+            UPDATE role_permissions SET permission_id=(SELECT id FROM permissions WHERE code='oem:file_preview')
+            WHERE role_id=@roleId AND permission_id=(SELECT id FROM permissions WHERE code='oem:file_download')
+            """, new { roleId }));
+        await CheckViewerAsync(preview: true, download: false);
+        using (var resumed = await DownloadAsync(world.Viewer, fileId, "bytes=100-", ct))
+            Assert.Equal(HttpStatusCode.Forbidden, resumed.StatusCode);
+        await world.Viewer.PostAsync($"{filePath}/download-sessions", null, ct).Status(HttpStatusCode.Forbidden);
+        Assert.Null(await conn.ExecuteScalarAsync<DateTime?>(
+            "SELECT first_recipient_download_at FROM oem_transfer_files WHERE id=@fileId", new { fileId }));
+    }
+
+    [Fact(Timeout = 240_000)]
     public async Task OnlyACompleteRecipientDownloadCountsAsReceiptAndStartsTheGracePeriod()
     {
         var ct = TestContext.Current.CancellationToken;

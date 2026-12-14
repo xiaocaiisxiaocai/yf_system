@@ -24,6 +24,7 @@ public static class OemPermissions
     public const string TransferDelete = "oem:transfer_delete";
     public const string DirectoryView = "oem:directory_view";
     public const string FileDownload = "oem:file_download";
+    public const string FilePreview = "oem:file_preview";
     public const string FlowApprove = "oem:flow_approve";
     public const string ApprovalRecover = "oem:approval_recover";
     public const string CompanyManage = "oem:company_manage";
@@ -43,7 +44,7 @@ public static class OemPermissions
 
     public static readonly IReadOnlySet<string> All = new HashSet<string>(StringComparer.Ordinal)
     {
-        TransferCreate, TransferView, TransferUpdate, TransferDelete, DirectoryView, FileDownload, FlowApprove, ApprovalRecover,
+        TransferCreate, TransferView, TransferUpdate, TransferDelete, DirectoryView, FileDownload, FilePreview, FlowApprove, ApprovalRecover,
         CompanyManage, ContactManage, AccountManage, CompanyDelete, AccountDelete,
         FlowTemplateManage, RetentionTemplateManage, FilePolicyManage, NotifyManage, AuditView, MenuCode,
     };

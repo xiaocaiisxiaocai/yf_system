@@ -15,12 +15,13 @@ public sealed class SupplierContactService(IDbContextFactory<YfDbContext> dbFact
 {
     internal const int MaximumPerSupplier = 100;
 
-    public async Task<SupplierContactResponse[]> ListAsync(CurrentUser actor, ulong supplierId, CancellationToken ct)
+    public async Task<SupplierContactResponse[]> ListAsync(CurrentUser actor, ulong supplierId, CancellationToken ct, bool forExport = false)
     {
         AccessService.RequireInternal(actor);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
-        await AccessService.RequirePermissionAsync(context.Database.Connection(), null, actor, "supplier:manage", ct);
+        await AccessService.RequirePermissionAsync(context.Database.Connection(), null, actor,
+            forExport ? "supplier:contact_export" : "supplier:manage", ct);
         if (!await context.Suppliers.AnyAsync(x => x.Id == supplierId, ct)) throw ApiException.NotFound();
         return await Ordered(context.SupplierContacts.AsNoTracking().Where(x => x.SupplierId == supplierId))
             .Select(x => Json(x)).ToArrayAsync(ct);

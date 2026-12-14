@@ -8,7 +8,7 @@ public sealed class AnnouncementFixture : IAsyncDisposable
 {
     private const string Password = "Announce#2026";
     internal static readonly string[] AllPermissions =
-        ["announcement:publish", "announcement:withdraw", "announcement:pin", "announcement:reads"];
+        ["announcement:publish", "announcement:withdraw", "announcement:delete", "announcement:pin", "announcement:reads"];
     private Task? setup;
     internal OemTestHost Host { get; private set; } = null!;
     internal ApiClient Admin { get; private set; } = null!;

@@ -29,7 +29,8 @@ public sealed record DataScopeResponse(
 /// <summary>Atomic role authorization write: a null member leaves that part untouched.</summary>
 public sealed record RoleAuthorizationUpdate(
     IReadOnlyList<ulong>? PermissionIds = null,
-    IReadOnlyList<DataScopeEntry>? Scopes = null);
+    IReadOnlyList<DataScopeEntry>? Scopes = null,
+    string? ExpectedAuthorizationVersion = null);
 public sealed record RoleAuthorizationResponse(RoleResponse Role, IReadOnlyList<DataScopeResponse> Scopes);
 public sealed record UserCreate(
     [property: JsonRequired] string EmployeeNo,
@@ -54,7 +55,10 @@ public sealed record UserUpdate(
     IReadOnlyList<ulong>? OutsourceImportTypeIds = null,
     IReadOnlyList<ulong>? OutsourceSendTypeIds = null,
     // null leaves the personal overrides untouched; an empty list clears them.
-    IReadOnlyList<PermissionOverride>? PermissionOverrides = null);
+    IReadOnlyList<PermissionOverride>? PermissionOverrides = null,
+    string? ExpectedAuthorizationVersion = null,
+    IReadOnlyList<ulong>? ConfirmedLastImportTypeIds = null,
+    IReadOnlyList<ulong>? ConfirmedLastSendTypeIds = null);
 public sealed record PermissionOverride([property: JsonRequired] ulong PermissionId, [property: JsonRequired] string Effect);
 public sealed record UserAccessPermission(ulong Id, string Code, string Name, string Type, ulong? ParentId,
     bool FromRole, string? Override, bool Effective);
@@ -183,7 +187,8 @@ public sealed record RoleResponse(
     bool SupplierRestricted,
     // 系统管理员：固定拥有全部权限，角色页只能查看。
     bool PermissionsFixed,
-    DateTime CreatedAt);
+    DateTime CreatedAt,
+    string AuthorizationVersion);
 
 public sealed record RoleOption(ulong Id, string Name);
 
@@ -204,7 +209,8 @@ public sealed record UserResponse(
     ulong? RoleId,
     string? RoleName,
     IReadOnlyList<ulong> RoleIds,
-    IReadOnlyList<string> RoleNames);
+    IReadOnlyList<string> RoleNames,
+    string AuthorizationVersion);
 
 public sealed record SupplierResponse(ulong Id, string Name, string? Remark, string Status, DateTime CreatedAt);
 

@@ -8,7 +8,7 @@ namespace Yf.Api.Modules.Announcements;
 
 public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDbContext> dbFactory, AuditService audit)
 {
-    private sealed record ManagementAccess(ulong ActorId, bool Publish, bool Withdraw, bool Pin, bool Reads,
+    private sealed record ManagementAccess(ulong ActorId, bool Publish, bool Withdraw, bool Delete, bool Pin, bool Reads,
         DataScopeResolution Scope, bool IsAdmin)
     {
         public bool InScope(Announcement a) =>
@@ -24,7 +24,9 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
             var self = Scope.IsSelf;
             return db.Announcements.AsNoTracking().Where(a => a.Status == "DRAFT"
                 ? Publish && a.CreatedBy == ActorId
-                : (Withdraw && a.PublisherId == ActorId) || ((Publish || Reads || Pin) &&
+                : (Withdraw && a.PublisherId == ActorId)
+                    || (Delete && a.Status == "WITHDRAWN" && a.PublisherId == ActorId)
+                    || ((Publish || Reads || Pin) &&
                     (all || (self && a.PublisherId == ActorId)
                     || (org && (a.PublisherId == ActorId
                         || a.DepartmentId.HasValue && orgIds.Contains(a.DepartmentId.Value))))));
@@ -38,12 +40,13 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         var codes = await AccessService.PermissionCodesAsync(uow.Connection, uow.Transaction, current.Id, ct);
         var publish = codes.Contains("announcement:publish");
         var withdraw = codes.Contains("announcement:withdraw");
+        var delete = codes.Contains("announcement:delete");
         var pin = codes.Contains("announcement:pin");
         var reads = codes.Contains("announcement:reads");
-        if (!publish && !withdraw && !pin && !reads) throw ApiException.Forbidden();
+        if (!publish && !withdraw && !delete && !pin && !reads) throw ApiException.Forbidden();
         var scope = await DataScopeService.ResolveAsync(uow.Db, current.Id, DataScopeDomains.Announcement, ct);
         var admin = await AccessService.IsSystemAdminAsync(uow.Connection, uow.Transaction, current.Id, ct);
-        return new(current.Id, publish, withdraw, pin, reads, scope, admin);
+        return new(current.Id, publish, withdraw, delete, pin, reads, scope, admin);
     }
 
     private static async Task<AnnouncementOptionsResponse> LoadOptionsAsync(YfDbContext db, ulong actorId, CancellationToken ct)
@@ -227,7 +230,7 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         }
         else if (row.Status == "WITHDRAWN")
         {
-            if (!access.Withdraw || !(row.PublisherId == actor.Id || (access.IsAdmin && access.InScope(row))))
+            if (!access.Delete || !(row.PublisherId == actor.Id || (access.IsAdmin && access.InScope(row))))
                 throw ApiException.Forbidden("只有公告发布人或系统管理员可以删除");
             action = "ANNOUNCEMENT_DELETE";
         }

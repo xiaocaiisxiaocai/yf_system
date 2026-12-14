@@ -308,7 +308,7 @@ describe('ODM/OEMA 文件校验界面', () => {
         firstRecipientDownloadAt: null,
         purgeDueAt: null,
         purgedAt: null,
-        downloadable: false,
+        downloadable: false, previewable: false,
       }],
       approval: null,
     }

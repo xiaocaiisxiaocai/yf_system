@@ -1,10 +1,10 @@
 import type { DataScopeResponse } from '../api/generated/api-types'
 
-/** 数据范围与动作权限分开：范围只决定看得到谁的记录；“与我相关”的记录总是可见。 */
+/** 业务动作和记录范围分别判定。 */
 export const SCOPE_DOMAINS = [
-  { domain: 'project', label: '可查看的项目', mine: '我负责的项目', help: '决定看得到哪些项目，不代表能修改别人的。' },
-  { domain: 'oem_transfer', label: '可查看的传递单', mine: '我发送、审批过或通知到我的传递单', help: '决定看得到哪些传递单。' },
-  { domain: 'announcement', label: '可管理的公告', mine: '我发布的公告', help: '决定能管理哪些部门的公告。' },
+  { domain: 'project', label: '可查看的项目', help: '本人负责的项目，以及按项目课别或负责人所属组织匹配的项目。可见不代表可以编辑。' },
+  { domain: 'oem_transfer', label: '可查看的传递单', help: '按发送人或通知接收人的组织扩大可见范围。审批任务另看审批权限和任务状态，列表不含草稿。' },
+  { domain: 'announcement', label: '可管理的公告', help: '按发布部门匹配，影响置顶和阅读统计。指定组织请选部门或事业部，下架限发布人。' },
 ] as const
 
 export const SCOPE_LABELS: Record<string, string> = {
@@ -13,11 +13,11 @@ export const SCOPE_LABELS: Record<string, string> = {
 
 /** 问号里的说明；角色默认值另外说明“未设置”时的结果。 */
 export function scopeHelp(domain: (typeof SCOPE_DOMAINS)[number]['domain'], forRole: boolean) {
-  const { help, mine } = SCOPE_DOMAINS.find((item) => item.domain === domain)!
+  const { help } = SCOPE_DOMAINS.find((item) => item.domain === domain)!
   const unset = domain === 'announcement'
     ? '未设置时，有公告管理权限的账号按所属部门管理。'
     : '未设置时组织主管按所辖组织扩大；选“仅与我相关”则主管也只看与本人相关的记录。'
-  return `${help}总是可见：${mine}。${forRole ? `成员的默认值，可在用户上单独覆盖。${unset}` : ''}`
+  return `${help}本组织含兼管组织，指定组织含下级。${forRole ? `成员可单独覆盖。${unset}` : ''}`
 }
 
 export interface ScopeDraft { scope: string; orgIds: number[] }

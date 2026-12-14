@@ -35,12 +35,16 @@ export default function UserList() {
     permissions: state.permissions,
     mustChangePassword: state.mustChangePassword,
   })))
-  // 编辑（含数据范围）需要 user:manage；只有 user:view 的账号只看列表，不给一个必然 403 的入口。
   const canManageUsers = auth.permissions.includes('user:manage')
+  const canCreate = auth.permissions.includes('user:create')
+  const canStatus = auth.permissions.includes('user:status')
+  const canResetPassword = auth.permissions.includes('user:reset_password')
+  const canExport = auth.permissions.includes('user:export')
   const canDelete = canManageUsers && auth.permissions.includes('user:delete')
-  // 导入与改角色后端另有权限点，没有就不给入口。
-  const canImport = canManageUsers && auth.permissions.includes('user:import')
-  const canGrant = auth.permissions.includes('user:grant')
+  const canImport = canCreate && auth.permissions.includes('user:import')
+  const canGrant = canManageUsers && auth.permissions.includes('user:grant')
+  const canBatch = canManageUsers || canStatus
+  const needsOptions = canManageUsers || canCreate || canExport
   const [sessionUserId, sessionGeneration, sessionGrants] = createSessionQueryScope(auth)
   const sessionScope = useMemo(
     () => [sessionUserId, sessionGeneration, sessionGrants] as const,
@@ -66,7 +70,7 @@ export default function UserList() {
   const usersQueryKey = useMemo(() => ['admin-users', sessionScope] as const, [sessionScope])
   const optionsQueryKey = useMemo(() => ['admin-user-options', sessionScope] as const, [sessionScope])
 
-  const effectiveDepartmentId = canManageUsers ? departmentId : undefined
+  const effectiveDepartmentId = needsOptions ? departmentId : undefined
   const hasActiveFilters = Boolean(keyword || effectiveDepartmentId || status)
   const usersQuery = useQuery({
     queryKey: [...usersQueryKey, { page, pageSize, keyword, departmentId: effectiveDepartmentId, status }],
@@ -79,8 +83,8 @@ export default function UserList() {
   }, queryClient)
   const optionsQuery = useQuery({
     queryKey: optionsQueryKey,
-    // 只读账号（user:view）不需要编辑用的组织/角色选项；请求它只会 403 并连带清空列表。
-    enabled: canManageUsers,
+    // 新增、编辑及导出模板需要组织和角色选项，单独启停、重置密码或查看不请求。
+    enabled: needsOptions,
     queryFn: async ({ signal }) => {
       const config: QuietRequestConfig = { signal, quietNetworkError: true }
       const [departmentsResponse, rolesResponse] = await Promise.all([
@@ -99,8 +103,8 @@ export default function UserList() {
   const loadError = usersFailed && (authorizationError || !usersQuery.data)
   const refreshError = usersFailed && !loadError
   const roles = authorizationError || optionsQuery.isError ? EMPTY_ROLE_OPTIONS : optionsQuery.data?.roles ?? EMPTY_ROLE_OPTIONS
-  const optionsLoading = canManageUsers && optionsQuery.isFetching
-  const optionsError = canManageUsers && optionsQuery.isError && !optionsQuery.isFetching
+  const optionsLoading = needsOptions && optionsQuery.isFetching
+  const optionsError = needsOptions && optionsQuery.isError && !optionsQuery.isFetching
   const loadedDepts = authorizationError || optionsQuery.isError ? undefined : optionsQuery.data?.depts
   const deptTreeData = useMemo(() => toTreeData(loadedDepts ?? []), [loadedDepts])
   const batchDeptTreeData = useMemo(() => toTreeData(loadedDepts ?? [], { disableInactive: true }), [loadedDepts])
@@ -122,6 +126,8 @@ export default function UserList() {
   const invalidateUsers = () => queryClient.invalidateQueries({ queryKey: usersQueryKey })
   const batch = useBatchEdit({
     canManage: canManageUsers,
+    canGrant,
+    canStatus,
     selectedIds,
     setSelectedIds,
     onDone: () => void invalidateUsers(),
@@ -138,7 +144,7 @@ export default function UserList() {
   }
 
   const exportUsers = async () => {
-    if (exporting) return
+    if (!canExport || exporting) return
     setExporting(true)
     try {
       if (optionsError || !loadedDepts) throw new Error('组织和角色资料暂不可用，请重试')
@@ -207,7 +213,7 @@ export default function UserList() {
               if (sameQuery) void usersQuery.refetch()
             }}
           />
-          {canManageUsers && (
+          {needsOptions && (
             <TreeSelect
               allowClear
               showSearch
@@ -255,28 +261,31 @@ export default function UserList() {
             </Button>
           )}
         </Space>
-        {canManageUsers && (
+        {needsOptions && (
           <Space>
             {optionsError && <Button size="small" onClick={() => { void optionsQuery.refetch() }}>重试加载组织和角色</Button>}
-            {!optionsLoading && !optionsError && roles.length === 0 && <Typography.Text type="warning">暂无启用的角色</Typography.Text>}
+            {(canCreate || canGrant) && !optionsLoading && !optionsError && roles.length === 0 && <Typography.Text type="warning">暂无启用的角色</Typography.Text>}
             {canImport && (
               <Button disabled={optionsUnready || roles.length === 0} onClick={() => setImportOpen(true)}>
                 导入 Excel
               </Button>
             )}
-            <Button loading={exporting} disabled={optionsUnready} onClick={() => void exportUsers()}>
-              导出 Excel
-            </Button>
-            <Button type="primary" icon={<IconPlus />} disabled={optionsUnready || roles.length === 0} onClick={() => setFormTarget({ editing: null })}>
-              新增用户
-            </Button>
+            {canExport && (
+              <Button loading={exporting} disabled={optionsUnready} onClick={() => void exportUsers()}>
+                导出 Excel
+              </Button>
+            )}
+            {canCreate && (
+              <Button type="primary" icon={<IconPlus />} disabled={optionsUnready || roles.length === 0} onClick={() => setFormTarget({ editing: null })}>
+                新增用户
+              </Button>
+            )}
           </Space>
         )}
       </div>
-      {canManageUsers && selectedIds.length > 0 && (
+      {canBatch && selectedIds.length > 0 && (
         <BatchToolbar
           batch={batch}
-          canGrant={canGrant}
           selectedCount={selectedIds.length}
           onClear={() => setSelectedIds([])}
           rolesReady={!optionsUnready && roles.length > 0}
@@ -297,7 +306,7 @@ export default function UserList() {
           className="page-table"
           noDataElement={loading ? <span /> : <Empty description={hasActiveFilters ? '没有符合条件的用户，请调整筛选条件' : '暂无用户'} />}
           rowKey="id"
-          rowSelection={canManageUsers ? {
+          rowSelection={canBatch ? {
             type: 'checkbox',
             selectedRowKeys: selectedIds,
             checkCrossPage: true,
@@ -310,6 +319,8 @@ export default function UserList() {
           scroll={{ x: 1060, y: 'var(--page-table-scroll-y)' }}
           columns={buildUserColumns({
             canManage: canManageUsers,
+            canResetPassword,
+            canStatus,
             canDelete,
             currentUserId: me?.id,
             onEdit: (user) => setFormTarget({ editing: user }),
@@ -331,7 +342,7 @@ export default function UserList() {
         />
       )}
 
-      <BatchEditDialogs batch={batch} canManage={canManageUsers} roles={roles} deptTreeData={batchDeptTreeData} />
+      {canBatch && <BatchEditDialogs batch={batch} roles={roles} deptTreeData={batchDeptTreeData} />}
 
       <ExcelImportDialog<InternalUserImportPayload>
         visible={canImport && importOpen}
@@ -348,19 +359,19 @@ export default function UserList() {
         onClose={() => setImportOpen(false)}
       />
 
-      {formTarget && (
+      {formTarget && (formTarget.editing ? canManageUsers : canCreate) && (
         <UserFormDialog
           editing={formTarget.editing}
           roles={roles}
           departments={loadedDepts}
           optionsLoading={optionsLoading}
           optionsError={optionsError}
-          canManage={canManageUsers}
+          canManage={formTarget.editing ? canManageUsers : canCreate}
           onClose={() => setFormTarget(null)}
           onSaved={() => void invalidateUsers()}
         />
       )}
-      {resetTarget && (
+      {canResetPassword && resetTarget && (
         <ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} onDone={() => void invalidateUsers()} />
       )}
     </Card>

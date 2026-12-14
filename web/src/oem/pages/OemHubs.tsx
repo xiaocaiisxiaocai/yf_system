@@ -38,9 +38,9 @@ function TabHub({ tabs }: { tabs: HubTab[] }) {
 /** Vendor mail records and the ODM/OEM operation log share one menu entry; each tab keeps its own permission. */
 export function RecordsHub() {
   const can = useCan()
-  const canSend = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.send))
+  const canViewMail = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.mailView))
   return <TabHub tabs={[
-    { key: 'mails', title: '发送记录', visible: canSend, render: () => <OutsourceMailsPage /> },
+    { key: 'mails', title: '发送记录', visible: canViewMail, render: () => <OutsourceMailsPage /> },
     { key: 'audit', title: '操作日志', visible: can.viewAudit, render: () => <AuditPage /> },
   ]} />
 }

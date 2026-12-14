@@ -75,6 +75,8 @@ public sealed record DataScopeResolution(string Scope, IReadOnlySet<ulong> OrgId
 public static class DataScopeService
 {
     private static readonly IReadOnlySet<ulong> NoOrgs = new HashSet<ulong>();
+    internal static readonly string[] AnnouncementPermissions =
+        ["announcement:publish", "announcement:withdraw", "announcement:pin", "announcement:reads", "announcement:delete"];
 
     public static async Task<DataScopeResolution> ResolveAsync(
         YfDbContext db, ulong userId, string domain, CancellationToken ct) =>
@@ -119,63 +121,62 @@ public static class DataScopeService
         var managerIds = domain == DataScopeDomains.Announcement && settled.Count < ids.Length
             ? (await AccessService.EffectivePermissionGrants(db)
                 .Where(grant => Enumerable.Contains(ids, grant.UserId)
-                    && (grant.Code == "announcement:publish" || grant.Code == "announcement:withdraw"
-                        || grant.Code == "announcement:pin" || grant.Code == "announcement:reads"))
+                    && Enumerable.Contains(AnnouncementPermissions, grant.Code))
                 .Select(grant => grant.UserId).Distinct().ToArrayAsync(ct)).ToHashSet()
             : [];
-        var departments = await db.Departments.AsNoTracking()
-            .Select(department => new { department.Id, department.ParentId, department.Status, department.LeaderAccountId, department.Kind })
-            .ToArrayAsync(ct);
-        var activeOrgs = departments.Where(department => department.Status == AccountStatuses.Active)
-            .Select(department => department.Id).ToHashSet();
-        var children = departments.Where(department => department.ParentId.HasValue)
-            .ToLookup(department => department.ParentId!.Value, department => department.Id);
-        // A disabled organisation grants no authority, so an inactive leadership does not imply ORG.
-        var ledByUser = departments.Where(department => department.LeaderAccountId.HasValue
-                && activeOrgs.Contains(department.Id))
-            .ToLookup(department => department.LeaderAccountId!.Value, department => department.Id);
-        var orgUsers = new List<ulong>();
-        foreach (var id in ids)
-        {
-            if (settled.TryGetValue(id, out var known))
-            {
-                if (known == DataScopeValues.Org) orgUsers.Add(id);
-                continue;
-            }
-            if (domain == DataScopeDomains.Announcement ? managerIds.Contains(id) : ledByUser[id].Any())
-            {
-                settled[id] = DataScopeValues.Org;
-                orgUsers.Add(id);
-            }
-            else settled[id] = DataScopeValues.Self;
-        }
-        var membershipByUser = orgUsers.Count == 0
+        var tree = await LoadTreeAsync(db, ct);
+        var scopes = ids.ToDictionary(id => id, id =>
+            tree.Scope(domain, id, settled.GetValueOrDefault(id), managerIds.Contains(id)));
+        var orgUsers = ids.Where(id => scopes[id] == DataScopeValues.Org).ToArray();
+        var memberships = orgUsers.Length == 0
             ? new Dictionary<ulong, ulong?>()
-            : (await db.Users.AsNoTracking().Where(user => Enumerable.Contains(orgUsers, user.Id))
-                    .Select(user => new { user.Id, user.DepartmentId }).ToArrayAsync(ct))
-                .ToDictionary(row => row.Id, row => row.DepartmentId);
-        var sectionParents = domain == DataScopeDomains.Announcement
-            ? departments.Where(org => org.Kind == "SECTION" && org.ParentId.HasValue && activeOrgs.Contains(org.Id))
-                .ToDictionary(org => org.Id, org => org.ParentId!.Value)
-            : [];
-        var result = new Dictionary<ulong, DataScopeResolution>(ids.Length);
-        foreach (var id in ids)
+            : await db.Users.AsNoTracking().Where(user => Enumerable.Contains(orgUsers, user.Id))
+                .ToDictionaryAsync(user => user.Id, user => user.DepartmentId, ct);
+        return ids.ToDictionary(id => id, id => tree.Resolve(domain, id, scopes[id],
+            memberships.GetValueOrDefault(id), chosen.GetValueOrDefault(id) ?? []));
+    }
+
+    // Both the editor's draft and live queries resolve a membership against the same active tree.
+    internal sealed record OrgNode(ulong Id, ulong? ParentId, string Status, ulong? LeaderAccountId, string Kind);
+
+    internal static async Task<ScopeTree> LoadTreeAsync(YfDbContext db, CancellationToken ct) =>
+        new(await db.Departments.AsNoTracking()
+            .Select(d => new OrgNode(d.Id, d.ParentId, d.Status, d.LeaderAccountId, d.Kind)).ToArrayAsync(ct));
+
+    internal sealed class ScopeTree
+    {
+        private readonly HashSet<ulong> active;
+        private readonly ILookup<ulong, ulong> children;
+        private readonly ILookup<ulong, ulong> ledByUser;
+        private readonly Dictionary<ulong, ulong> sectionParents;
+
+        internal ScopeTree(OrgNode[] departments)
         {
-            if (settled[id] == DataScopeValues.Orgs)
-            {
-                result[id] = new(DataScopeValues.Org, Subtree(chosen.GetValueOrDefault(id) ?? [], activeOrgs, children));
-                continue;
-            }
-            if (settled[id] != DataScopeValues.Org)
-            {
-                result[id] = new(settled[id], NoOrgs);
-                continue;
-            }
-            var roots = ledByUser[id].Concat(membershipByUser.GetValueOrDefault(id) is ulong own
-                ? [sectionParents.GetValueOrDefault(own, own)] : []);
-            result[id] = new(DataScopeValues.Org, Subtree(roots, activeOrgs, children));
+            active = departments.Where(d => d.Status == AccountStatuses.Active).Select(d => d.Id).ToHashSet();
+            children = departments.Where(d => d.ParentId.HasValue).ToLookup(d => d.ParentId!.Value, d => d.Id);
+            ledByUser = departments.Where(d => d.LeaderAccountId.HasValue && active.Contains(d.Id))
+                .ToLookup(d => d.LeaderAccountId!.Value, d => d.Id);
+            sectionParents = departments.Where(d => d.Kind == "SECTION" && d.ParentId.HasValue && active.Contains(d.Id))
+                .ToDictionary(d => d.Id, d => d.ParentId!.Value);
         }
-        return result;
+
+        internal string Scope(string domain, ulong userId, string? configured, bool announcementManager)
+        {
+            if (DataScopeValues.IsValid(configured)) return configured!;
+            var expand = domain == DataScopeDomains.Announcement ? announcementManager : ledByUser[userId].Any();
+            return expand ? DataScopeValues.Org : DataScopeValues.Self;
+        }
+
+        internal DataScopeResolution Resolve(string domain, ulong userId, string scope, ulong? departmentId,
+            IEnumerable<ulong> chosen)
+        {
+            if (scope == DataScopeValues.Orgs) return new(DataScopeValues.Org, Subtree(chosen, active, children));
+            if (scope != DataScopeValues.Org) return new(scope, NoOrgs);
+            var roots = ledByUser[userId];
+            if (departmentId is ulong own)
+                roots = roots.Append(domain == DataScopeDomains.Announcement ? sectionParents.GetValueOrDefault(own, own) : own);
+            return new(DataScopeValues.Org, Subtree(roots, active, children));
+        }
     }
 
     /// <summary>The organisations picked for each account: its own setting's, or its active role's.</summary>
@@ -200,8 +201,7 @@ public static class DataScopeService
     internal static IQueryable<ulong> AnnouncementManagerRoles(YfDbContext db) =>
         from grant in db.RolePermissions
         join permission in db.Permissions on grant.PermissionId equals permission.Id
-        where permission.Code == "announcement:publish" || permission.Code == "announcement:withdraw"
-           || permission.Code == "announcement:pin" || permission.Code == "announcement:reads"
+        where Enumerable.Contains(AnnouncementPermissions, permission.Code)
         select grant.RoleId;
 
     /// <summary>The widest active role default per account; an account may be bound to more than one role row.</summary>

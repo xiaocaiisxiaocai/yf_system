@@ -16,13 +16,13 @@ interface NavigationGrants {
 export const COLLABORATION_PAGES = [
   { code: 'dashboard', path: '/', label: '工作台', anyPermission: ['project:view'] },
   { code: 'projects', path: '/projects', label: 'Robot仿真协作', anyPermission: ['project:view'] },
-  { code: 'suppliers', path: '/suppliers', label: '供应商管理', anyPermission: ['supplier:manage', 'supplier:account', 'supplier:view'] },
-  { code: 'users', path: '/org/users', label: '用户管理', anyPermission: ['user:manage', 'user:view'] },
+  { code: 'suppliers', path: '/suppliers', label: '供应商管理', anyPermission: ['supplier:manage', 'supplier:account', 'supplier:view', 'supplier:reset_password', 'supplier:account_export', 'supplier:contact_export'] },
+  { code: 'users', path: '/org/users', label: '用户管理', anyPermission: ['user:manage', 'user:view', 'user:create', 'user:status', 'user:reset_password', 'user:export'] },
   { code: 'depts', path: '/org/depts', label: '组织架构', anyPermission: ['dept:view', 'dept:manage', 'dept:delete', 'dept:leader_manage'] },
   { code: 'roles', path: '/rbac/roles', label: '角色与权限', anyPermission: ['role:manage', 'role:view'] },
   { code: 'logs', path: '/logs', label: '操作日志', anyPermission: ['log:view'] },
   { code: 'system', path: '/system/config', label: '系统参数', anyPermission: ['config:manage', 'mail:manage', 'storage:manage', 'backup:manage'] },
-  { code: 'dictionaries', path: '/system/dictionaries', label: '数据字典', anyPermission: ['dict:manage'] },
+  { code: 'dictionaries', path: '/system/dictionaries', label: '数据字典', anyPermission: ['dict:view', 'dict:create', 'dict:manage'] },
 ] as const
 
 export type CollaborationPageCode = (typeof COLLABORATION_PAGES)[number]['code']

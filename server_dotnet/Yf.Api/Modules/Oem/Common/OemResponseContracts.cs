@@ -214,7 +214,8 @@ public sealed record OemTransferFileResponse(
     DateTime? FirstRecipientDownloadAt,
     DateTime? PurgeDueAt,
     DateTime? PurgedAt,
-    bool Downloadable);
+    bool Downloadable,
+    bool Previewable);
 
 public sealed record OemApprovalTaskResponse(
     ulong Id,

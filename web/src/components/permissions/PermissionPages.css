@@ -11,6 +11,7 @@
 .perm-pages-main { min-width: 0; padding: 12px 16px; }
 .perm-pages-main > header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
 .perm-pages-main h3 { margin: 0; font-size: 15px; }
+.perm-entry { margin-inline-start: 10px; color: var(--app-text-muted); font-size: 12px; font-weight: normal; }
 .perm-group { margin-bottom: 14px; }
 .perm-group h5 { margin: 0 0 6px; font-size: 12px; font-weight: 600; color: var(--app-text-muted); }
 .perm-group--risk h5 { color: rgb(var(--danger-6)); }
@@ -27,6 +28,9 @@
 .perm-summary { flex: 1 1 260px; min-width: 0; text-align: left; font-size: 13px; color: var(--app-text-muted); }
 .perm-summary b.added { color: rgb(var(--success-6)); }
 .perm-summary b.removed { color: rgb(var(--danger-6)); }
+.perm-summary details { max-height: 18vh; overflow: auto; }
+.perm-summary summary { cursor: pointer; }
+.perm-impact { max-height: 45vh; overflow: auto; padding-inline-start: 20px; }
 .perm-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
 @media (max-width: 640px) {
   .perm-pages-body { grid-template-columns: 1fr; }

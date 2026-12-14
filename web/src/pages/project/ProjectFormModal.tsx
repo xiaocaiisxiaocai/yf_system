@@ -280,7 +280,7 @@ export default function ProjectFormModal({ visible, project, onCancel, onSaved, 
           {createOptionsBusy && <Typography.Text type="secondary">正在加载创建所需的基础数据…</Typography.Text>}
           {supplierOptionsError && <Alert type="error" content="Robot 厂商选项加载失败，请刷新基础数据后重试。" />}
           {missingCreateOptions.length > 0 && <Alert type="warning" title="创建前请补齐基础数据" content={<>
-            <ul>{missingCreateOptions.map((item) => <li key={item.message}>{item.message}{hasPerm(item.permission)
+            <ul>{missingCreateOptions.map((item) => <li key={item.message}>{item.message}{(hasPerm(item.permission) || (item.permission === 'dict:manage' && hasPerm('dict:create')))
               ? <> <Link to={item.path} target="_blank" rel="noopener noreferrer" style={{ whiteSpace: 'nowrap' }}>{item.action}（新窗口）</Link></>
               : ' 请联系具有维护权限的管理员。'}</li>)}</ul>
             <span>可先填写项目资料，补齐后点击“刷新基础数据”继续。</span>

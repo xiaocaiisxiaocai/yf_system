@@ -248,7 +248,7 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
             && transfer.Direction == TransferDirections.InternalToOem
             && transfer.LifecycleStatus is not (TransferLifecycle.Draft or TransferLifecycle.Released)
             && await OemAuthorizer.HasAsync(uow, current, OemPermissions.ApprovalRecover, ct))
-            capabilities = new TransferCapabilities(true, false, ContentPurpose.None, RecoveryOnly: true);
+            capabilities = new TransferCapabilities(true, false, ContentPurpose.None, ContentPurpose.None, RecoveryOnly: true);
         if (!capabilities.View) throw ApiException.NotFound();
         var summary = (await SummariesAsync(uow, [transfer], current, ct))[transfer.Id];
         var files = capabilities.RecoveryOnly
@@ -300,7 +300,8 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                     ValidationAttempts: job?.AttemptCount,
                     ValidationMessage: ValidationMessage(file.ScanStatus, job?.LastError),
                     file.CreatedAt, file.FirstRecipientDownloadAt, file.PurgeDueAt, file.PurgedAt,
-                    Downloadable: capabilities.CanReadContent && ready);
+                    Downloadable: capabilities.CanDownload && ready,
+                    Previewable: capabilities.CanPreview && ready && OemPreviewFormats.IsPreviewable(file.Ext, file.SizeBytes));
             }).ToArray(),
             approval);
     }
@@ -523,10 +524,9 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                 PurgePendingCount: own.Count(file => file.PayloadStatus == PayloadStatuses.PurgePending),
                 PurgedCount: own.Count(file => file.PayloadStatus == PayloadStatuses.Purged),
                 MissingCount: own.Count(file => file.PayloadStatus is PayloadStatuses.StorageLost or PayloadStatuses.MissingUnverified),
-                DownloadableCount: capabilities.CanReadContent
+                DownloadableCount: capabilities.CanDownload
                     ? own.Count(file => ReadyForDownload(file.ScanStatus, file.PayloadStatus, file.PurgeDueAt, now)) : 0,
-                // Downloadable files the browser can also preview; the list hides its preview button when this is 0.
-                PreviewableCount: capabilities.CanReadContent
+                PreviewableCount: capabilities.CanPreview
                     ? own.Count(file => ReadyForDownload(file.ScanStatus, file.PayloadStatus, file.PurgeDueAt, now)
                         && OemPreviewFormats.IsPreviewable(file.Ext, file.SizeBytes)) : 0,
                 transfer.CreatedAt, transfer.SentAt, transfer.ReleasedAt,

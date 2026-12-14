@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import http from '../api/client'
+import App from '../App'
 import AppRail from '../layouts/AppRail'
 import { OemInternalLayout } from '../oem/layouts/OemLayouts'
 import OutsourceLayout, { OutsourceLanding } from '../outsource/OutsourceLayout'
@@ -17,7 +18,7 @@ const employee = {
   userType: 'INTERNAL' as const, supplierId: null, isSystemAdmin: false,
 }
 const allScreens = ['外发工令', '文件传递单', '审批', '对接联络表', '公告中心', '记录', 'IPMS 资料', '外协管理设定', '外发工令设定']
-const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:ipms_view', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
+const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:mail_view', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:ipms_view', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
 
 function Location() {
   const { pathname, search } = useLocation()
@@ -53,6 +54,24 @@ describe('工令协作模块导航', () => {
   })
   afterEach(() => { vi.restoreAllMocks() })
 
+  it.each([true, false])('仅能查看外发邮件记录时可打开记录直链（OEM=%s）', async (enabled) => {
+    features.OEM_UI_ENABLED = enabled
+    useAuth.setState({ booted: true, permissions: ['outsource:mail_view'] })
+    vi.mocked(http.get).mockImplementation((url: string) => Promise.resolve({
+      data: url === '/outsource/mails' ? { list: [], total: 0, page: 1, pageSize: 100 } : [],
+    } as never))
+    render(<MemoryRouter initialEntries={['/oem/records']}><App /></MemoryRouter>)
+    expect(await screen.findByText('暂无发送记录')).toBeVisible()
+    expect(screen.queryByRole('menuitem', { name: '外发工令' })).not.toBeInTheDocument()
+  })
+
+  it.each(['outsource:send', 'outsource:mail_retry'])('只有 %s 时拒绝记录直链', async (permission) => {
+    useAuth.setState({ booted: true, permissions: [permission] })
+    render(<MemoryRouter initialEntries={['/oem/records']}><App /></MemoryRouter>)
+    expect(await screen.findByText('无操作权限')).toBeVisible()
+    expect(http.get).not.toHaveBeenCalled()
+  })
+
   it('两个路由树使用相同标题、菜单顺序与管理分组，跨区后高亮随路由更新', async () => {
     const user = userEvent.setup()
     useAuth.setState({ permissions: allGrants })
@@ -77,7 +96,9 @@ describe('工令协作模块导航', () => {
     // 有厂商目录权限的人在「外协管理设定」里看联络表，不再多一个入口。
     ['outsource:view,oem:directory_view', ['外发工令', '公告中心', '外协管理设定']],
     ['outsource:fill', ['公告中心']],
-    ['outsource:send', ['公告中心', '记录']],
+    ['outsource:send', ['公告中心']],
+    ['outsource:mail_retry', ['公告中心']],
+    ['outsource:mail_view', ['公告中心', '记录']],
     ['outsource:settings,outsource:field_settings,outsource:ipms_settings', ['公告中心', '外协管理设定', '外发工令设定']],
     // 看 IPMS 资料与改连接设置各自授权。
     ['outsource:ipms_view', ['公告中心', 'IPMS 资料']],
@@ -100,7 +121,7 @@ describe('工令协作模块导航', () => {
     ['oem:directory_view', '/oem/admin/outsource-settings'],
     ['outsource:settings', '/outsource/settings'],
     ['outsource:ipms_view', '/outsource/ipms-data'],
-    ['outsource:send', '/oem/records'],
+    ['outsource:mail_view', '/oem/records'],
     ['', '/oem/announcements'],
     ['outsource:view', '/outsource/items'],
   ])('切换栏按权限 %s 进入 %s', async (permission, path) => {
@@ -113,7 +134,7 @@ describe('工令协作模块导航', () => {
 
   it.each([
     ['outsource:view', '/outsource/items'],
-    ['outsource:send', '/oem/records'],
+    ['outsource:mail_view', '/oem/records'],
     ['outsource:settings', '/outsource/settings'],
     ['outsource:ipms_view', '/outsource/ipms-data'],
     ['oem:approval_recover', '/oem/approvals'],

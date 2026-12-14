@@ -31,7 +31,12 @@ internal static class OutsourceTypeOwners
             .Select(x => new OutsourceTypeOptionResponse(x.Id, x.Code, x.Name, x.Status)).ToArrayAsync(ct);
         var owned = await context.OutsourceTypeOwnerUsers.AsNoTracking().Where(x => x.UserId == userId).ToArrayAsync(ct);
         ulong[] Of(string action) => owned.Where(x => x.Action == action).Select(x => x.TypeId).Order().ToArray();
-        return new(options, Of(OutsourceTypeActions.Import), Of(OutsourceTypeActions.Send));
+        var last = await context.OutsourceTypeOwnerUsers.AsNoTracking().Where(x => x.UserId == userId &&
+            !context.OutsourceTypeOwnerUsers.Any(y => y.TypeId == x.TypeId && y.Action == x.Action && y.UserId != userId))
+            .Select(x => new { x.Action, x.TypeId }).ToArrayAsync(ct);
+        ulong[] Last(string action) => last.Where(x => x.Action == action).Select(x => x.TypeId).Order().ToArray();
+        return new(options, Of(OutsourceTypeActions.Import), Of(OutsourceTypeActions.Send),
+            Last(OutsourceTypeActions.Import), Last(OutsourceTypeActions.Send));
     }
 
     /// <summary>
@@ -39,7 +44,8 @@ internal static class OutsourceTypeOwners
     /// transaction and has checked that the actor may change outsourcing settings; returns the audit changes.
     /// </summary>
     public static async Task<AuditChange[]> ApplyForUserAsync(
-        YfDbContext context, ulong userId, ulong[]? importTypeIds, ulong[]? sendTypeIds, CancellationToken ct)
+        YfDbContext context, ulong userId, ulong[]? importTypeIds, ulong[]? sendTypeIds, CancellationToken ct,
+        IReadOnlyList<ulong>? confirmedImport = null, IReadOnlyList<ulong>? confirmedSend = null)
     {
         var changes = new List<AuditChange>();
         foreach (var (action, field, label, requested) in new[]
@@ -57,6 +63,12 @@ internal static class OutsourceTypeOwners
             if (added.Length > 0 && await context.OutsourceTypes.CountAsync(x => added.Contains(x.Id), ct) != added.Length)
                 throw ApiException.BadRequest("所选外发类型不存在，请刷新后重新选择");
 
+            var confirmed = action == OutsourceTypeActions.Import ? confirmedImport : confirmedSend;
+            var uncheckedRemovals = before.Except(after).Except(confirmed ?? []).ToArray();
+            if (uncheckedRemovals.Length > 0 && await context.OutsourceTypeOwnerUsers.AnyAsync(x =>
+                x.UserId == userId && x.Action == action && uncheckedRemovals.Contains(x.TypeId)
+                && !context.OutsourceTypeOwnerUsers.Any(y => y.TypeId == x.TypeId && y.Action == x.Action && y.UserId != userId), ct))
+                throw ApiException.VersionConflict($"移除最后一名负责人将开放{label}，请刷新后确认");
             var beforeText = await DescribeAsync(context, before, ct);
             await context.OutsourceTypeOwnerUsers.Where(x => x.UserId == userId && x.Action == action).ExecuteDeleteAsync(ct);
             context.OutsourceTypeOwnerUsers.AddRange(after.Select(id => new OutsourceTypeOwnerUser { TypeId = id, Action = action, UserId = userId }));

@@ -29,8 +29,10 @@ export default function ScopeSelect({ label, value, onChange, defaultLabel, orgs
           treeCheckStrictly
           allowClear
           showSearch
+          filterTreeNode={(input, node) => String(node.props?.title ?? '').toLowerCase().includes(input.trim().toLowerCase())}
           disabled={disabled}
           placeholder="选择组织（含下级）"
+          maxTagCount={2}
           treeData={orgs}
           value={draft.orgIds.map(String)}
           onChange={(ids: string[]) => onChange({ ...draft, orgIds: ids.map(Number) })}

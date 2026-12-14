@@ -172,7 +172,7 @@ describe('ODM/OEMA 审批进度', () => {
     const base = detail()
     const file = {
       id: 1, originalName: '图纸.pdf', ext: 'pdf', sizeBytes: 1024, sha256: 'a'.repeat(64), validationStatus: 'VALID', payloadStatus: 'AVAILABLE',
-      validationAttempts: 0, validationMessage: null, createdAt: '2026-10-05T00:00:00Z', firstRecipientDownloadAt: null, purgeDueAt: null, purgedAt: null, downloadable: false,
+      validationAttempts: 0, validationMessage: null, createdAt: '2026-10-05T00:00:00Z', firstRecipientDownloadAt: null, purgeDueAt: null, purgedAt: null, downloadable: false, previewable: false,
     } as TransferFile
     renderDetail({ transfer: vi.fn().mockResolvedValue({ ...base, files: [file, { ...file, id: 2, originalName: '清单.xlsx' }] }) })
 
@@ -202,7 +202,7 @@ describe('ODM/OEMA 审批进度', () => {
       files: [{
         id: 1, originalName: '图纸.step', ext: 'step', sizeBytes: 1024, sha256: 'a'.repeat(64),
         validationStatus: 'INVALID', payloadStatus: 'QUARANTINED', validationAttempts: 1, validationMessage: '格式异常',
-        createdAt: '2026-10-05T00:00:00Z', firstRecipientDownloadAt: null, purgeDueAt: null, purgedAt: null, downloadable: false,
+        createdAt: '2026-10-05T00:00:00Z', firstRecipientDownloadAt: null, purgeDueAt: null, purgedAt: null, downloadable: false, previewable: false,
       } as TransferFile],
     }
     renderDetail({ transfer: vi.fn().mockResolvedValue(draftDetail) })
@@ -231,7 +231,7 @@ describe('ODM/OEMA 厂商门户草稿可通知人员恢复', () => {
       files: [{
         id: 1, originalName: '回传.pdf', ext: 'pdf', sizeBytes: 1024, sha256: 'a'.repeat(64),
         validationStatus: 'VALID', payloadStatus: 'AVAILABLE', validationAttempts: 0, validationMessage: null,
-        createdAt: '2026-10-05T00:00:00Z', firstRecipientDownloadAt: null, purgeDueAt: null, purgedAt: null, downloadable: true,
+        createdAt: '2026-10-05T00:00:00Z', firstRecipientDownloadAt: null, purgeDueAt: null, purgedAt: null, downloadable: true, previewable: true,
       } as TransferFile],
     }
     let rejectFirst!: (reason?: unknown) => void

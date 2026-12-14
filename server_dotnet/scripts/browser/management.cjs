@@ -50,6 +50,7 @@ await record('按页面授权：查看单独授予、前提补齐与取消联动
  await reopen();
  assert.equal(await box('查看项目').isChecked(),true);
  await click('删除项目');await click('查看项目');
+ await p.getByRole('button',{name:'确认移除',exact:true}).click();
  assert.equal(await box('删除项目').isChecked(),false);
  await openPage('外发工令');
  await click('导出工令');
@@ -65,6 +66,7 @@ await record('全选本页与清空本页保存回显',async()=>{
  await reopen();await openPage('外发工令');
  assert.equal(await box('删除工令').isChecked(),true);
  await drawer.getByRole('button',{name:'清空本页',exact:true}).click();
+ await p.getByRole('button',{name:'确认移除',exact:true}).click();
  await save();assert.deepEqual(await grants(),[]);
  await reopen();
 });

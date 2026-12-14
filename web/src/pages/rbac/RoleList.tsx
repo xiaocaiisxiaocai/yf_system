@@ -2,7 +2,7 @@ import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import { textLengthRule } from '../../utils/textRules'
 import { useUrlNumber } from '../../hooks/useUrlStates'
 import { useClampPage } from '../../hooks/useClampPage'
-import { useDiscardGuard } from '../../hooks/useDiscardGuard'
+import { confirmDiscard as confirmDiscardChanges, useDiscardGuard } from '../../hooks/useDiscardGuard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button, Card, Checkbox, Drawer, Empty, Form, Input, Message, Modal, Popconfirm, Space, Spin, Tag, Tooltip, Typography,
@@ -17,12 +17,12 @@ import DangerPopconfirm from '../../components/DangerPopconfirm'
 import { useAuth } from '../../store/auth'
 import HelpTip from '../../components/HelpTip'
 import PermissionPages, { type PageRow } from '../../components/permissions/PermissionPages'
-import { missingRequirements, permissionItem, permissionTitle, type ScopeDomain } from '../../components/permissions/permissionCatalog'
+import { canAutoGrant, missingRequirements, permissionItem, permissionTitle, type ScopeDomain } from '../../components/permissions/permissionCatalog'
 import { type PageResp } from '../../api/types'
 import type { ApiResponses } from '../../api/types'
 import type { DataScopeResponse, PermissionResponse } from '../../api/generated/api-types'
 import ScopeSelect from '../../components/ScopeSelect'
-import { draftsOf, sameScope, scopeHelp, scopePayload, SCOPE_DOMAINS, type ScopeDraft } from '../../components/dataScope'
+import { draftsOf, sameScope, scopeHelp, scopePayload, SCOPE_DOMAINS, SCOPE_LABELS, type ScopeDraft } from '../../components/dataScope'
 import { toTreeData, type DeptNode } from '../org/users/shared'
 import LoadError from '../../components/LoadError'
 import EnterSubmit from '../../components/EnterSubmit'
@@ -35,6 +35,7 @@ interface Role {
   isBuiltIn: boolean
   status: 'ACTIVE' | 'DISABLED'
   permissionIds: number[]
+  authorizationVersion?: string
   assignedUserCount: number
   canManage: boolean
   supplierRestricted?: boolean
@@ -42,7 +43,6 @@ interface Role {
   permissionsFixed?: boolean
 }
 
-// Permission points from the API, with type narrowed to the two kinds the tree distinguishes.
 type Perm = Omit<PermissionResponse, 'type'> & { type: 'MENU' | 'ACTION' }
 
 export default function RoleList() {
@@ -54,6 +54,7 @@ export default function RoleList() {
 
 function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const canDelete = useAuth((state) => state.hasPerm('role:delete'))
+  const canGrantRoles = useAuth((state) => state.hasPerm('role:grant')) && canManageRoles
   const [data, setData] = useState<PageResp<Role>>({ list: [], total: 0, page: 1, pageSize: DEFAULT_PAGE_SIZE })
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -72,7 +73,10 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const [editing, setEditing] = useState<Role | null>(null)
   const [permTargetId, setPermTargetId] = useState<number | null>(null)
   const permTarget = data.list.find((role) => role.id === permTargetId)
-  const canAssign = canManageRoles && permTarget?.canManage === true && !permTarget.permissionsFixed
+  const canAssign = canGrantRoles && permTarget?.canManage === true && !permTarget.permissionsFixed
+  const [authorizationConflict, setAuthorizationConflict] = useState(false)
+  const scopeSeq = useRef(0)
+  const [scopeLoadFailed, setScopeLoadFailed] = useState(false)
   const [roleScopes, setRoleScopes] = useState<Record<string, ScopeDraft>>({})
   const [roleScopesOriginal, setRoleScopesOriginal] = useState<Record<string, ScopeDraft>>({})
   const [departments, setDepartments] = useState<DeptNode[]>([])
@@ -80,6 +84,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const [roleScopesLoadedFor, setRoleScopesLoadedFor] = useState<number | null>(null)
   const [checked, setChecked] = useState<string[]>([])
   const [permOriginal, setPermOriginal] = useState<string[]>([])
+  const [originalVersion, setOriginalVersion] = useState<string>()
   const [form] = Form.useForm()
   const confirmDiscard = useDiscardGuard(form)
 
@@ -145,6 +150,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       })
     return () => {
       permsSeq.current += 1
+      scopeSeq.current += 1
       saveInFlight.current = false
     }
   }, [])
@@ -155,11 +161,12 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       .filter((permission) => permission.type !== 'MENU' && permission.grantable !== false
         && (!permTarget.supplierRestricted || permission.supplierAssignable !== false))
       .map((permission) => String(permission.id)))
-    // 挂在另一项权限下面的（如项目操作之于查看项目），前提授不出去时它也不能授。
-    const headings = new Set(perms.filter((p) => p.type === 'MENU').map((p) => String(p.id)))
-    for (const permission of perms) {
-      const parent = String(permission.parentId ?? '')
-      if (permission.parentId && !headings.has(parent) && !result.has(parent)) result.delete(String(permission.id))
+    // 目录父项只做展示分组。沿用项目操作的委派限制，组织维护不依赖查看组织。
+    const projectView = perms.find((p) => p.code === 'project:view')
+    if (projectView && !result.has(String(projectView.id))) {
+      for (const permission of perms) {
+        if (permissionItem(permission.code)?.requires === projectView.code) result.delete(String(permission.id))
+      }
     }
     return result
   }, [canAssign, permTarget, perms])
@@ -179,11 +186,37 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
     .map((p) => permissionTitle(p.code, p.name))
   const added = canAssign ? changedNames(checked.filter((id) => !permOriginal.includes(id))) : []
   const removed = canAssign ? changedNames(permOriginal.filter((id) => !checked.includes(id))) : []
-  const scopesChanged = canAssign && roleScopesLoadedFor === permTarget.id
-    && SCOPE_DOMAINS.some(({ domain }) => !sameScope(roleScopes[domain], roleScopesOriginal[domain]))
-  const listNames = (names: string[]) => names.length > 4 ? `${names.slice(0, 4).join('、')} 等 ${names.length} 项` : names.join('、')
+  const changedScopes = canAssign && roleScopesLoadedFor === permTarget.id
+    ? SCOPE_DOMAINS.filter(({ domain }) => !sameScope(roleScopes[domain], roleScopesOriginal[domain]))
+    : []
+  const scopeText = (draft?: ScopeDraft) => {
+    if (draft?.scope !== 'ORGS') return SCOPE_LABELS[draft?.scope ?? ''] || '未设置'
+    const names = new Map<number, string>()
+    const visit = (nodes: DeptNode[]) => nodes.forEach((node) => {
+      names.set(node.id, node.name)
+      visit(node.children ?? [])
+    })
+    visit(departments)
+    return `指定组织（${draft.orgIds.map((id) => names.get(id) || '#' + id).join('、') || '未选择'}）`
+  }
+  const changes = added.length + removed.length + changedScopes.length
+  const summary = <>
+    {added.length > 0 && <div><b className="added">新增</b> {added.join('、')}</div>}
+    {removed.length > 0 && <div><b className="removed">移除</b> {removed.join('、')}</div>}
+    {changedScopes.map(({ domain, label }) => (
+      <div key={domain}>{label}　{scopeText(roleScopesOriginal[domain])} → {scopeText(roleScopes[domain])}</div>
+    ))}
+  </>
+  const closePermissions = () => {
+    if (permissionSaveInFlight.current) return
+    confirmDiscardChanges(changes > 0, () => {
+      scopeSeq.current++
+      setPermTargetId(null)
+      if (authorizationConflict) load()
+    })
+  }
 
-  const grant = (targets: Perm[], on: boolean) => {
+  const grant = (targets: Perm[], on: boolean, visible: PageRow<Perm>[], clear = false) => {
     if (!canAssign || savingPerms) return
     const next = new Set(checked)
     // 改不了的项目只允许从已持有的里面移除。
@@ -194,7 +227,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         if (!mutablePermissionIds.has(id)) continue
         next.add(id)
         const required = actionPerms.find((p) => p.code === permissionItem(target.code)?.requires)
-        if (required && mutablePermissionIds.has(String(required.id))) next.add(String(required.id))
+        if (required && canAutoGrant(required.code) && mutablePermissionIds.has(String(required.id))) next.add(String(required.id))
       } else if (canRemove(id)) {
         next.delete(id)
         // 取消前提时，依赖它的操作一起取消。
@@ -202,16 +235,35 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
           .forEach((p) => next.delete(String(p.id)))
       }
     }
-    setChecked(Array.from(next))
+    const affected = on ? [...next].filter((id) => !checked.includes(id)) : checked.filter((id) => !next.has(id))
+    if (!affected.length) return
+    const hidden = affected.filter((id) => !visible.some((row) => String(row.permission.id) === id))
+    const linked = affected.some((id) => !targets.some((target) => String(target.id) === id))
+    if (clear || hidden.length || (!on && linked)) {
+      const action = on ? '新增' : '移除'
+      Modal.confirm({
+        title: `确认${action}以下 ${affected.length} 项权限？`,
+        content: <>
+          {hidden.length > 0 && <div>其中 {hidden.length} 项未在当前筛选结果中显示。</div>}
+          <ul className="perm-impact" aria-label="受影响的权限">{affected.map((id) => (
+            <li key={id}>{changedNames([id])[0]}{hidden.includes(id) && '（未显示）'}</li>
+          ))}</ul>
+        </>,
+        okText: `确认${action}`,
+        cancelText: '取消',
+        okButtonProps: on ? {} : { status: 'danger' },
+        onOk: () => setChecked([...next]),
+      })
+    } else setChecked([...next])
   }
 
-  const renderPermission = ({ permission, label, tip }: PageRow<Perm>) => {
+  const renderPermission = ({ permission, label, tip }: PageRow<Perm>, visible: PageRow<Perm>[]) => {
     const id = String(permission.id)
     const changeable = mutablePermissionIds.has(id) || removablePermissionIds.has(id)
     return (
       <>
         <Checkbox checked={displayedChecks.has(id)} disabled={!canAssign || savingPerms || !changeable}
-          onChange={(on) => grant([permission], on)}>
+          onChange={(on) => grant([permission], on, visible)}>
           <span className="perm-item-name">{removablePermissionIds.has(id) ? `${label}（仅可移除）` : label}</span>
         </Checkbox>
         {tip && <HelpTip label={label} content={tip} />}
@@ -221,6 +273,9 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
 
   const renderScope = (domain: ScopeDomain) => {
     const { label } = SCOPE_DOMAINS.find((item) => item.domain === domain)!
+    if (permTarget && scopeLoadFailed) return (
+      <LoadError message="数据范围加载失败，本次保存不会修改数据范围" onRetry={() => void loadRoleScopes(permTarget.id)} />
+    )
     return permTarget && (
       <div className="perm-scope">
         <span className="perm-scope-label">{label}<HelpTip label={label} content={scopeHelp(domain, true)} /></span>
@@ -230,7 +285,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
             orgs={toTreeData(departments)}
             value={(canAssign ? roleScopes : roleScopesOriginal)[domain]}
             loading={roleScopesLoading}
-            disabled={!canAssign || roleScopesLoading || roleScopesLoadedFor !== permTarget.id}
+            disabled={!canAssign || savingPerms || roleScopesLoading || roleScopesLoadedFor !== permTarget.id}
             defaultLabel={domain === 'announcement' ? '未设置（公告管理按所属部门）' : '未设置（主管看所辖组织）'}
             onChange={(next) => setRoleScopes((prev) => ({ ...prev, [domain]: next }))}
           />
@@ -266,37 +321,39 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
 
   // 打开抽屉时读取角色的默认数据范围；读取失败就不提交范围，避免把已有设置清空。
   const loadRoleScopes = async (roleId: number) => {
+    const seq = ++scopeSeq.current
+    setRoleScopes({})
+    setRoleScopesOriginal({})
+    setDepartments([])
+    setScopeLoadFailed(false)
     setRoleScopesLoading(true)
     setRoleScopesLoadedFor(null)
     try {
       const response = await http.get<ApiResponses['GET /admin/roles/{id}/data-scopes']>(
         `/admin/roles/${roleId}/data-scopes`, { quietNetworkError: true } as QuietRequestConfig)
+      if (seq !== scopeSeq.current) return
       const values = draftsOf(response.data as DataScopeResponse[])
       // 组织树只供“指定组织”挑选，加载失败不影响其他范围。
       void http.get<ApiResponses['GET /departments']>('/departments', { quietNetworkError: true } as QuietRequestConfig)
-        .then((tree) => setDepartments((tree.data ?? []) as DeptNode[])).catch(() => setDepartments([]))
+        .then((tree) => { if (seq === scopeSeq.current) setDepartments((tree.data ?? []) as DeptNode[]) })
+        .catch(() => { if (seq === scopeSeq.current) Message.error('组织加载失败，无法选择指定组织') })
       setRoleScopes(values)
       setRoleScopesOriginal(values)
       setRoleScopesLoadedFor(roleId)
     } catch {
-      Message.error('数据范围加载失败，本次保存不会修改数据范围')
+      if (seq === scopeSeq.current) setScopeLoadFailed(true)
     } finally {
-      setRoleScopesLoading(false)
+      if (seq === scopeSeq.current) setRoleScopesLoading(false)
     }
   }
 
   const savePerms = async () => {
-    if (permissionSaveInFlight.current || permsLoading || permsError || perms.length === 0 || !canAssign) return
+    if (permissionSaveInFlight.current || authorizationConflict || permsLoading || permsError || perms.length === 0 || !canAssign) return
     permissionSaveInFlight.current = true
     const headings = new Set(perms.filter((p) => p.type === 'MENU').map((p) => p.id))
     const ids = Array.from(new Set(checked)).map(Number).filter((id) => !headings.has(id))
     setSavingPerms(true)
     try {
-      // 只提交改过的业务域：另一域可能已被他人调整，整份写回会把它恢复成旧值。
-      const changedScopes = roleScopesLoadedFor === permTarget.id
-        ? SCOPE_DOMAINS
-          .filter(({ domain }) => !sameScope(roleScopes[domain], roleScopesOriginal[domain]))
-        : []
       // 只改范围时不重写整组动作权限：否则旧页面可能把另一位管理员刚撤销的授权恢复回去。
       const permsChanged = ids.length !== permOriginal.length
         || ids.some((id) => !permOriginal.includes(String(id)))
@@ -309,6 +366,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       await http.put<ApiResponses['PUT /admin/roles/{id}/authorization']>(
         `/admin/roles/${permTarget.id}/authorization`,
         {
+          expectedAuthorizationVersion: originalVersion,
           permissionIds: permsChanged ? ids : null,
           scopes: changedScopes.length > 0
             ? changedScopes.map(({ domain }) => scopePayload(domain, roleScopes[domain]))
@@ -318,8 +376,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       setPermTargetId(null)
       load()
     } catch (error) {
-      // 请求层已展示错误；保留抽屉和当前选择，允许用户直接重试。
-      if (isVersionConflict(error)) load()
+      // 冲突后保留改动供核对，关闭时重读角色。绝不把新版签名套在旧草稿上重试。
+      if (isVersionConflict(error)) setAuthorizationConflict(true)
     } finally {
       permissionSaveInFlight.current = false
       setSavingPerms(false)
@@ -409,13 +467,14 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
                 type="text"
                 onClick={() => {
                   setPermTargetId(r.id)
-                  
+                  setAuthorizationConflict(false)
                   setChecked(r.permissionIds.map(String))
                   setPermOriginal(r.permissionIds.map(String))
+                  setOriginalVersion(r.authorizationVersion)
                   void loadRoleScopes(r.id)
                 }}
               >
-                {canManageRoles && r.canManage && !r.permissionsFixed ? '分配权限' : '查看权限'}
+                {canGrantRoles && r.canManage && !r.permissionsFixed ? '分配权限' : '查看权限'}
               </Button>,
               canManageRoles && <Button
                 key="edit"
@@ -505,7 +564,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         width="min(920px, 100vw)"
         title={permTarget ? `${canAssign ? '分配权限' : '查看权限'} · ${permTarget.name}` : ''}
         visible={!!permTarget}
-        onCancel={() => { if (!savingPerms) setPermTargetId(null) }}
+        onCancel={closePermissions}
         closable={!savingPerms}
         maskClosable={!savingPerms}
         escToExit={!savingPerms}
@@ -513,17 +572,13 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         footer={
           <div className="perm-footer">
             <div className="perm-summary" role="status" aria-label="本次改动">
-              {canAssign && (added.length || removed.length || scopesChanged ? (
-                <>
-                  {added.length > 0 && <span><b className="added">新增</b> {listNames(added)}　</span>}
-                  {removed.length > 0 && <span><b className="removed">移除</b> {listNames(removed)}　</span>}
-                  {scopesChanged && <span>数据范围已修改</span>}
-                </>
-              ) : <span>没有改动</span>)}
+              {canAssign && (changes > 4 ? (
+                <details><summary>新增 {added.length} 项，移除 {removed.length} 项，修改 {changedScopes.length} 个范围 · 查看全部</summary>{summary}</details>
+              ) : changes ? summary : <span>没有改动</span>)}
             </div>
-            <Button disabled={savingPerms} onClick={() => setPermTargetId(null)}>{canAssign ? '取消' : '关闭'}</Button>
+            <Button disabled={savingPerms} onClick={closePermissions}>{canAssign ? '取消' : '关闭'}</Button>
             {canAssign && (
-              <Button type="primary" loading={savingPerms} disabled={permsLoading || permsError || perms.length === 0} onClick={savePerms}>
+              <Button type="primary" loading={savingPerms} disabled={authorizationConflict || permsLoading || permsError || perms.length === 0} onClick={savePerms}>
                 保存权限
               </Button>
             )}
@@ -531,6 +586,10 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         }
       >
         {permTarget?.permissionsFixed && <div className="dialog-note" role="status">系统管理员固定拥有全部权限</div>}
+        {authorizationConflict && <div role="alert" className="dialog-note">授权已被他人修改。请核对本次改动，关闭后重新打开再编辑。</div>}
+        {canManageRoles && !canGrantRoles && permTarget?.canManage && !permTarget.permissionsFixed && (
+          <div className="dialog-note">缺少「分配角色权限」，仅可查看。</div>
+        )}
         {canManageRoles && permTarget && !permTarget.canManage && !permTarget.permissionsFixed && (
           <div className="dialog-note">该角色超出当前账号的委派范围，仅可查看。</div>
         )}
@@ -566,18 +625,14 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
             isOn={(permission) => displayedChecks.has(String(permission.id))}
             renderItem={renderPermission}
             renderScope={renderScope}
-            renderPageActions={canAssign ? (rows) => (
+            renderPageActions={canAssign ? (rows, filtered) => (
               <Space size={4}>
-                <Button size="mini" type="text" disabled={savingPerms} onClick={() => grant(rows.map((row) => row.permission), true)}>全选本页</Button>
-                <Button size="mini" type="text" disabled={savingPerms} onClick={() => grant(rows.map((row) => row.permission), false)}>清空本页</Button>
+                <Button size="mini" type="text" disabled={savingPerms} onClick={() => grant(rows.map((row) => row.permission), true, rows)}>{filtered ? '全选筛选结果' : '全选本页'}</Button>
+                <Button size="mini" type="text" disabled={savingPerms} onClick={() => grant(rows.map((row) => row.permission), false, rows, true)}>{filtered ? '清空筛选结果' : '清空本页'}</Button>
               </Space>
             ) : undefined}
           />
         )}
-        {/* 权限目录读不到时，数据范围仍可单独维护。 */}
-        {permTarget && !permsLoading && (permsError || perms.length === 0) && SCOPE_DOMAINS.map(({ domain }) => (
-          <div key={domain} style={{ marginTop: 12 }}>{renderScope(domain)}</div>
-        ))}
       </Drawer>
     </Card>
   )

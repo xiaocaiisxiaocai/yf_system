@@ -66,6 +66,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         await using var tx = await context.Database.BeginTransactionAsync(
             System.Data.IsolationLevel.ReadCommitted, ct);
         await GateAsync(context, actor, "role:manage", ct);
+        await AccessService.RequirePermissionAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, "role:grant", ct);
         await ceiling.EnsureManageRoleAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, id, ct);
         var role = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
         await ApplyScopeAssignmentAsync(context, actor, role, id, request.Scopes, ct);
@@ -90,8 +91,15 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         await using var tx = await context.Database.BeginTransactionAsync(
             System.Data.IsolationLevel.ReadCommitted, ct);
         await GateAsync(context, actor, "role:manage", ct);
+        await AccessService.RequirePermissionAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, "role:grant", ct);
         await ceiling.EnsureManageRoleAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, id, ct);
         var role = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
+        if (request.ExpectedAuthorizationVersion is { } expected)
+        {
+            var current = (await context.RolePermissions.AsNoTracking().Where(p => p.RoleId == id).ToArrayAsync(ct))
+                .ToLookup(p => p.RoleId, p => p.PermissionId);
+            AuthorizationStamp.Check(expected, (await AuthorizationStamp.RolesAsync(context, [id], current, ct))[id]);
+        }
         var announcementCeiling = request.PermissionIds is { } permissionIds
             ? await ApplyPermissionAssignmentAsync(context, actor, role, id, permissionIds.Distinct().ToArray(), ct)
             : null;
@@ -321,6 +329,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var tx = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await GateAsync(context, actor, "role:manage", ct);
+        await AccessService.RequirePermissionAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, "role:grant", ct);
         await ceiling.EnsureManageRoleAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, id, ct);
         var role = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
         var announcementCeiling = await ApplyPermissionAssignmentAsync(context, actor, role, id, ids, ct);
@@ -454,6 +463,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var permissionIds = (await context.RolePermissions.Where(rp => Enumerable.Contains(roleIds, rp.RoleId))
                 .Select(rp => new { rp.RoleId, rp.PermissionId }).ToListAsync(ct))
             .ToLookup(rp => rp.RoleId, rp => rp.PermissionId);
+        var versions = await AuthorizationStamp.RolesAsync(context, roleIds, permissionIds, ct);
         var assignedCounts = await context.UserRoles.Where(ur => Enumerable.Contains(roleIds, ur.RoleId))
             .GroupBy(ur => ur.RoleId).Select(group => new { RoleId = group.Key, Count = group.LongCount() })
             .ToDictionaryAsync(row => row.RoleId, row => row.Count, ct);
@@ -471,7 +481,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             canManage(r.Id),
             assignedToSupplier.Contains(r.Id) || r.IsBuiltIn && r.Name == AdminBuiltIns.SupplierRoleName,
             IsSystemAdministrator(r),
-            r.CreatedAt)).ToList();
+            r.CreatedAt, versions[r.Id])).ToList();
     }
 
     private static bool IsSystemAdministrator(Role role) =>

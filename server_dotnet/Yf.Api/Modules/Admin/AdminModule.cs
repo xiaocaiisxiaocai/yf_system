@@ -18,7 +18,15 @@ public static class AdminModule
         endpoints.MapGet("/api/v1/permissions", (HttpContext c, RoleService s, CancellationToken ct) => s.PermissionsAsync(AccessService.GetCurrent(c), ct));
         var admin = endpoints.MapGroup("/api/v1/admin");
 
-        admin.MapGet("/users", (HttpContext c, UserService s, CancellationToken ct) => { var p = QueryValues.Page(c.Request); var dept = QueryValues.OptionalUInt64(c.Request, "departmentId"); return s.ListAsync(AccessService.GetCurrent(c), p.Page, p.Size, p.Offset, c.Request.Query["keyword"], dept, c.Request.Query["status"], ct); });
+        static Task<PageResponse<UserResponse>> Users(HttpContext c, UserService s, bool forExport, CancellationToken ct)
+        {
+            var p = QueryValues.Page(c.Request);
+            var dept = QueryValues.OptionalUInt64(c.Request, "departmentId");
+            return s.ListAsync(AccessService.GetCurrent(c), p.Page, p.Size, p.Offset,
+                c.Request.Query["keyword"], dept, c.Request.Query["status"], ct, forExport);
+        }
+        admin.MapGet("/users", (HttpContext c, UserService s, CancellationToken ct) => Users(c, s, false, ct));
+        admin.MapGet("/users/export", (HttpContext c, UserService s, CancellationToken ct) => Users(c, s, true, ct));
         admin.MapGet("/user-role-options", (HttpContext c, UserService s, CancellationToken ct) => s.RoleOptionsAsync(AccessService.GetCurrent(c), c.Request.Query["keyword"], ct));
         admin.MapPost("/users", (UserCreate r, HttpContext c, UserService s, CancellationToken ct) => s.CreateAsync(AccessService.GetCurrent(c), r, ct));
         admin.MapPost("/users/import", (InternalUserImportRequest r, HttpContext c, AdminImportService s, CancellationToken ct) =>
@@ -32,6 +40,8 @@ public static class AdminModule
         admin.MapGet("/users/{id:long}/outsource-types", (ulong id, HttpContext c, UserService s, CancellationToken ct) => s.GetOutsourceTypesAsync(AccessService.GetCurrent(c), id, ct));
         admin.MapGet("/users/{id:long}/access", (ulong id, HttpContext c, UserService s, CancellationToken ct) => s.GetAccessAsync(AccessService.GetCurrent(c), id, ct, QueryValues.OptionalUInt64(c.Request, "roleId")));
         admin.MapGet("/users/{id:long}/data-scopes", (ulong id, HttpContext c, UserService s, CancellationToken ct) => s.GetDataScopesAsync(AccessService.GetCurrent(c), id, ct));
+        admin.MapPost("/users/scope-preview", (UserScopePreviewRequest r, HttpContext c, UserService s, CancellationToken ct) =>
+            s.PreviewScopesAsync(AccessService.GetCurrent(c), r, ct));
         admin.MapPut("/users/{id:long}/data-scopes", (ulong id, DataScopeAssign r, HttpContext c, UserService s, CancellationToken ct) => s.SetDataScopesAsync(AccessService.GetCurrent(c), id, r, ct));
         admin.MapDelete("/users/{id:long}", async (ulong id, HttpContext c, UserService s, CancellationToken ct) => { await s.DeleteAsync(AccessService.GetCurrent(c), id, ct); return EmptyResponse.Instance; });
 
@@ -59,7 +69,9 @@ public static class AdminModule
         admin.MapPut("/suppliers/{id:long}/status", (ulong id, StatusRequest r, HttpContext c, SupplierService s, CancellationToken ct) => s.SetStatusAsync(AccessService.GetCurrent(c), id, r.Status, ct));
         admin.MapDelete("/suppliers/{id:long}", async (ulong id, HttpContext c, SupplierService s, CancellationToken ct) => { await s.DeleteAsync(AccessService.GetCurrent(c), id, ct); return EmptyResponse.Instance; });
         admin.MapGet("/suppliers/{id:long}/accounts", (ulong id, HttpContext c, SupplierService s, CancellationToken ct) => s.AccountsAsync(AccessService.GetCurrent(c), id, ct));
+        admin.MapGet("/suppliers/{id:long}/accounts/export", (ulong id, HttpContext c, SupplierService s, CancellationToken ct) => s.AccountsAsync(AccessService.GetCurrent(c), id, ct, forExport: true));
         admin.MapGet("/suppliers/{id:long}/contacts", (ulong id, HttpContext c, SupplierContactService s, CancellationToken ct) => s.ListAsync(AccessService.GetCurrent(c), id, ct));
+        admin.MapGet("/suppliers/{id:long}/contacts/export", (ulong id, HttpContext c, SupplierContactService s, CancellationToken ct) => s.ListAsync(AccessService.GetCurrent(c), id, ct, forExport: true));
         admin.MapPost("/suppliers/{id:long}/contacts", (ulong id, SupplierContactUpsert r, HttpContext c, SupplierContactService s, CancellationToken ct) => s.CreateAsync(AccessService.GetCurrent(c), id, r, ct));
         admin.MapPost("/suppliers/{id:long}/contacts/import", (ulong id, SupplierContactImportRequest r, HttpContext c, SupplierContactService s, CancellationToken ct) =>
             s.ImportAsync(AccessService.GetCurrent(c), id, r, ct)).Produces<AdminImportResponse>();

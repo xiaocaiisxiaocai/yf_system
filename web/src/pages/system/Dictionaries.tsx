@@ -39,6 +39,9 @@ function prefixLabel(prefix: string, name: string): string {
 }
 
 export default function Dictionaries() {
+  const mayCreate = useAuth((state) => state.hasPerm('dict:create'))
+  const mayEdit = useAuth((state) => state.hasPerm('dict:manage'))
+  const canDeleteItems = useAuth((state) => state.hasPerm('dict:manage') && state.hasPerm('dict:delete'))
   const [type, setType] = useUrlTab(TYPE_KEYS)
   const [parts, setParts] = useState<RobotPart[]>([])
   const [dictionaries, setDictionaries] = useState(EMPTY_DICTIONARIES)
@@ -101,7 +104,7 @@ export default function Dictionaries() {
   }
 
   const save = async () => {
-    if (saveLock.current) return
+    if (saveLock.current || !(editing ? mayEdit : mayCreate)) return
     saveLock.current = true; setSaving(true)
     try {
       const values = await form.validate().catch(() => null)
@@ -143,37 +146,34 @@ export default function Dictionaries() {
   const hasFilter = Boolean(search || type === 'ROBOT_PART' && supplierId)
   const activeSuppliers = suppliers.filter((item) => item.status === 'ACTIVE')
   const canCreate = !loading && !error && (type !== 'ROBOT_PART' || activeSuppliers.length > 0)
-  // 删除是独立权限点：只有 dict:manage 的账号可以维护条目，但删除按钮必须按 dict:delete 渲染。
-  const canDeleteItems = useAuth((state) => state.hasPerm('dict:delete'))
   const resetFilters = () => { setKeyword(''); setSupplierId(undefined) }
   const emptyContent = <div className="dictionary-empty">
     <Empty description={hasFilter ? '未找到匹配项' : `暂无${label}数据`} />
-    <Typography.Text type="secondary">{hasFilter ? '请调整关键字或筛选条件' : type === 'ROBOT_PART' && !activeSuppliers.length ? '请先维护一个启用的供应商' : `创建后可在项目中选择${label}`}</Typography.Text>
-    {hasFilter ? <Button onClick={resetFilters}>清空筛选</Button> : <Button type="outline" icon={<IconPlus />} disabled={!canCreate} onClick={() => startEdit()}>{prefixLabel('新增', label)}</Button>}
+    {(hasFilter || mayCreate) && <Typography.Text type="secondary">{hasFilter ? '请调整关键字或筛选条件' : type === 'ROBOT_PART' && !activeSuppliers.length ? '请先维护一个启用的供应商' : `创建后可在项目中选择${label}`}</Typography.Text>}
+    {hasFilter ? <Button onClick={resetFilters}>清空筛选</Button> : mayCreate && <Button type="outline" icon={<IconPlus />} disabled={!canCreate} onClick={() => startEdit()}>{prefixLabel('新增', label)}</Button>}
   </div>
 
-  const columns = type === 'ROBOT_PART'
+  const columns: TableColumnProps<ManagedItem>[] = type === 'ROBOT_PART'
     ? [
-      { title: 'Robot 厂商', dataIndex: 'supplierName', width: 110, align: 'left' as const, ellipsis: true },
-      { title: 'Robot 料号', dataIndex: 'partNumber', width: 170, align: 'left' as const, ellipsis: true },
-      { title: 'Robot 型号', dataIndex: 'model', width: 400, align: 'left' as const, ellipsis: true, render: (value: string) => <Tooltip content={value}><span className="table-cell-text">{value}</span></Tooltip> },
-      { title: '排序号', dataIndex: 'sortNo', width: 90, align: 'center' as const },
-      { title: '状态', width: 90, align: 'center' as const, render: (_: unknown, item: RobotPart) => <StatusTag status={item.enabled ? 'ACTIVE' : 'DISABLED'} /> },
-      { title: '操作', width: 140, align: 'center' as const, render: (_: unknown, item: RobotPart) => actionSlots([
-        <Button key="edit" type="text" size="mini" onClick={() => startEdit(item)}>编辑</Button>,
-        canDeleteItems && (item.inUse ? <Tooltip key="delete" content="已被项目引用，不能删除"><Button type="text" size="mini" status="danger" disabled>删除</Button></Tooltip> : <DangerPopconfirm key="delete" title={`删除 Robot 料号“${item.partNumber}”？`} onOk={() => remove(item)}><Button type="text" size="mini" status="danger">删除</Button></DangerPopconfirm>),
-      ], 'single') },
+      { title: 'Robot 厂商', dataIndex: 'supplierName', width: 110, align: 'left', ellipsis: true },
+      { title: 'Robot 料号', dataIndex: 'partNumber', width: 170, align: 'left', ellipsis: true },
+      { title: 'Robot 型号', dataIndex: 'model', width: 400, align: 'left', ellipsis: true, render: (value: string) => <Tooltip content={value}><span className="table-cell-text">{value}</span></Tooltip> },
     ]
-    : [
-      { title: '名称', dataIndex: 'name', width: 280, align: 'left' as const, ellipsis: true },
-      { title: '排序号', dataIndex: 'sortNo', width: 90, align: 'center' as const },
-      { title: '状态', width: 90, align: 'center' as const, render: (_: unknown, item: ProjectDictionaryOption) => <StatusTag status={item.enabled ? 'ACTIVE' : 'DISABLED'} /> },
-      { title: '操作', width: 140, align: 'center' as const, render: (_: unknown, item: ProjectDictionaryOption) => actionSlots([
-        <Button key="edit" type="text" size="mini" onClick={() => startEdit(item)}>编辑</Button>,
-        canDeleteItems && (item.inUse ? <Tooltip key="delete" content="已被项目引用，不能删除"><Button type="text" size="mini" status="danger" disabled>删除</Button></Tooltip> : <DangerPopconfirm key="delete" title={`删除“${item.name}”？已被引用的条目不能删除。`} onOk={() => remove(item)}><Button type="text" size="mini" status="danger">删除</Button></DangerPopconfirm>),
-      ], 'single') },
-    ]
-
+    : [{ title: '名称', dataIndex: 'name', width: 280, align: 'left', ellipsis: true }]
+  columns.push(
+    { title: '排序号', dataIndex: 'sortNo', width: 90, align: 'center' },
+    { title: '状态', width: 90, align: 'center', render: (_, item) => <StatusTag status={item.enabled ? 'ACTIVE' : 'DISABLED'} /> },
+  )
+  if (mayEdit) columns.push({
+    title: '操作', width: 140, align: 'center', render: (_, item) => actionSlots([
+      <Button key="edit" type="text" size="mini" onClick={() => startEdit(item)}>编辑</Button>,
+      canDeleteItems && (item.inUse
+        ? <Tooltip key="delete" content="已被项目引用，不能删除"><Button type="text" size="mini" status="danger" disabled>删除</Button></Tooltip>
+        : <DangerPopconfirm key="delete" title={isRobotPart(item) ? `删除 Robot 料号“${item.partNumber}”？` : `删除“${item.name}”？已被引用的条目不能删除。`} onOk={() => remove(item)}>
+          <Button type="text" size="mini" status="danger">删除</Button>
+        </DangerPopconfirm>),
+    ], 'single'),
+  })
   const editingPart = editing && isRobotPart(editing) ? editing : null
   return <Card className="page-card page-card--table dictionary-page">
     <h1 className="visually-hidden">数据字典</h1>
@@ -183,10 +183,10 @@ export default function Dictionaries() {
         <Input.Search aria-label={`搜索${label}`} placeholder={type === 'ROBOT_PART' ? '搜索料号或型号' : '搜索名称'} value={keyword} onChange={setKeyword} allowClear style={{ width: 240 }} />
         {type === 'ROBOT_PART' && <Select aria-label="筛选 Robot 厂商" placeholder="全部厂商" value={supplierId} onChange={setSupplierId} allowClear showSearch style={{ width: 180 }} options={suppliers.map((item) => ({ label: item.name, value: item.id }))} />}
       </Space>
-      <Button className="dictionary-add" aria-label={prefixLabel('新增', label)} type="primary" icon={<IconPlus />} disabled={!canCreate} onClick={() => startEdit()}>{prefixLabel('新增', label)}</Button>
+      {mayCreate && <Button className="dictionary-add" aria-label={prefixLabel('新增', label)} type="primary" icon={<IconPlus />} disabled={!canCreate} onClick={() => startEdit()}>{prefixLabel('新增', label)}</Button>}
     </div>
-    {error ? <LoadError message="基础数据加载失败" onRetry={load} /> : <ResizableTable<ManagedItem> tableId={`dictionaries-${type}`} mobileCards className="page-table" rowKey="id" loading={loading} data={rows} pagination={TABLE_PAGINATION} noDataElement={emptyContent} scroll={{ x: type === 'ROBOT_PART' ? 950 : 600, y: 'var(--page-table-scroll-y)' }} columns={columns as TableColumnProps<ManagedItem>[]} />}
-    <Modal className="form-dialog" title={prefixLabel(editing ? '编辑' : '新增', label)} visible={open} onOk={save} onCancel={() => { if (!saving) setOpen(false) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving} cancelButtonProps={{ disabled: saving }} okText={prefixLabel(editing ? '保存' : '创建', label)} cancelText="取消" unmountOnExit>
+    {error ? <LoadError message="基础数据加载失败" onRetry={load} /> : <ResizableTable<ManagedItem> tableId={`dictionaries-${type}`} mobileCards className="page-table" rowKey="id" loading={loading} data={rows} pagination={TABLE_PAGINATION} noDataElement={emptyContent} scroll={{ x: type === 'ROBOT_PART' ? 950 : 600, y: 'var(--page-table-scroll-y)' }} columns={columns} />}
+    <Modal className="form-dialog" title={prefixLabel(editing ? '编辑' : '新增', label)} visible={open && (editing ? mayEdit : mayCreate)} onOk={save} onCancel={() => { if (!saving) setOpen(false) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving} cancelButtonProps={{ disabled: saving }} okText={prefixLabel(editing ? '保存' : '创建', label)} cancelText="取消" unmountOnExit>
       <Form onSubmit={() => void save()} form={form} layout="vertical" disabled={saving}>
         {type === 'ROBOT_PART' ? <>
           <Form.Item field="supplierId" label="Robot 厂商" rules={[{ required: true, message: '请选择 Robot 厂商' }]} help={editingPart?.inUse ? '已被项目引用，厂商、料号和型号不可修改。' : undefined}><Select placeholder="选择 Robot 厂商" showSearch disabled={!!editingPart?.inUse} options={suppliers.filter((item) => item.status === 'ACTIVE' || item.id === editingPart?.supplierId).map((item) => ({ label: `${item.name}${item.status === 'ACTIVE' ? '' : '（已停用）'}`, value: item.id }))} /></Form.Item>

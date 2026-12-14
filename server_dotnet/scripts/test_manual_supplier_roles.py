@@ -1,6 +1,6 @@
 """Custom supplier-role checks; caller owns the disposable database and API."""
 import secrets
-from test_collaboration_contracts import _role, _password
+from test_collaboration_contracts import _internal, _role, _password
 from test_role_fixtures import _require_disposable_database
 
 
@@ -17,7 +17,7 @@ def run_manual_supplier_role_checks(admin, conn, check):
     })
 
     # Deliberately without file:preview so the delegation ceiling can still be observed below.
-    account_operator_role = _role(admin, ['supplier:account', 'supplier:account_delete', 'role:manage', 'project:view',
+    account_operator_role = _role(admin, ['supplier:account', 'supplier:account_delete', 'role:manage', 'role:grant', 'project:view',
                                           'file:upload', 'file:download', 'message:create'])
     account_operator_password = _password()
     account_operator_employee = 'supplier_accounts_' + secrets.token_hex(4)
@@ -67,6 +67,34 @@ def run_manual_supplier_role_checks(admin, conn, check):
     check('supplier account operator can create and re-enable accounts within its own permissions',
           delegated['roleId'] == workflow_role and reenabled['status'] == 'ACTIVE')
 
+    vendor_path = f"/api/v1/admin/suppliers/{supplier['id']}"
+    account_path = f"/api/v1/admin/supplier-accounts/{delegated['id']}"
+    account_operator.call('PUT', account_path + '/password', {'newPassword': _password()}, expected=403)
+    account_operator.call('GET', vendor_path + '/accounts/export', expected=403)
+    reset_role = _role(admin, ['supplier:reset_password', 'project:view', 'file:upload', 'file:download', 'message:create'])
+    _, resetter = _internal(admin, admin.__class__, conn, reset_role, '供应商密码维护', department['id'])
+    accounts = resetter.call('GET', vendor_path + '/accounts')
+    resetter.call('PUT', account_path + '/password', {'newPassword': _password()})
+    resetter.call('PUT', account_path + '/status', {'status': 'DISABLED'}, expected=403)
+    resetter.call('POST', vendor_path + '/accounts', {
+        'employeeNo': 'no_create_' + secrets.token_hex(4), 'password': _password(), 'roleId': workflow_role,
+    }, expected=403)
+    check('supplier password reset can be granted separately from creation and status',
+          any(row['id'] == delegated['id'] for row in accounts))
+
+    contact = admin.call('POST', vendor_path + '/contacts', {
+        'name': '导出联络人', 'email': 'export-' + secrets.token_hex(4) + '@example.invalid', 'sortNo': 1,
+    })
+    for resource, code, other, item_id in (
+            ('accounts', 'supplier:account_export', 'contacts', delegated['id']),
+            ('contacts', 'supplier:contact_export', 'accounts', contact['id'])):
+        _, exporter = _internal(admin, admin.__class__, conn, _role(admin, [code]), '单项导出', department['id'])
+        exporter.call('GET', '/api/v1/admin/suppliers')
+        exported = exporter.call('GET', f'{vendor_path}/{resource}/export')
+        exporter.call('GET', f'{vendor_path}/{other}/export', expected=403)
+        exporter.call('GET', f'{vendor_path}/{resource}', expected=403)
+        check(f'supplier {resource} export is separately authorized', any(row['id'] == item_id for row in exported))
+
     protected_password = _password()
     protected_employee = 'protected_' + secrets.token_hex(5)
     protected = admin.call('POST', f"/api/v1/admin/suppliers/{supplier['id']}/accounts", {
@@ -77,8 +105,8 @@ def run_manual_supplier_role_checks(admin, conn, check):
         protected_hash, protected_status = cursor.fetchone()
     account_operator.call('PUT', f"/api/v1/admin/supplier-accounts/{protected['id']}/status",
                           {'status': 'DISABLED'}, expected=403)
-    account_operator.call('PUT', f"/api/v1/admin/supplier-accounts/{protected['id']}/password",
-                          {'newPassword': _password()}, expected=403)
+    resetter.call('PUT', f"/api/v1/admin/supplier-accounts/{protected['id']}/password",
+                  {'newPassword': _password()}, expected=403)
     account_operator.call('DELETE', f"/api/v1/admin/supplier-accounts/{protected['id']}", expected=403)
     with conn.cursor() as cursor:
         cursor.execute('SELECT employee_no,password_hash,status FROM users WHERE id=%s', (protected['id'],))

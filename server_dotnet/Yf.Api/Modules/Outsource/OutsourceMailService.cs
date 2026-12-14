@@ -75,8 +75,16 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Send);
-        // A repeated confirmation (double click, retried request) returns what the first one queued.
-        if (await context.OutsourceMailBatches.AnyAsync(x => x.RequestKey == requestKey, ct))
+        // A sender may recover their own confirmation result without permission to read the mail history.
+        async Task<bool> IsRepeatAsync()
+        {
+            var batch = await context.OutsourceMailBatches.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.RequestKey == requestKey, ct);
+            if (batch is null) return false;
+            if (batch.CreatedBy != actor.Id) throw ApiException.Conflict("该请求标识已使用，请重新预览后再发送");
+            return true;
+        }
+        if (await IsRepeatAsync())
         {
             await transaction.RollbackAsync(ct);
             return new(await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
@@ -88,7 +96,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
                 .AsNoTracking().SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("外协记录不存在或已被删除"));
         }
         // The same confirmation may have committed while this one waited for the row locks.
-        if (await context.OutsourceMailBatches.AnyAsync(x => x.RequestKey == requestKey, ct))
+        if (await IsRepeatAsync())
         {
             await transaction.RollbackAsync(ct);
             return new(await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
@@ -281,7 +289,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         CurrentUser actor, ulong? vendorId, string? status, ulong page, uint size, ulong offset, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.Send);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.MailView);
         var query = context.OutsourceMails.AsNoTracking();
         if (vendorId is { } vendor) query = query.Where(x => x.VendorId == vendor);
         if (!string.IsNullOrEmpty(status)) query = query.Where(x => x.Status == status);
@@ -295,7 +303,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Send);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.MailView, OutsourcePermissions.MailRetry);
         var mail = await context.OutsourceMails
             .FromSqlInterpolated($"SELECT * FROM outsource_mails WHERE id={id} FOR UPDATE")
             .AsNoTracking()
@@ -326,7 +334,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
     public async Task<(byte[] Content, string Name)> AttachmentAsync(CurrentUser actor, ulong id, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.Send);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.MailView);
         var row = await context.OutsourceMails.AsNoTracking().Where(x => x.Id == id)
             .Select(x => new { x.Attachment, x.AttachmentName }).SingleOrDefaultAsync(ct);
         if (row?.Attachment is null || row.AttachmentName is null) throw ApiException.NotFound("该邮件没有附件");
@@ -350,10 +358,14 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             .OrderBy(x => x.Id).ToArrayAsync(ct)).ToLookup(x => x.MailId);
         var items = (await context.OutsourceMailItems.AsNoTracking().Where(x => ids.Contains(x.MailId))
             .OrderBy(x => x.ItemId).ToArrayAsync(ct)).ToLookup(x => x.MailId);
-        // A failed mail can be sent again only by someone who may send every type on it (外发类型分管).
-        var access = await OutsourceTypeAccess.LoadAsync(context, actorId, OutsourceTypeActions.Send, ct);
+        // A failed mail needs both record access and retry permission, then the type-owner check.
+        var canRetry = await AccessService.EffectivePermissionGrants(context)
+            .Where(grant => grant.UserId == actorId &&
+                (grant.Code == OutsourcePermissions.MailView || grant.Code == OutsourcePermissions.MailRetry))
+            .Select(grant => grant.Code).Distinct().CountAsync(ct) == 2;
+        var access = canRetry ? await OutsourceTypeAccess.LoadAsync(context, actorId, OutsourceTypeActions.Send, ct) : null;
         var itemIds = items.SelectMany(group => group).Select(x => x.ItemId).Distinct().ToArray();
-        var blockedItems = access.BlockedCodes.Length == 0 ? new HashSet<ulong>()
+        var blockedItems = access is null || access.BlockedCodes.Length == 0 ? new HashSet<ulong>()
             : (await context.OutsourceItems.AsNoTracking().Where(x => itemIds.Contains(x.Id)).Select(x => new { x.Id, x.TypeCode }).ToArrayAsync(ct))
                 .Where(x => !access.Allows(x.TypeCode)).Select(x => x.Id).ToHashSet();
         var vendorIds = mails.Select(x => x.VendorId).Distinct().ToArray();
@@ -368,7 +380,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
                 : x.CreatedBy is { } userId ? users.GetValueOrDefault(userId) : null,
             DateTime.SpecifyKind(x.CreatedAt, DateTimeKind.Utc),
             x.SentAt is { } sent ? DateTime.SpecifyKind(sent, DateTimeKind.Utc) : null,
-            !items[x.Id].Any(i => blockedItems.Contains(i.ItemId)))).ToArray();
+            canRetry && !items[x.Id].Any(i => blockedItems.Contains(i.ItemId)))).ToArray();
     }
 
     // ---- helpers ----

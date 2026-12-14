@@ -44,7 +44,8 @@ public sealed record OutsourceTypeResponse(ulong Id, string Code, string Name, s
     OutsourceTypeOwnerResponse[] ImportOwners, OutsourceTypeOwnerResponse[] SendOwners);
 
 /// <summary>The outsourcing types one account owns for importing / sending, with the types to pick from.</summary>
-public sealed record UserOutsourceTypesResponse(OutsourceTypeOptionResponse[] Options, ulong[] ImportTypeIds, ulong[] SendTypeIds);
+public sealed record UserOutsourceTypesResponse(OutsourceTypeOptionResponse[] Options, ulong[] ImportTypeIds, ulong[] SendTypeIds,
+    ulong[] LastImportTypeIds, ulong[] LastSendTypeIds);
 
 public sealed record OutsourceTypeOptionResponse(ulong Id, string Code, string Name, string Status);
 

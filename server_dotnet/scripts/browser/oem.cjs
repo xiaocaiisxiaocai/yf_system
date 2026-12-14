@@ -685,6 +685,8 @@ async function openReleasedFile(page, url, fileName) {
       await link.click();
       await page.waitForURL(s.base + '/oem/transfers/' + inboundId);
       const row = await openReleasedFile(page, '/oem/transfers/' + inboundId, inboundName);
+      // The recipient fixture has file_download only. It cannot preview an inbound PDF.
+      assert.equal(await row.getByRole('button', { name: '预览', exact: true }).isDisabled(), true);
       const received = OUT + '/oem-internal-received.pdf';
       await downloadRow(page, row, received);
       assert.equal(sha(received), sha(inbound));
@@ -698,6 +700,8 @@ async function openReleasedFile(page, url, fileName) {
       const attachments = detail.locator('.oem-transfer-files-card');
       const fileRow = attachments.getByRole('row').filter({ has: page.getByRole('cell', { name: outboundName, exact: true }) });
       await fileRow.getByText('审批通过', { exact: true }).waitFor();
+      // On its own released transfer the sender retains both workflow actions.
+      assert.equal(await fileRow.getByRole('button', { name: '预览', exact: true }).isEnabled(), true);
       const headers = attachments.getByRole('columnheader');
       const names = (await headers.allInnerTexts()).map(text => text.trim());
       assert.equal(names[names.length - 1], '审批', 'approval progress must be the last attachment column: ' + names.join('|'));

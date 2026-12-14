@@ -50,7 +50,8 @@ function Recipients({ list, kind }: { list: Recipient[]; kind: 'TO' | 'CC' }) {
 
 /** Every vendor mail with its delivery state; failed mails can be sent again with the same content. */
 export default function OutsourceMailsPage() {
-  const canSend = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.send))
+  const canRetry = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.mailView)
+    && state.permissions.includes(OUTSOURCE_PERMISSIONS.mailRetry))
   const switcher = useHubSwitcher()
   const [mails, setMails] = useState<Mail[]>([])
   const [total, setTotal] = useState(0)
@@ -213,7 +214,7 @@ export default function OutsourceMailsPage() {
           loading={busy?.id === mail.id && busy.kind === 'download'}
           disabled={!mail.attachmentName || (busy?.id === mail.id && busy.kind === 'retry')}
           onClick={() => void download(mail)}>附件</Button>,
-        canSend && <Tooltip key="retry" content="含有其他人员负责发送的外发类型，只有对应的发送人员可以重新发送" disabled={mail.canSend !== false || mail.status !== 'FAILED'}>
+        canRetry && <Tooltip key="retry" content="含有其他人员负责发送的外发类型，只有对应的发送人员可以重新发送" disabled={mail.canSend !== false || mail.status !== 'FAILED'}>
           <Button type="text" size="mini"
             loading={busy?.id === mail.id && busy.kind === 'retry'}
             disabled={mail.status !== 'FAILED' || mail.canSend === false || (busy?.id === mail.id && busy.kind === 'download')}
