@@ -30,7 +30,8 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var all = await context.Permissions.AsNoTracking().OrderBy(p => p.SortNo).ThenBy(p => p.Id).ToListAsync(ct);
         return all.Select(x => new PermissionResponse(
             x.Id, x.Code, x.Name, x.Type, x.ParentId, x.SortNo,
-            isAdmin || owned.Contains(x.Code),
+            // Module headings only group the catalog; nobody can be granted one.
+            x.Type != "MENU" && (isAdmin || owned.Contains(x.Code)),
             SupplierPermissionCodes.Contains(x.Code))).ToArray();
     }
 

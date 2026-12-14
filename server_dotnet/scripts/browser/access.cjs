@@ -219,7 +219,7 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
     await page.goto(s.base + '/org/users');
     await page.getByRole('heading', { name: '用户管理', exact: true }).waitFor();
 
-    await record('O08 运行中撤权后403刷新权限并收敛为空菜单壳', async () => {
+    await record('O08 运行中撤权后403刷新权限、移除菜单并显示无权限', async () => {
       await api(revokeContext, 'PUT', '/admin/roles/' + revocable.roleId + '/permissions', {
         permissionIds: [],
       }, adminToken);
@@ -238,8 +238,8 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
       await search.press('Enter');
       await denied;
       await refreshedProfile;
-      await page.waitForURL(s.base + '/oem/announcements');
-      await page.getByRole('heading', { name: '公告中心', exact: true }).waitFor();
+      // The page the account was on turns into the permission notice and its menu entry disappears.
+      await page.locator('.arco-result-title', { hasText: '无操作权限' }).waitFor();
       assert.equal(await page.getByRole('menuitem', { name: '用户管理', exact: true }).count(), 0);
       assert.equal(await page.getByRole('heading', { name: '用户管理', exact: true }).count(), 0);
       await api(revokeContext, 'GET', '/admin/users', undefined, revokeAuth.accessToken, 403);

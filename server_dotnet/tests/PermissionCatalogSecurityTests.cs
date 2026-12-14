@@ -15,7 +15,8 @@ public sealed class PermissionCatalogSecurityTests
         var admin = await host.LoginAdminAsync(ct);
         var catalog = (await admin.GetAsync("/api/v1/permissions", ct).Ok()).AsArray();
         Assert.Contains(catalog, row => row!["code"]!.GetValue<string>() == "role:manage");
-        Assert.All(catalog, row => Assert.True(row!["grantable"]!.GetValue<bool>()));
+        // Module headings only group the catalog, so not even an administrator can grant one.
+        Assert.All(catalog, row => Assert.Equal(row!["type"]!.GetValue<string>() != "MENU", row["grantable"]!.GetValue<bool>()));
 
         const string password = "Catalog#2026";
         await host.CreateInternalUserAsync("catalog_reader", password, ["dashboard"], null, ct);
