@@ -24,8 +24,10 @@ internal static class OutsourcePermissions
     internal const string Sync = "outsource:sync";
     /// <summary>The column (field) settings.</summary>
     internal const string FieldSettings = "outsource:field_settings";
-    /// <summary>The IPMS connection, sync schedule and IPMS data page.</summary>
+    /// <summary>The IPMS connection, the sync schedule and running a fetch.</summary>
     internal const string IpmsSettings = "outsource:ipms_settings";
+    /// <summary>Reads the IPMS data page; grants nothing about the connection.</summary>
+    internal const string IpmsView = "outsource:ipms_view";
     /// <summary>Previews and sends vendor mails, queues failed ones again, sees the mail records and the send queue.</summary>
     internal const string Send = "outsource:send";
     /// <summary>Types, default copies, customer aliases and vendor mail addresses.</summary>

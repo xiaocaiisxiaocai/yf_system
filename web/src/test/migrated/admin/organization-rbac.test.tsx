@@ -493,6 +493,22 @@ describe('组织、角色与权限行为', () => {
     }))
   })
 
+  it('shows the system administrator role read-only because it always holds everything', async () => {
+    mocks.permissions = ['role:manage']
+    mocks.roles = [{ id: 1, name: '系统管理员', isBuiltIn: true, permissionIds: [24], assignedUserCount: 1, status: 'ACTIVE', canManage: true, permissionsFixed: true }]
+    mocks.permissionCatalog = [{ id: 24, code: 'dept:manage', name: '管理部门', type: 'ACTION', parentId: null, grantable: true }]
+    const user = userEvent.setup()
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    const row = (await screen.findByText('系统管理员')).closest('tr')!
+    expect(within(row).getByRole('button', { name: '查看权限' })).toBeVisible()
+    // 名称和说明仍可编辑，只有权限固定。
+    expect(within(row).getByRole('button', { name: '编辑' })).toBeEnabled()
+    await openRolePermissions(user, '系统管理员')
+    expect(screen.getByText('系统管理员固定拥有全部权限')).toBeVisible()
+    expect(treeCheckbox('管理部门').checked).toBe(true)
+    expect(screen.queryByRole('button', { name: '保存权限' })).not.toBeInTheDocument()
+  })
+
   it('offers import, role change and data range only with the permission the server asks for', async () => {
     mocks.permissions = ['user:manage']
     mocks.departments = [{ id: 4, name: '研发部', kind: 'DEPARTMENT', status: 'ACTIVE', sortNo: 1, children: [] }]

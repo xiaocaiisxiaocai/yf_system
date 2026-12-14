@@ -181,6 +181,8 @@ public sealed record RoleResponse(
     ulong AssignedUserCount,
     bool CanManage,
     bool SupplierRestricted,
+    // 系统管理员：固定拥有全部权限，角色页只能查看。
+    bool PermissionsFixed,
     DateTime CreatedAt);
 
 public sealed record RoleOption(ulong Id, string Name);

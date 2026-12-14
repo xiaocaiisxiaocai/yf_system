@@ -104,6 +104,7 @@ internal static class BootstrapSeedCatalog
         (253, "outsource:sync", "手动同步 IPMS", "ACTION", 217, 94),
         (254, "outsource:field_settings", "外发工令栏位设定", "ACTION", 217, 95),
         (255, "outsource:ipms_settings", "IPMS 连接设置", "ACTION", 217, 96),
+        (256, "outsource:ipms_view", "查看 IPMS 资料", "ACTION", 217, 97),
     ];
 
     private static readonly (string Key, string Value, string Description)[] Configs =

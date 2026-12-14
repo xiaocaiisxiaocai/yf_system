@@ -36,6 +36,8 @@ interface Role {
   assignedUserCount: number
   canManage: boolean
   supplierRestricted?: boolean
+  /** 系统管理员：权限固定为全部，只能查看。 */
+  permissionsFixed?: boolean
 }
 
 // Permission points from the API, with type narrowed to the two kinds the tree distinguishes.
@@ -76,7 +78,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const [editing, setEditing] = useState<Role | null>(null)
   const [permTargetId, setPermTargetId] = useState<number | null>(null)
   const permTarget = data.list.find((role) => role.id === permTargetId)
-  const canAssign = canManageRoles && permTarget?.canManage === true
+  const canAssign = canManageRoles && permTarget?.canManage === true && !permTarget.permissionsFixed
   const [permKeyword, setPermKeyword] = useState('')
   const [roleScopes, setRoleScopes] = useState<Record<string, ScopeDraft>>({})
   const [roleScopesOriginal, setRoleScopesOriginal] = useState<Record<string, ScopeDraft>>({})
@@ -430,7 +432,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
                   void loadRoleScopes(r.id)
                 }}
               >
-                {canManageRoles && r.canManage ? '分配权限' : '查看权限'}
+                {canManageRoles && r.canManage && !r.permissionsFixed ? '分配权限' : '查看权限'}
               </Button>,
               canManageRoles && <Button
                 key="edit"
@@ -536,6 +538,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         }
       >
         <div className="section-heading">权限范围</div>
+        {permTarget?.permissionsFixed && <div className="dialog-note" role="status">系统管理员固定拥有全部权限</div>}
         {permTarget && (
           <div style={{ marginBottom: 12 }}>
             <Typography.Text type="secondary">
@@ -635,7 +638,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
             </div>
           </>
         )}
-        {canManageRoles && permTarget && !permTarget.canManage && (
+        {canManageRoles && permTarget && !permTarget.canManage && !permTarget.permissionsFixed && (
           <div className="dialog-note">该角色超出当前账号的委派范围，仅可查看。</div>
         )}
       </Drawer>

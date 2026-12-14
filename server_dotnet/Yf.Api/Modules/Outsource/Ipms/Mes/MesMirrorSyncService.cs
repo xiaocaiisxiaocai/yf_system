@@ -250,7 +250,8 @@ public sealed partial class MesMirrorSyncService(
 
     public async Task<MesMirrorStatusResponse> StatusAsync(CurrentUser actor, CancellationToken ct)
     {
-        await AuthorizeAsync(actor, ct);
+        // The data page shows fetch progress, so both of its permissions may read the state.
+        await AuthorizeAsync(actor, ct, OutsourcePermissions.IpmsView, OutsourcePermissions.IpmsSettings);
         return await BuildStatusAsync(ct);
     }
 
@@ -479,7 +480,7 @@ public sealed partial class MesMirrorSyncService(
     public async Task<PageResponse<MesOrderRow>> OrdersAsync(CurrentUser actor, ulong page, uint size, ulong offset,
         IReadOnlyDictionary<string, string?>? filters, CancellationToken ct)
     {
-        await AuthorizeAsync(actor, ct);
+        await AuthorizeAsync(actor, ct, OutsourcePermissions.IpmsView);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         var conditions = ParseOrderFilters(filters);
         MesOrderRow[] list;
@@ -734,7 +735,8 @@ public sealed partial class MesMirrorSyncService(
 
     private static DateTime? Utc(DateTime? value) => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;
 
-    private async Task<ulong> AuthorizeAsync(CurrentUser actor, CancellationToken ct)
+    /// <summary>Without <paramref name="permissions"/> the caller needs the connection settings permission.</summary>
+    private async Task<ulong> AuthorizeAsync(CurrentUser actor, CancellationToken ct, params string[] permissions)
     {
         AccessService.RequireInternal(actor);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
@@ -742,7 +744,9 @@ public sealed partial class MesMirrorSyncService(
         var connection = context.Database.Connection();
         actor = await AccessService.ReadActorAsync(connection, null, actor, ct);
         AccessService.RequireInternal(actor);
-        await AccessService.RequirePermissionAsync(connection, null, actor, OutsourcePermissions.IpmsSettings, ct);
+        if (permissions.Length == 0) permissions = [OutsourcePermissions.IpmsSettings];
+        var granted = await AccessService.PermissionCodesAsync(connection, null, actor.Id, ct);
+        if (!permissions.Any(granted.Contains)) throw ApiException.Forbidden();
         return actor.Id;
     }
 

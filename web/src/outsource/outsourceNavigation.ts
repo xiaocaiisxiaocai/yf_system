@@ -14,8 +14,10 @@ export const OUTSOURCE_PERMISSIONS = {
   /** Types, default copies, customer aliases and vendor mail addresses. */
   settings: 'outsource:settings',
   fieldSettings: 'outsource:field_settings',
-  /** The IPMS connection, sync schedule and IPMS data page. */
+  /** The IPMS connection, sync schedule and running a fetch. */
   ipmsSettings: 'outsource:ipms_settings',
+  /** Reads the IPMS data page. */
+  ipmsView: 'outsource:ipms_view',
   /** Imports BOM时间 and 发图 from Excel; the list never edits these two columns. */
   dateImport: 'outsource:date_import',
   /** Manages per-vendor contact sheets (外协管理设定 → 厂商与账号) and the people master. */
@@ -36,5 +38,6 @@ export function outsourceHome(permissions: readonly string[]) {
   if (permissions.includes(OUTSOURCE_PERMISSIONS.view)) return OUTSOURCE_HOME
   if (permissions.includes(OUTSOURCE_PERMISSIONS.send)) return OEM_RECORDS_PATH
   if (OUTSOURCE_SETTINGS_PAGE_PERMISSIONS.some((code) => permissions.includes(code))) return '/outsource/settings'
+  if (permissions.includes(OUTSOURCE_PERMISSIONS.ipmsView)) return '/outsource/ipms-data'
   return null
 }

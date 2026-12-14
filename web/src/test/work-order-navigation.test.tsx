@@ -17,7 +17,7 @@ const employee = {
   userType: 'INTERNAL' as const, supplierId: null, isSystemAdmin: false,
 }
 const allScreens = ['外发工令', '文件传递单', '审批', '对接联络表', '公告中心', '记录', 'IPMS 资料', '外协管理设定', '外发工令设定']
-const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
+const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:ipms_view', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
 
 function Location() {
   const { pathname, search } = useLocation()
@@ -78,7 +78,9 @@ describe('工令协作模块导航', () => {
     ['outsource:view,oem:directory_view', ['外发工令', '公告中心', '外协管理设定']],
     ['outsource:fill', ['公告中心']],
     ['outsource:send', ['公告中心', '记录']],
-    ['outsource:settings,outsource:field_settings,outsource:ipms_settings', ['公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']],
+    ['outsource:settings,outsource:field_settings,outsource:ipms_settings', ['公告中心', '外协管理设定', '外发工令设定']],
+    // 看 IPMS 资料与改连接设置各自授权。
+    ['outsource:ipms_view', ['公告中心', 'IPMS 资料']],
     ['oem:company_manage', ['公告中心', '外协管理设定']],
     ['oem:account_manage', ['公告中心', '外协管理设定']],
     ['oem:directory_view', ['公告中心', '外协管理设定']],
@@ -97,6 +99,7 @@ describe('工令协作模块导航', () => {
     ['oem:transfer_create', '/oem/transfers'],
     ['oem:directory_view', '/oem/admin/outsource-settings'],
     ['outsource:settings', '/outsource/settings'],
+    ['outsource:ipms_view', '/outsource/ipms-data'],
     ['outsource:send', '/oem/records'],
     ['', '/oem/announcements'],
     ['outsource:view', '/outsource/items'],
@@ -112,6 +115,7 @@ describe('工令协作模块导航', () => {
     ['outsource:view', '/outsource/items'],
     ['outsource:send', '/oem/records'],
     ['outsource:settings', '/outsource/settings'],
+    ['outsource:ipms_view', '/outsource/ipms-data'],
     ['oem:approval_recover', '/oem/approvals'],
   ])('外发根路径按授权 %s 进入 %s', (permission, home) => {
     useAuth.setState({ permissions: permission ? [permission] : [] })

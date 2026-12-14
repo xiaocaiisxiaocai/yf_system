@@ -26,8 +26,10 @@ internal static class UserPermissionOverrides
         var isAdministrator = roles.Any(role => role.Status == AccountStatuses.Active && role.IsBuiltIn
             && role.Name == BuiltInRoleNames.SystemAdministrator);
         var activeRoleIds = roles.Where(role => role.Status == AccountStatuses.Active).Select(role => role.Id).ToArray();
-        var fromRole = (await context.RolePermissions.Where(x => Enumerable.Contains(activeRoleIds, x.RoleId))
-            .Select(x => x.PermissionId).ToArrayAsync(ct)).ToHashSet();
+        var fromRole = (await (isAdministrator
+            ? context.Permissions.Where(x => x.Type != "MENU").Select(x => x.Id)
+            : context.RolePermissions.Where(x => Enumerable.Contains(activeRoleIds, x.RoleId)).Select(x => x.PermissionId))
+            .ToArrayAsync(ct)).ToHashSet();
         var overrides = await context.UserPermissionOverrides.AsNoTracking().Where(x => x.UserId == userId)
             .ToDictionaryAsync(x => x.PermissionId, x => x.Effect, ct);
         var effective = (await AccessService.EffectivePermissionGrants(context).Where(x => x.UserId == userId)

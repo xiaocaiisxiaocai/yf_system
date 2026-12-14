@@ -11,6 +11,8 @@ import { useMediaQuery } from '../../hooks/useMediaQuery'
 import ColumnFilterPanel from '../components/ColumnFilterPanel'
 import { filterTerms } from '../filterTerms'
 import { isGroup, MES_CODE_TEXT, MES_FIXED_COLUMNS, MES_LAYOUT, MES_PINNED_PROPS, type MesColumn } from '../mesColumns'
+import { useAuth } from '../../store/auth'
+import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
 import './MesOrdersPage.css'
 
 type Order = ApiResponses['POST /outsource/mes-mirror/orders/query']['list'][number]
@@ -47,6 +49,8 @@ const headerWidth = (label: string) => [...label].length * 14 + 32 + 28
 
 /** The IPMS MES monitoring table, filled from the mirrored data: same columns, same header groups. */
 export default function MesOrdersPage() {
+  // 发起抓取属于连接设置权限；只能查看资料的人仍看得到进行中的进度。
+  const canSync = useAuth((s) => s.hasPerm(OUTSOURCE_PERMISSIONS.ipmsSettings))
   const [orders, setOrders] = useState<Order[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -175,8 +179,8 @@ export default function MesOrdersPage() {
     <h1 className="visually-hidden">IPMS 资料</h1>
     <div className="page-toolbar responsive-toolbar">
       <Space wrap size={12}>
-        <Button type="primary" icon={<IconSync />} loading={starting || syncing}
-          disabled={mirror === null || mirror.phase === 'AWAITING_CONFIRM'} onClick={() => void sync()}>{syncLabel}</Button>
+        {(canSync || syncing) && <Button type="primary" icon={<IconSync />} loading={starting || syncing}
+          disabled={mirror === null || mirror.phase === 'AWAITING_CONFIRM'} onClick={() => void sync()}>{syncLabel}</Button>}
         {activeFilterEntries.length > 0 && <div role="region" aria-label="已启用筛选">
           <Space wrap size={8}>
             {activeFilterEntries.map(([prop, value]) => (
