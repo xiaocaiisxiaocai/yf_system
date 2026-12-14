@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Form, Input, Message, Modal, Radio, Select, TreeSelect } from '@arco-design/web-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Form, Input, Message, Modal, Radio, Select, Tabs, TreeSelect } from '@arco-design/web-react'
 import { useMutation } from '@tanstack/react-query'
 import http, { type QuietRequestConfig } from '../../../api/client'
 import { queryClient } from '../../../api/queryClient'
@@ -12,6 +12,8 @@ import { useDiscardGuard } from '../../../hooks/useDiscardGuard'
 import PasswordInput from '../../../components/PasswordInput'
 import { ACCOUNT_NAME_MESSAGE, ACCOUNT_NAME_PATTERN, ACCOUNT_NAME_PLACEHOLDER } from '../../../utils/accountName'
 import { passwordRule } from '../../../utils/password'
+import PermissionOverridesPanel from './PermissionOverridesPanel'
+import { overridesOf, sameOverrides, type OverrideValues, type UserAccess } from './permissionOverrides'
 import { optionalTextLengthRule, textLengthRule } from '../../../utils/textRules'
 import {
   filterTreeNodeByTitle, NETWORK_SCOPE_LABELS, SCOPE_DOMAINS, SCOPE_LABELS, toTreeData,
@@ -50,6 +52,14 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   const [outsourceTypes, setOutsourceTypes] = useState<OutsourceTypes | null>(null)
   const [importTypeIds, setImportTypeIds] = useState<number[]>([])
   const [sendTypeIds, setSendTypeIds] = useState<number[]>([])
+  // 个人权限调整需要 user:grant；没加载成功时不提交，避免把已有设定清空。
+  const canGrant = useAuth((s) => s.hasPerm('user:grant'))
+  const [overrides, setOverrides] = useState<OverrideValues>({})
+  const [overridesSaved, setOverridesSaved] = useState<OverrideValues | null>(null)
+  const onAccessLoaded = useCallback((access: UserAccess) => {
+    setOverrides(overridesOf(access))
+    setOverridesSaved(overridesOf(access))
+  }, [])
   const saveMutation = useMutation({
     mutationFn: async ({ id, payload }: { id?: number; payload: Record<string, unknown> }) => id
       ? http.put<ApiResponses['PUT /admin/users/{id}']>(`/admin/users/${id}`, payload)
@@ -167,6 +177,9 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
             ...(changedScopes.length > 0
               ? { scopes: changedScopes.map(({ domain, value }) => ({ domain, scope: value || null })) }
               : {}),
+            ...(overridesSaved && !sameOverrides(overrides, overridesSaved)
+              ? { permissionOverrides: Object.entries(overrides).map(([id, effect]) => ({ permissionId: Number(id), effect })) }
+              : {}),
             // 只提交改过的一份；没加载成功时不提交，避免把已有设定清空。
             ...(outsourceTypes && !sameIds(importTypeIds, outsourceTypes.importTypeIds) ? { outsourceImportTypeIds: importTypeIds } : {}),
             ...(outsourceTypes && !sameIds(sendTypeIds, outsourceTypes.sendTypeIds) ? { outsourceSendTypeIds: sendTypeIds } : {}),
@@ -189,6 +202,108 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
     }
   }
 
+  const profileForm = (
+  <Form onSubmit={() => void submit()} form={form} layout="vertical" initialValues={initialValues}>
+    <div className="form-grid">
+      {!editing && (
+        <>
+          <Form.Item label="账号" field="employeeNo" rules={[{ required: true, message: '请输入账号' }, { match: ACCOUNT_NAME_PATTERN, message: ACCOUNT_NAME_MESSAGE }]}>
+            <Input autoFocus placeholder={ACCOUNT_NAME_PLACEHOLDER} />
+          </Form.Item>
+          <Form.Item label="初始密码" field="password" rules={[{ required: true, message: '请输入初始密码' }, passwordRule]}>
+            <PasswordInput placeholder="5-20 位" />
+          </Form.Item>
+        </>
+      )}
+      <Form.Item label="姓名" field="realName" rules={[{ required: true, message: '请输入姓名' }, textLengthRule('姓名', 32)]}>
+        <Input placeholder="姓名" />
+      </Form.Item>
+      <Form.Item label="邮箱" field="email" rules={[{ type: 'email', message: '邮箱格式不正确' }, optionalTextLengthRule('邮箱', 128)]}>
+        <Input placeholder="name@example.com" />
+      </Form.Item>
+      <Form.Item label="所属组织" field="departmentId" rules={[{ required: true, message: '请选择所属组织' }]}>
+        <TreeSelect
+          showSearch
+          placeholder="选择组织"
+          treeData={formDeptTreeData}
+          loading={optionsLoading}
+          disabled={optionsError}
+          filterTreeNode={filterTreeNodeByTitle}
+        />
+      </Form.Item>
+      <Form.Item label="角色" field="roleId" rules={[{ required: true, message: '请选择角色' }]}>
+        <Select showSearch placeholder="选择角色" loading={optionsLoading} disabled={optionsError}>
+          {editingRoleUnavailable && (
+            <Select.Option key={editingRoleId} value={editingRoleId} disabled>
+              {editing?.roleName || `角色 #${editingRoleId}`}（已停用）
+            </Select.Option>
+          )}
+          {roles.map((r) => (
+            <Select.Option key={r.id} value={r.id}>{r.name}</Select.Option>
+          ))}
+        </Select>
+      </Form.Item>
+      <Form.Item className="form-grid-full" label="访问范围" field="networkScope">
+        <Radio.Group aria-label="访问范围">
+          <Radio value="INTERNAL_ONLY">{NETWORK_SCOPE_LABELS.INTERNAL_ONLY}</Radio>
+          <Radio value="ANY">{NETWORK_SCOPE_LABELS.ANY}</Radio>
+        </Radio.Group>
+      </Form.Item>
+      {canManage && SCOPE_DOMAINS.map(({ domain, label }) => (
+        <Form.Item key={domain} label={label}>
+          <Select
+            value={scopeValues[domain] ?? ''}
+            loading={scopesLoading}
+            disabled={scopesLoading || (editing !== null && scopeLoadedFor !== editing.id)}
+            onChange={(value) => setScopeValues((prev) => ({ ...prev, [domain]: value }))}
+          >
+            <Select.Option value="">
+              跟随角色默认{scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}
+            </Select.Option>
+            <Select.Option value="SELF">{SCOPE_LABELS.SELF}</Select.Option>
+            <Select.Option value="ORG">{SCOPE_LABELS.ORG}</Select.Option>
+            <Select.Option value="ALL">{SCOPE_LABELS.ALL}</Select.Option>
+          </Select>
+        </Form.Item>
+      ))}
+    </div>
+    {editing && canAssignOutsource && outsourceTypes && (
+      <div className="form-grid">
+        {([
+          ['负责导入的外发类型', importTypeIds, setImportTypeIds],
+          ['负责发送的外发类型', sendTypeIds, setSendTypeIds],
+        ] as const).map(([label, value, setValue]) => (
+          <Form.Item key={label} label={label}>
+            <Select
+              aria-label={label}
+              mode="multiple"
+              allowClear
+              placeholder="不限"
+              value={value}
+              onChange={(ids: number[]) => setValue(ids)}
+              options={outsourceTypes.options.map((type) => ({
+                label: `${type.code}【${type.name}】${type.status === 'ACTIVE' ? '' : '（已停用）'}`, value: type.id,
+              }))}
+            />
+          </Form.Item>
+        ))}
+      </div>
+    )}
+    {editing && canAssignOutsource && outsourceTypes && (
+      <div className="dialog-note">
+        某个外发类型一旦有人负责，该动作就只有负责的人（和系统管理员）能做，且仍需有导入或发送的功能权限；没人负责的类型，有功能权限的人都能做。
+      </div>
+    )}
+    {editing && (
+      <div className="dialog-note">
+        数据范围决定能看到谁的项目/传递单；“全部”只扩大可见范围，不会让账号获得编辑他人数据的权限。
+      </div>
+    )}
+    {!editing && <div className="dialog-note">新用户首次登录时需要修改初始密码。</div>}
+    <EnterSubmit />
+  </Form>
+  )
+
   return (
     <Modal
       className="form-dialog"
@@ -204,105 +319,14 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       onOk={submit}
       onCancel={() => { if (!saving) confirmDiscard(onClose) }}
     >
-      <Form onSubmit={() => void submit()} form={form} layout="vertical" initialValues={initialValues}>
-        <div className="form-grid">
-          {!editing && (
-            <>
-              <Form.Item label="账号" field="employeeNo" rules={[{ required: true, message: '请输入账号' }, { match: ACCOUNT_NAME_PATTERN, message: ACCOUNT_NAME_MESSAGE }]}>
-                <Input autoFocus placeholder={ACCOUNT_NAME_PLACEHOLDER} />
-              </Form.Item>
-              <Form.Item label="初始密码" field="password" rules={[{ required: true, message: '请输入初始密码' }, passwordRule]}>
-                <PasswordInput placeholder="5-20 位" />
-              </Form.Item>
-            </>
-          )}
-          <Form.Item label="姓名" field="realName" rules={[{ required: true, message: '请输入姓名' }, textLengthRule('姓名', 32)]}>
-            <Input placeholder="姓名" />
-          </Form.Item>
-          <Form.Item label="邮箱" field="email" rules={[{ type: 'email', message: '邮箱格式不正确' }, optionalTextLengthRule('邮箱', 128)]}>
-            <Input placeholder="name@example.com" />
-          </Form.Item>
-          <Form.Item label="所属组织" field="departmentId" rules={[{ required: true, message: '请选择所属组织' }]}>
-            <TreeSelect
-              showSearch
-              placeholder="选择组织"
-              treeData={formDeptTreeData}
-              loading={optionsLoading}
-              disabled={optionsError}
-              filterTreeNode={filterTreeNodeByTitle}
-            />
-          </Form.Item>
-          <Form.Item label="角色" field="roleId" rules={[{ required: true, message: '请选择角色' }]}>
-            <Select showSearch placeholder="选择角色" loading={optionsLoading} disabled={optionsError}>
-              {editingRoleUnavailable && (
-                <Select.Option key={editingRoleId} value={editingRoleId} disabled>
-                  {editing?.roleName || `角色 #${editingRoleId}`}（已停用）
-                </Select.Option>
-              )}
-              {roles.map((r) => (
-                <Select.Option key={r.id} value={r.id}>{r.name}</Select.Option>
-              ))}
-            </Select>
-          </Form.Item>
-          <Form.Item className="form-grid-full" label="访问范围" field="networkScope">
-            <Radio.Group aria-label="访问范围">
-              <Radio value="INTERNAL_ONLY">{NETWORK_SCOPE_LABELS.INTERNAL_ONLY}</Radio>
-              <Radio value="ANY">{NETWORK_SCOPE_LABELS.ANY}</Radio>
-            </Radio.Group>
-          </Form.Item>
-          {canManage && SCOPE_DOMAINS.map(({ domain, label }) => (
-            <Form.Item key={domain} label={label}>
-              <Select
-                value={scopeValues[domain] ?? ''}
-                loading={scopesLoading}
-                disabled={scopesLoading || (editing !== null && scopeLoadedFor !== editing.id)}
-                onChange={(value) => setScopeValues((prev) => ({ ...prev, [domain]: value }))}
-              >
-                <Select.Option value="">
-                  跟随角色默认{scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}
-                </Select.Option>
-                <Select.Option value="SELF">{SCOPE_LABELS.SELF}</Select.Option>
-                <Select.Option value="ORG">{SCOPE_LABELS.ORG}</Select.Option>
-                <Select.Option value="ALL">{SCOPE_LABELS.ALL}</Select.Option>
-              </Select>
-            </Form.Item>
-          ))}
-        </div>
-        {editing && canAssignOutsource && outsourceTypes && (
-          <div className="form-grid">
-            {([
-              ['负责导入的外发类型', importTypeIds, setImportTypeIds],
-              ['负责发送的外发类型', sendTypeIds, setSendTypeIds],
-            ] as const).map(([label, value, setValue]) => (
-              <Form.Item key={label} label={label}>
-                <Select
-                  aria-label={label}
-                  mode="multiple"
-                  allowClear
-                  placeholder="不限"
-                  value={value}
-                  onChange={(ids: number[]) => setValue(ids)}
-                  options={outsourceTypes.options.map((type) => ({
-                    label: `${type.code}【${type.name}】${type.status === 'ACTIVE' ? '' : '（已停用）'}`, value: type.id,
-                  }))}
-                />
-              </Form.Item>
-            ))}
-          </div>
-        )}
-        {editing && canAssignOutsource && outsourceTypes && (
-          <div className="dialog-note">
-            某个外发类型一旦有人负责，该动作就只有负责的人（和系统管理员）能做，且仍需有导入或发送的功能权限；没人负责的类型，有功能权限的人都能做。
-          </div>
-        )}
-        {editing && (
-          <div className="dialog-note">
-            数据范围决定能看到谁的项目/传递单；“全部”只扩大可见范围，不会让账号获得编辑他人数据的权限。
-          </div>
-        )}
-        {!editing && <div className="dialog-note">新用户首次登录时需要修改初始密码。</div>}
-        <EnterSubmit />
-      </Form>
+      {editing && canGrant ? (
+        <Tabs defaultActiveTab="profile">
+          <Tabs.TabPane key="profile" title="基本资料">{profileForm}</Tabs.TabPane>
+          <Tabs.TabPane key="access" title="权限">
+            <PermissionOverridesPanel userId={editing.id} value={overrides} onChange={setOverrides} onLoaded={onAccessLoaded} disabled={saving} />
+          </Tabs.TabPane>
+        </Tabs>
+      ) : profileForm}
     </Modal>
   )
 }
