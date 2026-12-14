@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), post: vi.fn() }))
 vi.mock('../../../api/client', () => ({ default: { get: mocks.get, put: mocks.put, post: mocks.post } }))
 
 import SysConfig from '../../../pages/system/SysConfig'
+import { useAuth } from '../../../store/auth'
 
 const notificationPolicy = {
   globalEnabled: true,
@@ -73,10 +74,31 @@ async function openRules(user: ReturnType<typeof userEvent.setup>) {
 
 describe('系统参数与 SMTP 生产界面', () => {
   beforeEach(() => {
+    useAuth.setState({ permissions: ['config:manage', 'mail:manage'] })
+    mocks.get.mockReset()
     mocks.get.mockImplementation(async (url: string) => ({
       data: url.endsWith('/mail-settings') ? baseSmtp : url.endsWith('/mail-status') ? baseMail : [],
     }))
     mocks.put.mockResolvedValue({ data: baseSmtp })
+  })
+
+  it.each([
+    { permission: 'config:manage', tab: '系统参数', requests: ['/admin/system/configs'] },
+    { permission: 'mail:manage', tab: 'SMTP 配置', requests: ['/admin/system/mail-status', '/admin/system/mail-settings', '/admin/system/mail-logs'] },
+    { permission: 'backup:manage', tab: '数据库备份', requests: [] },
+  ])('opens with only $permission and asks only for what that permission may read', async ({ permission, tab, requests }) => {
+    useAuth.setState({ permissions: [permission] })
+    // The server refuses every other system read, exactly as it would for this account.
+    mocks.get.mockImplementation(async (url: string) => {
+      if (url.startsWith('/admin/system/') && !requests.includes(url)) throw new Error('403')
+      return { data: url.endsWith('/mail-settings') ? baseSmtp : url.endsWith('/mail-status') ? baseMail : [] }
+    })
+    renderConfig()
+
+    expect(await screen.findByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getAllByRole('tab')).toHaveLength(1)
+    const system = mocks.get.mock.calls.map(([url]) => url as string).filter((url) => url.startsWith('/admin/system/'))
+    expect(system.sort()).toEqual([...requests].sort())
   })
 
   it('edits internal networks and external hosts as one item per line', async () => {

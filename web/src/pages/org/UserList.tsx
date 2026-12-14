@@ -38,6 +38,9 @@ export default function UserList() {
   // 编辑（含数据范围）需要 user:manage；只有 user:view 的账号只看列表，不给一个必然 403 的入口。
   const canManageUsers = auth.permissions.includes('user:manage')
   const canDelete = canManageUsers && auth.permissions.includes('user:delete')
+  // 导入与改角色后端另有权限点，没有就不给入口。
+  const canImport = canManageUsers && auth.permissions.includes('user:import')
+  const canGrant = auth.permissions.includes('user:grant')
   const [sessionUserId, sessionGeneration, sessionGrants] = createSessionQueryScope(auth)
   const sessionScope = useMemo(
     () => [sessionUserId, sessionGeneration, sessionGrants] as const,
@@ -256,9 +259,11 @@ export default function UserList() {
           <Space>
             {optionsError && <Button size="small" onClick={() => { void optionsQuery.refetch() }}>重试加载组织和角色</Button>}
             {!optionsLoading && !optionsError && roles.length === 0 && <Typography.Text type="warning">暂无启用的角色</Typography.Text>}
-            <Button disabled={optionsUnready || roles.length === 0} onClick={() => setImportOpen(true)}>
-              导入 Excel
-            </Button>
+            {canImport && (
+              <Button disabled={optionsUnready || roles.length === 0} onClick={() => setImportOpen(true)}>
+                导入 Excel
+              </Button>
+            )}
             <Button loading={exporting} disabled={optionsUnready} onClick={() => void exportUsers()}>
               导出 Excel
             </Button>
@@ -271,6 +276,7 @@ export default function UserList() {
       {canManageUsers && selectedIds.length > 0 && (
         <BatchToolbar
           batch={batch}
+          canGrant={canGrant}
           selectedCount={selectedIds.length}
           onClear={() => setSelectedIds([])}
           rolesReady={!optionsUnready && roles.length > 0}
@@ -328,7 +334,7 @@ export default function UserList() {
       <BatchEditDialogs batch={batch} canManage={canManageUsers} roles={roles} deptTreeData={batchDeptTreeData} />
 
       <ExcelImportDialog<InternalUserImportPayload>
-        visible={importOpen}
+        visible={canImport && importOpen}
         title="导入公司内部账号"
         templateName="公司内部账号导入模板.xlsx"
         requiredHeaders={USER_IMPORT_HEADERS}

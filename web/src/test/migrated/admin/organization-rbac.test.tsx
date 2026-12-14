@@ -78,7 +78,7 @@ function installDefaultGet() {
     if (url === '/admin/users') return { data: page(mocks.users) }
     if (url === '/admin/suppliers') return { data: page(mocks.suppliers) }
     if (url === '/supplier-options' || url === '/project-dictionaries') return { data: [] }
-    if (url.endsWith('/accounts') || url.endsWith('/contacts')) return { data: [] }
+    if (url.endsWith('/accounts') || url.endsWith('/contacts') || url.endsWith('/data-scopes')) return { data: [] }
     return { data: page() }
   })
 }
@@ -458,7 +458,7 @@ describe('组织、角色与权限行为', () => {
     expect(treeCheckbox('确认验收').checked).toBe(false)
   })
 
-  it('permission groups cascade on clicks and never grant module headings', async () => {
+  it('checking a view permission grants only itself, unchecking it removes what depends on it', async () => {
     mocks.permissions = ['role:manage']
     mocks.roles = [{ id: 7, name: '测试', isBuiltIn: false, permissionIds: [5], assignedUserCount: 0, status: 'ACTIVE' }]
     mocks.permissionCatalog = [
@@ -470,25 +470,64 @@ describe('组织、角色与权限行为', () => {
     const user = userEvent.setup()
     render(<MemoryRouter><RoleList /></MemoryRouter>)
     await openRolePermissions(user)
-    expect(treeCheckbox('部门').parentElement).toHaveClass('arco-checkbox-indeterminate')
+    // Holding only the view permission reads as checked, not as partially granted.
+    expect(treeCheckbox('部门').checked).toBe(true)
+    expect(treeCheckbox('部门').parentElement).not.toHaveClass('arco-checkbox-indeterminate')
 
     // A heading with nothing under it cannot grant anything, so it is not listed.
     expect(screen.queryByText('工作台')).not.toBeInTheDocument()
-    await user.click(treeCheckbox('部门'))
-    expect(treeCheckbox('管理部门').checked).toBe(true)
-    expect(treeCheckbox('删除部门').checked).toBe(true)
-    await user.click(treeCheckbox('管理部门'))
-    expect(treeCheckbox('部门').parentElement).toHaveClass('arco-checkbox-indeterminate')
 
+    await user.click(treeCheckbox('删除部门'))
+    await user.click(treeCheckbox('部门'))
+    expect(treeCheckbox('删除部门').checked).toBe(false)
+
+    await user.click(treeCheckbox('部门'))
+    expect(treeCheckbox('管理部门').checked).toBe(false)
+    expect(treeCheckbox('删除部门').checked).toBe(false)
+
+    await user.click(treeCheckbox('管理部门'))
     await user.click(screen.getByRole('button', { name: '保存权限' }))
     await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/roles/7/authorization', {
-      permissionIds: expect.arrayContaining([5, 25]),
+      permissionIds: [5, 24],
       scopes: null,
     }))
   })
 
-  it('disabled users can keep their unavailable role while editing profile, but cannot choose another unavailable role', async () => {
+  it('offers import, role change and data range only with the permission the server asks for', async () => {
     mocks.permissions = ['user:manage']
+    mocks.departments = [{ id: 4, name: '研发部', kind: 'DEPARTMENT', status: 'ACTIVE', sortNo: 1, children: [] }]
+    mocks.roles = [{ id: 7, name: '内部成员', status: 'ACTIVE' }]
+    mocks.users = [{
+      id: 9, employeeNo: 'member', realName: '成员甲', email: '', departmentId: 4, departmentName: '研发部',
+      roleId: 7, roleName: '内部成员', status: 'ACTIVE', createdAt: '',
+    }]
+    const comboOf = (name: string) => screen.getByRole('combobox', { name })
+    const roleCombo = () => screen.getAllByText('角色').find((element) => element.tagName === 'LABEL')!
+      .closest('.arco-form-item')!.querySelector('.arco-select')!
+    const user = userEvent.setup()
+    const view = render(<MemoryRouter><UserList /></MemoryRouter>)
+    const row = (await screen.findByText('成员甲')).closest('tr')!
+    expect(screen.queryByRole('button', { name: '导入 Excel' })).not.toBeInTheDocument()
+    await user.click(within(row).getByRole('checkbox'))
+    expect(screen.queryByRole('button', { name: '更换角色' })).not.toBeInTheDocument()
+    await user.click(within(row).getByRole('button', { name: '编辑' }))
+    await waitFor(() => expect(roleCombo()).toHaveClass('arco-select-disabled'))
+    expect(comboOf('项目范围').closest('.arco-select')).toHaveClass('arco-select-disabled')
+    view.unmount()
+
+    mocks.permissions = ['user:manage', 'user:import', 'user:grant']
+    render(<MemoryRouter><UserList /></MemoryRouter>)
+    const granted = (await screen.findByText('成员甲')).closest('tr')!
+    expect(screen.getByRole('button', { name: '导入 Excel' })).toBeInTheDocument()
+    await user.click(within(granted).getByRole('checkbox'))
+    expect(screen.getByRole('button', { name: '更换角色' })).toBeInTheDocument()
+    await user.click(within(granted).getByRole('button', { name: '编辑' }))
+    await waitFor(() => expect(comboOf('项目范围').closest('.arco-select')).not.toHaveClass('arco-select-disabled'))
+    expect(roleCombo()).not.toHaveClass('arco-select-disabled')
+  })
+
+  it('disabled users can keep their unavailable role while editing profile, but cannot choose another unavailable role', async () => {
+    mocks.permissions = ['user:manage', 'user:grant']
     mocks.departments = [{ id: 4, name: '研发部', kind: 'DEPARTMENT', status: 'ACTIVE', sortNo: 1, children: [] }]
     mocks.roles = [{ id: 7, name: '内部成员', status: 'ACTIVE' }]
     mocks.users = [{

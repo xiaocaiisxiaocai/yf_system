@@ -29,35 +29,45 @@ await record('角色编辑保存并重新读取',async()=>{
 });
 await row().getByRole('button',{name:'分配权限',exact:true}).click();
 
-await record('权限父节点全选、半选、全清及保存回显',async()=>{
+await record('查看项单独勾选、模块标题整组勾选及保存回显',async()=>{
  const drawer=p.locator('.arco-drawer');
  const permissions=await(await api(c,'GET','/permissions',undefined,auth.accessToken)).json();
- const menu=permissions.find(x=>x.code==='project:view');assert.ok(menu);
- const children=permissions.filter(x=>x.parentId===menu.id);assert.ok(children.length>1);
+ const view=permissions.find(x=>x.code==='project:view');assert.ok(view);
+ const dependents=permissions.filter(x=>x.parentId===view.id);assert.ok(dependents.length>1);
  const checkbox=name=>drawer.getByText(name,{exact:true}).locator('xpath=ancestor::*[@role="treeitem"][1]').getByRole('checkbox');
  const click=name=>checkbox(name).locator('..').click();
+ const partial=name=>checkbox(name).evaluate(el=>el.closest('label').classList.contains('arco-checkbox-indeterminate'));
  const grants=async()=>(await(await api(c,'GET','/admin/roles',undefined,auth.accessToken)).json()).list.find(x=>x.id===role.id).permissionIds.sort((a,b)=>a-b);
  const save=()=>action(p,'/admin/roles/'+role.id+'/authorization','PUT',()=>p.getByRole('button',{name:'保存权限',exact:true}).click());
- await click(menu.name);
- for(const child of children)assert.equal(await checkbox(child.name).isChecked(),true,child.name);
- await save();
- assert.deepEqual(await grants(),[menu.id,...children.map(x=>x.id)].sort((a,b)=>a-b));
- await row().getByRole('button',{name:'分配权限',exact:true}).click();
- for(const child of children)assert.equal(await checkbox(child.name).isChecked(),true,child.name+' after reopen');
- await click(children[0].name);
- assert.equal(await checkbox(menu.name).evaluate(el=>el.closest('label').classList.contains('arco-checkbox-indeterminate')),true);
- await save();
- assert.deepEqual(await grants(),[menu.id,...children.slice(1).map(x=>x.id)].sort((a,b)=>a-b));
- await row().getByRole('button',{name:'分配权限',exact:true}).click();
- assert.equal(await checkbox(menu.name).evaluate(el=>el.closest('label').classList.contains('arco-checkbox-indeterminate')),true);
- await checkbox(menu.name).locator('..').click({trial:true});
+ const reopen=()=>row().getByRole('button',{name:'分配权限',exact:true}).click();
+ // 勾选查看只授予查看本身，并显示为已勾选而不是半选。
+ await click(view.name);
+ for(const child of dependents)assert.equal(await checkbox(child.name).isChecked(),false,child.name);
+ await save();assert.deepEqual(await grants(),[view.id]);
+ await reopen();
+ assert.equal(await checkbox(view.name).isChecked(),true);assert.equal(await partial(view.name),false);
+ // 取消查看会一并取消依赖它的操作。
+ await click(dependents[0].name);await click(view.name);
+ assert.equal(await checkbox(dependents[0].name).isChecked(),false);
+ // 模块标题仍可整组勾选，部分勾选时显示半选。
+ const heading='ODM/OEM工令协作';
+ const module=permissions.find(x=>x.code==='oem');assert.ok(module);
+ const actions=permissions.filter(x=>x.parentId===module.id);assert.ok(actions.length>1);
+ await click(heading);
+ for(const item of actions)assert.equal(await checkbox(item.name).isChecked(),true,item.name);
+ await click(actions[0].name);
+ assert.equal(await partial(heading),true);
+ await save();assert.deepEqual(await grants(),actions.slice(1).map(x=>x.id).sort((a,b)=>a-b));
+ await reopen();
+ assert.equal(await partial(heading),true);
+ await checkbox(heading).locator('..').click({trial:true});
  await p.screenshot({path:OUT+'/permission-parent-partial.png',fullPage:true});
- await click(menu.name);
- for(const child of children)assert.equal(await checkbox(child.name).isChecked(),true,child.name+' reselected');
- await click(menu.name);
- for(const child of children)assert.equal(await checkbox(child.name).isChecked(),false,child.name+' cleared');
+ await click(heading);
+ assert.equal(await checkbox(actions[0].name).isChecked(),true);
+ await click(heading);
+ for(const item of actions)assert.equal(await checkbox(item.name).isChecked(),false,item.name+' cleared');
  await save();assert.deepEqual(await grants(),[]);
- await row().getByRole('button',{name:'分配权限',exact:true}).click();
+ await reopen();
 });
 
 await record('角色单项权限授予和撤销保存',async()=>{

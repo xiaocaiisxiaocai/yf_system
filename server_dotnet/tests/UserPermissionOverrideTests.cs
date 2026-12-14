@@ -124,6 +124,45 @@ public sealed class UserPermissionOverrideTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task AccountEditorNamesTheRealRangeSourceAndPreviewsAnotherRole()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("permission_preview", ct);
+        await database.InitializeBusinessFixtureAsync(ct);
+        await database.ExecuteAsync("""
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
+              (90,'账号主管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),(91,'公告员',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code IN ('user:view','user:manage','user:grant','log:view');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 91,id FROM permissions WHERE code IN ('announcement:publish');
+            INSERT INTO departments(id,name,parent_id,kind,sort_no,status,created_at,updated_at) VALUES(9890,'课',NULL,'SECTION',0,'ACTIVE',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));
+            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,department_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
+              (9901,'po_lead','unused','主管','l@example.invalid','INTERNAL',NULL,9890,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              (9902,'po_member','unused','成员','m@example.invalid','INTERNAL',NULL,9890,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO user_roles(user_id,role_id) VALUES(9901,90),(9902,91);
+            """, ct);
+        var users = new UserService(EfTestSupport.DbContextFactory(database.Options), new PermissionService(), new AuditService([]));
+
+        // 公告范围的默认扩大来自公告权限，这个账号并没有担任主管。
+        var announcement = (await users.GetDataScopesAsync(Lead, Member.Id, ct)).Single(x => x.Domain == "announcement");
+        Assert.Equal(("ORG", "公告权限默认"), (announcement.EffectiveScope, announcement.Source!));
+
+        // 编辑框里换了角色但还没保存时，按所选角色预览，个人调整照样叠加，账号本身不变。
+        await using (var connection = await database.Database.OpenAsync(ct))
+            await connection.ExecuteAsync("""
+                INSERT INTO user_permission_overrides(user_id,permission_id,effect)
+                SELECT 9902,id,'DENY' FROM permissions WHERE code='log:view'
+                """);
+        var preview = await users.GetAccessAsync(Lead, Member.Id, ct, roleId: 90);
+        Assert.Equal(["账号主管"], preview.RoleNames);
+        Assert.Equal((true, "DENY", false), preview.Permissions.Where(x => x.Code == "log:view").Select(x => (x.FromRole, x.Override!, x.Effective)).Single());
+        Assert.True(preview.Permissions.Single(x => x.Code == "user:manage").Effective);
+        Assert.False(preview.Permissions.Single(x => x.Code == "announcement:publish").FromRole);
+        Assert.True((await users.GetAccessAsync(Lead, Member.Id, ct)).Permissions.Single(x => x.Code == "announcement:publish").FromRole);
+        // 只有能分配该角色的人才能预览它。
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => users.GetAccessAsync(Member, Lead.Id, ct, roleId: 91))).Status);
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task CatalogMigrationGivesEverySplitCodeToExactlyTheHoldersOfItsSource()
     {
         var ct = TestContext.Current.CancellationToken;

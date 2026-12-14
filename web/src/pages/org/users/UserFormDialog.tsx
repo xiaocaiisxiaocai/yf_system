@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Form, Input, Message, Modal, Radio, Select, Tabs, TreeSelect } from '@arco-design/web-react'
+import { Form, Input, Message, Modal, Radio, Select, Tabs, Tooltip, TreeSelect } from '@arco-design/web-react'
+import { IconQuestionCircle } from '@arco-design/web-react/icon'
 import { useMutation } from '@tanstack/react-query'
 import http, { type QuietRequestConfig } from '../../../api/client'
 import { queryClient } from '../../../api/queryClient'
@@ -56,7 +57,11 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   const canGrant = useAuth((s) => s.hasPerm('user:grant'))
   const [overrides, setOverrides] = useState<OverrideValues>({})
   const [overridesSaved, setOverridesSaved] = useState<OverrideValues | null>(null)
+  // 换角色预览会再读一次权限；个人调整只取第一次，之后不覆盖已经改到一半的内容。
+  const overridesRead = useRef(false)
   const onAccessLoaded = useCallback((access: UserAccess) => {
+    if (overridesRead.current) return
+    overridesRead.current = true
     setOverrides(overridesOf(access))
     setOverridesSaved(overridesOf(access))
   }, [])
@@ -108,6 +113,9 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
     && !optionsLoading
     && !optionsError
     && !roles.some((role) => role.id === editingRoleId)
+  const selectedRole = Form.useWatch('roleId', form) as number | undefined
+  const previewRoleId = editing && selectedRole != null && Number(selectedRole) !== editingRoleId
+    ? Number(selectedRole) : undefined
   const formDeptTreeData = useMemo(
     () => toTreeData(departments ?? [], { disableInactive: true, allowedInactiveId: editing?.departmentId ?? null }),
     [editing?.departmentId, departments],
@@ -202,6 +210,14 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
     }
   }
 
+  // 控件被禁用时说明缺哪项权限：新建账号可以选角色，但数据范围仍要授权权限。
+  const grantHint = !canGrant && (
+    <Tooltip content="需要「分配角色、个人权限与数据范围」权限">
+      <IconQuestionCircle className="form-label-help" aria-label="缺少授权权限" tabIndex={0} />
+    </Tooltip>
+  )
+  const roleLocked = editing !== null && !canGrant
+
   const profileForm = (
   <Form onSubmit={() => void submit()} form={form} layout="vertical" initialValues={initialValues}>
     <div className="form-grid">
@@ -231,8 +247,8 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
           filterTreeNode={filterTreeNodeByTitle}
         />
       </Form.Item>
-      <Form.Item label="角色" field="roleId" rules={[{ required: true, message: '请选择角色' }]}>
-        <Select showSearch placeholder="选择角色" loading={optionsLoading} disabled={optionsError}>
+      <Form.Item label={<>角色{roleLocked && grantHint}</>} field="roleId" rules={[{ required: true, message: '请选择角色' }]}>
+        <Select showSearch placeholder="选择角色" loading={optionsLoading} disabled={optionsError || roleLocked}>
           {editingRoleUnavailable && (
             <Select.Option key={editingRoleId} value={editingRoleId} disabled>
               {editing?.roleName || `角色 #${editingRoleId}`}（已停用）
@@ -250,15 +266,16 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
         </Radio.Group>
       </Form.Item>
       {canManage && SCOPE_DOMAINS.map(({ domain, label, mine }) => (
-        <Form.Item key={domain} label={label}>
+        <Form.Item key={domain} label={<>{label}{grantHint}</>}>
           <ScopeSelect
             label={label}
             mine={mine}
             orgs={formDeptTreeData}
             value={scopeValues[domain]}
             loading={scopesLoading}
-            disabled={scopesLoading || (editing !== null && scopeLoadedFor !== editing.id)}
-            defaultLabel={`跟随角色默认${scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}`}
+            disabled={!canGrant || scopesLoading || (editing !== null && scopeLoadedFor !== editing.id)}
+            defaultLabel={previewRoleId !== undefined ? '跟随角色默认（保存后按新角色计算）'
+              : `跟随角色默认${scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}`}
             onChange={(next) => setScopeValues((prev) => ({ ...prev, [domain]: next }))}
           />
         </Form.Item>
@@ -320,7 +337,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
         <Tabs defaultActiveTab="profile">
           <Tabs.TabPane key="profile" title="基本资料">{profileForm}</Tabs.TabPane>
           <Tabs.TabPane key="access" title="权限">
-            <PermissionOverridesPanel userId={editing.id} value={overrides} onChange={setOverrides} onLoaded={onAccessLoaded} disabled={saving} />
+            <PermissionOverridesPanel userId={editing.id} previewRoleId={previewRoleId} value={overrides} onChange={setOverrides} onLoaded={onAccessLoaded} disabled={saving} />
           </Tabs.TabPane>
         </Tabs>
       ) : profileForm}

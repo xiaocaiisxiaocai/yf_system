@@ -227,9 +227,10 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   }, [normalizedPermKeyword, permTree, perms, savingPerms])
 
   const displayedChecks = canAssign ? checked : (permTarget?.permissionIds ?? []).map(String)
+  // 只有模块标题（MENU）代表整组；带子项的权限（如查看项目）是独立的一项，勾选状态只看它自己。
+  const headingGroups = permTree.filter((group) => perms.some((p) => String(p.id) === group.key && p.type === 'MENU'))
   // 模块标题不存库：子项全部勾选时显示为已勾选。
-  const headingChecks = permTree
-    .filter((group) => perms.some((p) => String(p.id) === group.key && p.type === 'MENU'))
+  const headingChecks = headingGroups
     .filter((group) => {
       const children = !canAssign ? group.children : group.children.filter((child) => !child.disabled)
       return children.length > 0 && children.every((child) => displayedChecks.includes(child.key))
@@ -240,7 +241,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const needsOutsourceView = !selectedCodes.has(OUTSOURCE_PERMISSIONS.view) && [
     OUTSOURCE_PERMISSIONS.import, OUTSOURCE_PERMISSIONS.export, OUTSOURCE_PERMISSIONS.delete, OUTSOURCE_PERMISSIONS.dateImport,
   ].some((code) => selectedCodes.has(code))
-  const halfChecked = permTree
+  const halfChecked = headingGroups
     .filter((group) => {
       const relevantChildren = !canAssign
         ? group.children
@@ -591,7 +592,9 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
                     }
                     return
                   }
-                  const branch = [key, ...(group?.children.map((child) => child.key) || [])]
+                  // 模块标题整组勾选；带子项的权限勾选时只授予自己，取消时连同依赖它的子项一起取消。
+                  const withChildren = !extra.checked || permission?.type === 'MENU'
+                  const branch = [key, ...(withChildren ? group?.children.map((child) => child.key) || [] : [])]
                     .filter((id) => mutablePermissionIds.has(id))
                   if (extra.checked) {
                     branch.forEach((id) => next.add(id))

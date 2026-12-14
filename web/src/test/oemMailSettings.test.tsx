@@ -6,14 +6,15 @@ import SysConfig from '../pages/system/SysConfig'
 import BusinessMailLogPanel from '../pages/system/components/BusinessMailLogPanel'
 import { EMPTY_MAIL_STATUS } from '../pages/system/components/systemConfigModel'
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), canOem: true }))
+const mocks = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), canOem: true, base: [] as string[] }))
 vi.mock('../api/client', () => ({ default: { get: mocks.get, put: mocks.put } }))
-vi.mock('../store/auth', () => ({ useAuth: () => ({ hasPerm: (code: string) => mocks.canOem && ['oem:notify_manage', 'oem:audit_view'].includes(code) }) }))
+vi.mock('../store/auth', () => ({ useAuth: () => ({ hasPerm: (code: string) => mocks.base.includes(code) || mocks.canOem && ['oem:notify_manage', 'oem:audit_view'].includes(code) }) }))
 
 const keys = ['oem.notify.enabled', 'oem.notify.event.approval_pending', 'oem.notify.event.transfer_released', 'oem.notify.event.sender_result', 'oem.notify.event.receipt']
 const settings = keys.map(key => ({ key, label: key, kind: 'boolean', value: key.endsWith('receipt') ? 'false' : 'true', min: null, max: null, readOnly: false, unsupportedReason: null, hint: null }))
 beforeEach(() => {
   mocks.canOem = true
+  mocks.base = ['config:manage', 'mail:manage']
   mocks.get.mockReset()
   mocks.put.mockReset()
   mocks.get.mockImplementation(async (url: string) => ({ data: url === '/oem/notify-policies' ? settings : url.endsWith('/mail-status') ? EMPTY_MAIL_STATUS : url.endsWith('/mail-settings') ? { configured: false } : [] }))
@@ -67,4 +68,14 @@ it('does not expose OEM queue and rule controls without OEM notification permiss
   await user.click(screen.getByRole('tab', { name: 'SMTP 配置' }))
   expect(screen.queryByRole('combobox', { name: '邮件日志业务' })).not.toBeInTheDocument()
   expect(mocks.get.mock.calls.some(([url]) => url === '/oem/notify-policies')).toBe(false)
+})
+
+it('shows only the OEM rules to an account that may not change the Robot switches', async () => {
+  mocks.base = ['mail:manage']
+  const user = userEvent.setup()
+  render(<MemoryRouter><SysConfig /></MemoryRouter>)
+  await user.click(await screen.findByRole('tab', { name: '邮件提醒规则' }))
+  expect(await screen.findByRole('switch', { name: 'ODM/OEMA 邮件通知总开关' })).toBeVisible()
+  expect(screen.queryByRole('button', { name: '保存邮件提醒' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('radio', { name: 'Robot 仿真协作' })).not.toBeInTheDocument()
 })

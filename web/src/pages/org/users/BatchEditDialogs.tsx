@@ -7,10 +7,12 @@ import {
 } from './shared'
 
 /** 选中账号后出现的批量操作条。 */
-export function BatchToolbar({ batch, selectedCount, onClear, rolesReady, organizationsReady }: {
+export function BatchToolbar({ batch, selectedCount, onClear, canGrant, rolesReady, organizationsReady }: {
   batch: BatchEdit
   selectedCount: number
   onClear: () => void
+  /** 改角色是授权操作，需要 user:grant。 */
+  canGrant: boolean
   rolesReady: boolean
   organizationsReady: boolean
 }) {
@@ -21,9 +23,11 @@ export function BatchToolbar({ batch, selectedCount, onClear, rolesReady, organi
         <Typography.Text>已选 {selectedCount} 项</Typography.Text>
         <Button type="text" size="small" disabled={pending} onClick={onClear}>取消选择</Button>
         {selectedCount > MAX_BATCH_USERS && <Typography.Text type="error">每次最多操作 100 项</Typography.Text>}
-        <Button size="small" disabled={disabled || !rolesReady} onClick={() => open('roleId')}>
-          {BATCH_EDIT_LABELS.roleId}
-        </Button>
+        {canGrant && (
+          <Button size="small" disabled={disabled || !rolesReady} onClick={() => open('roleId')}>
+            {BATCH_EDIT_LABELS.roleId}
+          </Button>
+        )}
         <Button size="small" disabled={disabled} onClick={() => open('networkScope')}>
           {BATCH_EDIT_LABELS.networkScope}
         </Button>
