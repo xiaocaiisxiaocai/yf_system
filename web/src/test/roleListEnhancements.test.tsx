@@ -30,8 +30,20 @@ vi.mock('../store/auth', () => ({
 
 import RoleList from '../pages/rbac/RoleList'
 
-describe('RoleList permission tree enhancements and user impact indicator', () => {
+let viewGrantable = true
+const box = (name: string) => screen.getByRole('checkbox', { name })
+const openPage = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: '权限页面' }))
+  .getByRole('button', { name: new RegExp(`^${name}`) }))
+async function openDrawer(button: string | RegExp = '分配权限') {
+  fireEvent.click(await screen.findByRole('button', { name: button }))
+  await screen.findByRole('navigation', { name: '权限页面' })
+}
+
+describe('角色权限按页面配置', () => {
   beforeEach(() => {
+    viewGrantable = true
+    mocks.put.mockReset()
+    mocks.put.mockResolvedValue({ data: {} })
     mocks.auth.permissions = ['role:manage', 'role:delete']
     mocks.get.mockImplementation(async (url: string) => {
       if (url === '/admin/roles') {
@@ -44,7 +56,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
                 description: '负责工程技术把关',
                 isBuiltIn: false,
                 status: 'ACTIVE',
-                permissionIds: [1, 2],
+                permissionIds: [2],
                 assignedUserCount: 8,
                 canManage: true,
               },
@@ -56,23 +68,19 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
         }
       }
       if (url === '/permissions') {
+        const row = (id: number, code: string, name: string, grantable = true) => ({ id, code, name, type: 'ACTION', parentId: null, grantable })
         return {
           data: [
-            { id: 1, name: '项目协作', type: 'MENU', parentId: null, grantable: true },
-            { id: 2, name: '项目查看', type: 'ACTION', parentId: 1, grantable: true },
-            { id: 3, name: '项目删除', type: 'ACTION', parentId: 1, grantable: true },
-            { id: 4, name: '项目导出', type: 'ACTION', parentId: 1, grantable: true },
-            { id: 200, code: 'oem', name: 'ODM/OEMA 文件传递', type: 'MENU', parentId: null, grantable: true },
-            { id: 201, code: 'oem:transfer_view', name: '查看传递单', type: 'ACTION', parentId: 200, grantable: true },
-            { id: 217, code: 'outsource', name: '外协清单', type: 'MENU', parentId: null, grantable: true },
-            { id: 220, code: 'outsource:fill', name: '管理外协清单', type: 'ACTION', parentId: 217, grantable: true },
-            { id: 221, code: 'outsource:settings', name: '外发工令设定', type: 'ACTION', parentId: 217, grantable: true },
-            { id: 232, code: 'outsource:send', name: '发送外发工令邮件', type: 'ACTION', parentId: 217, grantable: true },
-            { id: 233, code: 'outsource:date_import', name: '导入BOM时间与发图', type: 'ACTION', parentId: 217, grantable: true },
-            { id: 235, code: 'outsource:view', name: '查看外发工令', type: 'ACTION', parentId: 217, grantable: true },
-            { id: 236, code: 'outsource:export', name: '导出外发工令', type: 'ACTION', parentId: 217, grantable: true },
-            { id: 237, code: 'outsource:import', name: '导入外发工令', type: 'ACTION', parentId: 217, grantable: true },
-            { id: 238, code: 'outsource:delete', name: '删除外发工令', type: 'ACTION', parentId: 217, grantable: true },
+            row(2, 'project:view', '查看项目'),
+            row(3, 'project:delete', '删除项目'),
+            row(4, 'project:update', '编辑项目'),
+            row(201, 'oem:transfer_view', '查看传递单'),
+            row(220, 'outsource:fill', '编辑外发工令'),
+            row(221, 'outsource:settings', '外发工令设定'),
+            row(232, 'outsource:send', '发送外发工令邮件'),
+            row(235, 'outsource:view', '查看外发工令', viewGrantable),
+            row(236, 'outsource:export', '导出外发工令'),
+            row(237, 'outsource:import', '导入外发工令'),
           ],
         }
       }
@@ -87,103 +95,103 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
     expect(row.queryByRole('button', { name: '编辑' })).not.toBeInTheDocument()
     expect(row.queryByRole('button', { name: '停用' })).not.toBeInTheDocument()
     expect(row.queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
-    fireEvent.click(row.getByRole('button', { name: '查看权限' }))
-    expect(await screen.findByText('查看权限 · 工程主管')).toBeVisible()
-    const checked = screen.getByText('项目查看').closest('.arco-tree-node')!.querySelector('input')!
-    expect(checked).toBeChecked()
-    expect(checked).toBeDisabled()
-    for (const name of ['项目范围', 'ODM/OEMA 传递单范围']) {
-      expect(screen.getByRole('combobox', { name })).toHaveClass('arco-select-disabled')
-    }
+    await openDrawer('查看权限')
+    expect(screen.getByText('查看权限 · 工程主管')).toBeVisible()
+    expect(box('查看项目')).toBeChecked()
+    expect(box('查看项目')).toBeDisabled()
+    // 数据范围放在所属页面里。
+    expect(screen.getByRole('combobox', { name: '可查看的项目' })).toHaveClass('arco-select-disabled')
+    openPage('文件传递单')
+    expect(screen.getByRole('combobox', { name: '可查看的传递单' })).toHaveClass('arco-select-disabled')
     expect(screen.queryByRole('button', { name: '保存权限' })).not.toBeInTheDocument()
   })
 
   it('已打开的授权抽屉在撤销管理权后丢弃未保存的勾选', async () => {
     const view = render(<MemoryRouter><RoleList /></MemoryRouter>)
-    fireEvent.click(await screen.findByRole('button', { name: '分配权限' }))
-    const checkbox = (await screen.findByText('项目删除')).closest('.arco-tree-node')!.querySelector('input')!
-    fireEvent.click(checkbox)
-    expect(checkbox).toBeChecked()
+    await openDrawer()
+    fireEvent.click(box('删除项目'))
+    expect(box('删除项目')).toBeChecked()
     mocks.auth.permissions = ['role:view']
     view.rerender(<MemoryRouter><RoleList /></MemoryRouter>)
     expect(screen.queryByRole('button', { name: '保存权限' })).not.toBeInTheDocument()
-    fireEvent.click(await screen.findByRole('button', { name: '查看权限' }))
-    const saved = (await screen.findByText('项目删除')).closest('.arco-tree-node')!.querySelector('input')!
-    expect(saved).not.toBeChecked()
-    expect(saved).toBeDisabled()
+    await openDrawer('查看权限')
+    expect(box('删除项目')).not.toBeChecked()
+    expect(box('删除项目')).toBeDisabled()
     expect(mocks.put).not.toHaveBeenCalled()
   })
 
-  it('renders user impact count and alert notice in permission drawer', async () => {
+  it('左侧按页面列出已开数量，底部写明影响人数和这次改了什么', async () => {
     render(<MemoryRouter><RoleList /></MemoryRouter>)
-
-    const row = (await screen.findByText('工程主管')).closest('tr')!
-    const assignBtn = within(row).getByRole('button', { name: /分配权限/ })
-    fireEvent.click(assignBtn)
-
-    expect(await screen.findByText(/分配权限 · 工程主管/)).toBeVisible()
-
-    // Assert user impact tag is rendered
+    await openDrawer()
     expect(screen.getByText('8 位用户')).toBeVisible()
-    expect(screen.getByText(/修改后将即时影响已绑定的用户权限/)).toBeVisible()
-    expect(screen.getByText('项目查看')).toBeVisible()
+    const nav = screen.getByRole('navigation', { name: '权限页面' })
+    expect(within(nav).getByRole('button', { name: /^Robot 项目/ })).toHaveTextContent('1/3')
+    expect(screen.getByText('没有改动')).toBeVisible()
+    fireEvent.click(box('删除项目'))
+    fireEvent.click(box('查看项目'))
+    const summary = screen.getByRole('status', { name: '本次改动' })
+    expect(summary).toHaveTextContent('移除 Robot 项目 · 查看项目')
+    fireEvent.click(box('编辑项目'))
+    expect(summary).toHaveTextContent('新增 Robot 项目 · 编辑项目')
+    expect(within(nav).getByRole('button', { name: /^Robot 项目/ })).toHaveTextContent('2/3')
   })
 
-  it('shows and filters work-order permissions by their current UI names', async () => {
+  it('解释收在问号里，不再直接铺在页面上', async () => {
     render(<MemoryRouter><RoleList /></MemoryRouter>)
-    fireEvent.click(await screen.findByRole('button', { name: '分配权限' }))
-    expect(await screen.findByText('ODM/OEM工令协作')).toBeVisible()
-    const filter = screen.getByPlaceholderText('筛选权限名称或标识')
-    fireEvent.change(filter, { target: { value: '编辑外发工令' } })
-    expect(screen.getByText('外发工令')).toBeVisible()
-    expect(screen.getByText('编辑外发工令')).toBeVisible()
-    expect(screen.queryByText('项目协作')).not.toBeInTheDocument()
+    await openDrawer()
+    expect(screen.queryByText(/项目负责人可确认/)).not.toBeInTheDocument()
+    fireEvent.focus(screen.getByRole('button', { name: '查看项目的说明' }))
+    expect(await screen.findByText(/项目负责人可确认/)).toBeInTheDocument()
   })
 
-  it('提示清单操作缺少查看权限，保留管理员选择的授权范围', async () => {
+  it('筛选按页面、名称或标识找到权限', async () => {
     render(<MemoryRouter><RoleList /></MemoryRouter>)
-    fireEvent.click(await screen.findByRole('button', { name: '分配权限' }))
-    await screen.findByText('查看外发工令')
-    const checkbox = (name: string) => screen.getByText(name).closest('.arco-tree-node')!.querySelector('input')!
-    const hint = '办理这些操作还需要查看外发工令。'
-    fireEvent.click(checkbox('发送外发工令邮件'))
-    fireEvent.click(checkbox('外发工令设定'))
-    expect(screen.queryByText(hint)).not.toBeInTheDocument()
-    for (const name of ['导入外发工令', '删除外发工令', '导入BOM时间与发图', '导出外发工令']) {
-      fireEvent.click(checkbox(name))
-      expect(screen.getByText(hint)).toBeVisible()
-      expect(checkbox('查看外发工令')).not.toBeChecked()
-      fireEvent.click(checkbox(name))
-      expect(screen.queryByText(hint)).not.toBeInTheDocument()
-    }
-    fireEvent.click(checkbox('导出外发工令'))
-    fireEvent.click(checkbox('查看外发工令'))
-    expect(screen.queryByText(hint)).not.toBeInTheDocument()
-    fireEvent.click(checkbox('查看外发工令'))
+    await openDrawer()
+    fireEvent.change(screen.getByPlaceholderText('筛选权限名称或标识'), { target: { value: 'outsource:fill' } })
+    const nav = screen.getByRole('navigation', { name: '权限页面' })
+    expect(within(nav).getAllByRole('button')).toHaveLength(1)
+    expect(box('填写栏位')).toBeVisible()
+    expect(screen.queryByRole('checkbox', { name: '查看工令' })).not.toBeInTheDocument()
+  })
+
+  it('勾选操作时补上它的前提，取消前提时一并取消依赖项，别的权限不受牵连', async () => {
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer()
+    openPage('外发工令设定')
+    fireEvent.click(box('业务设定'))
+    openPage('外发工令 ')
+    expect(box('查看工令')).not.toBeChecked()
+    fireEvent.click(box('导出工令'))
+    expect(box('查看工令')).toBeChecked()
+    fireEvent.click(box('查看工令'))
+    expect(box('导出工令')).not.toBeChecked()
+    fireEvent.click(box('发送邮件'))
     fireEvent.click(screen.getByRole('button', { name: '保存权限' }))
     await vi.waitFor(() => expect(mocks.put).toHaveBeenCalled())
     const [, body] = mocks.put.mock.calls[0] as [string, { permissionIds: number[] }]
-    expect(body.permissionIds).toContain(236)
-    expect(body.permissionIds).not.toContain(235)
+    expect([...body.permissionIds].sort((a, b) => a - b)).toEqual([2, 221, 232, 235])
   })
 
-  it('limits a parent toggle to the children left visible by the permission filter', async () => {
+  it('补不了前提时直接提示，保留管理员选择的范围', async () => {
+    viewGrantable = false
     render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer()
+    openPage('外发工令 ')
+    expect(screen.queryByText(/还需要/)).not.toBeInTheDocument()
+    fireEvent.click(box('导出工令'))
+    expect(box('查看工令')).not.toBeChecked()
+    expect(screen.getByText('还需要：外发工令 · 查看工令')).toBeVisible()
+  })
 
-    const row = (await screen.findByText('工程主管')).closest('tr')!
-    fireEvent.click(within(row).getByRole('button', { name: /分配权限/ }))
-    expect(await screen.findByText(/分配权限 · 工程主管/)).toBeVisible()
-
-    fireEvent.change(screen.getByPlaceholderText('筛选权限名称或标识'), { target: { value: '项目删除' } })
-    expect(screen.queryByText('项目查看')).not.toBeInTheDocument()
-    const parentNode = screen.getByText('项目协作').closest('.arco-tree-node')!
-    fireEvent.click(parentNode.querySelector('.arco-checkbox')!)
-    fireEvent.click(screen.getByRole('button', { name: /保存权限/ }))
-
+  it('全选本页只作用于当前看得见的权限', async () => {
+    render(<MemoryRouter><RoleList /></MemoryRouter>)
+    await openDrawer()
+    fireEvent.change(screen.getByPlaceholderText('筛选权限名称或标识'), { target: { value: '删除项目' } })
+    fireEvent.click(screen.getByRole('button', { name: '全选本页' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存权限' }))
     await vi.waitFor(() => expect(mocks.put).toHaveBeenCalled())
-    const [, body] = mocks.put.mock.calls[0] as [string, { permissionIds: number[] | null }]
-    // 项目删除 (id 3) is the only visible child that is added; the hidden 项目导出 (id 4) must stay ungranted.
-    expect(body.permissionIds).toEqual(expect.arrayContaining([2, 3]))
-    expect(body.permissionIds).not.toContain(4)
+    const [, body] = mocks.put.mock.calls[0] as [string, { permissionIds: number[] }]
+    // 删除项目及其前提，隐藏中的编辑项目不动。
+    expect([...body.permissionIds].sort((a, b) => a - b)).toEqual([2, 3])
   })
 })

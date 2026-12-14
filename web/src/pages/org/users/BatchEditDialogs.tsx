@@ -45,7 +45,7 @@ export function BatchToolbar({ batch, selectedCount, onClear, canGrant, rolesRea
   )
 }
 
-/** 批量改角色 / 访问范围 / 组织的弹窗，以及部分失败时的明细弹窗。 */
+/** 批量改角色 / 登录网络 / 组织的弹窗，以及部分失败时的明细弹窗。 */
 export function BatchEditDialogs({ batch, canManage, roles, deptTreeData }: {
   batch: BatchEdit
   canManage: boolean
@@ -75,7 +75,7 @@ export function BatchEditDialogs({ batch, canManage, roles, deptTreeData }: {
           </Select>
         )}
         {field === 'networkScope' && (
-          <Radio.Group aria-label="访问范围" value={changes.networkScope} onChange={(networkScope) => setChanges({ networkScope })}>
+          <Radio.Group aria-label="登录网络" value={changes.networkScope} onChange={(networkScope) => setChanges({ networkScope })}>
             <Radio value="INTERNAL_ONLY">{NETWORK_SCOPE_LABELS.INTERNAL_ONLY}</Radio>
             <Radio value="ANY">{NETWORK_SCOPE_LABELS.ANY}</Radio>
           </Radio.Group>

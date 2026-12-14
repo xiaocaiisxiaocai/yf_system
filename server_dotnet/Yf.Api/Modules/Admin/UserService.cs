@@ -306,7 +306,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             changes = AuditChange.OnlyChanged([
                 new AuditChange("employeeNo", "账号", null, created.EmployeeNo), new AuditChange("realName", "姓名", null, created.RealName),
                 new AuditChange("email", "邮箱", null, created.Email), new AuditChange("departmentId", "所属组织", null, DepartmentAuditJson(department)),
-                new AuditChange("networkScope", "访问范围", null, created.NetworkScope),
+                new AuditChange("networkScope", "登录网络", null, created.NetworkScope),
                 new AuditChange("roleId", "角色", null, RoleAuditJson(role)), new AuditChange("status", "状态", null, created.Status),
                 .. outsourceChanges])
         }, null, ct);
@@ -496,7 +496,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var newDepartment = updated.DepartmentId is ulong newDepartmentId ? await FindDepartmentAsync(context, newDepartmentId, ct) : null;
         var changes = AuditChange.OnlyChanged(
             new AuditChange("realName", "姓名", oldRealName, updated.RealName), new AuditChange("email", "邮箱", oldEmail, updated.Email),
-            new AuditChange("networkScope", "访问范围", oldNetworkScope, updated.NetworkScope),
+            new AuditChange("networkScope", "登录网络", oldNetworkScope, updated.NetworkScope),
             new AuditChange("departmentId", "所属组织", DepartmentAuditJson(oldDepartment), DepartmentAuditJson(newDepartment)),
             new AuditChange("roleId", "角色", RoleAuditJson(oldRole), RoleAuditJson(newRole)),
             new AuditChange("status", "状态", user.Status, updated.Status));

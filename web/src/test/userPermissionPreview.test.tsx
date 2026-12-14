@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import http from '../api/client'
@@ -13,12 +13,13 @@ const editing: UserRow = {
 const access = (roleName: string, fromRole: boolean) => ({
   isSystemAdmin: false,
   roleNames: [roleName],
-  permissions: [{
-    id: 7, code: 'log:view', name: '日志查看', type: 'ACTION', parentId: null, fromRole, override: null, effective: fromRole,
-  }],
+  permissions: [
+    { id: 7, code: 'log:view', name: '日志查看', type: 'ACTION', parentId: null, fromRole, override: null, effective: fromRole },
+    { id: 8, code: 'dict:manage', name: '字典管理', type: 'ACTION', parentId: null, fromRole, override: null, effective: fromRole },
+  ],
 })
 const scopes = [{
-  domain: 'project', domainLabel: '项目范围', localScope: null, effectiveScope: 'ALL', effectiveScopeLabel: '全部', localOrgIds: [], source: '角色默认',
+  domain: 'project', domainLabel: '可查看的项目', localScope: null, effectiveScope: 'ALL', effectiveScopeLabel: '全部', localOrgIds: [], source: '角色默认',
 }]
 
 async function pick(user: ReturnType<typeof userEvent.setup>, combobox: Element, option: string) {
@@ -44,20 +45,32 @@ describe('账号编辑：换角色时的权限预览', () => {
     render(<UserFormDialog editing={editing} roles={[{ id: 2, name: '生管' }, { id: 3, name: '采购' }]} departments={[]}
       optionsLoading={false} optionsError={false} canManage onClose={() => {}} onSaved={() => {}} />)
 
-    await waitFor(() => expect(screen.getByRole('combobox', { name: '项目范围' })).toHaveTextContent('当前：全部'))
+    const openPage = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: '权限页面' }))
+      .getByRole('button', { name: new RegExp(`^${name}`) }))
+    const adjust = (name: string) => screen.getByRole('combobox', { name: `${name}的个人调整` })
+
+    // 有授权权限时，数据范围在“权限”页签里所属页面下面。
+    expect(screen.queryByRole('combobox', { name: '可查看的项目' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('tab', { name: '权限' }))
-    expect(await screen.findByText('角色未给')).toBeInTheDocument()
-    await pick(user, screen.getByRole('combobox', { name: '日志查看的个人调整' }), '扣减')
+    await screen.findByRole('navigation', { name: '权限页面' })
+    openPage('Robot 项目')
+    await waitFor(() => expect(screen.getByRole('combobox', { name: '可查看的项目' })).toHaveTextContent('当前：全部'))
+    openPage('操作日志')
+    expect(adjust('日志查看')).toHaveTextContent('跟随角色（无）')
+    await pick(user, adjust('日志查看'), '扣减')
 
     await user.click(screen.getByRole('tab', { name: '基本资料' }))
     const role = screen.getAllByText('角色').find((element) => element.tagName === 'LABEL')!
     await pick(user, role.closest('.arco-form-item')!.querySelector('[role="combobox"]')!, '采购')
-    expect(screen.getByRole('combobox', { name: '项目范围' })).toHaveTextContent('保存后按新角色计算')
 
     await user.click(screen.getByRole('tab', { name: '权限' }))
-    expect(await screen.findByText('角色已给')).toBeInTheDocument()
-    expect(screen.getByText('角色：采购（尚未保存）')).toBeInTheDocument()
-    expect(screen.getByRole('combobox', { name: '日志查看的个人调整' })).toHaveTextContent('扣减')
+    expect(await screen.findByText('角色：采购（尚未保存）')).toBeInTheDocument()
+    openPage('操作日志')
+    expect(adjust('日志查看')).toHaveTextContent('扣减')
+    openPage('数据字典')
+    expect(adjust('字典管理')).toHaveTextContent('跟随角色（有）')
+    openPage('Robot 项目')
+    expect(screen.getByRole('combobox', { name: '可查看的项目' })).toHaveTextContent('保存后按新角色计算')
     expect(get).toHaveBeenCalledWith('/admin/users/31/access', expect.objectContaining({ params: { roleId: 3 } }))
 
     await user.click(screen.getByRole('button', { name: '保存用户' }))

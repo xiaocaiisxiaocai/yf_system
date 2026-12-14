@@ -315,8 +315,8 @@ describe('管理员表单契约', () => {
     await user.click(await screen.findByRole('checkbox', { name: '选择 batch_first' }))
     await user.click(screen.getByRole('checkbox', { name: '选择 batch_second' }))
     const setNetworkScope = async (label: string) => {
-      await user.click(screen.getByRole('button', { name: '设置访问范围' }))
-      const dialog = await screen.findByRole('dialog', { name: '设置访问范围' })
+      await user.click(screen.getByRole('button', { name: '设置登录网络' }))
+      const dialog = await screen.findByRole('dialog', { name: '设置登录网络' })
       await user.click(within(dialog).getByRole('radio', { name: label }))
       await user.click(within(dialog).getByRole('button', { name: '确定' }))
     }

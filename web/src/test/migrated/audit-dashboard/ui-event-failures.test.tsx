@@ -80,10 +80,8 @@ describe('UI 事件失败保护', () => {
     render(<MemoryRouter><RoleList /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '分配权限' }))
 
-    const childNode = screen.getByText('查看项目').closest('.arco-tree-node') as HTMLElement
-    const childCheckbox = childNode.querySelector<HTMLInputElement>('input[type="checkbox"]')
-    expect(childCheckbox).not.toBeNull()
-    await user.click(childCheckbox as HTMLInputElement)
+    const childCheckbox = await screen.findByRole('checkbox', { name: '查看项目' })
+    await user.click(childCheckbox)
     expect(childCheckbox).toBeChecked()
 
     const save = screen.getByRole('button', { name: '保存权限' })
@@ -96,7 +94,7 @@ describe('UI 事件失败保护', () => {
     await act(async () => firstSave.reject(new Error('save failed')))
     await waitFor(() => expect(save).toBeEnabled())
     expect(screen.getByText('分配权限 · 质量角色')).toBeVisible()
-    expect((screen.getByText('查看项目').closest('.arco-tree-node') as HTMLElement).querySelector('input')).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: '查看项目' })).toBeChecked()
 
     await user.click(save)
     await waitFor(() => expect(attempts).toBe(2))
@@ -123,8 +121,7 @@ describe('UI 事件失败保护', () => {
         expect(save).toBeDisabled()
         fireEvent.click(save)
       } else {
-        const rootNode = screen.getByText('项目协作').closest('.arco-tree-node') as HTMLElement
-        await user.click(rootNode.querySelector<HTMLInputElement>('input[type="checkbox"]') as HTMLInputElement)
+        await user.click(await screen.findByRole('checkbox', { name: '查看项目' }))
         await user.click(save)
         await waitFor(() => expect(writes).toEqual([{ permissionIds: [], scopes: null }]))
       }

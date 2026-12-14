@@ -593,8 +593,8 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .system-page .dialog-note { margin: 16px 0 0; }
 .form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
 .form-grid-full { grid-column: 1 / -1; }
-.form-label-help { margin-inline-start: 4px; color: var(--color-text-3); cursor: help; }
-.form-label-help:focus-visible { border-radius: 50%; outline: 2px solid rgb(var(--primary-6)); outline-offset: 2px; }
+.help-tip { display: inline-flex; align-items: center; margin-inline-start: 4px; padding: 0; border: 0; background: transparent; color: var(--color-text-3); cursor: help; }
+.help-tip:focus-visible { border-radius: 50%; outline: 2px solid rgb(var(--primary-6)); outline-offset: 2px; }
 .arco-drawer { max-width: 100vw; }
 .arco-drawer-header { padding: 18px 24px; height: auto; min-height: 60px; box-sizing: border-box; border-color: var(--app-border); }
 .arco-drawer-header-title { padding-right: 24px; font-size: 17px; font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }

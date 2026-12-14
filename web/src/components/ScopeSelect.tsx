@@ -1,17 +1,16 @@
-import { Select, TreeSelect, Typography } from '@arco-design/web-react'
+import { Select, TreeSelect } from '@arco-design/web-react'
 import { SCOPE_LABELS, type ScopeDraft } from './dataScope'
 
 export interface OrgTreeOption { key: string; title: string; value: string; children?: OrgTreeOption[] }
 
 /** 一个业务域的范围：默认项 + 四个取值；选“指定组织”时再挑组织（含其下级）。 */
-export default function ScopeSelect({ label, value, onChange, defaultLabel, orgs, mine, loading, disabled }: {
+export default function ScopeSelect({ label, value, onChange, defaultLabel, orgs, loading, disabled }: {
   label: string
   value: ScopeDraft | undefined
   onChange: (next: ScopeDraft) => void
   /** 空值（跟随默认）的文字。 */
   defaultLabel: string
   orgs: OrgTreeOption[]
-  mine: string
   loading?: boolean
   disabled?: boolean
 }) {
@@ -37,7 +36,6 @@ export default function ScopeSelect({ label, value, onChange, defaultLabel, orgs
           onChange={(ids: string[]) => onChange({ ...draft, orgIds: ids.map(Number) })}
         />
       )}
-      <Typography.Text type="secondary" style={{ fontSize: 12 }}>总是可见：{mine}</Typography.Text>
     </div>
   )
 }
