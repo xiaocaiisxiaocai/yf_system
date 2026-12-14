@@ -116,6 +116,7 @@ public sealed class UserPermissionOverrideTests
         var described = (await users.GetDataScopesAsync(Admin, Member.Id, ct)).Single(x => x.Domain == "project");
         Assert.Equal(("ORGS", "指定组织"), (described.LocalScope!, described.EffectiveScopeLabel));
         Assert.Equal([9880UL], described.LocalOrgIds);
+        Assert.Equal("个人指定", described.Source);
 
         // The lead only sees itself, so it cannot hand out another department; an empty list is refused.
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => Set(Lead, 9880))).Status);

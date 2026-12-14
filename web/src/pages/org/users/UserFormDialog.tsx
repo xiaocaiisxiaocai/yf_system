@@ -80,7 +80,8 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
         const values = draftsOf(rows)
         setScopeValues(values)
         setScopeOriginal(values)
-        setScopeEffective(Object.fromEntries(rows.map((row) => [row.domain, row.effectiveScopeLabel])))
+        setScopeEffective(Object.fromEntries(rows.map((row) => [row.domain,
+          row.source ? `${row.effectiveScopeLabel}，来自${row.source}` : row.effectiveScopeLabel])))
         setScopeLoadedFor(editingId)
       })
       .catch(() => { if (active) Message.error('数据范围加载失败，本次保存不会修改数据范围') })

@@ -304,6 +304,7 @@ export interface DataScopeResponse {
   effectiveScope: string
   effectiveScopeLabel: string
   localOrgIds: Array<number>
+  source?: string | null
 }
 
 export interface DatabaseBackupRunResponse {

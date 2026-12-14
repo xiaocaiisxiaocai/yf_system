@@ -14562,6 +14562,10 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          "source": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

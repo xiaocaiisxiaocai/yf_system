@@ -23,7 +23,9 @@ public sealed record DataScopeResponse(
     string? LocalScope,
     string EffectiveScope,
     string EffectiveScopeLabel,
-    IReadOnlyList<ulong> LocalOrgIds);
+    IReadOnlyList<ulong> LocalOrgIds,
+    // Where the effective range comes from, for accounts: 个人指定, 角色默认, 主管默认, 系统管理员 or 系统默认.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null);
 /// <summary>Atomic role authorization write: a null member leaves that part untouched.</summary>
 public sealed record RoleAuthorizationUpdate(
     IReadOnlyList<ulong>? PermissionIds = null,

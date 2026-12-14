@@ -199,6 +199,10 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var isAdmin = await AccessService.IsSystemAdminAsync(
             context.Database.Connection(), context.Database.Transaction(), id, ct);
         var orgs = await DataScopeOrgs.UserOrgsAsync(context, id, ct);
+        var roleDefaults = await context.UserRoles.Where(x => x.UserId == id)
+            .Join(context.Roles.Where(x => x.Status == AccountStatuses.Active), x => x.RoleId, x => x.Id, (_, role) => role.Id)
+            .Join(context.RoleDataScopes, roleId => roleId, x => x.RoleId, (_, setting) => new { setting.Domain, setting.Scope })
+            .ToDictionaryAsync(x => x.Domain, x => x.Scope, ct);
         var result = new List<DataScopeResponse>(DataScopeDomains.All.Length);
         foreach (var domain in DataScopeDomains.All)
         {
@@ -206,10 +210,15 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
                 ? DataScopeValues.All
                 : (await DataScopeService.ResolveAsync(context, id, domain, ct)).Scope;
             var stored = local.GetValueOrDefault(domain);
-            // A resolved ORG may come from 指定组织; the editor then names the stored setting.
-            var label = effective == DataScopeValues.Org && stored == DataScopeValues.Orgs
+            var inherited = roleDefaults.GetValueOrDefault(domain);
+            var source = domain == DataScopeDomains.OemTransfer && isAdmin ? "系统管理员"
+                : stored is not null ? "个人指定"
+                : inherited is not null ? "角色默认"
+                : effective == DataScopeValues.Org ? "主管默认" : "系统默认";
+            // A resolved ORG may come from 指定组织; the editor then names the setting behind it.
+            var label = effective == DataScopeValues.Org && (stored ?? inherited) == DataScopeValues.Orgs
                 ? DataScopeValues.Label(DataScopeValues.Orgs) : DataScopeValues.Label(effective);
-            result.Add(new(domain, DataScopeDomains.Label(domain), stored, effective, label, orgs[domain].ToArray()));
+            result.Add(new(domain, DataScopeDomains.Label(domain), stored, effective, label, orgs[domain].ToArray(), source));
         }
         return result.ToArray();
     }
