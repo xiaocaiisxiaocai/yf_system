@@ -1,12 +1,15 @@
 .outsource-column-filter { display: flex; flex-direction: column; gap: 8px; width: 200px; padding: 8px; background: var(--color-bg-popup); border: 1px solid var(--color-neutral-3); border-radius: var(--radius-sm); box-shadow: 0 4px 10px rgb(0 0 0 / 10%); }
 .outsource-column-filter-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .outsource-column-filter--range { width: min(280px, calc(100vw - 32px)); }
+/* 左右上下留白给勾选框的悬停底纹，避免几项也冒出滚动条；不参与压缩。 */
 .outsource-column-filter-options {
   display: flex;
+  flex-shrink: 0;
   flex-direction: column;
-  gap: 6px;
+  padding: 4px 6px;
+  gap: 10px;
   max-height: min(210px, 36vh);
   overflow-y: auto;
 }
-.outsource-column-filter-options .arco-checkbox { margin-inline-end: 0; }
+.outsource-column-filter-options .arco-checkbox, .outsource-column-filter-options .arco-radio { margin-inline-end: 0; }
 .outsource-column-filter-options .arco-checkbox-text { overflow-wrap: anywhere; }

@@ -274,8 +274,7 @@ describe('外发工令页面', () => {
     get.mockClear()
 
     await user.click(filter)
-    await user.click(await readyForPointer(await screen.findByRole('combobox', { name: '同步状态' })))
-    await user.click(await readyForPointer(await screen.findByRole('option', { name: '尚未同步' })))
+    await user.click(await readyForPointer(await screen.findByRole('checkbox', { name: '只看尚未同步' })))
     const columnFilters = JSON.stringify({ ipmsSyncStatus: 'unsynced' })
     await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
       params: expect.objectContaining({ workOrders: undefined, columnFilters, page: 1 }),
@@ -343,8 +342,9 @@ describe('外发工令页面', () => {
     expect(within(row).getByRole('checkbox')).not.toBeChecked()
 
     await user.click(filter('阶段'))
-    await user.click(await readyForPointer(await screen.findByRole('combobox', { name: '筛选阶段' })))
-    await user.click(await readyForPointer(await screen.findByRole('option', { name: 'Stage A' })))
+    // 选项少：直接单选，不套下拉框。
+    expect(screen.queryByRole('combobox', { name: '筛选阶段' })).not.toBeInTheDocument()
+    await user.click(await readyForPointer(await screen.findByRole('radio', { name: 'Stage A' })))
     const conditions = { vendorId: 2, columnFilters: JSON.stringify({ custom_phase: 'Stage A' }) }
     await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
       params: expect.objectContaining({ ...conditions, page: 1 }),

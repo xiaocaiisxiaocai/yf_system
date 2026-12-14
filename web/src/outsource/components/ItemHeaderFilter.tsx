@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { AutoComplete, Button, Checkbox, Input, Select } from '@arco-design/web-react'
+import { AutoComplete, Button, Checkbox, Input, Radio, Select } from '@arco-design/web-react'
 import { SmartDatePicker, SmartRangePicker } from '../../components/SmartDatePicker'
 import './ColumnFilterPanel.css'
 
@@ -15,6 +15,9 @@ export interface HeaderFilterProps {
 
 // Keep nested pickers inside the filter popup so choosing an option does not dismiss the column filter.
 const popupParent = (node: HTMLElement) => node.parentElement ?? node
+
+/** 超过这个数量的单选项改用带搜索的下拉框。 */
+const LISTED_OPTIONS = 8
 
 export default function ItemHeaderFilter({ label, control, values, options = [], onApply }: HeaderFilterProps) {
   const [draft, setDraft] = useState(values)
@@ -32,10 +35,16 @@ export default function ItemHeaderFilter({ label, control, values, options = [],
       <Input.TextArea autoFocus autoSize={{ minRows: 1, maxRows: 6 }} placeholder={`筛选${label}，可粘贴多个`}
         value={value} onChange={text => setDraft([text, syncStatus])}
         onPressEnter={event => { if (!event.shiftKey) { event.preventDefault(); apply() } }} />
-      <Select aria-label="同步状态" placeholder="同步状态" allowClear value={syncStatus || undefined}
-        options={[{ label: '尚未同步', value: 'unsynced' }]} onChange={status => { const next = [value, status ?? '']; setDraft(next); onApply(next) }}
-        getPopupContainer={popupParent} />
+      {/* 只有一个取值：用复选框，下拉框的弹层会盖住下面的按钮。 */}
+      <Checkbox checked={syncStatus === 'unsynced'}
+        onChange={checked => { const next = [value, checked ? 'unsynced' : '']; setDraft(next); onApply(next) }}>只看尚未同步</Checkbox>
     </>
+  } else if (control === 'choice' && options.length <= LISTED_OPTIONS) {
+    // 选项少时直接列出；下拉框的弹层会盖住下面的按钮。
+    input = <Radio.Group className="outsource-column-filter-options" aria-label={name} direction="vertical"
+      value={value} onChange={pick}>
+      {options.map(option => <Radio key={option.value} value={option.value}>{option.label}</Radio>)}
+    </Radio.Group>
   } else if (control === 'choice') {
     input = <Select aria-label={name} placeholder="全部" allowClear showSearch options={options}
       value={value || undefined} onChange={pick} getPopupContainer={popupParent} />
