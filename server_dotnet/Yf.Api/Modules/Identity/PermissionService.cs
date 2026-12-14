@@ -23,9 +23,10 @@ public sealed class PermissionService
         var requested = distinct.Length == 0
             ? Array.Empty<PermissionGuard>()
             : await context.Permissions.Where(permission => Enumerable.Contains(distinct, permission.Id))
-                .Select(permission => new PermissionGuard(permission.Id, permission.Code)).ToArrayAsync(ct);
+                .Select(permission => new PermissionGuard(permission.Id, permission.Code, permission.Type)).ToArrayAsync(ct);
         if (requested.Length != distinct.Length) throw ApiException.Forbidden();
-        EnsureCodesGrantable(owned, requested.Select(x => x.Code), exemptCodes);
+        // Module headings are not grants: nobody holds them, so they never limit what can be managed.
+        EnsureCodesGrantable(owned, requested.Where(x => x.Type != "MENU").Select(x => x.Code), exemptCodes);
     }
 
     internal async Task EnsureCodesGrantableAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser actor,
@@ -69,7 +70,7 @@ public sealed class PermissionService
             .Where(role => Enumerable.Contains(distinct, role.Id)
                 && !(role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator)
                 && !context.RolePermissions.Where(rolePermission => rolePermission.RoleId == role.Id)
-                    .Join(context.Permissions, rolePermission => rolePermission.PermissionId, permission => permission.Id, (_, permission) => permission.Code)
+                    .Join(context.Permissions.Where(permission => permission.Type != "MENU"), rolePermission => rolePermission.PermissionId, permission => permission.Id, (_, permission) => permission.Code)
                     .Any(code => !Enumerable.Contains(owned, code)
                         && !(Enumerable.Contains(supplierExemptions, code)
                             && (role.IsBuiltIn && role.Name == PermissionDelegationPolicy.SupplierRoleName
@@ -102,5 +103,5 @@ public sealed class PermissionService
             throw ApiException.Forbidden();
     }
 
-    private sealed record PermissionGuard(ulong Id, string Code);
+    private sealed record PermissionGuard(ulong Id, string Code, string Type);
 }

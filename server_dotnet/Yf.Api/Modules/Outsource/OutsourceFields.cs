@@ -21,7 +21,7 @@ internal static class OutsourceFieldTypes
 /// <summary>Who fills a column in internally (外协清单契约 → 栏位设定).</summary>
 internal static class OutsourceEditorScopes
 {
-    /// <summary>Everyone who manages the list (<c>outsource:edit</c>); the default, so a new role needs no field setup.</summary>
+    /// <summary>Everyone who manages the list (<c>outsource:fill</c>); the default, so a new role needs no field setup.</summary>
     internal const string All = "ALL";
     /// <summary>Only members of the field's editor roles (and system administrators); no management permission needed.</summary>
     internal const string Roles = "ROLES";
@@ -203,7 +203,7 @@ internal sealed class OutsourceFieldLayout
 
     /// <summary>
     /// Whether <paramref name="editor"/> may fill <paramref name="column"/> in. This is the only edit check: an ALL
-    /// column needs outsource:edit, a column limited to roles or people checks its own assignments.
+    /// column needs outsource:fill, a column limited to roles or people checks its own assignments.
     /// </summary>
     public static bool CanEdit(Column column, OutsourceEditor editor)
     {

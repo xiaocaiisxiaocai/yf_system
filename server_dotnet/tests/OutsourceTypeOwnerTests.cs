@@ -49,7 +49,7 @@ public sealed class OutsourceTypeOwnerTests
               (83,'采购B',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (84,'外协设定',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (85,'主管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 85,id FROM permissions WHERE code IN ('user:manage','outsource:settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 85,id FROM permissions WHERE code IN ('user:manage','outsource:settings','outsource:field_settings','outsource:ipms_settings');
             INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p
               ON p.code IN ('outsource:view','outsource:import') WHERE r.id IN (80,81);
             INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p

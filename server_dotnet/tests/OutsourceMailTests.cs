@@ -54,7 +54,7 @@ public sealed class OutsourceMailTests
             INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code LIKE 'outsource%';
             INSERT INTO role_permissions(role_id,permission_id) SELECT 91,id FROM permissions WHERE code='outsource:view';
             -- Editing without the send permission (2026-11-19: editing and mailing vendors are separate).
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 92,id FROM permissions WHERE code IN ('outsource:view','outsource:manage');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 92,id FROM permissions WHERE code IN ('outsource:view','outsource:fill','outsource:complete','outsource:sync');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9911,'om_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
               (9912,'om_viewer','unused','主管','viewer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),

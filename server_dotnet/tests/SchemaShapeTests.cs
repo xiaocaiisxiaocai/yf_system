@@ -333,7 +333,7 @@ public sealed class SchemaShapeTests
             VALUES(1,'系统管理员',1,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO permissions(id,code,name,type,parent_id,sort_no) VALUES
               (1,'dashboard','工作台','MENU',NULL,0),
-              (5,'dept:view','组织架构','MENU',NULL,4);
+              (5,'org:dept','组织架构','MENU',NULL,4);
             INSERT INTO permissions(id,code,name,type,parent_id,sort_no) VALUES
               (100,'custom:slot100','自定义权限 100','ACTION',NULL,100),
               (101,'custom:slot101','自定义权限 101','ACTION',NULL,101),
@@ -370,7 +370,7 @@ public sealed class SchemaShapeTests
         Assert.Equal(1, await conn.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM permissions child
             INNER JOIN permissions parent ON parent.id=child.parent_id
-            WHERE child.code='dept:leader_manage' AND parent.code='dept:view'
+            WHERE child.code='dept:leader_manage' AND parent.code='org:dept'
             """));
         Assert.Equal(30, await conn.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM system_configs WHERE cfg_key LIKE 'oem.%'"));
@@ -392,8 +392,8 @@ public sealed class SchemaShapeTests
             Assert.False(await TableExistsAsync(conn, "seaql_migrations", ct));
             Assert.Equal("admin", await conn.ExecuteScalarAsync<string>("SELECT employee_no FROM users"));
             Assert.Equal("系统管理员", await conn.ExecuteScalarAsync<string>("SELECT name FROM roles"));
-            Assert.Equal(75, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
-            Assert.Equal(75, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
+            Assert.Equal(83, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
+            Assert.Equal(73, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
             Assert.Equal(4, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions action JOIN permissions parent ON parent.id=action.parent_id
                 JOIN role_permissions rp ON rp.permission_id=action.id JOIN roles r ON r.id=rp.role_id
@@ -425,7 +425,7 @@ public sealed class SchemaShapeTests
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code IN ('project:submit','project:confirm','project:withdraw')"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code='log:delete'"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE id BETWEEN 100 AND 113"));
-            Assert.Equal(19, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code='oem' OR code LIKE 'oem:%' OR code='dept:leader_manage'"));
+            Assert.Equal(20, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code='oem' OR code LIKE 'oem:%' OR code='dept:leader_manage'"));
             Assert.Equal(46, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs"));
             Assert.Equal(24, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs WHERE cfg_key LIKE 'oem.%'"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs WHERE cfg_key LIKE 'oem.scan.%'"));

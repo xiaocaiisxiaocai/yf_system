@@ -139,7 +139,7 @@ public sealed class UserPermissionOverrideTests
               ('user:grant','user:import','mail:manage','oem:contact_manage','outsource:complete','outsource:sync','outsource:field_settings','outsource:ipms_settings');
             UPDATE permissions SET code='project:list', type='MENU' WHERE code='project:view';
             UPDATE permissions SET code='org:dept', type='MENU' WHERE code='dept:view';
-            UPDATE permissions SET code='outsource:manage' WHERE code='outsource:edit';
+            UPDATE permissions SET code='outsource:manage' WHERE code='outsource:fill';
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (95,'旧角色',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (96,'只有菜单',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
@@ -157,7 +157,7 @@ public sealed class UserPermissionOverrideTests
         Assert.Equal(new[]
         {
             "config:manage", "dept:view", "mail:manage", "oem:company_manage", "oem:contact_manage", "outsource:complete",
-            "outsource:edit", "outsource:field_settings", "outsource:ipms_settings", "outsource:settings", "outsource:sync",
+            "outsource:field_settings", "outsource:fill", "outsource:ipms_settings", "outsource:settings", "outsource:sync",
             "project:view", "user:grant", "user:import", "user:manage",
         }, await Grants(95));
         Assert.Empty(await Grants(96));

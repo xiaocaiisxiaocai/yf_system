@@ -18,20 +18,47 @@ public partial class ReorganizePermissionCatalog : Migration
         ("user:manage", "user:import", "导入账号", 90),
         ("config:manage", "mail:manage", "邮件服务器与发送管理", 91),
         ("oem:company_manage", "oem:contact_manage", "ODM/OEMA 联络人管理", 92),
-        ("outsource:edit", "outsource:complete", "标记外发工令完成", 93),
-        ("outsource:edit", "outsource:sync", "手动同步 IPMS", 94),
+        ("outsource:fill", "outsource:complete", "标记外发工令完成", 93),
+        ("outsource:fill", "outsource:sync", "手动同步 IPMS", 94),
         ("outsource:settings", "outsource:field_settings", "外发工令栏位设定", 95),
         ("outsource:settings", "outsource:ipms_settings", "IPMS 连接设置", 96),
+    ];
+
+    private static readonly (string Old, string Code, string Name, string Type)[] Renames =
+    [
+        ("project:list", "project:view", "查看项目", "ACTION"),
+        ("org:dept", "dept:view", "查看组织架构", "ACTION"),
+        ("outsource:manage", "outsource:fill", "编辑外发工令", "ACTION"),
     ];
 
     protected override void Up(MigrationBuilder migrationBuilder)
     {
         // Migrations precede the catalog on an empty installation, so every statement is a no-op there.
-        migrationBuilder.Sql("""
-            UPDATE permissions SET code='project:view', name='查看项目', type='ACTION' WHERE code='project:list';
-            UPDATE permissions SET code='dept:view', name='查看组织架构', type='ACTION' WHERE code='org:dept';
-            UPDATE permissions SET code='outsource:edit', name='编辑外发工令' WHERE code='outsource:manage';
-            """);
+        // Older migrations can bring a retired code back after a rollback; a rename then merges into the existing row.
+        foreach (var (old, code, name, type) in Renames)
+        {
+            migrationBuilder.Sql($"""
+                INSERT IGNORE INTO role_permissions(role_id,permission_id)
+                SELECT rp.role_id,target.id FROM role_permissions rp
+                JOIN permissions held ON held.id=rp.permission_id AND held.code='{old}'
+                JOIN permissions target ON target.code='{code}';
+
+                UPDATE permissions child
+                JOIN permissions held ON held.id=child.parent_id AND held.code='{old}'
+                JOIN permissions target ON target.code='{code}'
+                SET child.parent_id=target.id;
+
+                DELETE rp FROM role_permissions rp
+                JOIN permissions held ON held.id=rp.permission_id AND held.code='{old}'
+                JOIN permissions target ON target.code='{code}';
+
+                DELETE held FROM permissions held
+                JOIN (SELECT code FROM permissions) target ON target.code='{code}'
+                WHERE held.code='{old}';
+
+                UPDATE permissions SET code='{code}', name='{name}', type='{type}' WHERE code='{old}';
+                """);
+        }
         foreach (var (source, code, name, sort) in Splits)
         {
             migrationBuilder.Sql($"""

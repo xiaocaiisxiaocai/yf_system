@@ -4,7 +4,7 @@ export const OUTSOURCE_PERMISSIONS = {
   import: 'outsource:import',
   delete: 'outsource:delete',
   /** The columns whose editor setting is "everyone". */
-  edit: 'outsource:edit',
+  edit: 'outsource:fill',
   /** Complete and reopen records. */
   complete: 'outsource:complete',
   /** Run an IPMS sync by hand. */

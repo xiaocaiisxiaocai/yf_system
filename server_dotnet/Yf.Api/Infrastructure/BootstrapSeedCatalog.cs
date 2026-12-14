@@ -72,7 +72,7 @@ internal static class BootstrapSeedCatalog
         (216, "storage:manage", "存储位置管理", "ACTION", 8, 65),
         (217, "outsource", "外协清单", "MENU", null, 10),
         // 218 outsource:view, 219 outsource:import and 231 outsource:field_settings were retired by SimplifyOutsourcePermissions.
-        (220, "outsource:edit", "编辑外发工令", "ACTION", 217, 68),
+        (220, "outsource:fill", "编辑外发工令", "ACTION", 217, 68),
         (221, "outsource:settings", "外协清单设定", "ACTION", 217, 69),
         (224, "user:view", "查看用户", "ACTION", 4, 71),
         (225, "supplier:view", "查看供应商", "ACTION", 3, 72),

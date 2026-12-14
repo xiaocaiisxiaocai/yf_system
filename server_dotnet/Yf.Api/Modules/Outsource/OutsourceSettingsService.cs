@@ -17,7 +17,7 @@ internal static class OutsourcePermissions
     internal const string Import = "outsource:import";
     internal const string Delete = "outsource:delete";
     /// <summary>Fills the columns whose editor setting is ALL.</summary>
-    internal const string Edit = "outsource:edit";
+    internal const string Edit = "outsource:fill";
     /// <summary>Marks records 已完成 and reopens them.</summary>
     internal const string Complete = "outsource:complete";
     /// <summary>Runs an IPMS sync by hand.</summary>

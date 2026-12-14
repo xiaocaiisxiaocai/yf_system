@@ -67,6 +67,7 @@
   "GET /api/v1/admin/system/mail-status",
   "GET /api/v1/admin/user-role-options",
   "GET /api/v1/admin/users",
+  "GET /api/v1/admin/users/{}/access",
   "GET /api/v1/admin/users/{}/data-scopes",
   "GET /api/v1/admin/users/{}/outsource-types",
   "GET /api/v1/auth/profile",

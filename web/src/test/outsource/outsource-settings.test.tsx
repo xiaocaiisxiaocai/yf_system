@@ -343,7 +343,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('有管理权限时，更新外发工令可以立即同步全部未完成项目', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:edit', 'outsource:complete', 'outsource:sync'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:complete', 'outsource:sync'])
     const syncStatus = {
       syncTime: '03:30', scheduleEnabled: true, ipmsConfigured: true, running: false, lastStartedAt: null, lastFinishedAt: null,
       lastSuccessAt: null, lastError: null, lastTrigger: null, lastProcessed: 0, lastChanged: 0, lastClosed: 0, lastMissing: 0,
@@ -577,7 +577,7 @@ describe('外协设定与入口回归保护', () => {
 
   it('父级设定加载失败仅阻断依赖页签，客户简称与 IPMS 同步等独立页签仍可正常加载', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:edit', 'outsource:complete', 'outsource:sync'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:complete', 'outsource:sync'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => {
       if (url.endsWith('/vendors') || url.endsWith('/default-cc')) {
         return Promise.reject(new Error('parent failed'))
@@ -611,7 +611,7 @@ describe('外协设定与入口回归保护', () => {
 
   it('IPMS 未配置时立即同步按钮不可点击且不发起同步请求', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:edit', 'outsource:complete', 'outsource:sync'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:complete', 'outsource:sync'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url.endsWith('/sync-status') ? { ...baseSyncStatus, ipmsConfigured: false, running: false }
         : url.endsWith('/mes-mirror/settings') ? baseMirrorSettings
@@ -631,7 +631,7 @@ describe('外协设定与入口回归保护', () => {
     vi.useFakeTimers()
     Object.defineProperty(document, 'hidden', { configurable: true, value: false })
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
-    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:edit', 'outsource:complete', 'outsource:sync'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:complete', 'outsource:sync'])
     let syncStatusCalls = 0
     const get = vi.spyOn(http, 'get').mockImplementation((url: string) => {
       if (url === '/outsource/sync-status') {

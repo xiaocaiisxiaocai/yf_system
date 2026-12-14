@@ -64,7 +64,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
             { id: 4, name: '项目导出', type: 'ACTION', parentId: 1, grantable: true },
             { id: 200, code: 'oem', name: 'ODM/OEMA 文件传递', type: 'MENU', parentId: null, grantable: true },
             { id: 217, code: 'outsource', name: '外协清单', type: 'MENU', parentId: null, grantable: true },
-            { id: 220, code: 'outsource:edit', name: '管理外协清单', type: 'ACTION', parentId: 217, grantable: true },
+            { id: 220, code: 'outsource:fill', name: '管理外协清单', type: 'ACTION', parentId: 217, grantable: true },
             { id: 221, code: 'outsource:settings', name: '外发工令设定', type: 'ACTION', parentId: 217, grantable: true },
             { id: 232, code: 'outsource:send', name: '发送外发工令邮件', type: 'ACTION', parentId: 217, grantable: true },
             { id: 233, code: 'outsource:date_import', name: '导入BOM时间与发图', type: 'ACTION', parentId: 217, grantable: true },

@@ -76,7 +76,7 @@ describe('工令协作模块导航', () => {
     ['outsource:view', ['外发工令', '对接联络表', '公告中心']],
     // 有厂商目录权限的人在「外协管理设定」里看联络表，不再多一个入口。
     ['outsource:view,oem:directory_view', ['外发工令', '公告中心', '外协管理设定']],
-    ['outsource:edit', ['公告中心']],
+    ['outsource:fill', ['公告中心']],
     ['outsource:send', ['公告中心', '记录']],
     ['outsource:settings,outsource:field_settings,outsource:ipms_settings', ['公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']],
     ['oem:company_manage', ['公告中心', '外协管理设定']],

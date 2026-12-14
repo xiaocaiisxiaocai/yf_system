@@ -44,7 +44,7 @@ type Perm = Omit<PermissionResponse, 'type'> & { type: 'MENU' | 'ACTION' }
 const WORK_ORDER_PERMISSION_NAMES: Record<string, string> = {
   oem: 'ODM/OEM工令协作',
   outsource: '外发工令',
-  'outsource:edit': '编辑外发工令',
+  'outsource:fill': '编辑外发工令',
   'outsource:settings': '外发工令设定',
   'outsource:send': '发送外发工令邮件',
 }

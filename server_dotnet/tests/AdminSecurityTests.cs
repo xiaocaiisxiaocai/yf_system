@@ -8,7 +8,7 @@ public sealed class AdminSecurityTests
     public void SupplierRoleAllowsOnlySupplierProjectPermissions()
     {
         Assert.True(RoleService.IsSupplierPermissionSetAllowed(true, "供应商人员",
-            ["dashboard", "project:view", "file:upload", "file:download", "file:preview", "message:create"]));
+            ["project:view", "file:upload", "file:download", "file:preview", "message:create"]));
         Assert.False(RoleService.IsSupplierPermissionSetAllowed(true, "供应商人员", ["project:view", "project:status"]));
         Assert.False(RoleService.IsSupplierPermissionSetAllowed(true, "供应商人员", ["project:view", "role:manage"]));
         Assert.False(RoleService.IsSupplierPermissionSetAllowed(true, "供应商人员", ["project:view", "project:view_all"]));

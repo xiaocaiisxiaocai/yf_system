@@ -91,7 +91,7 @@ public sealed class UserBatchIntegrationTests
         await using var host = await OemTestHost.StartAsync(ct);
         var admin = await host.LoginAdminAsync(ct);
         var org = await host.CreateOrgPathAsync("授权测试", ct);
-        await host.CreateInternalUserAsync("batch_manager", Password, ["user:manage"], org.Section, ct);
+        await host.CreateInternalUserAsync("batch_manager", Password, ["user:manage", "user:grant"], org.Section, ct);
         var target = await host.CreateInternalUserAsync("batch_target", Password, [], org.Section, ct);
         var privileged = await host.CreateInternalUserAsync("batch_privileged", Password, ["role:manage"], org.Section, ct);
         var manager = await host.LoginInternalAsync("batch_manager", Password, ct);

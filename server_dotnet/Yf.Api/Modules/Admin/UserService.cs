@@ -232,7 +232,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             && !(role.IsBuiltIn && role.Name == AdminBuiltIns.SupplierRoleName)
             && (isAdmin || (!(role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator)
                 && !context.RolePermissions.Where(rp => rp.RoleId == role.Id)
-                    .Join(context.Permissions, rp => rp.PermissionId, p => p.Id, (_, p) => p.Code)
+                    .Join(context.Permissions.Where(p => p.Type != "MENU"), rp => rp.PermissionId, p => p.Id, (_, p) => p.Code)
                     .Any(code => !Enumerable.Contains(owned, code)))));
         if (term is not null)
         {
