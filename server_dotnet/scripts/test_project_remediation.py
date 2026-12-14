@@ -269,9 +269,9 @@ def run_project_remediation_checks(client, Client, conn, check, storage_root):
     dashboardless_user, dashboardless_client = _new_internal(
         client, Client, conn, dashboardless_role_id, "无工作台权限用户", section_id)
     dashboardless_client.call("GET", "/api/v1/projects")
-    dashboardless_client.call("GET", "/api/v1/dashboard/summary", expected=403)
-    dashboardless_client.call("GET", "/api/v1/dashboard/pending-projects", expected=403)
-    check("dashboard endpoints require the dashboard menu permission", True)
+    dashboardless_client.call("GET", "/api/v1/dashboard/summary")
+    dashboardless_client.call("GET", "/api/v1/dashboard/pending-projects")
+    check("dashboard endpoints follow the project view permission", True)
 
     # Removing the project menu must revoke both the list and resource read paths.
     no_project_role_id = _new_role(client, [])
