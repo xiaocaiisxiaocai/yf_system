@@ -47,7 +47,13 @@ public sealed record UserUpdate(
     IReadOnlyList<DataScopeEntry>? Scopes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NetworkScope = null,
     IReadOnlyList<ulong>? OutsourceImportTypeIds = null,
-    IReadOnlyList<ulong>? OutsourceSendTypeIds = null);
+    IReadOnlyList<ulong>? OutsourceSendTypeIds = null,
+    // null leaves the personal overrides untouched; an empty list clears them.
+    IReadOnlyList<PermissionOverride>? PermissionOverrides = null);
+public sealed record PermissionOverride([property: JsonRequired] ulong PermissionId, [property: JsonRequired] string Effect);
+public sealed record UserAccessPermission(ulong Id, string Code, string Name, string Type, ulong? ParentId,
+    bool FromRole, string? Override, bool Effective);
+public sealed record UserAccessResponse(bool IsSystemAdmin, IReadOnlyList<string> RoleNames, IReadOnlyList<UserAccessPermission> Permissions);
 public sealed record UserBatchUpdate(
     [property: JsonRequired] ulong[] UserIds,
     ulong? RoleId = null,

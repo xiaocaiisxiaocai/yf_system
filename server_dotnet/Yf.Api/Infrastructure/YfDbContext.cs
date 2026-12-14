@@ -26,6 +26,7 @@ public sealed class YfDbContext(DbContextOptions<YfDbContext> options) : DbConte
     public DbSet<UserRole> UserRoles => Set<UserRole>();
     public DbSet<RoleDataScope> RoleDataScopes => Set<RoleDataScope>();
     public DbSet<UserDataScope> UserDataScopes => Set<UserDataScope>();
+    public DbSet<UserPermissionOverride> UserPermissionOverrides => Set<UserPermissionOverride>();
     public DbSet<Announcement> Announcements => Set<Announcement>();
     public DbSet<AnnouncementAsset> AnnouncementAssets => Set<AnnouncementAsset>();
     public DbSet<AnnouncementAssetLink> AnnouncementAssetLinks => Set<AnnouncementAssetLink>();

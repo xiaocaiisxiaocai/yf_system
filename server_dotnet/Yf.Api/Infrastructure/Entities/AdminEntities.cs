@@ -102,6 +102,36 @@ public sealed class UserDataScope
     public string Scope { get; set; } = null!;
 }
 
+/// <summary>One account's own adjustment of one permission on top of its role: GRANT adds it, DENY removes it.</summary>
+public sealed class UserPermissionOverride
+{
+    public ulong UserId { get; set; }
+    public ulong PermissionId { get; set; }
+    public string Effect { get; set; } = null!;
+}
+
+public static class PermissionEffects
+{
+    public const string Grant = "GRANT";
+    public const string Deny = "DENY";
+}
+
+public sealed class UserPermissionOverrideConfig : IEntityTypeConfiguration<UserPermissionOverride>
+{
+    public void Configure(EntityTypeBuilder<UserPermissionOverride> b)
+    {
+        b.ToTable("user_permission_overrides");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => new { x.UserId, x.PermissionId });
+        b.Property(x => x.UserId).HasColumnName("user_id");
+        b.Property(x => x.PermissionId).HasColumnName("permission_id");
+        b.Property(x => x.Effect).HasColumnName("effect").HasMaxLength(8).IsRequired();
+        b.HasIndex(x => x.PermissionId).HasDatabaseName("idx_upo_permission");
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).HasConstraintName("fk_upo_user").OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Permission>().WithMany().HasForeignKey(x => x.PermissionId).HasConstraintName("fk_upo_permission").OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class DepartmentConfig : IEntityTypeConfiguration<Department>
 {
     public void Configure(EntityTypeBuilder<Department> b)

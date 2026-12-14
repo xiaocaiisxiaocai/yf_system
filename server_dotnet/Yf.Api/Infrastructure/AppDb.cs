@@ -1,3 +1,4 @@
+using Yf.Api.Infrastructure.Entities;
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
@@ -183,14 +184,29 @@ public sealed class AccessService
     public static async Task<bool> HasPermissionAsync(MySqlConnection db, MySqlTransaction? tx, ulong userId, string permission, CancellationToken ct = default) =>
         (await PermissionCodesAsync(db, tx, userId, ct)).Contains(permission, StringComparer.Ordinal);
 
-    /// <summary>Composable effective grants. Callers can keep recipient authorization in one bulk SQL query.</summary>
-    internal static IQueryable<EffectivePermissionGrant> EffectivePermissionGrants(YfDbContext context) =>
-        context.UserRoles
+    /// <summary>
+    /// Composable effective grants: the active role's permissions plus the account's own GRANT overrides, minus its DENY
+    /// overrides. A system administrator is never denied anything. Every permission decision goes through here, so
+    /// callers can keep recipient authorization in one bulk SQL query.
+    /// </summary>
+    internal static IQueryable<EffectivePermissionGrant> EffectivePermissionGrants(YfDbContext context)
+    {
+        var fromRoles = context.UserRoles
             .Join(context.Roles.Where(role => role.Status == AccountStatuses.Active),
                 userRole => userRole.RoleId, role => role.Id, (userRole, _) => userRole)
             .Join(context.RolePermissions,
                 userRole => userRole.RoleId, rolePermission => rolePermission.RoleId,
-                (userRole, rolePermission) => new { userRole.UserId, rolePermission.PermissionId })
+                (userRole, rolePermission) => new { userRole.UserId, rolePermission.PermissionId });
+        var granted = context.UserPermissionOverrides.Where(item => item.Effect == PermissionEffects.Grant)
+            .Select(item => new { item.UserId, item.PermissionId });
+        var administrators = context.UserRoles
+            .Join(context.Roles.Where(role => role.Status == AccountStatuses.Active
+                && role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator),
+                userRole => userRole.RoleId, role => role.Id, (userRole, _) => userRole.UserId);
+        return fromRoles.Concat(granted)
+            .Where(pair => !context.UserPermissionOverrides.Any(item => item.UserId == pair.UserId
+                && item.PermissionId == pair.PermissionId && item.Effect == PermissionEffects.Deny)
+                || administrators.Contains(pair.UserId))
             .Join(context.Permissions.Where(permission => permission.Type != "MENU"),
                 grant => grant.PermissionId, permission => permission.Id,
                 (grant, permission) => new EffectivePermissionGrant
@@ -198,9 +214,8 @@ public sealed class AccessService
                     UserId = grant.UserId,
                     PermissionId = permission.Id,
                     Code = permission.Code,
-                    Type = permission.Type,
-                    SortNo = permission.SortNo,
                 });
+    }
 
     internal static IQueryable<ulong> UsersWithPermission(YfDbContext context, string permission) =>
         EffectivePermissionGrants(context)
@@ -240,8 +255,6 @@ public sealed class AccessService
         public ulong UserId { get; init; }
         public ulong PermissionId { get; init; }
         public string Code { get; init; } = "";
-        public string Type { get; init; } = "";
-        public int SortNo { get; init; }
     }
 
 }

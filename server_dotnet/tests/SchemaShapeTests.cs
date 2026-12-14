@@ -117,6 +117,8 @@ public sealed class SchemaShapeTests
         "20261209010000_AlignOutsourceLatestDueDateToIpms",
         "20261209020000_AddOutsourceTypeOwners",
         "20261211073059_AddOemCompanySortNo",
+        "20261214005249_ReorganizePermissionCatalog",
+        "20261214013854_AddUserPermissionOverrides",
     ];
 
     [Fact]

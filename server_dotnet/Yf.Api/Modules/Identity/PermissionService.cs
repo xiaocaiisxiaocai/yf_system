@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
 using Yf.Api.Infrastructure;
+using Yf.Api.Infrastructure.Entities;
 
 namespace Yf.Api.Modules.Identity;
 
@@ -87,6 +88,11 @@ public sealed class PermissionService
         var roleIds = await context.UserRoles.Where(userRole => userRole.UserId == userId).Select(userRole => userRole.RoleId).ToArrayAsync(ct);
         foreach (var roleId in roleIds)
             await EnsureManageRoleAsync(conn, tx, actor, roleId, ct);
+        // Personal grants count too: nobody manages an account that was given something they do not hold.
+        var granted = await context.UserPermissionOverrides.Where(item => item.UserId == userId && item.Effect == PermissionEffects.Grant)
+            .Join(context.Permissions, item => item.PermissionId, permission => permission.Id, (_, permission) => permission.Code)
+            .ToArrayAsync(ct);
+        if (granted.Length > 0) await EnsureCodesGrantableAsync(conn, tx, actor, granted, ct);
     }
 
     private static void EnsureCodesGrantable(IReadOnlyCollection<string> owned, IEnumerable<string> requested,

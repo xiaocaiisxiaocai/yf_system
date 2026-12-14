@@ -4134,6 +4134,32 @@ namespace Yf.Api.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
 
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.UserPermissionOverride", b =>
+                {
+                    b.Property<ulong>("UserId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("user_id");
+
+                    b.Property<ulong>("PermissionId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("permission_id");
+
+                    b.Property<string>("Effect")
+                        .IsRequired()
+                        .HasMaxLength(8)
+                        .HasColumnType("varchar(8)")
+                        .HasColumnName("effect");
+
+                    b.HasKey("UserId", "PermissionId");
+
+                    b.HasIndex("PermissionId")
+                        .HasDatabaseName("idx_upo_permission");
+
+                    b.ToTable("user_permission_overrides", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.UserRole", b =>
                 {
                     b.Property<ulong>("UserId")
@@ -6477,6 +6503,23 @@ namespace Yf.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_uds_user");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.UserPermissionOverride", b =>
+                {
+                    b.HasOne("Yf.Api.Infrastructure.Entities.Permission", null)
+                        .WithMany()
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_upo_permission");
+
+                    b.HasOne("Yf.Api.Infrastructure.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_upo_user");
                 });
 
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.UserRole", b =>

@@ -104,13 +104,12 @@ public static class DataScopeService
 
         // Only managers receive an implicit announcement range. Ordinary accounts keep their existing
         // delegation ceilings even when assigned to a different department.
-        var managerRoles = AnnouncementManagerRoles(db);
         var managerIds = domain == DataScopeDomains.Announcement && settled.Count < ids.Length
-            ? (await (from userRole in db.UserRoles
-                      join role in db.Roles on userRole.RoleId equals role.Id
-                      where Enumerable.Contains(ids, userRole.UserId) && role.Status == AccountStatuses.Active
-                         && managerRoles.Contains(role.Id)
-                      select userRole.UserId).Distinct().ToArrayAsync(ct)).ToHashSet()
+            ? (await AccessService.EffectivePermissionGrants(db)
+                .Where(grant => Enumerable.Contains(ids, grant.UserId)
+                    && (grant.Code == "announcement:publish" || grant.Code == "announcement:withdraw"
+                        || grant.Code == "announcement:pin" || grant.Code == "announcement:reads"))
+                .Select(grant => grant.UserId).Distinct().ToArrayAsync(ct)).ToHashSet()
             : [];
         var departments = await db.Departments.AsNoTracking()
             .Select(department => new { department.Id, department.ParentId, department.Status, department.LeaderAccountId, department.Kind })
