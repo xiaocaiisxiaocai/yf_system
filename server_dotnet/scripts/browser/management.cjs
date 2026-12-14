@@ -32,7 +32,7 @@ await row().getByRole('button',{name:'分配权限',exact:true}).click();
 await record('权限父节点全选、半选、全清及保存回显',async()=>{
  const drawer=p.locator('.arco-drawer');
  const permissions=await(await api(c,'GET','/permissions',undefined,auth.accessToken)).json();
- const menu=permissions.find(x=>x.name==='项目列表'&&x.type==='MENU');assert.ok(menu);
+ const menu=permissions.find(x=>x.code==='project:view');assert.ok(menu);
  const children=permissions.filter(x=>x.parentId===menu.id);assert.ok(children.length>1);
  const checkbox=name=>drawer.getByText(name,{exact:true}).locator('xpath=ancestor::*[@role="treeitem"][1]').getByRole('checkbox');
  const click=name=>checkbox(name).locator('..').click();
@@ -60,11 +60,11 @@ await record('权限父节点全选、半选、全清及保存回显',async()=>{
  await row().getByRole('button',{name:'分配权限',exact:true}).click();
 });
 
-await record('角色菜单权限授予和撤销保存',async()=>{
- const drawer=p.locator('.arco-drawer');await drawer.getByRole('treeitem',{name:'工作台',exact:true}).getByRole('checkbox').locator('..').click();
+await record('角色单项权限授予和撤销保存',async()=>{
+ const drawer=p.locator('.arco-drawer');await drawer.getByRole('treeitem',{name:'日志查看',exact:true}).getByRole('checkbox').locator('..').click();
  await action(p,'/admin/roles/'+role.id+'/authorization','PUT',()=>p.getByRole('button',{name:'保存权限',exact:true}).click());
  let r=await(await api(c,'GET','/admin/roles',undefined,auth.accessToken)).json();assert.equal(r.list.find(x=>x.id===role.id).permissionIds.length,1);
- await row().getByRole('button',{name:'分配权限',exact:true}).click();await drawer.getByRole('treeitem',{name:'工作台',exact:true}).getByRole('checkbox').locator('..').click();
+ await row().getByRole('button',{name:'分配权限',exact:true}).click();await drawer.getByRole('treeitem',{name:'日志查看',exact:true}).getByRole('checkbox').locator('..').click();
  await action(p,'/admin/roles/'+role.id+'/authorization','PUT',()=>p.getByRole('button',{name:'保存权限',exact:true}).click());
  r=await(await api(c,'GET','/admin/roles',undefined,auth.accessToken)).json();assert.equal(r.list.find(x=>x.id===role.id).permissionIds.length,0);
 });

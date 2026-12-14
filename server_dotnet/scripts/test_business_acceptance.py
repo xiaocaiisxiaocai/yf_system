@@ -267,7 +267,7 @@ def run_business_acceptance(client, Client, conn, check):
         "name": "验收临时角色B-" + suffix, "description": "assignment target",
     })
     client.call("PUT", f"/api/v1/admin/roles/{role_one['id']}/permissions", {
-        "permissionIds": [permission_ids["dashboard"], permission_ids["project:view"]],
+        "permissionIds": [permission_ids["project:view"]],
     })
     role_one = client.call("PUT", f"/api/v1/admin/roles/{role_one['id']}", {
         "name": "验收临时角色A更新-" + suffix, "description": "after update",

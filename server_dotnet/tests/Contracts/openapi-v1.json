@@ -14506,6 +14506,7 @@
       "DataScopeEntry": {
         "required": [
           "domain",
+          "orgIds",
           "scope"
         ],
         "type": "object",
@@ -14515,6 +14516,14 @@
           },
           "scope": {
             "type": "string",
+            "nullable": true
+          },
+          "orgIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
             "nullable": true
           }
         },
@@ -14526,6 +14535,7 @@
           "domainLabel",
           "effectiveScope",
           "effectiveScopeLabel",
+          "localOrgIds",
           "localScope"
         ],
         "type": "object",
@@ -14545,6 +14555,13 @@
           },
           "effectiveScopeLabel": {
             "type": "string"
+          },
+          "localOrgIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         },
         "additionalProperties": false

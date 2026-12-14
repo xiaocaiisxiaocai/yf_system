@@ -429,8 +429,8 @@ def run_project_remediation_checks(client, Client, conn, check, storage_root):
     check("project menu revocation blocks existing internal users and supplier participants", True)
 
     role_id = _new_role(
-        client, ["dashboard", "project:view", "project:create"])
-    view_all_role_id = _new_role(client, ["dashboard", "project:view"])
+        client, ["project:view", "project:create"])
+    view_all_role_id = _new_role(client, ["project:view"])
     old_user, old_client = _new_internal(client, Client, conn, role_id, "旧内部用户", section_id)
     view_all_user, view_all_client = _new_internal(
         client, Client, conn, view_all_role_id, "全局查看用户", section_id)

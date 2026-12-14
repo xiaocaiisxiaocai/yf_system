@@ -207,7 +207,7 @@ def run_workflow_acceptance(client, Client, conn, check):
         "description": "verifies notification recipients can actually open the project",
     })
     client.call("PUT", f"/api/v1/admin/roles/{menuless_role['id']}/permissions", {
-        "permissionIds": [permission_ids["dashboard"]],
+        "permissionIds": [],
     })
     menuless_employee = "wf_menuless_" + suffix
     menuless_initial = _password()

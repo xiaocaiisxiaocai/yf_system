@@ -250,7 +250,7 @@ def run_signalr_checks(admin, supplier, outsider, conn, probe, check, shared_pas
     permissions = {item["code"]: item["id"] for item in admin.call("GET", "/api/v1/permissions")}
     supplier_role = _create_role(admin, permissions, ["project:view", "message:create", "file:upload"], "SignalR供应商角色")
     # Every internal account with project:view sees every project; the outsider lacks it.
-    outsider_role = _create_role(admin, permissions, ["dashboard"], "SignalR外部项目角色")
+    outsider_role = _create_role(admin, permissions, [], "SignalR外部项目角色")
     check("fixtures use explicit custom roles and permission codes",
           supplier_role > 1 and outsider_role > 1 and supplier_role != outsider_role)
 

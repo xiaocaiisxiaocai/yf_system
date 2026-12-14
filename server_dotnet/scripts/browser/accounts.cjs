@@ -384,7 +384,7 @@ function flattenDepartments(nodes, result = []) {
       const manualRole = await getJson('POST', '/admin/roles', { name: manualRoleName, description: '隔离开户验收角色' });
       const permissionList = await getJson('GET', '/permissions');
       await getJson('PUT', '/admin/roles/' + manualRole.id + '/permissions', {
-        permissionIds: permissionList.filter(item => ['dashboard', 'project:view'].includes(item.code)).map(item => item.id),
+        permissionIds: permissionList.filter(item => ['project:view'].includes(item.code)).map(item => item.id),
       });
       await selectSupplier(editedSupplierName);
       const drawer = accountsPanel();
