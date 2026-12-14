@@ -1,3 +1,4 @@
+import { SCOPE_DOMAINS, SCOPE_LABELS } from '../../components/dataScope'
 import { mailReasonText } from '../../utils/mailReasons'
 
 export type NameSource = 'snapshot' | 'current' | 'unknown'
@@ -295,8 +296,22 @@ export function formatAuditValue(value: unknown): string {
   return String(value)
 }
 
+/** 数据范围变更存的是 {业务域: 代码}，指定组织是「ORGS（组织名…）」；显示成界面上的中文。 */
+function formatDataScopes(value: Record<string, unknown>) {
+  const entries = Object.entries(value)
+  if (!entries.length) return '跟随默认'
+  return entries.map(([domain, stored]) => {
+    const label = SCOPE_DOMAINS.find((item) => item.domain === domain)?.label ?? domain
+    const text = String(stored)
+    const [, code, rest] = /^([A-Z]+)(.*)$/s.exec(text) ?? [undefined, text, '']
+    return `${label}：${SCOPE_LABELS[code] ?? code}${rest}`
+  }).join('；')
+}
+
 export function formatChangeValue(change: Pick<AuditChange, 'field' | 'before' | 'after'>, side: 'before' | 'after') {
-  return SECRET_KEY.test(change.field) ? '[已隐藏]' : formatAuditValue(change[side])
+  if (SECRET_KEY.test(change.field)) return '[已隐藏]'
+  const value = change[side]
+  return change.field === 'dataScopes' && isRecord(value) ? formatDataScopes(value) : formatAuditValue(value)
 }
 
 export function actionOptionsForCategory(category?: string) {

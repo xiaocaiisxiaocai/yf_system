@@ -176,6 +176,14 @@ describe('审计详情生产契约', () => {
     }
   })
 
+  it('数据范围变更显示为中文，包括指定组织和清除覆盖', () => {
+    const change = { field: 'dataScopes', before: {}, after: { project: 'ORGS（工一、工二）', oem_transfer: 'SELF' } }
+    expect(formatChangeValue(change, 'before')).toBe('跟随默认')
+    expect(formatChangeValue(change, 'after')).toBe('项目范围：指定组织（工一、工二）；ODM/OEMA 传递单范围：仅与我相关')
+    expect(formatChangeValue({ field: 'dataScopes', before: { announcement: 'ORG' }, after: { project: 'ALL' } }, 'before'))
+      .toBe('公告管理范围：本组织及下级')
+  })
+
   it('category selection filters actions and clears an incompatible action', () => {
     const orgActions = actionOptionsForCategory('ORG')
     expect(orgActions.some(([code]) => code === 'ROLE_ASSIGN_PERMS')).toBe(true)
