@@ -181,7 +181,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   ), [canAssign, checked, mutablePermissionIds, permTarget])
 
   const permTree = useMemo(() => {
-    const roots = perms.filter((p) => !p.parentId)
+    // 没有任何子项的模块标题（如旧的“工作台”菜单行）什么也授予不了，不显示。
+    const roots = perms.filter((p) => !p.parentId && (p.type !== 'MENU' || perms.some((child) => child.parentId === p.id)))
     const title = (permission: Perm) => {
       const name = WORK_ORDER_PERMISSION_NAMES[permission.code] ?? permission.name
       return removablePermissionIds.has(String(permission.id)) ? `${name}（仅可移除）` : name

@@ -472,8 +472,8 @@ describe('组织、角色与权限行为', () => {
     await openRolePermissions(user)
     expect(treeCheckbox('部门').parentElement).toHaveClass('arco-checkbox-indeterminate')
 
-    await user.click(treeCheckbox('工作台'))
-    expect(treeCheckbox('部门').parentElement).toHaveClass('arco-checkbox-indeterminate')
+    // A heading with nothing under it cannot grant anything, so it is not listed.
+    expect(screen.queryByText('工作台')).not.toBeInTheDocument()
     await user.click(treeCheckbox('部门'))
     expect(treeCheckbox('管理部门').checked).toBe(true)
     expect(treeCheckbox('删除部门').checked).toBe(true)

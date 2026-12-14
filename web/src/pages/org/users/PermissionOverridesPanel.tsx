@@ -5,6 +5,11 @@ import type { OverrideValues, UserAccess } from './permissionOverrides'
 import LoadError from '../../../components/LoadError'
 import './PermissionOverridesPanel.css'
 
+// 分组标题用模块名：有的组以该模块的查看权限为根，直接用权限名会让标题读起来像单项权限。
+const GROUP_TITLES: Record<string, string> = {
+  'project:view': 'Robot 仿真协作', 'dept:view': '组织架构', oem: 'ODM/OEM 文件传递', outsource: '外发工令',
+}
+
 /**
  * 一个账号每项权限的来源与结果：角色给什么、个人怎么调整、最终能不能做。
  * 编辑时只改个人调整，随账号资料一起提交。
@@ -44,7 +49,8 @@ export default function PermissionOverridesPanel({ userId, value, onChange, onLo
   const groups = access.permissions.filter((item) => !item.parentId).map((root) => ({
     root,
     rows: [root, ...access.permissions.filter((item) => item.parentId === root.id)]
-      .filter((item) => item.type !== 'MENU' && (matches(item.name, item.code) || matches(root.name, root.code))),
+      .filter((item) => item.type !== 'MENU'
+        && (matches(item.name, item.code) || matches(GROUP_TITLES[root.code] ?? root.name, root.code))),
   })).filter((group) => group.rows.length > 0)
 
   return (
@@ -53,8 +59,8 @@ export default function PermissionOverridesPanel({ userId, value, onChange, onLo
       <Typography.Text type="secondary">角色：{access.roleNames.join('、') || '无'}</Typography.Text>
       <div className="user-access-list">
         {groups.map(({ root, rows }) => (
-          <section key={root.id} aria-label={root.name}>
-            <h3>{root.name}</h3>
+          <section key={root.id} aria-label={GROUP_TITLES[root.code] ?? root.name}>
+            <h3>{GROUP_TITLES[root.code] ?? root.name}</h3>
             {rows.map((item) => {
               const effect = value[item.id]
               const effective = effect ? effect === 'GRANT' : item.fromRole
