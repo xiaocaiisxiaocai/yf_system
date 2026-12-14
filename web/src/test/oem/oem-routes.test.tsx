@@ -99,7 +99,7 @@ function setInternalSession(permissions: string[]) {
     token: 'internal-token',
     user: internalUser,
     permissions,
-    menus: [],
+    
     mustChangePassword: false,
     booted: true,
     generation: 11,
@@ -140,8 +140,8 @@ describe('ODM/OEMA 前端入口与路由', () => {
 
   it('在 ODM/OEMA 区域可从业务切换栏回到协作平台', async () => {
     const user = userEvent.setup()
-    setInternalSession(['oem:transfer_view', 'project:list'])
-    useAuth.setState({ menus: ['dashboard'] })
+    setInternalSession(['oem:transfer_view', 'project:view'])
+    useAuth.setState({ })
     render(
       <MemoryRouter initialEntries={['/oem/transfers']}>
         <Routes>
@@ -318,7 +318,7 @@ describe('ODM/OEMA 前端入口与路由', () => {
   })
 
   it('ODM/OEMA 厂商门户会话不能用于内部异常恢复路由', async () => {
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [], booted: true, generation: 12 })
+    useAuth.setState({ token: null, user: null, permissions: [], booted: true, generation: 12 })
     usePortalAuth.setState({
       token: 'portal-token',
       account: {
@@ -443,7 +443,7 @@ describe('ODM/OEMA 前端入口与路由', () => {
   })
 
   it('厂商门户登录不依赖内部登录态', async () => {
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [], booted: true, generation: 12 })
+    useAuth.setState({ token: null, user: null, permissions: [], booted: true, generation: 12 })
     const client = createAppQueryClient()
     render(
       <QueryClientProvider client={client}>
@@ -463,7 +463,7 @@ describe('ODM/OEMA 前端入口与路由', () => {
       token: null,
       user: internalUser,
       permissions: ['oem:transfer_create'],
-      menus: [],
+      
       mustChangePassword: false,
       booted: false,
       generation: 12,

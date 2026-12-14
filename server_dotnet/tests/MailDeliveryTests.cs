@@ -548,7 +548,7 @@ public sealed class MailDeliveryTests
         await using (var conn = await scope.Database.OpenAsync(ct))
         {
             await conn.ExecuteAsync(new CommandDefinition("""
-                INSERT INTO permissions(id,code) VALUES(10,'project:list');
+                INSERT INTO permissions(id,code) VALUES(10,'project:view');
                 INSERT INTO roles(id,status) VALUES(10,'ACTIVE');
                 INSERT INTO role_permissions(role_id,permission_id) VALUES(10,10);
                 INSERT INTO users(id,employee_no,email,user_type,supplier_id,status)
@@ -585,7 +585,7 @@ public sealed class MailDeliveryTests
         await using (var conn = await scope.Database.OpenAsync(ct))
         {
             await conn.ExecuteAsync(new CommandDefinition("""
-                INSERT INTO permissions(id,code) VALUES(10,'project:list');
+                INSERT INTO permissions(id,code) VALUES(10,'project:view');
                 INSERT INTO roles(id,status) VALUES(10,'ACTIVE');
                 INSERT INTO role_permissions(role_id,permission_id) VALUES(10,10);
                 INSERT INTO users(id,employee_no,email,user_type,supplier_id,status)
@@ -1048,7 +1048,7 @@ public sealed class MailDeliveryTests
         await using (var conn = await scope.Database.OpenAsync(ct))
         {
             await conn.ExecuteAsync(new CommandDefinition("""
-                INSERT INTO permissions(id,code) VALUES(10,'project:list');
+                INSERT INTO permissions(id,code) VALUES(10,'project:view');
                 INSERT INTO roles(id,status) VALUES(10,'ACTIVE');
                 INSERT INTO role_permissions(role_id,permission_id) VALUES(10,10);
                 INSERT INTO suppliers(id,status) VALUES(100,'ACTIVE');

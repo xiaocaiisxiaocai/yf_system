@@ -15362,7 +15362,6 @@
         "required": [
           "accessToken",
           "expiresAt",
-          "menus",
           "mustChangePassword",
           "permissions",
           "user"
@@ -15380,12 +15379,6 @@
             "type": "boolean"
           },
           "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "menus": {
             "type": "array",
             "items": {
               "type": "string"
@@ -22692,7 +22685,6 @@
       },
       "ProfileResponse": {
         "required": [
-          "menus",
           "mustChangePassword",
           "permissions",
           "user"
@@ -22706,12 +22698,6 @@
             "type": "boolean"
           },
           "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "menus": {
             "type": "array",
             "items": {
               "type": "string"

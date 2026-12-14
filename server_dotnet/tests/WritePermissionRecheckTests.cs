@@ -25,14 +25,14 @@ public sealed class WritePermissionRecheckTests
         var owner = new CurrentUser(101, "recheck-owner", "INTERNAL", null);
 
         await using var conn = await database.Database.OpenAsync(ct);
-        Assert.True(await AccessService.HasPermissionAsync(conn, null, owner.Id, "project:list", ct));
+        Assert.True(await AccessService.HasPermissionAsync(conn, null, owner.Id, "project:view", ct));
 
-        var denied = await RevokeWhileWaitingAsync(database, 9001, "project:list",
+        var denied = await RevokeWhileWaitingAsync(database, 9001, "project:view",
             () => projects.ApproveMaterialsAsync(conn, owner, 1001,
                 new ProjectMaterialReviewRequest { ExpectedSupplierFileId = 1 }, null, ct), ct);
 
         Assert.Equal((403, 40301, DefaultForbiddenMessage), (denied.Status, denied.Code, denied.Message));
-        Assert.False(await AccessService.HasPermissionAsync(conn, null, owner.Id, "project:list", ct));
+        Assert.False(await AccessService.HasPermissionAsync(conn, null, owner.Id, "project:view", ct));
         Assert.Equal(ProjectStatuses.InProgress, await conn.ExecuteScalarAsync<string>(
             new CommandDefinition("SELECT status FROM projects WHERE id=1001", cancellationToken: ct)));
         Assert.Equal(0, await conn.ExecuteScalarAsync<int>(new CommandDefinition(
@@ -108,7 +108,7 @@ public sealed class WritePermissionRecheckTests
         SELECT r.role_id,p.id
         FROM (SELECT 9001 AS role_id UNION ALL SELECT 9002) r
         CROSS JOIN permissions p
-        WHERE p.code IN ('project:list','message:create','file:upload');
+        WHERE p.code IN ('project:view','message:create','file:upload');
         INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password)
         VALUES(101,'recheck-owner','unused','项目负责人','','INTERNAL',NULL,'ACTIVE',0),
               (201,'recheck-supplier','unused','厂商人员','','SUPPLIER',100,'ACTIVE',0);

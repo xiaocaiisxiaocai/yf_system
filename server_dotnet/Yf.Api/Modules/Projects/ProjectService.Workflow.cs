@@ -143,7 +143,7 @@ internal sealed partial class ProjectService
         }
         var reason = ValidateReviewReason(request.Reason, "重开原因");
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-        var (project, current) = await LockWorkflowProjectAsync(conn, tx, actor, projectId, "project:list", ct);
+        var (project, current) = await LockWorkflowProjectAsync(conn, tx, actor, projectId, "project:view", ct);
         if (project.ResponsibleUserId != current.Id)
         {
             throw ApiException.Forbidden("重开项目仅限项目负责人");

@@ -54,8 +54,8 @@ function authenticated(id = 7, generation = 1) {
       supplierId: null,
       isSystemAdmin: false,
     },
-    permissions: ['project:list'],
-    menus: ['project:list'],
+    permissions: ['project:view'],
+    
     generation,
     booted: true,
   })
@@ -228,7 +228,7 @@ describe('collaboration migration', () => {
     useAuth.setState({ token: 'rotated-token' })
     await settle()
     expect(mocks.get).toHaveBeenCalledTimes(baseline)
-    useAuth.setState({ permissions: ['project:list', 'project:confirm'] })
+    useAuth.setState({ permissions: ['project:view', 'project:confirm'] })
     await settle()
     expect(mocks.get.mock.calls.length).toBeGreaterThan(baseline)
     const afterPermissionChange = mocks.get.mock.calls.length

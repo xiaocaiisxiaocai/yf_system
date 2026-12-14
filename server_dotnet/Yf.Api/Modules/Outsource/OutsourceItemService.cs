@@ -594,7 +594,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         if (request.Completed is not { } completed) throw ApiException.BadRequest("请指定标记为已完成或重新开启");
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Manage);
+        actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Complete);
         var locked = await LockAsync(context, versions, ct);
         var now = DateTime.UtcNow;
         foreach (var before in locked)

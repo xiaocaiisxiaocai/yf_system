@@ -258,12 +258,12 @@ public sealed class OwnerAccessTests
           (9003,'负责人无项目权限','不含项目列表',0,'ACTIVE'),
           (9004,'负责人测试厂商','厂商上传',0,'ACTIVE');
         INSERT INTO role_permissions(role_id,permission_id)
-        SELECT 9004,id FROM permissions WHERE code IN ('project:list','file:upload','message:create');
+        SELECT 9004,id FROM permissions WHERE code IN ('project:view','file:upload','message:create');
         INSERT INTO role_permissions(role_id,permission_id)
-        SELECT 9001,id FROM permissions WHERE code IN ('project:list','project:create','project:update');
+        SELECT 9001,id FROM permissions WHERE code IN ('project:view','project:create','project:update');
         -- Role 9002 sees everything and may attempt edits; ownership is still required by the service.
         INSERT INTO role_permissions(role_id,permission_id)
-        SELECT 9002,id FROM permissions WHERE code IN ('project:list','project:update');
+        SELECT 9002,id FROM permissions WHERE code IN ('project:view','project:update');
         -- Role 9002 carries the ALL data range; role 9001 keeps the SELF default.
         INSERT INTO role_data_scopes(role_id,domain,scope) VALUES(9002,'project','ALL');
         INSERT INTO users
@@ -383,7 +383,7 @@ public sealed class OwnerAccessTests
         Assert.Equal(40301, error.Code);
     }
 
-    /// <summary>The account holds project:list but the project is outside its data range.</summary>
+    /// <summary>The account holds project:view but the project is outside its data range.</summary>
     private static async Task AssertNotVisibleAsync(Func<Task> action)
     {
         var error = await Assert.ThrowsAsync<ApiException>(action);

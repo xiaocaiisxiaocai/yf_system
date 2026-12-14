@@ -330,7 +330,7 @@ public sealed class SchemaShapeTests
             VALUES(1,'系统管理员',1,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO permissions(id,code,name,type,parent_id,sort_no) VALUES
               (1,'dashboard','工作台','MENU',NULL,0),
-              (5,'org:dept','组织架构','MENU',NULL,4);
+              (5,'dept:view','组织架构','MENU',NULL,4);
             INSERT INTO permissions(id,code,name,type,parent_id,sort_no) VALUES
               (100,'custom:slot100','自定义权限 100','ACTION',NULL,100),
               (101,'custom:slot101','自定义权限 101','ACTION',NULL,101),
@@ -367,7 +367,7 @@ public sealed class SchemaShapeTests
         Assert.Equal(1, await conn.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM permissions child
             INNER JOIN permissions parent ON parent.id=child.parent_id
-            WHERE child.code='dept:leader_manage' AND parent.code='org:dept'
+            WHERE child.code='dept:leader_manage' AND parent.code='dept:view'
             """));
         Assert.Equal(30, await conn.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM system_configs WHERE cfg_key LIKE 'oem.%'"));
@@ -777,15 +777,15 @@ public sealed class SchemaShapeTests
 
             var grants = new Dictionary<ulong, string[]>
             {
-                [2] = ["dashboard", "project:list", "project:create", "project:update", "project:status", "project:transfer", "file:upload", "file:download", "file:preview", "message:create"],
-                [3] = ["dashboard", "project:list", "file:upload", "file:download", "file:preview", "message:create"],
-                [4] = ["dashboard", "project:list", "file:upload", "file:download", "file:preview", "message:create"],
+                [2] = ["dashboard", "project:view", "project:create", "project:update", "project:status", "project:transfer", "file:upload", "file:download", "file:preview", "message:create"],
+                [3] = ["dashboard", "project:view", "file:upload", "file:download", "file:preview", "message:create"],
+                [4] = ["dashboard", "project:view", "file:upload", "file:download", "file:preview", "message:create"],
             };
             var permissions = await db.Permissions.AsNoTracking().ToDictionaryAsync(item => item.Code, ct);
             db.RolePermissions.AddRange(grants.SelectMany(role => role.Value.Select(code =>
                 new RolePermission { RoleId = role.Key, PermissionId = permissions[code].Id })));
             // 与部署迁移一致：能看项目列表的角色默认拿到「全部」数据范围，夹具沿用原来的“能看全部项目”前提。
-            db.RoleDataScopes.AddRange(grants.Where(role => role.Value.Contains("project:list")).Select(role => new RoleDataScope
+            db.RoleDataScopes.AddRange(grants.Where(role => role.Value.Contains("project:view")).Select(role => new RoleDataScope
             {
                 RoleId = role.Key,
                 Domain = DataScopeDomains.Project,

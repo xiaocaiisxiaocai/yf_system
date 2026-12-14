@@ -25,7 +25,10 @@ public static class SystemModule
             var db = context.HttpContext.RequestServices.GetRequiredService<AppDb>();
             AccessService.RequireInternal(AccessService.GetCurrent(context.HttpContext));
             await using (var conn = await db.OpenAsync(context.HttpContext.RequestAborted))
-                await AccessService.RequirePermissionAsync(conn, null, AccessService.GetCurrent(context.HttpContext), "config:manage", context.HttpContext.RequestAborted);
+                // 邮件服务器、测试、重试与发送记录单独用 mail:manage；其余系统参数仍是 config:manage。
+                await AccessService.RequirePermissionAsync(conn, null, AccessService.GetCurrent(context.HttpContext),
+                    context.HttpContext.Request.Path.Value?.Contains("/system/mail-", StringComparison.OrdinalIgnoreCase) == true
+                        ? "mail:manage" : "config:manage", context.HttpContext.RequestAborted);
             return await next(context);
         });
         config.MapGet("/configs", (SystemService service, CancellationToken ct) => service.ListConfigsAsync(ct));

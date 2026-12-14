@@ -20,7 +20,7 @@ public sealed class ListQueryCountTests
             INSERT INTO departments(id,name,parent_id,kind,sort_no,status) VALUES(900,'计数课',NULL,'SECTION',0,'ACTIVE');
             INSERT INTO suppliers(id,name,status,created_by) VALUES(700,'少账号供应商','ACTIVE',1),(701,'多账号供应商','ACTIVE',1);
             """, null, ct);
-        var permissionIds = new[] { "project:list", "file:upload", "file:download" };
+        var permissionIds = new[] { "project:view", "file:upload", "file:download" };
         for (var i = 0; i < 24; i++)
         {
             await database.ExecuteAsync("""

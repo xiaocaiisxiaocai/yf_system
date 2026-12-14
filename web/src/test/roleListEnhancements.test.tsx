@@ -64,7 +64,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
             { id: 4, name: '项目导出', type: 'ACTION', parentId: 1, grantable: true },
             { id: 200, code: 'oem', name: 'ODM/OEMA 文件传递', type: 'MENU', parentId: null, grantable: true },
             { id: 217, code: 'outsource', name: '外协清单', type: 'MENU', parentId: null, grantable: true },
-            { id: 220, code: 'outsource:manage', name: '管理外协清单', type: 'ACTION', parentId: 217, grantable: true },
+            { id: 220, code: 'outsource:edit', name: '管理外协清单', type: 'ACTION', parentId: 217, grantable: true },
             { id: 221, code: 'outsource:settings', name: '外发工令设定', type: 'ACTION', parentId: 217, grantable: true },
             { id: 232, code: 'outsource:send', name: '发送外发工令邮件', type: 'ACTION', parentId: 217, grantable: true },
             { id: 233, code: 'outsource:date_import', name: '导入BOM时间与发图', type: 'ACTION', parentId: 217, grantable: true },
@@ -133,9 +133,9 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
     fireEvent.click(await screen.findByRole('button', { name: '分配权限' }))
     expect(await screen.findByText('ODM/OEM工令协作')).toBeVisible()
     const filter = screen.getByPlaceholderText('筛选权限名称或标识')
-    fireEvent.change(filter, { target: { value: '管理外发工令' } })
+    fireEvent.change(filter, { target: { value: '编辑外发工令' } })
     expect(screen.getByText('外发工令')).toBeVisible()
-    expect(screen.getByText('管理外发工令')).toBeVisible()
+    expect(screen.getByText('编辑外发工令')).toBeVisible()
     expect(screen.queryByText('项目协作')).not.toBeInTheDocument()
   })
 
@@ -182,7 +182,7 @@ describe('RoleList permission tree enhancements and user impact indicator', () =
     await vi.waitFor(() => expect(mocks.put).toHaveBeenCalled())
     const [, body] = mocks.put.mock.calls[0] as [string, { permissionIds: number[] | null }]
     // 项目删除 (id 3) is the only visible child that is added; the hidden 项目导出 (id 4) must stay ungranted.
-    expect(body.permissionIds).toEqual(expect.arrayContaining([1, 2, 3]))
+    expect(body.permissionIds).toEqual(expect.arrayContaining([2, 3]))
     expect(body.permissionIds).not.toContain(4)
   })
 })

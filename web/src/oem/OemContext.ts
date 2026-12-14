@@ -35,10 +35,11 @@ export function useCan() {
     approve: permissions.has('oem:flow_approve'),
     recover: permissions.has('oem:approval_recover'),
     manageCompanies: permissions.has('oem:company_manage'),
+    manageContacts: permissions.has('oem:contact_manage'),
     deleteCompanies: permissions.has('oem:company_delete'),
     manageAccounts: permissions.has('oem:account_manage'),
     deleteAccounts: permissions.has('oem:account_delete'),
-    viewCompanies: permissions.has('oem:directory_view') || permissions.has('oem:company_manage')
+    viewCompanies: permissions.has('oem:directory_view') || permissions.has('oem:company_manage') || permissions.has('oem:contact_manage')
       || permissions.has('oem:account_manage'),
     viewAccounts: permissions.has('oem:directory_view') || permissions.has('oem:account_manage'),
     manageFlows: permissions.has('oem:flow_template_manage'),

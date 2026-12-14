@@ -37,7 +37,7 @@ afterEach(async () => {
           token: null,
           user: null,
           permissions: [],
-          menus: [],
+          
           mustChangePassword: false,
           booted: false,
           bootUnavailable: false,

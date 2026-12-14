@@ -101,9 +101,9 @@ public sealed class IdentityService(
             dbNow, sessionExpiresAt, ct);
         var evictedSessions = await EnforceSessionCapAsync(context, user.Id, dbNow, ct);
         var accessToken = tokens.IssueAccess(user.Id, user.EmployeeNo, sessionId);
-        var grants = await permissions.GetCodesAndMenusAsync(context.Database.Connection(), context.Database.Transaction(), user.Id, ct);
+        var grants = await permissions.GetCodesAsync(context.Database.Connection(), context.Database.Transaction(), user.Id, ct);
         var response = new LoginResponse(accessToken.Token, accessToken.ExpiresAt, user.MustChangePassword,
-            grants.Permissions, grants.Menus, await BriefAsync(context, user, ct));
+            grants, await BriefAsync(context, user, ct));
         // A session is only issued together with its audit record (written in the same transaction).
         await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), user.Id, "LOGIN", null, null,
             evictedSessions > 0 ? new { evictedSessions, reason = RefreshRevokeReasons.SessionCap } : null, clientIp, ct, user.EmployeeNo);
@@ -158,9 +158,9 @@ public sealed class IdentityService(
         var next = await IssueRefreshAsync(context, user.Id, row.SessionId, clientIp, dbNow,
             row.SessionCreatedAt, row.SessionExpiresAt, ct);
         var accessToken = tokens.IssueAccess(user.Id, user.EmployeeNo, row.SessionId);
-        var grants = await permissions.GetCodesAndMenusAsync(context.Database.Connection(), context.Database.Transaction(), user.Id, ct);
+        var grants = await permissions.GetCodesAsync(context.Database.Connection(), context.Database.Transaction(), user.Id, ct);
         var response = new LoginResponse(accessToken.Token, accessToken.ExpiresAt, user.MustChangePassword,
-            grants.Permissions, grants.Menus, await BriefAsync(context, user, ct));
+            grants, await BriefAsync(context, user, ct));
         await tx.CommitAsync(ct);
         return (response, next.Token, next.ExpiresAt);
     }
@@ -254,8 +254,8 @@ public sealed class IdentityService(
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         var user = await context.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == current.Id, ct) ?? throw ApiException.NotFound();
-        var grants = await permissions.GetCodesAndMenusAsync(context.Database.Connection(), null, user.Id, ct);
-        return new(await BriefAsync(context, user, ct), user.MustChangePassword, grants.Permissions, grants.Menus);
+        var grants = await permissions.GetCodesAsync(context.Database.Connection(), null, user.Id, ct);
+        return new(await BriefAsync(context, user, ct), user.MustChangePassword, grants);
     }
 
     public async Task<ProfileResponse> UpdateProfileAsync(CurrentUser current, UpdateProfileRequest request, CancellationToken ct)
@@ -283,9 +283,9 @@ public sealed class IdentityService(
                 changes = AuditChange.OnlyChanged(new AuditChange("email", "邮箱", oldEmail, email))
             }, null, ct);
         }
-        var grants = await permissions.GetCodesAndMenusAsync(context.Database.Connection(), context.Database.Transaction(), user.Id, ct);
+        var grants = await permissions.GetCodesAsync(context.Database.Connection(), context.Database.Transaction(), user.Id, ct);
         var response = new ProfileResponse(await BriefAsync(context, user, ct), user.MustChangePassword,
-            grants.Permissions, grants.Menus);
+            grants);
         await tx.CommitAsync(ct);
         return response;
     }

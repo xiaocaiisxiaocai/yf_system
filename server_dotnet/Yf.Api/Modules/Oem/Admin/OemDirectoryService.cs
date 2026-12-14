@@ -86,7 +86,8 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         var current = (InternalOemActor)await OemAuthorizer.RecheckAsync(uow, actor, ct);
         var codes = await OemAuthorizer.InternalPermissionsAsync(uow, current.User.Id, ct);
         if (!codes.Contains(OemPermissions.CompanyManage) && !codes.Contains(OemPermissions.AccountManage)
-            && !codes.Contains(OemPermissions.DirectoryView)) throw ApiException.Forbidden();
+            && !codes.Contains(OemPermissions.ContactManage) && !codes.Contains(OemPermissions.DirectoryView))
+            throw ApiException.Forbidden();
         var query = uow.Db.OemCompanies.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(keyword))
         {
@@ -410,7 +411,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         // Contact e-mail addresses stay an administration read: `oem:directory_view` covers the company and its
         // accounts only, so a read-only role can never harvest vendor notification addresses.
-        await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
         if (!await uow.Db.OemCompanies.AnyAsync(company => company.Id == companyId, ct)) throw ApiException.NotFound();
         return await uow.Db.OemCompanyContacts.AsNoTracking()
             .Where(contact => contact.OemCompanyId == companyId)
@@ -423,7 +424,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     {
         var input = ValidateCompanyContact(request);
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
         var company = await LockCompanyAsync(uow, companyId, ct);
         if (company.Status != OemStatus.Active) throw ApiException.BadRequest("厂商已被停用，不能新增联络人");
         if (await uow.Db.OemCompanyContacts.LongCountAsync(contact => contact.OemCompanyId == companyId, ct) >= MaximumContactsPerCompany)
@@ -449,7 +450,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     {
         var input = ValidateCompanyContact(request);
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
         var contact = await OemLocks.ForUpdate<OemCompanyContact>(uow.Db, id).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
         if (await uow.Db.OemCompanyContacts.AnyAsync(item => item.OemCompanyId == contact.OemCompanyId && item.Id != id && item.Name == input.Name, ct))
             throw ApiException.Conflict("该厂商下已有同名联络人");
@@ -467,7 +468,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     {
         var target = OemStatus.Normalize(status);
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
         var contact = await OemLocks.ForUpdate<OemCompanyContact>(uow.Db, id).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
         contact.Status = target;
         contact.UpdatedAt = uow.Now;
@@ -487,7 +488,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         HashSet<string> existing;
         await using (var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct))
         {
-            await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+            await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
             companyName = await uow.Db.OemCompanies.AsNoTracking().Where(company => company.Id == companyId)
                 .Select(company => company.Name).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
             existing = (await uow.Db.OemCompanyContacts.AsNoTracking().Where(contact => contact.OemCompanyId == companyId)

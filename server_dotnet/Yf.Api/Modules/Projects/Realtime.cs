@@ -158,7 +158,7 @@ internal sealed class ProjectRealtimeAuthorizer(AppDb database)
     /// Authorizes every (user, session) among <paramref name="candidates"/> for one project using a
     /// fixed number of queries in a single transaction, instead of one transaction per session.
     /// Semantics match the per-request checks: an ended session, an inactive or must-change-password
-    /// account, or a disabled supplier disconnects; a missing project:list grant, an unknown project or a
+    /// account, or a disabled supplier disconnects; a missing project:view grant, an unknown project or a
     /// project outside the actor's scope skips.
     /// </summary>
     internal async Task<IReadOnlyDictionary<(ulong UserId, string SessionId), ProjectRealtimeAuthorization>> AuthorizeProjectAsync(
@@ -215,13 +215,13 @@ internal sealed class ProjectRealtimeAuthorizer(AppDb database)
         return new(projectId, project.SupplierId, project.ResponsibleUserId, internalIds, supplierUsers.ToHashSet());
     }
 
-    /// <summary>Active internal accounts granted project:list, with the organisation used by their data range.</summary>
+    /// <summary>Active internal accounts granted project:view, with the organisation used by their data range.</summary>
     internal static IQueryable<InternalViewerRow> InternalViewerRows(
         YfDbContext db, IReadOnlyCollection<ulong>? userIds = null)
     {
         var query = db.Users.Where(user => user.UserType == UserTypes.Internal
             && user.Status == AccountStatuses.Active
-            && AccessService.UsersWithPermission(db, "project:list").Contains(user.Id));
+            && AccessService.UsersWithPermission(db, "project:view").Contains(user.Id));
         if (userIds is { Count: > 0 })
         {
             var ids = userIds.Distinct().ToArray();
@@ -337,7 +337,7 @@ internal sealed class ProjectRealtimeAuthorizer(AppDb database)
                 SupplierActive = user.UserType != UserTypes.Supplier
                     || user.SupplierId != null && context.Suppliers.Any(supplier =>
                         supplier.Id == user.SupplierId && supplier.Status == AccountStatuses.Active),
-                HasProjectList = AccessService.UsersWithPermission(context, "project:list").Contains(user.Id),
+                HasProjectList = AccessService.UsersWithPermission(context, "project:view").Contains(user.Id),
                 ProjectSupplierId = (ulong?)audience.SupplierId,
             }).ToArrayAsync(ct);
         var factsBySession = facts.GroupBy(fact => (fact.UserId, fact.SessionId))

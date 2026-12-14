@@ -21,7 +21,7 @@ internal static class OutsourceFieldTypes
 /// <summary>Who fills a column in internally (外协清单契约 → 栏位设定).</summary>
 internal static class OutsourceEditorScopes
 {
-    /// <summary>Everyone who manages the list (<c>outsource:manage</c>); the default, so a new role needs no field setup.</summary>
+    /// <summary>Everyone who manages the list (<c>outsource:edit</c>); the default, so a new role needs no field setup.</summary>
     internal const string All = "ALL";
     /// <summary>Only members of the field's editor roles (and system administrators); no management permission needed.</summary>
     internal const string Roles = "ROLES";
@@ -203,7 +203,7 @@ internal sealed class OutsourceFieldLayout
 
     /// <summary>
     /// Whether <paramref name="editor"/> may fill <paramref name="column"/> in. This is the only edit check: an ALL
-    /// column needs outsource:manage, a column limited to roles or people checks its own assignments.
+    /// column needs outsource:edit, a column limited to roles or people checks its own assignments.
     /// </summary>
     public static bool CanEdit(Column column, OutsourceEditor editor)
     {
@@ -268,7 +268,7 @@ internal sealed record OutsourceEditor(ulong UserId, IReadOnlySet<ulong> RoleIds
             .Select(x => new { x.Id, x.IsBuiltIn, x.Name }).ToArrayAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
         var canManage = await AccessService.HasPermissionAsync(context.Database.Connection(), context.Database.Transaction(),
-            userId, OutsourcePermissions.Manage, ct);
+            userId, OutsourcePermissions.Edit, ct);
         return new(userId, roles.Select(x => x.Id).ToHashSet(),
             roles.Any(x => x.IsBuiltIn && x.Name == BuiltInRoleNames.SystemAdministrator), canManage);
     }
@@ -304,7 +304,7 @@ public sealed record OutsourceFieldUpdate(
 public sealed record OutsourceFieldOrderRequest(ulong[]? FieldIds);
 
 /// <summary>
-/// The field settings page (外协清单契约 → 栏位设定); every write needs <c>outsource:settings</c>. Columns cannot be added
+/// The field settings page (外协清单契约 → 栏位设定); every write needs <c>outsource:field_settings</c>. Columns cannot be added
 /// here (2026-11-19): a new column arrives with a migration, the page only edits, orders and disables existing ones.
 /// </summary>
 public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFactory, AuditService audit)
@@ -326,7 +326,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
     public async Task<OutsourceFieldSettingsResponse> SettingsAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.Settings);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.FieldSettings);
         return await SettingsResponseAsync(context, ct);
     }
 
@@ -334,7 +334,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.FieldSettings);
         var fields = await context.OutsourceFields.FromSqlRaw("SELECT * FROM outsource_fields FOR UPDATE").ToListAsync(ct);
         var field = fields.SingleOrDefault(x => x.Id == id) ?? throw ApiException.NotFound("栏位不存在");
         var builtIn = field.BuiltIn ? OutsourceBuiltInFields.ByKey.GetValueOrDefault(field.FieldKey) : null;
@@ -494,7 +494,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         if (status is not (AccountStatuses.Active or AccountStatuses.Disabled)) throw ApiException.BadRequest("状态只能是启用或停用");
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.FieldSettings);
         var field = await context.OutsourceFields.FromSqlInterpolated($"SELECT * FROM outsource_fields WHERE id={id} FOR UPDATE")
             .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("栏位不存在");
         if (field.BuiltIn) throw ApiException.BadRequest("系统栏位不能停用");
@@ -523,7 +523,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         var ids = request.FieldIds ?? throw ApiException.BadRequest("请提供栏位顺序");
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.FieldSettings);
         var fields = await context.OutsourceFields.FromSqlRaw("SELECT * FROM outsource_fields FOR UPDATE").ToListAsync(ct);
         static bool IsPinned(OutsourceField field) => field.BuiltIn && OutsourceBuiltInFields.ByKey.TryGetValue(field.FieldKey, out var builtIn) && builtIn.Pinned;
         var movable = fields.Where(x => !IsPinned(x)).ToArray();

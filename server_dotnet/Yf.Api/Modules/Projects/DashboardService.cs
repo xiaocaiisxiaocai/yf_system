@@ -18,7 +18,7 @@ internal sealed class DashboardService
         var (actualPage, size) = ProjectJson.ClampPage(page, pageSize);
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "dashboard", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         await using var db = EfDb.Use(conn, tx);
         var visibleProjects = await ProjectAccessService.InboxQueryAsync(db, current, ct);
         var cutoff = await UnreadWindow.CutoffAsync(db, ct);
@@ -41,7 +41,7 @@ internal sealed class DashboardService
         var (actualPage, size) = ProjectJson.ClampPage(page, pageSize);
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "dashboard", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         await using var db = EfDb.Use(conn, tx);
         var visibleProjects = await ProjectAccessService.InboxQueryAsync(db, current, ct);
         var query =
@@ -69,10 +69,10 @@ internal sealed class DashboardService
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "dashboard", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
 
         await using var db = EfDb.Use(conn, tx);
-        // InboxQueryAsync also requires project:list and scopes the workbench to followed projects.
+        // InboxQueryAsync also requires project:view and scopes the workbench to followed projects.
         var visibleProjects = await ProjectAccessService.InboxQueryAsync(db, current, ct);
         var projectCount = (ulong)await visibleProjects.LongCountAsync(ct);
         var activeProjectCount = (ulong)await visibleProjects.LongCountAsync(

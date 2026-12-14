@@ -27,7 +27,7 @@ public sealed class RobotPartAuthorizationTests
             INSERT INTO role_permissions(role_id,permission_id)
             SELECT 9801,id FROM permissions WHERE code='dict:manage';
             INSERT INTO role_permissions(role_id,permission_id)
-            SELECT 9802,id FROM permissions WHERE code IN ('project:list','project:create');
+            SELECT 9802,id FROM permissions WHERE code IN ('project:view','project:create');
             INSERT INTO role_permissions(role_id,permission_id)
             SELECT 9803,id FROM permissions WHERE code='dict:manage';
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at)

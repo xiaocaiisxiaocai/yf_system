@@ -742,7 +742,7 @@ public sealed partial class MesMirrorSyncService(
         var connection = context.Database.Connection();
         actor = await AccessService.ReadActorAsync(connection, null, actor, ct);
         AccessService.RequireInternal(actor);
-        await AccessService.RequirePermissionAsync(connection, null, actor, OutsourcePermissions.Settings, ct);
+        await AccessService.RequirePermissionAsync(connection, null, actor, OutsourcePermissions.IpmsSettings, ct);
         return actor.Id;
     }
 

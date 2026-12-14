@@ -15,7 +15,7 @@ function setSession(permissions: string[]) {
   useAuth.setState({
     token: 'token',
     user: { id: 7, employeeNo: 'buyer', realName: '采购', email: 'buyer@example.test', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
-    permissions: ['outsource:view', ...permissions], menus: [], mustChangePassword: false, booted: true, generation: 1,
+    permissions: ['outsource:view', ...permissions], mustChangePassword: false, booted: true, generation: 1,
   })
 }
 
@@ -108,7 +108,7 @@ async function openWorkOrderImport(user: ReturnType<typeof userEvent.setup>, ord
 describe('外发工令页面', () => {
   afterEach(() => {
     vi.restoreAllMocks()
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [] })
+    useAuth.setState({ token: null, user: null, permissions: [], })
   })
 
   it('导入日期支持年份在前和 Excel 默认的月/日/年格式', () => {
@@ -121,7 +121,7 @@ describe('外发工令页面', () => {
   })
 
   it.each([
-    ['outsource:manage', false, false, false, false],
+    ['outsource:edit', false, false, false, false],
     ['outsource:import', true, false, false, false],
     ['outsource:delete', false, true, false, false],
     ['outsource:export', false, false, true, false],
@@ -312,7 +312,7 @@ describe('外发工令页面', () => {
 
   it('数据列表头均可筛选，厂商与页签同步，自定义选项保留空格且导出复用组合条件', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage', 'outsource:export'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync', 'outsource:export'])
     const sample = readOnlyLayout.fields[0]
     const get = mockApi({ fields: [...readOnlyLayout.fields,
       { ...sample, key: 'files', label: '档案', pinned: false },
@@ -460,7 +460,7 @@ describe('外发工令页面', () => {
 
   it('勾选后出现已选记录栏，操作集中在栏内，可一键取消选择', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     mockApi(readOnlyLayout)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
     const row = (await screen.findByText('21089901')).closest('tr')!
@@ -484,7 +484,7 @@ describe('外发工令页面', () => {
 
   it('采购编辑时带上版本，厂商只能选该类型允许的厂商', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     mockApi()
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: items[0] } as never)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -499,7 +499,7 @@ describe('外发工令页面', () => {
 
   it('转迅得电控列紧跟状态，显示签名与时间，管理员也没有编辑入口', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage', 'outsource:settings'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     useAuth.setState({ user: { ...useAuth.getState().user!, isSystemAdmin: true } })
     mockApi()
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -527,7 +527,7 @@ describe('外发工令页面', () => {
 
   it('编辑时可改外发类型，厂商下拉随所选类型过滤，原厂商不适用时要重新选择', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     mockApi()
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: items[0] } as never)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -552,7 +552,7 @@ describe('外发工令页面', () => {
 
   it('类型不在字典中的记录要先选择外发类型才能保存', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items'
         ? { list: [{ ...items[0], typeId: null, typeLabel: 'XYZ', typeCode: 'XYZ', matchState: 'UNKNOWN_TYPE' }], total: 1, page: 1, pageSize: 20 }
@@ -571,7 +571,7 @@ describe('外发工令页面', () => {
 
   it('批量修改可选外发类型，选了才提交', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     mockApi()
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: { items } } as never)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -591,7 +591,7 @@ describe('外发工令页面', () => {
 
   it('勾选后可标记已完成；已完成的记录只能重新开启', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     mockApi()
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: { items } } as never)
     const { unmount } = render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -870,7 +870,7 @@ describe('外发工令页面', () => {
 
   it('显示最近一次 IPMS 同步，采购可立即同步所选记录', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     mockApi()
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { ...syncStatus, lastProcessed: 1, lastChanged: 1 } } as never)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -884,7 +884,7 @@ describe('外发工令页面', () => {
 
   it('同时勾选未完成与已完成记录时，两类批量操作分别按各自集合生效，批量修改按类型过滤厂商', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage', 'outsource:send'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync', 'outsource:send'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
           : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
@@ -918,7 +918,7 @@ describe('外发工令页面', () => {
 
   it('列与可编辑的栏位来自栏位设定：自定义栏位显示与编辑，不可填写的栏位不出现在编辑框里', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     const robotV = { key: 'hasRobotV', label: '是否有RobotV', dataType: 'BOOLEAN', options: [], category: 'CUSTOM', pinned: false,
       vendorVisible: false, vendorEditable: false, canEdit: true }
     const layout = {
@@ -954,7 +954,7 @@ describe('外发工令页面', () => {
 
   it('编辑与发送是两个权限：只能编辑的看不到发送邮件，只能发送的可以勾选发送但不能编辑', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:manage'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync'])
     mockApi()
     const { unmount } = render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
     const row = (await screen.findByText('21089901')).closest('tr')!
@@ -1013,7 +1013,7 @@ describe('外发工令页面', () => {
     { blocked: ['OEMA'], asked: false },
   ])('保存后询问是否发邮件，所编辑记录的类型由他人负责发送时不再询问 (%o)', async ({ blocked, asked }) => {
     const user = userEvent.setup()
-    setSession(['outsource:manage', 'outsource:send'])
+    setSession(['outsource:edit', 'outsource:complete', 'outsource:sync', 'outsource:send'])
     const get = mockApi()
     const base = get.getMockImplementation()!
     get.mockImplementation(async (url: string, config) => url === '/outsource/send-queue'

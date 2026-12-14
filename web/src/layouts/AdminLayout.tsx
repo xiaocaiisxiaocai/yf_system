@@ -25,15 +25,14 @@ import { businessHomes, collaborationPages } from './navigation'
 const { Header, Content } = Layout
 
 const MENU_ICONS = {
-  dashboard: <IconHome />, 'project:list': <IconFile />, 'supplier:list': <IconUserGroup />,
-  'org:user': <IconUser />, 'org:dept': <IconMindMapping />, 'rbac:role': <IconSafe />,
-  'log:audit': <IconHistory />, 'system:config': <IconSettings />, 'system:dict': <IconBook />,
+  dashboard: <IconHome />, projects: <IconFile />, suppliers: <IconUserGroup />,
+  users: <IconUser />, depts: <IconMindMapping />, roles: <IconSafe />,
+  logs: <IconHistory />, system: <IconSettings />, dictionaries: <IconBook />,
 }
 
 export default function AdminLayout() {
-  const { generation, menus, permissions, token, user } = useAuth(useShallow((state) => ({
+  const { generation, permissions, token, user } = useAuth(useShallow((state) => ({
     generation: state.generation,
-    menus: state.menus,
     permissions: state.permissions,
     token: state.token,
     user: state.user,
@@ -43,12 +42,12 @@ export default function AdminLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const mobileMenuTrigger = useRef<HTMLElement | null>(null)
 
-  const items = collaborationPages({ menus, permissions, user })
+  const items = collaborationPages({ permissions, user })
   const hasMenus = items.length > 0
-  const homes = businessHomes({ menus, permissions, user })
+  const homes = businessHomes({ permissions, user })
   const hasNavigation = hasMenus || Boolean(homes.workOrder)
   const canUseCollaboration = Boolean(
-    token && menus.includes('project:list') && permissions.includes('project:list'),
+    token && permissions.includes('project:view'),
   )
   const selected =
     items

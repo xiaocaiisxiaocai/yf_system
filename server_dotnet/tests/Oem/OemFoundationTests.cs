@@ -107,7 +107,7 @@ public sealed class OemFoundationTests
         var admin = await host.LoginAdminAsync(ct);
 
         // An internal user without oem:* permissions sees nothing of the OEM line.
-        await host.CreateInternalUserAsync("plain_staff", "Staff#2026x", ["dashboard", "project:list"], null, ct);
+        await host.CreateInternalUserAsync("plain_staff", "Staff#2026x", ["dashboard", "project:view"], null, ct);
         var staff = await host.LoginInternalAsync("plain_staff", "Staff#2026x", ct);
         await staff.GetAsync("/api/v1/oem/companies", ct).Status(HttpStatusCode.Forbidden);
         await staff.GetAsync("/api/v1/oem/company-options", ct).Status(HttpStatusCode.Forbidden);
@@ -151,7 +151,7 @@ public sealed class OemFoundationTests
         Assert.Null(await conn.ExecuteScalarAsync<ulong?>("SELECT leader_account_id FROM departments WHERE id=@id", new { id = org.Section }));
 
         // Without dept:leader_manage the endpoint is forbidden.
-        await host.CreateInternalUserAsync("dept_mgr", "DeptMgr#2026x", ["org:dept", "dept:manage"], null, ct);
+        await host.CreateInternalUserAsync("dept_mgr", "DeptMgr#2026x", ["dept:view", "dept:manage"], null, ct);
         var deptManager = await host.LoginInternalAsync("dept_mgr", "DeptMgr#2026x", ct);
         await deptManager.PutAsync($"/api/v1/admin/departments/{org.Section}/leader", new { leaderUserId = leaderId }, ct).Status(HttpStatusCode.Forbidden);
     }

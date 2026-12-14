@@ -6,8 +6,8 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   auth: {
     user: { id: 1, realName: '测试用户', userType: 'INTERNAL' },
-    menus: ['dashboard'],
-    permissions: ['project:list'],
+    
+    permissions: ['project:view'],
     hasPerm: (p: string) => mocks.auth.permissions.includes(p),
   },
   collaboration: { revision: 'initial', status: 'ready' },
@@ -26,8 +26,7 @@ import Dashboard from '../pages/Dashboard'
 describe('Dashboard Skeleton and Empty State Actions', () => {
   beforeEach(() => {
     mocks.auth.user = { id: 1, realName: '测试用户', userType: 'INTERNAL' }
-    mocks.auth.menus = ['dashboard']
-    mocks.auth.permissions = ['project:list']
+    mocks.auth.permissions = ['project:view']
   })
 
   it('renders skeleton cards while loading', async () => {

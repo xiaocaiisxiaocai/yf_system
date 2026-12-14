@@ -116,7 +116,7 @@ public sealed class AccessService
         if (gate is null) throw new InvalidOperationException("Management gate missing; EF database initialization is required.");
         // Every role/permission/user-status change holds the gate exclusively, so while this
         // transaction holds it shared, permission grants cannot change and may be cached.
-        PermissionCache.GetValue(tx, static _ => new ConcurrentDictionary<ulong, PermissionSnapshot>());
+        PermissionCache.GetValue(tx, static _ => new ConcurrentDictionary<ulong, string[]>());
     }
 
     /// <summary>
@@ -124,7 +124,7 @@ public sealed class AccessService
     /// (see <see cref="LockBusinessAsync"/>). A request checks several permission points; each check
     /// would otherwise re-run the same four-table join.
     /// </summary>
-    private static readonly ConditionalWeakTable<MySqlTransaction, ConcurrentDictionary<ulong, PermissionSnapshot>> PermissionCache = new();
+    private static readonly ConditionalWeakTable<MySqlTransaction, ConcurrentDictionary<ulong, string[]>> PermissionCache = new();
 
     /// <summary>
     /// Rechecks live account and supplier state and, for HTTP actors, the access token's session
@@ -168,26 +168,15 @@ public sealed class AccessService
         RecheckActorAsync(db, tx, user, ct);
 
     public static async Task<string[]> PermissionCodesAsync(MySqlConnection db, MySqlTransaction? tx, ulong userId, CancellationToken ct = default)
-        => (await PermissionSnapshotAsync(db, tx, userId, ct)).Codes;
-
-    internal static async Task<(IReadOnlyList<string> Codes, IReadOnlyList<string> Menus)> PermissionCodesAndMenusAsync(
-        MySqlConnection db, MySqlTransaction? tx, ulong userId, CancellationToken ct = default)
-    {
-        var snapshot = await PermissionSnapshotAsync(db, tx, userId, ct);
-        return (snapshot.Codes, snapshot.Menus);
-    }
-
-    private static async Task<PermissionSnapshot> PermissionSnapshotAsync(
-        MySqlConnection db, MySqlTransaction? tx, ulong userId, CancellationToken ct)
     {
         if (tx is not null && PermissionCache.TryGetValue(tx, out var cache))
         {
             if (cache.TryGetValue(userId, out var cached)) return cached;
-            var loaded = await LoadPermissionSnapshotAsync(db, tx, userId, ct);
+            var loaded = await LoadPermissionCodesAsync(db, tx, userId, ct);
             cache[userId] = loaded;
             return loaded;
         }
-        return await LoadPermissionSnapshotAsync(db, tx, userId, ct);
+        return await LoadPermissionCodesAsync(db, tx, userId, ct);
     }
 
     /// <summary>Whether <paramref name="userId"/> holds <paramref name="permission"/> through an active role.</summary>
@@ -202,7 +191,7 @@ public sealed class AccessService
             .Join(context.RolePermissions,
                 userRole => userRole.RoleId, rolePermission => rolePermission.RoleId,
                 (userRole, rolePermission) => new { userRole.UserId, rolePermission.PermissionId })
-            .Join(context.Permissions,
+            .Join(context.Permissions.Where(permission => permission.Type != "MENU"),
                 grant => grant.PermissionId, permission => permission.Id,
                 (grant, permission) => new EffectivePermissionGrant
                 {
@@ -219,20 +208,16 @@ public sealed class AccessService
             .Select(grant => grant.UserId)
             .Distinct();
 
-    private static async Task<PermissionSnapshot> LoadPermissionSnapshotAsync(
+    private static async Task<string[]> LoadPermissionCodesAsync(
         MySqlConnection db, MySqlTransaction? tx, ulong userId, CancellationToken ct)
     {
         await using var context = EfDb.Use(db, tx);
-        var grants = await EffectivePermissionGrants(context)
+        var codes = await EffectivePermissionGrants(context)
             .Where(grant => grant.UserId == userId)
-            .Select(grant => new { grant.PermissionId, grant.Code, grant.Type, grant.SortNo })
+            .Select(grant => grant.Code)
             .Distinct()
             .ToArrayAsync(ct);
-        return new(
-            grants.Select(grant => grant.Code).Order(StringComparer.Ordinal).ToArray(),
-            grants.Where(grant => grant.Type == "MENU")
-                .OrderBy(grant => grant.SortNo).ThenBy(grant => grant.PermissionId)
-                .Select(grant => grant.Code).ToArray());
+        return codes.Order(StringComparer.Ordinal).ToArray();
     }
 
     public static async Task RequirePermissionAsync(MySqlConnection db, MySqlTransaction? tx, CurrentUser user, string permission, CancellationToken ct = default)
@@ -259,5 +244,4 @@ public sealed class AccessService
         public int SortNo { get; init; }
     }
 
-    private sealed record PermissionSnapshot(string[] Codes, string[] Menus);
 }

@@ -7,8 +7,7 @@ const mocks = vi.hoisted(() => ({
   get: vi.fn(),
   auth: {
     user: { id: 1, realName: '协作用户', userType: 'INTERNAL' } as { id: number; realName: string; userType: string },
-    menus: ['dashboard'] as string[],
-    permissions: ['project:list'] as string[],
+    permissions: ['project:view'] as string[],
     hasPerm: (permission: string) => mocks.auth.permissions.includes(permission),
   },
   collaboration: { revision: 'initial', status: 'ready' },
@@ -71,15 +70,13 @@ function setDefaultGet() {
 describe('工作台协作生产界面', () => {
   beforeEach(() => {
     mocks.auth.user = { id: 1, realName: '协作用户', userType: 'INTERNAL' }
-    mocks.auth.menus = ['dashboard']
-    mocks.auth.permissions = ['project:list']
+    mocks.auth.permissions = ['project:view']
     mocks.collaboration.revision = 'initial'
     mocks.collaboration.status = 'ready'
     setDefaultGet()
   })
 
   it('dashboard menu alone does not request project data, including after project access is revoked', async () => {
-    mocks.auth.menus = ['dashboard', 'supplier:list']
     mocks.auth.permissions = ['supplier:account']
     const view = render(dashboardView())
     expect(await screen.findByText('工作台不可用')).toBeVisible()
@@ -90,7 +87,7 @@ describe('工作台协作生产界面', () => {
     view.rerender(dashboardView())
     expect(mocks.get).not.toHaveBeenCalled()
 
-    mocks.auth.permissions = ['supplier:account', 'project:list']
+    mocks.auth.permissions = ['supplier:account', 'project:view']
     view.rerender(dashboardView())
     await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3))
 
@@ -349,7 +346,6 @@ describe('工作台协作生产界面', () => {
   })
 
   it('dashboard without its menu permission stays local and does not call dashboard APIs', async () => {
-    mocks.auth.menus = []
     mocks.auth.permissions = []
     render(dashboardView())
     expect(await screen.findByText('工作台不可用')).toBeVisible()

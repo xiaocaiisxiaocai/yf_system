@@ -87,9 +87,9 @@ public sealed class UnreadWindowTests
             INSERT INTO suppliers(id,name,status,created_by) VALUES(100,'S1','ACTIVE',1),(200,'S2','ACTIVE',1);
             INSERT INTO roles(id,name,status,is_built_in) VALUES(9101,'confirm owner','ACTIVE',0),(9102,'list only','ACTIVE',0);
             INSERT INTO role_permissions(role_id,permission_id)
-                SELECT 9101,id FROM permissions WHERE code IN ('project:list','project:confirm');
+                SELECT 9101,id FROM permissions WHERE code IN ('project:view','project:confirm');
             INSERT INTO role_permissions(role_id,permission_id)
-                SELECT 9102,id FROM permissions WHERE code='project:list';
+                SELECT 9102,id FROM permissions WHERE code='project:view';
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password) VALUES
                 (2,'author','x','作者','','INTERNAL',NULL,'ACTIVE',0),
                 (20,'owner-confirm','x','负责人','','INTERNAL',NULL,'ACTIVE',0),

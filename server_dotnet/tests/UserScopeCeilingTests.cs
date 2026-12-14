@@ -22,7 +22,7 @@ public sealed class UserScopeCeilingTests
             (9101,'mgr','ACTIVE',0),(9102,'plain','ACTIVE',0),(9103,'wide','ACTIVE',0),(9104,'org','ACTIVE',0);
         INSERT INTO role_permissions(role_id,permission_id) SELECT 9101,id FROM permissions;
         INSERT INTO role_permissions(role_id,permission_id)
-            SELECT r.id,p.id FROM roles r JOIN permissions p ON p.code IN ('dashboard','project:list')
+            SELECT r.id,p.id FROM roles r JOIN permissions p ON p.code IN ('dashboard','project:view')
             WHERE r.id IN (9102,9103,9104);
         INSERT INTO role_data_scopes(role_id,`domain`,`scope`) VALUES
             (9101,'project','ORG'),(9103,'project','ALL'),(9104,'project','ORG');

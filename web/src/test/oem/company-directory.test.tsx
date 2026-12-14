@@ -136,7 +136,7 @@ function findContactsPanel() {
 describe('ODM/OEMA 厂商与账号目录', () => {
   it('仅厂商管理可维护厂商及联络人，不渲染或请求账号列表', async () => {
     const api = baseApi()
-    renderDirectory(api, ['oem:company_manage'])
+    renderDirectory(api, ['oem:company_manage', 'oem:contact_manage'])
     expect(await within(vendorPanel()).findByText('精工制造有限公司')).toBeVisible()
     const contacts = await findContactsPanel()
     expect(await within(contacts).findByText('陈志明')).toBeVisible()
@@ -154,7 +154,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(api.accounts).toHaveBeenCalledWith(7)
     expect(api.contacts).not.toHaveBeenCalled()
 
-    view.rerender(directoryElement(api, ['oem:company_manage']))
+    view.rerender(directoryElement(api, ['oem:company_manage', 'oem:contact_manage']))
     expect(screen.queryByText('OEM_0031')).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     const contacts = await findContactsPanel()
@@ -175,7 +175,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const title = '删除账号“OEM_0031”'
     expect(await screen.findByText(title)).toBeVisible()
 
-    view.rerender(directoryElement(api, ['oem:company_manage']))
+    view.rerender(directoryElement(api, ['oem:company_manage', 'oem:contact_manage']))
     expect(screen.queryByRole('heading', { name: '账号管理' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.queryByText(title)).not.toBeInTheDocument())
     expect(api.deleteAccount).not.toHaveBeenCalled()
@@ -188,7 +188,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await user.click(await screen.findByRole('button', { name: '导入' }))
     fireEvent.click(await screen.findByText('导入账号'))
     expect(await screen.findByRole('dialog', { name: '导入 ODM/OEMA 厂商账号' })).toBeVisible()
-    view.rerender(directoryElement(api, ['oem:company_manage']))
+    view.rerender(directoryElement(api, ['oem:company_manage', 'oem:contact_manage']))
     expect(screen.queryByRole('dialog', { name: '导入 ODM/OEMA 厂商账号' })).not.toBeInTheDocument()
     view.rerender(directoryElement(api, ['oem:account_manage']))
     expect(screen.queryByRole('dialog', { name: '导入 ODM/OEMA 厂商账号' })).not.toBeInTheDocument()
@@ -196,7 +196,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
 
   it('同页主从平铺展示厂商、账号管理与联络人，且编辑厂商仅维护名称与备注', async () => {
     const user = userEvent.setup()
-    renderDirectory(baseApi(), ['oem:company_manage', 'oem:account_manage', 'oem:transfer_view'])
+    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:transfer_view'])
     expect(await within(vendorPanel()).findByText('精工制造有限公司')).toBeVisible()
     expect(within(summarySection()).getByRole('heading', { name: '精工制造有限公司' })).toBeVisible()
     expect(within(summarySection()).queryByRole('button', { name: '传递记录' })).not.toBeInTheDocument()
@@ -216,7 +216,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
 
   it('一个账号对应多位联络人时，账号各格纵向合并为一格', async () => {
     const api = baseApi({ contacts: vi.fn().mockResolvedValue([contact(), contact({ id: 42, name: '李小华', email: 'xh.li@example.test' })]) })
-    renderDirectory(api, ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(api, ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('李小华')).toBeVisible()
     expect(within(panel).getAllByText('OEM_0031')).toHaveLength(1)
@@ -239,7 +239,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       companies: vi.fn().mockResolvedValue(page([vendorA, vendorB])),
       accounts,
       contacts,
-    }), ['oem:company_manage', 'oem:account_manage'])
+    }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
 
     expect(await within(await findAccountsPanel()).findByText('A_ACC')).toBeVisible()
     expect(await within(await findContactsPanel()).findByText('甲联络人')).toBeVisible()
@@ -257,7 +257,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const user = userEvent.setup()
     const vendorA = company({ id: 7, name: '甲厂商' })
     const vendorB = company({ id: 8, name: '乙厂商' })
-    renderDirectory(baseApi({ companies: vi.fn().mockResolvedValue(page([vendorA, vendorB])) }), ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(baseApi({ companies: vi.fn().mockResolvedValue(page([vendorA, vendorB])) }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
 
     await user.click(await screen.findByRole('button', { name: '折叠厂商列表' }))
     expect(await screen.findByRole('button', { name: '展开厂商列表' })).toBeVisible()
@@ -280,7 +280,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     renderDirectory(baseApi({
       allInternalRecipients: vi.fn().mockResolvedValue([person, leader]),
       setRecipientRemovedFromAll,
-    }), ['oem:company_manage'])
+    }), ['oem:company_manage', 'oem:contact_manage'])
 
     await within(vendorPanel()).findByText('精工制造有限公司')
     expect(within(summarySection()).queryByRole('button', { name: '可通知人员（全部厂商）' })).not.toBeInTheDocument()
@@ -302,7 +302,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
         company({ id: 7, name: '甲厂商', activeAccountCount: 0, accountCount: 1, contactCount: 0 }),
         company({ id: 8, name: '乙厂商' }),
       ])),
-    }), ['oem:company_manage', 'oem:account_manage'])
+    }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
     const first = await within(vendorPanel()).findByRole('button', { name: /甲厂商/ })
     expect(within(first).getByRole('img', { name: /没有启用的账号.*没有联络人/ })).toBeInTheDocument()
     expect(within(within(vendorPanel()).getByRole('button', { name: /乙厂商/ })).queryByRole('img')).not.toBeInTheDocument()
@@ -314,7 +314,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const updateContact = vi.fn().mockResolvedValue(contact())
     renderDirectory(baseApi({
       contacts: vi.fn().mockResolvedValue([contact({ sortNo: 5 })]), createContact, updateContact,
-    }), ['oem:company_manage'])
+    }), ['oem:company_manage', 'oem:contact_manage'])
     const panel = await findContactsPanel()
     await within(panel).findByText('陈志明')
     await user.click(within(panel).getByRole('button', { name: '新增联络人' }))
@@ -334,7 +334,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
 
   it('新增联络人弹窗填过内容后关闭要确认', async () => {
     const user = userEvent.setup()
-    renderDirectory(baseApi(), ['oem:company_manage'])
+    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage'])
     const panel = await findContactsPanel()
     await user.click(await within(panel).findByRole('button', { name: '新增联络人' }))
     const dialog = await screen.findByRole('dialog', { name: '新增联络人' })
@@ -350,7 +350,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       userId: 100 + index, employeeNo: `E${100 + index}`, realName: `人员${String(index + 1).padStart(2, '0')}`, departmentName: '采购课',
       email: `p${index}@example.invalid`, canReceive: true, unavailableReason: null, removed: false,
     }))
-    renderDirectory(baseApi({ allInternalRecipients: vi.fn().mockResolvedValue(people) }), ['oem:company_manage'])
+    renderDirectory(baseApi({ allInternalRecipients: vi.fn().mockResolvedValue(people) }), ['oem:company_manage', 'oem:contact_manage'])
 
     await user.click(await screen.findByRole('button', { name: '可通知人员（全部厂商）' }))
     const drawer = (await screen.findByText('人员01（E100）')).closest<HTMLElement>('.arco-drawer')!
@@ -363,7 +363,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
   })
 
   it('账号和联络人 Excel 批量入口位于 ODM/OEMA 厂商总表页', async () => {
-    renderDirectory(baseApi(), ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
 
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '导入' }))
@@ -378,7 +378,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
   it('ODM/OEMA账号导出不包含姓名、邮箱或任何密码列', async () => {
     vi.mocked(downloadExcelWorkbook).mockClear()
     const user = userEvent.setup()
-    renderDirectory(baseApi(), ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
 
     await user.click(await screen.findByRole('button', { name: '导出' }))
     const exportAccounts = await screen.findByRole('menuitem', { name: '导出账号' })
@@ -402,7 +402,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
   ])('%s模板的数据表包含一行范例', async (menu, title, filename, headers, example) => {
     const user = userEvent.setup()
     vi.mocked(downloadExcelWorkbook).mockClear()
-    renderDirectory(baseApi(), ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
 
     await user.click(await screen.findByRole('button', { name: '导入' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: menu }))
@@ -442,7 +442,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
   })
 
   it('删除按钮要求 manage 与 delete 权限同时具备', async () => {
-    const view = renderDirectory(baseApi(), ['oem:company_manage', 'oem:account_manage'])
+    const view = renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
 
     const accountsWithoutDelete = await findAccountsPanel()
     expect(await within(accountsWithoutDelete).findByText('OEM_0031')).toBeVisible()
@@ -451,7 +451,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(within(accountsWithoutDelete).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
     view.unmount()
 
-    renderDirectory(baseApi(), ['oem:company_manage', 'oem:company_delete', 'oem:account_manage', 'oem:account_delete'])
+    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:company_delete', 'oem:account_manage', 'oem:account_delete'])
     const accountsWithDelete = await findAccountsPanel()
     expect(await within(accountsWithDelete).findByText('OEM_0031')).toBeVisible()
     expect(within(summarySection()).getByRole('button', { name: '删除' })).toBeVisible()
@@ -472,7 +472,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       removed = true
     })
     renderDirectory(baseApi({ companies, accounts, deleteAccount }), [
-      'oem:company_manage', 'oem:account_manage', 'oem:account_delete',
+      'oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:account_delete',
     ])
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('OEM_0031')).toBeVisible()
@@ -502,7 +502,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const backendReason = '该厂商有含业务记录的草稿，草稿仅创建人可见。须保留一个启用账号，请先启用其他账号或停用厂商。'
     const accounts = vi.fn().mockResolvedValue([account()])
     const setAccountStatus = vi.fn().mockRejectedValue({ response: { status: 409, data: { code: 40901, message: backendReason } } })
-    renderDirectory(baseApi({ accounts, setAccountStatus }), ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(baseApi({ accounts, setAccountStatus }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('OEM_0031')).toBeVisible()
     const accountRow = within(panel).getByText('OEM_0031').closest('tr')!
@@ -520,7 +520,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     let allowed = false
     const companies = vi.fn().mockImplementation(async () => page([company({ allowElectricalHandoff: allowed })]))
     const setCompanyElectricalHandoff = vi.fn().mockImplementation(async (_id: number, allow: boolean) => { allowed = allow; return company({ allowElectricalHandoff: allow }) })
-    const view = renderDirectory(baseApi({ companies, setCompanyElectricalHandoff }), ['oem:company_manage', 'oem:account_manage'])
+    const view = renderDirectory(baseApi({ companies, setCompanyElectricalHandoff }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
     await within(vendorPanel()).findByText('精工制造有限公司')
 
     expect(within(vendorPanel()).queryByRole('img', { name: '已开通转迅得电控' })).not.toBeInTheDocument()
@@ -543,7 +543,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     view.unmount()
 
     const disabledCompanies = vi.fn().mockResolvedValue(page([company({ status: 'DISABLED', allowElectricalHandoff: false })]))
-    renderDirectory(baseApi({ companies: disabledCompanies }), ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(baseApi({ companies: disabledCompanies }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
     await within(vendorPanel()).findByText('精工制造有限公司')
     expect(within(summarySection()).getByRole('switch', { name: '转迅得电控' })).toBeDisabled()
   })
@@ -557,7 +557,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       if (shouldFail) throw { response: { status: 409, data: { code: 40901, message: backendReason } } }
       return company({ status: 'DISABLED' })
     })
-    renderDirectory(baseApi({ companies, setCompanyStatus }), ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(baseApi({ companies, setCompanyStatus }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
     await within(vendorPanel()).findByText('精工制造有限公司')
 
     await user.click(within(summarySection()).getByRole('button', { name: '停用' }))
@@ -588,7 +588,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       await pending.promise
       deleted = true
     })
-    renderDirectory(baseApi({ companies, deleteCompany }), ['oem:company_manage', 'oem:company_delete'])
+    renderDirectory(baseApi({ companies, deleteCompany }), ['oem:company_manage', 'oem:contact_manage', 'oem:company_delete'])
 
     fireEvent.click((await within(vendorPanel()).findByText('2')).closest('.arco-pagination-item')!)
     await within(vendorPanel()).findByText('末页厂商')
@@ -611,7 +611,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       <ConfigProvider componentConfig={{ Pagination: TABLE_PAGINATION }}>
         {directoryElement(baseApi({
           companies: vi.fn().mockResolvedValue(page([company()], 1, 2)),
-        }), ['oem:company_manage'])}
+        }), ['oem:company_manage', 'oem:contact_manage'])}
       </ConfigProvider>,
     )
     await within(vendorPanel()).findByText('精工制造有限公司')
@@ -622,7 +622,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       <ConfigProvider componentConfig={{ Pagination: TABLE_PAGINATION }}>
         {directoryElement(baseApi({
           companies: vi.fn().mockResolvedValue(page([company()], 1, 120)),
-        }), ['oem:company_manage'])}
+        }), ['oem:company_manage', 'oem:contact_manage'])}
       </ConfigProvider>,
     )
     await within(vendorPanel()).findByText('精工制造有限公司')
@@ -635,7 +635,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const user = userEvent.setup()
     const pending = deferred<Company>()
     const createCompany = vi.fn().mockReturnValue(pending.promise)
-    renderDirectory(baseApi({ createCompany }), ['oem:company_manage'])
+    renderDirectory(baseApi({ createCompany }), ['oem:company_manage', 'oem:contact_manage'])
     await within(vendorPanel()).findByText('精工制造有限公司')
 
     await user.click(screen.getByRole('button', { name: '新增厂商' }))
@@ -662,7 +662,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const deleteAccount = vi.fn().mockImplementation(async (accountId: number) => {
       if (accountId === yuankongAccount.id) yuankongDeleted = true
     })
-    renderDirectory(baseApi({ companies, accounts, deleteAccount }), ['oem:company_manage', 'oem:account_manage', 'oem:account_delete'])
+    renderDirectory(baseApi({ companies, accounts, deleteAccount }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:account_delete'])
 
     await within(vendorPanel()).findByText('骏创')
     await waitFor(() => expect(accounts).toHaveBeenCalledWith(junchuang.id))
@@ -693,7 +693,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       numericCells: new Set(['账号']),
     }])
     const accounts = vi.fn().mockResolvedValue([account({ status: 'DISABLED' })])
-    renderDirectory(baseApi({ accounts }), ['oem:company_manage', 'oem:account_manage'])
+    renderDirectory(baseApi({ accounts }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
 
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('该厂商所有账号均已停用，暂时无法登录门户接收或回传文件。')).toBeVisible()

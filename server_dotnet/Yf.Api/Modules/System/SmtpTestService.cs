@@ -49,7 +49,7 @@ public sealed class SmtpTestService : IDisposable
             {
                 actor = await AccessService.RecheckActorAsync(connection, null, actor, ct);
                 AccessService.RequireInternal(actor);
-                await AccessService.RequirePermissionAsync(connection, null, actor, "config:manage", ct);
+                await AccessService.RequirePermissionAsync(connection, null, actor, "mail:manage", ct);
                 resolved = await settings.ResolveAsync(connection, null, ct);
                 if (!resolved.Configured) throw ApiException.BadRequest("请先填写并保存完整的 SMTP 配置；授权码无法读取时请重新填写");
             }
@@ -80,7 +80,7 @@ public sealed class SmtpTestService : IDisposable
             {
                 actor = await AccessService.RecheckActorAsync(connection, null, actor, ct);
                 AccessService.RequireInternal(actor);
-                await AccessService.RequirePermissionAsync(connection, null, actor, "config:manage", ct);
+                await AccessService.RequirePermissionAsync(connection, null, actor, "mail:manage", ct);
                 resolved = await settings.ResolveAsync(connection, null, ct);
                 if (!resolved.Configured) throw ApiException.BadRequest("请先填写并保存完整的 SMTP 配置；授权码无法读取时请重新填写");
                 await audit.WriteAsync(connection, null, actor.Id, "EMAIL_TEST_STARTED", "system_config", null,

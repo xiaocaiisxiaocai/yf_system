@@ -19,7 +19,7 @@ export function messageAuthState() {
     hasPerm: (permission: string) => messageMocks.permissions.has(permission),
     user: messageMocks.user,
     permissions: [...messageMocks.permissions],
-    menus: [],
+    
     mustChangePassword: false,
     generation: messageMocks.generation,
   }

@@ -25,7 +25,7 @@ vi.mock('../../../api/client', () => ({
 vi.mock('../../../store/auth', () => ({
   useAuth: (selector?: (state: unknown) => unknown) => {
     const state = {
-      token: 'test-token', menus: ['project:list'], permissions: mocks.permissions,
+      token: 'test-token', permissions: mocks.permissions,
       user: mocks.user,
       hasPerm: (code: string) => mocks.permissions.includes(code),
       logout: vi.fn(), setUser: vi.fn(),

@@ -25,7 +25,7 @@ internal static class SupplierContacts
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         AccessService.RequireInternal(current);
         var target = supplierId ?? throw ApiException.BadRequest("请指定供应商");
         await using var db = EfDb.Use(conn, tx);

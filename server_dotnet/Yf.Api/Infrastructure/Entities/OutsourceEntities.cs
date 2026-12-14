@@ -159,7 +159,7 @@ public sealed class OutsourceField
     /// <summary>ACTIVE / DISABLED; only custom fields can be disabled (their values are kept).</summary>
     public string Status { get; set; } = null!;
     /// <summary>
-    /// Who fills it in internally: ALL (everyone with outsource:manage), ROLES (<see cref="OutsourceFieldEditorRole"/>),
+    /// Who fills it in internally: ALL (everyone with outsource:edit), ROLES (<see cref="OutsourceFieldEditorRole"/>),
     /// USERS (<see cref="OutsourceFieldEditorUser"/>), NONE. ROLES and USERS need no outsourcing permission.
     /// </summary>
     public string EditorScope { get; set; } = null!;

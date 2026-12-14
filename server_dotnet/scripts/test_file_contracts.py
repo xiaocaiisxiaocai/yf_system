@@ -354,7 +354,7 @@ def run_file_checks(client, conn, check, pid, fid):
     # Preview and download are independent permissions. Inline documents have a
     # common 50 MiB cap; video uses a short-lived file-scoped cookie and Range stream.
     preview_client = _new_internal_with_permissions(
-        client, conn, ["project:list", "file:preview"])
+        client, conn, ["project:view", "file:preview"])
     preview_pdf, _ = preview_client.call("GET", f"/api/v1/files/{fid}/content", raw=True)
     preview_client.call("GET", f"/api/v1/files/{fid}/download", expected=403)
     image_payloads = {
@@ -381,7 +381,7 @@ def run_file_checks(client, conn, check, pid, fid):
     )
 
     no_preview_client = _new_internal_with_permissions(
-        client, conn, ["project:list"])
+        client, conn, ["project:view"])
     no_preview_client.call(
         "GET", f"/api/v1/files/{image_file_ids['png']}/content", expected=403)
     check("image preview denies a project-visible user without file preview permission", True)

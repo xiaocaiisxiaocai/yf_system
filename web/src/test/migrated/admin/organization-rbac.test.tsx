@@ -25,7 +25,7 @@ vi.mock('../../../api/client', () => ({
 vi.mock('../../../store/auth', () => ({
   useAuth: (selector?: (state: unknown) => unknown) => {
     const state = {
-      token: 'test-token', mustChangePassword: false, menus: ['supplier:list'],
+      token: 'test-token', mustChangePassword: false, 
       permissions: mocks.permissions,
       user: mocks.user,
       hasPerm: (code: string) => mocks.permissions.includes(code),
@@ -403,7 +403,7 @@ describe('组织、角色与权限行为', () => {
     mocks.permissions = ['role:manage']
     mocks.roles = [{ id: 7, name: '测试', isBuiltIn: false, permissionIds: [5], assignedUserCount: 0, status: 'ACTIVE' }]
     mocks.permissionCatalog = [
-      { id: 5, code: 'org:dept', name: '部门', type: 'MENU', parentId: null, grantable: true, supplierAssignable: true },
+      { id: 5, code: 'dept:view', name: '部门', type: 'MENU', parentId: null, grantable: true, supplierAssignable: true },
       { id: 24, code: 'dept:manage', name: '管理部门', type: 'ACTION', parentId: 5, grantable: true, supplierAssignable: true },
     ]
     const user = userEvent.setup()
@@ -420,7 +420,7 @@ describe('组织、角色与权限行为', () => {
   it('supplier route accepts either supplier capability while account-only UI keeps supplier writes hidden', async () => {
     mocks.permissions = ['supplier:account']
     mocks.suppliers = [{ id: 8, name: '供应商', status: 'ACTIVE', createdAt: '' }]
-    const allowed = render(<MemoryRouter><Guard menu="supplier:list" anyPermission={['supplier:manage', 'supplier:account']}><div>已允许进入</div></Guard></MemoryRouter>)
+    const allowed = render(<MemoryRouter><Guard anyPermission={['supplier:manage', 'supplier:account']}><div>已允许进入</div></Guard></MemoryRouter>)
     expect(screen.getByText('已允许进入')).toBeVisible()
     allowed.unmount()
 
@@ -441,7 +441,7 @@ describe('组织、角色与权限行为', () => {
       { id: 1, name: '系统管理员', isBuiltIn: true, permissionIds: [6, 32], assignedUserCount: 1, status: 'ACTIVE', canManage: false, supplierRestricted: false },
     ]
     mocks.permissionCatalog = [
-      { id: 2, code: 'project:list', name: '项目协作', type: 'MENU', parentId: null, grantable: true, supplierAssignable: true },
+      { id: 2, code: 'project:view', name: '项目协作', type: 'MENU', parentId: null, grantable: true, supplierAssignable: true },
       { id: 9, code: 'file:upload', name: '上传文件', type: 'ACTION', parentId: 2, grantable: true, supplierAssignable: true },
       { id: 39, code: 'project:confirm', name: '确认验收', type: 'ACTION', parentId: 2, grantable: true, supplierAssignable: false },
     ]
@@ -458,12 +458,12 @@ describe('组织、角色与权限行为', () => {
     expect(treeCheckbox('确认验收').checked).toBe(false)
   })
 
-  it('permission groups cascade on clicks while preserving existing menu-only grants', async () => {
+  it('permission groups cascade on clicks and never grant module headings', async () => {
     mocks.permissions = ['role:manage']
     mocks.roles = [{ id: 7, name: '测试', isBuiltIn: false, permissionIds: [5], assignedUserCount: 0, status: 'ACTIVE' }]
     mocks.permissionCatalog = [
       { id: 1, code: 'dashboard', name: '工作台', type: 'MENU', parentId: null, grantable: true },
-      { id: 5, code: 'org:dept', name: '部门', type: 'MENU', parentId: null, grantable: true },
+      { id: 5, code: 'dept:view', name: '部门', type: 'ACTION', parentId: null, grantable: true },
       { id: 24, code: 'dept:manage', name: '管理部门', type: 'ACTION', parentId: 5, grantable: true },
       { id: 25, code: 'dept:delete', name: '删除部门', type: 'ACTION', parentId: 5, grantable: true },
     ]
@@ -482,7 +482,7 @@ describe('组织、角色与权限行为', () => {
 
     await user.click(screen.getByRole('button', { name: '保存权限' }))
     await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/roles/7/authorization', {
-      permissionIds: expect.arrayContaining([1, 5, 25]),
+      permissionIds: expect.arrayContaining([5, 25]),
       scopes: null,
     }))
   })

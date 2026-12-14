@@ -13,7 +13,7 @@ describe('对接联络表只读入口', () => {
   beforeEach(() => {
     useAuth.setState({
       user: { id: 9, employeeNo: 'E09', realName: '查看员', email: 'v@example.test', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
-      token: 't', permissions: ['outsource:view'], menus: [],
+      token: 't', permissions: ['outsource:view'], 
     })
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
       if (url === '/outsource/contacts/vendors') {

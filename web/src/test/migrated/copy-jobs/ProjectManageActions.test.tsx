@@ -92,7 +92,7 @@ function setSession(generation = 1) {
       isSystemAdmin: false,
     },
     permissions: ['project:create'],
-    menus: ['project:list'],
+    
     mustChangePassword: false,
     booted: true,
     generation,
@@ -117,7 +117,7 @@ describe('ProjectManageActions copy jobs', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [], generation: 0 })
+    useAuth.setState({ token: null, user: null, permissions: [], generation: 0 })
   })
 
   it('initial copy jobs failure exposes a retry button that unlocks copying on recovery', async () => {

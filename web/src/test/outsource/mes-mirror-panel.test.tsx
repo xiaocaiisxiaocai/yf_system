@@ -53,7 +53,7 @@ describe('IPMS 连接与手动抓取', () => {
     else delete (document as unknown as Record<string, unknown>).hidden
     if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility)
     else delete (document as unknown as Record<string, unknown>).visibilityState
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [] })
+    useAuth.setState({ token: null, user: null, permissions: [], })
   })
 
   it('空闲时显示镜像笔数和最近结果，并校验页码与每页条数', async () => {

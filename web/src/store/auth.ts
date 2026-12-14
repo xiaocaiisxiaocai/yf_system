@@ -12,7 +12,6 @@ interface AuthState {
   token: string | null
   user: UserBrief | null
   permissions: string[]
-  menus: string[]
   mustChangePassword: boolean
   /** 启动时静默刷新是否已完成（无持久化用户则立即完成） */
   booted: boolean
@@ -35,7 +34,6 @@ export const useAuth = create<AuthState>()(
       token: null,
       user: null,
       permissions: [],
-      menus: [],
       mustChangePassword: false,
       booted: false,
       bootUnavailable: false,
@@ -49,7 +47,6 @@ export const useAuth = create<AuthState>()(
           token: p.accessToken,
           user: p.user,
           permissions: p.permissions,
-          menus: p.menus,
           mustChangePassword: p.mustChangePassword,
           booted: true,
           bootUnavailable: false,
@@ -60,7 +57,6 @@ export const useAuth = create<AuthState>()(
         token: null,
         user: null,
         permissions: [],
-        menus: [],
         mustChangePassword: false,
         bootUnavailable: false,
         generation: get().generation + 1,
@@ -72,13 +68,12 @@ export const useAuth = create<AuthState>()(
       version: 1,
       // Older schemas persisted more account data. Discard the complete record instead of
       // carrying any identity, authorization, or forced-password state into the current session.
-      migrate: () => ({ user: null, permissions: [], menus: [], mustChangePassword: false }),
+      migrate: () => ({ user: null, permissions: [], mustChangePassword: false }),
       // Keep only the minimum session snapshot needed to render during boot; the
       // refresh endpoint remains authoritative for the complete profile and grants.
       partialize: (s) => ({
         user: s.user ? { id: s.user.id } : null,
         permissions: s.permissions,
-        menus: s.menus,
         mustChangePassword: s.mustChangePassword,
       }),
     }

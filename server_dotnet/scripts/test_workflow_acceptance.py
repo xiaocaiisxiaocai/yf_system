@@ -299,7 +299,7 @@ def run_workflow_acceptance(client, Client, conn, check):
     file_id, _, _ = _upload_chunks(
         supplier_client, project_id, "workflow-boundary.pdf", payload)
     check(
-        "file upload notifies the current owner but not an internal user without project:list",
+        "file upload notifies the current owner but not an internal user without project:view",
         _event_count(conn, project_id, "FILE_UPLOADED", internal_user["id"]) == 1
         and _event_count(conn, project_id, "FILE_UPLOADED", menuless_user["id"]) == 0,
     )
@@ -334,7 +334,7 @@ def run_workflow_acceptance(client, Client, conn, check):
         and any(item["id"] == project_id for item in pending_list["list"]),
     )
     menuless_client.call("GET", "/api/v1/dashboard/pending-projects?page=1&pageSize=100", expected=403)
-    check("dashboard tasks require project:list", True)
+    check("dashboard tasks require project:view", True)
     summary = supplier_client.call("GET", f"/api/v1/projects/{project_id}/summary")
     _check_equal(check, "project summary exposes only unread and activity revision",
                  sorted(summary), ["activityRevision", "unreadMessages"])

@@ -518,7 +518,6 @@ export interface LoginResponse {
   expiresAt: number
   mustChangePassword: boolean
   permissions: Array<string>
-  menus: Array<string>
   user: UserBrief
 }
 
@@ -2279,7 +2278,6 @@ export interface ProfileResponse {
   user: UserBrief
   mustChangePassword: boolean
   permissions: Array<string>
-  menus: Array<string>
 }
 
 export interface ProjectActivityItem {

@@ -41,7 +41,7 @@ function renderShell(path = '/') {
 describe('按可用功能决定模块导航与首页', () => {
   beforeEach(() => {
     useAuth.setState({
-      token: 'navigation-test-token', user: internalUser, menus: [], permissions: [],
+      token: 'navigation-test-token', user: internalUser, permissions: [],
       mustChangePassword: false, booted: true, generation: 71,
     })
   })
@@ -50,7 +50,7 @@ describe('按可用功能决定模块导航与首页', () => {
 
   it.each([[], ['outsource'], ['outsource:send'], ['outsource:export', 'outsource:import', 'outsource:delete', 'outsource:date_import']].map(permissions => ({ permissions })))(
     '没有查看权时拦截清单直链且不请求数据 $permissions', async ({ permissions }) => {
-      useAuth.setState({ menus: ['outsource'], permissions })
+      useAuth.setState({ permissions })
       const get = vi.spyOn(http, 'get')
       render(<MemoryRouter initialEntries={['/outsource/items?sendQueue=1']}><App /></MemoryRouter>)
       expect(await screen.findByText('无操作权限')).toBeVisible()
@@ -78,7 +78,7 @@ describe('按可用功能决定模块导航与首页', () => {
   })
 
   it('跨模块切换栏中仅有一个工令协作入口', async () => {
-    useAuth.setState({ menus: ['org:user'], permissions: ['user:manage', 'oem:audit_view'] })
+    useAuth.setState({ permissions: ['user:manage', 'oem:audit_view'] })
     renderShell('/oem/records')
     const rail = await screen.findByRole('navigation', { name: '业务切换' })
     expect(within(rail).getAllByRole('button').map((button) => button.getAttribute('aria-label')))
@@ -86,41 +86,32 @@ describe('按可用功能决定模块导航与首页', () => {
   })
 
   it.each([
-    ['supplier:list', 'supplier:account', '/suppliers'],
-    ['org:user', 'user:manage', '/org/users'],
-    ['rbac:role', 'role:manage', '/rbac/roles'],
-    ['log:audit', 'log:view', '/logs'],
-    ['system:config', 'config:manage', '/system/config'],
-    ['system:dict', 'dict:manage', '/system/dictionaries'],
-  ])('管理菜单 %s 缺少操作权限时不可作为模块或首页入口', (menu, permission, path) => {
-    const grants = { user: internalUser, menus: [menu], permissions: [menu] }
-    expect(collaborationPages(grants)).toEqual([])
-    expect(businessHomes(grants).collaboration).toBeNull()
-    expect(businessHomes({ ...grants, permissions: [menu, permission] }).collaboration).toBe(path)
+    ['supplier:account', '/suppliers'],
+    ['user:manage', '/org/users'],
+    ['dept:view', '/org/depts'],
+    ['role:manage', '/rbac/roles'],
+    ['log:view', '/logs'],
+    ['config:manage', '/system/config'],
+    ['mail:manage', '/system/config'],
+    ['dict:manage', '/system/dictionaries'],
+  ])('持有 %s 即可进入对应页面，不需要另外的菜单权限', (permission, path) => {
+    expect(businessHomes({ user: internalUser, permissions: [] }).collaboration).toBeNull()
+    expect(businessHomes({ user: internalUser, permissions: [permission] }).collaboration).toBe(path)
   })
 
-  it('侧栏不会显示只分配菜单、没有操作权限的管理功能', async () => {
-    useAuth.setState({ menus: ['org:user', 'system:config'], permissions: ['org:user', 'system:config'] })
-    renderShell()
-    expect(await screen.findByRole('heading', { name: '公告页面' })).toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: '用户管理' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('menuitem', { name: '系统参数' })).not.toBeInTheDocument()
-  })
-
-  it('只有工作台菜单、没有项目查看权限时不进入工作台', async () => {
-    useAuth.setState({ menus: ['dashboard'], permissions: ['dashboard'] })
+  it('没有任何协作权限时首页进入公告', async () => {
+    useAuth.setState({ permissions: [] })
     const get = vi.spyOn(http, 'get')
     renderShell()
     expect(await screen.findByRole('heading', { name: '公告页面' })).toBeInTheDocument()
     expect(get).not.toHaveBeenCalled()
   })
 
-  it('内部主管维护权限即使没有菜单也可作为首页，组织菜单仍支持只读', async () => {
+  it('内部主管维护权限可作为首页，供应商即使带同名权限也不行', async () => {
     useAuth.setState({ permissions: ['dept:leader_manage'] })
     renderShell()
     expect(await screen.findByRole('heading', { name: '组织架构页面' })).toBeInTheDocument()
-    expect(businessHomes({ user: internalUser, menus: ['org:dept'], permissions: [] }).collaboration).toBe('/org/depts')
-    expect(businessHomes({ user: { userType: 'SUPPLIER' }, menus: [], permissions: ['dept:leader_manage'] }).collaboration).toBeNull()
+    expect(businessHomes({ user: { userType: 'SUPPLIER' }, permissions: ['dept:leader_manage'] }).collaboration).toBeNull()
   })
 
   it('供应商收到内部模块权限字符串也不能获得 OEM 或外协入口', () => {
@@ -131,7 +122,7 @@ describe('按可用功能决定模块导航与首页', () => {
   })
 
   it('撤回管理权限后在个人资料只保留通往工令协作的入口', async () => {
-    useAuth.setState({ menus: ['org:user'], permissions: ['user:manage', 'oem:audit_view'] })
+    useAuth.setState({ permissions: ['user:manage', 'oem:audit_view'] })
     renderShell('/profile')
     expect(screen.getByRole('button', { name: 'Robot仿真协作' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ODM/OEM工令协作' })).toBeInTheDocument()
@@ -167,7 +158,7 @@ describe('按可用功能决定模块导航与首页', () => {
   })
 
   it('实际项目路由在有菜单、缺少项目权限时不请求业务数据', async () => {
-    useAuth.setState({ menus: ['project:list'], permissions: [] })
+    useAuth.setState({ permissions: [] })
     const get = vi.spyOn(http, 'get')
     render(<MemoryRouter initialEntries={['/projects']}><App /><CurrentLocation /></MemoryRouter>)
     expect(await screen.findByText('无操作权限')).toBeInTheDocument()
@@ -194,7 +185,7 @@ describe('按可用功能决定模块导航与首页', () => {
   })
 
   it('系统参数权限撤销后只保留存储位置，未完成的保存不会重新请求配置', async () => {
-    useAuth.setState({ menus: ['system:config'], permissions: ['config:manage', 'storage:manage'] })
+    useAuth.setState({ permissions: ['config:manage', 'storage:manage'] })
     const get = vi.spyOn(http, 'get').mockImplementation(async url => ({
       data: url === '/admin/storage-locations' ? { items: [] }
         : url === '/admin/system/configs' ? [{ key: 'security.internal_networks', value: '10.0.0.0/8' }] : [],
@@ -219,44 +210,32 @@ describe('按可用功能决定模块导航与首页', () => {
     expect(get.mock.calls.map(([url]) => url)).toEqual(['/admin/storage-locations'])
   })
 
-  it('实际项目路由在没有菜单时回到首页并进入外发工令，不请求项目数据', async () => {
-    useAuth.setState({ menus: [], permissions: ['outsource:view'] })
-    const get = vi.spyOn(http, 'get').mockImplementation(async (url) => {
-      if (url === '/outsource/items') return { data: { list: [], total: 0 } } as never
-      if (url === '/outsource/fields') return { data: { fields: [] } } as never
-      if (url === '/outsource/sync-status') return { data: { running: false, ipmsConfigured: false } } as never
-      return { data: [] } as never
-    })
+  it('没有项目权限的账号直接访问项目页只看到无权限，不请求项目数据', async () => {
+    useAuth.setState({ permissions: ['outsource:view'] })
+    const get = vi.spyOn(http, 'get').mockResolvedValue({ data: [] } as never)
     render(<MemoryRouter initialEntries={['/projects']}><App /><CurrentLocation /></MemoryRouter>)
-    expect(await screen.findByRole('heading', { name: '外发工令' })).toBeInTheDocument()
-    await waitFor(() => expect(screen.getByRole('status', { name: '当前地址' }).textContent).toBe('/outsource/items'))
+    expect(await screen.findByText('无操作权限')).toBeInTheDocument()
     expect(get.mock.calls.every(([url]) => String(url).startsWith('/outsource/'))).toBe(true)
   })
 })
 
 describe('菜单与路由守卫共用同一份规则', () => {
-  // 与 App.tsx 的 Guard 判定一致：缺菜单则不放行；声明了操作权限时须持有其一。
-  const guardAllows = (guard: { menu: string; anyPermission?: string[] }, menus: string[], permissions: string[]) =>
-    menus.includes(guard.menu) && (!guard.anyPermission || guard.anyPermission.some(code => permissions.includes(code)))
-
-  it('每个页面：菜单可见当且仅当直接访问不会被拒（只有菜单、只有权限、都有、都没有）', () => {
+  it('每个页面：菜单可见当且仅当直接访问不会被拒', () => {
     for (const page of COLLABORATION_PAGES) {
       if (page.code === 'dashboard') continue
       const guard = pageGuard(page.code)
-      const required = [...page.anyPermission]
-      for (const [menus, permissions] of [[[], []], [[page.code], []], [[], required], [[page.code], required]] as [string[], string[]][]) {
-        const grants = { menus, permissions, user: internalUser }
-        const visible = collaborationPages(grants).some(item => item.code === page.code)
-        const allowed = (page.code === 'org:dept' && canManageLeaders(grants)) || guardAllows(guard, menus, permissions)
-        expect({ page: page.code, menus, permissions, visible }).toEqual({ page: page.code, menus, permissions, visible: allowed })
+      for (const permissions of [[], [...page.anyPermission], [page.anyPermission[0]]] as string[][]) {
+        const visible = collaborationPages({ permissions, user: internalUser }).some(item => item.code === page.code)
+        const allowed = guard.anyPermission.some(code => permissions.includes(code))
+        expect({ page: page.code, permissions, visible }).toEqual({ page: page.code, permissions, visible: allowed })
       }
     }
   })
 
-  it('组织架构：主管维护权限不需要菜单，供应商即使带同名权限也不行', () => {
-    const leader = { menus: [], permissions: ['dept:leader_manage'], user: internalUser }
+  it('主管维护权限只认内部账号', () => {
+    const leader = { permissions: ['dept:leader_manage'], user: internalUser }
     expect(canManageLeaders(leader)).toBe(true)
-    expect(collaborationPages(leader).map(page => page.code)).toEqual(['org:dept'])
+    expect(collaborationPages(leader).map(page => page.code)).toEqual(['depts'])
     const supplier = { ...leader, user: { ...internalUser, userType: 'SUPPLIER' } }
     expect(canManageLeaders(supplier)).toBe(false)
     expect(collaborationPages(supplier)).toEqual([])

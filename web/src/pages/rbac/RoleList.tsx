@@ -41,7 +41,7 @@ type Perm = Omit<PermissionResponse, 'type'> & { type: 'MENU' | 'ACTION' }
 const WORK_ORDER_PERMISSION_NAMES: Record<string, string> = {
   oem: 'ODM/OEM工令协作',
   outsource: '外发工令',
-  'outsource:manage': '管理外发工令',
+  'outsource:edit': '编辑外发工令',
   'outsource:settings': '外发工令设定',
   'outsource:send': '发送外发工令邮件',
 }
@@ -167,8 +167,15 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       .filter((permission) => permission.grantable !== false
         && (!permTarget.supplierRestricted || permission.supplierAssignable !== false))
       .map((permission) => String(permission.id)))
+    // 模块标题（MENU）只用于分组、不会被授予；有任一子项可改时，标题可用来整组勾选。
+    const headings = new Set(perms.filter((p) => p.type === 'MENU').map((p) => String(p.id)))
+    headings.forEach((id) => result.delete(id))
     for (const permission of perms) {
-      if (permission.parentId && !result.has(String(permission.parentId))) result.delete(String(permission.id))
+      const parent = String(permission.parentId ?? '')
+      if (permission.parentId && !headings.has(parent) && !result.has(parent)) result.delete(String(permission.id))
+    }
+    for (const permission of perms) {
+      if (permission.parentId && headings.has(String(permission.parentId)) && result.has(String(permission.id))) result.add(String(permission.parentId))
     }
     return result
   }, [canAssign, permTarget, perms])
@@ -180,12 +187,12 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   ), [canAssign, checked, mutablePermissionIds, permTarget])
 
   const permTree = useMemo(() => {
-    const menus = perms.filter((p) => p.type === 'MENU')
+    const roots = perms.filter((p) => !p.parentId)
     const title = (permission: Perm) => {
       const name = WORK_ORDER_PERMISSION_NAMES[permission.code] ?? permission.name
       return removablePermissionIds.has(String(permission.id)) ? `${name}（仅可移除）` : name
     }
-    return menus.map((m) => ({
+    return roots.map((m) => ({
       key: String(m.id),
       title: title(m),
       disabled: !mutablePermissionIds.has(String(m.id)) && !removablePermissionIds.has(String(m.id)),
@@ -225,6 +232,15 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   }, [normalizedPermKeyword, permTree, perms, savingPerms])
 
   const displayedChecks = canAssign ? checked : (permTarget?.permissionIds ?? []).map(String)
+  // 模块标题不存库：子项全部勾选时显示为已勾选。
+  const headingChecks = permTree
+    .filter((group) => perms.some((p) => String(p.id) === group.key && p.type === 'MENU'))
+    .filter((group) => {
+      const children = !canAssign ? group.children : group.children.filter((child) => !child.disabled)
+      return children.length > 0 && children.every((child) => displayedChecks.includes(child.key))
+    })
+    .map((group) => group.key)
+  const treeChecks = [...displayedChecks, ...headingChecks]
   const selectedCodes = new Set(perms.filter((p) => displayedChecks.includes(String(p.id))).map((p) => p.code))
   const needsOutsourceView = !selectedCodes.has(OUTSOURCE_PERMISSIONS.view) && [
     OUTSOURCE_PERMISSIONS.import, OUTSOURCE_PERMISSIONS.export, OUTSOURCE_PERMISSIONS.delete, OUTSOURCE_PERMISSIONS.dateImport,
@@ -235,8 +251,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         ? group.children
         : group.children.filter((child) => !child.disabled)
       return relevantChildren.length > 0
-        && (displayedChecks.includes(group.key) || relevantChildren.some((child) => displayedChecks.includes(child.key)))
-        && (!displayedChecks.includes(group.key) || !relevantChildren.every((child) => displayedChecks.includes(child.key)))
+        && (treeChecks.includes(group.key) || relevantChildren.some((child) => treeChecks.includes(child.key)))
+        && (!treeChecks.includes(group.key) || !relevantChildren.every((child) => treeChecks.includes(child.key)))
     })
     .map((group) => group.key)
 
@@ -287,7 +303,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const savePerms = async () => {
     if (permissionSaveInFlight.current || permsLoading || permsError || perms.length === 0 || !canAssign) return
     permissionSaveInFlight.current = true
-    const ids = Array.from(new Set(checked)).map(Number)
+    const headings = new Set(perms.filter((p) => p.type === 'MENU').map((p) => p.id))
+    const ids = Array.from(new Set(checked)).map(Number).filter((id) => !headings.has(id))
     setSavingPerms(true)
     try {
       // 只提交改过的业务域：另一域可能已被他人调整，整份写回会把它恢复成旧值。
@@ -562,7 +579,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
                 checkStrictly
                 defaultExpandedKeys={permTree.map((g) => g.key)}
                 treeData={displayedPermTree}
-                checkedKeys={displayedChecks.filter((key) => !halfChecked.includes(key))}
+                checkedKeys={treeChecks.filter((key) => !halfChecked.includes(key))}
                 halfCheckedKeys={halfChecked}
                 onCheck={(_, extra) => {
                   if (!canAssign || savingPerms) return

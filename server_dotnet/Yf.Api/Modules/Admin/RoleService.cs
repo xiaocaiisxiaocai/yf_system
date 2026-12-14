@@ -10,7 +10,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
 {
     internal static FrozenSet<string> SupplierPermissionCodes { get; } = new[]
     {
-        "dashboard", "project:list", "file:upload", "file:download", "file:preview",
+        "project:view", "file:upload", "file:download", "file:preview",
         "message:create"
     }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -328,7 +328,9 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var supplierRestricted = assignedToSupplier || role.IsBuiltIn && role.Name == AdminBuiltIns.SupplierRoleName;
         await ceiling.EnsureGrantableAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, ids, ct,
             supplierRestricted ? SupplierExclusivePermissionCodes : null);
-        var valid = ids.Length == 0 ? [] : await context.Permissions.AsNoTracking().Where(p => Enumerable.Contains(ids, p.Id)).ToArrayAsync(ct);
+        var valid = ids.Length == 0 ? [] : await context.Permissions.AsNoTracking()
+            .Where(p => Enumerable.Contains(ids, p.Id) && p.Type != "MENU").ToArrayAsync(ct);
+        // 模块标题只用于分组，不是可授予的权限。
         if (valid.Length != ids.Length) throw ApiException.BadRequest("权限点不存在");
         if (!IsSupplierPermissionSetAllowed(role.IsBuiltIn, role.Name, valid.Select(x => x.Code)) ||
             assignedToSupplier && !IsSupplierAccountPermissionSetAllowed(valid.Select(x => x.Code)))
@@ -340,16 +342,16 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
                     && x.u.Status == AccountStatuses.Active, ct);
             if (boundActiveInternal > 0)
             {
-                var requiredCodes = new[] { "rbac:role", "role:manage", "org:user", "user:manage" };
+                var requiredCodes = new[] { "role:manage", "user:manage", "user:grant" };
                 var required = await context.Permissions.AsNoTracking().Where(p => Enumerable.Contains(requiredCodes, p.Code)).ToArrayAsync(ct);
-                if (required.Length != 4 || required.Any(x => !ids.Contains(x.Id))) throw ApiException.BadRequest("系统管理员角色绑定启用用户时，必须保留用户管理和角色管理权限");
+                if (required.Length != requiredCodes.Length || required.Any(x => !ids.Contains(x.Id))) throw ApiException.BadRequest("系统管理员角色绑定启用用户时，必须保留用户管理和角色管理权限");
             }
         }
         var oldPermissions = await context.RolePermissions.Where(rp => rp.RoleId == id)
             .Join(context.Permissions, rp => rp.PermissionId, p => p.Id, (rp, p) => p)
             .OrderBy(p => p.Id).AsNoTracking().ToArrayAsync(ct);
-        if (oldPermissions.Any(permission => permission.Code == "project:list")
-            && valid.All(permission => permission.Code != "project:list"))
+        if (oldPermissions.Any(permission => permission.Code == "project:view")
+            && valid.All(permission => permission.Code != "project:view"))
             await EnsureProjectListRemovalSafeAsync(context, id, ct);
         var old = oldPermissions.Select(x => x.Id).ToArray();
         var oldIds = old.ToHashSet();

@@ -66,7 +66,7 @@ describe('UI 事件失败保护', () => {
     }
     const permissions = [
       { id: 1, code: 'project', name: '项目协作', type: 'MENU', parentId: null, grantable: true, supplierAssignable: true },
-      { id: 2, code: 'project:list', name: '查看项目', type: 'ACTION', parentId: 1, grantable: true, supplierAssignable: true },
+      { id: 2, code: 'project:view', name: '查看项目', type: 'ACTION', parentId: 1, grantable: true, supplierAssignable: true },
     ]
     const firstSave = deferred<{ data: unknown }>()
     let attempts = 0
@@ -110,7 +110,7 @@ describe('UI 事件失败保护', () => {
       const writes: Array<{ permissionIds: number[]; scopes?: unknown }> = []
       mocks.get.mockImplementation(async (url: string) => ({
         data: url === '/permissions'
-          ? catalogAvailable ? [{ id: 1, code: 'project', name: '项目协作', type: 'MENU', parentId: null, grantable: true }] : []
+          ? catalogAvailable ? [{ id: 1, code: 'project:view', name: '项目协作', type: 'ACTION', parentId: null, grantable: true }] : []
           : { list: [role], total: 1, page: 1, pageSize: 20 },
       }))
       mocks.put.mockImplementation(async (_url: string, body: { permissionIds: number[] }) => { writes.push(body); return { data: {} } })
@@ -142,7 +142,7 @@ describe('UI 事件失败保护', () => {
     const firstWrite = deferred<{ data: unknown }>()
     let projectGets = 0
     let attempts = 0
-    mocks.permissions = ['project:list', 'project:status']
+    mocks.permissions = ['project:view', 'project:status']
     mocks.get.mockImplementation(async (url: string) => {
       if (url === '/projects/101') { projectGets += 1; return { data: project } }
       if (url === '/projects/101/summary') return { data: { unreadMessages: 0 } }

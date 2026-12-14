@@ -20,7 +20,7 @@ function RouterHistory() {
 
 function openRoute(permissions: string[], entries: string[]) {
   useAuth.setState({
-    token: 'internal-test-token', permissions, menus: [], booted: true, mustChangePassword: false,
+    token: 'internal-test-token', permissions, booted: true, mustChangePassword: false,
     user: {
       id: 1, employeeNo: 'E001', realName: '设定测试', email: 'settings@example.test',
       userType: 'INTERNAL', supplierId: null, isSystemAdmin: false,

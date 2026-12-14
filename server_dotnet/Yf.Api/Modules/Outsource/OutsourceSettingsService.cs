@@ -16,11 +16,19 @@ internal static class OutsourcePermissions
     internal const string Export = "outsource:export";
     internal const string Import = "outsource:import";
     internal const string Delete = "outsource:delete";
-    /// <summary>Completes and reopens records, runs manual IPMS syncs and fills columns assigned to managers.</summary>
-    internal const string Manage = "outsource:manage";
+    /// <summary>Fills the columns whose editor setting is ALL.</summary>
+    internal const string Edit = "outsource:edit";
+    /// <summary>Marks records 已完成 and reopens them.</summary>
+    internal const string Complete = "outsource:complete";
+    /// <summary>Runs an IPMS sync by hand.</summary>
+    internal const string Sync = "outsource:sync";
+    /// <summary>The column (field) settings.</summary>
+    internal const string FieldSettings = "outsource:field_settings";
+    /// <summary>The IPMS connection, sync schedule and IPMS data page.</summary>
+    internal const string IpmsSettings = "outsource:ipms_settings";
     /// <summary>Previews and sends vendor mails, queues failed ones again, sees the mail records and the send queue.</summary>
     internal const string Send = "outsource:send";
-    /// <summary>The settings pages, field settings included, and the IPMS data page.</summary>
+    /// <summary>Types, default copies, customer aliases and vendor mail addresses.</summary>
     internal const string Settings = "outsource:settings";
     /// <summary>Imports BOM时间 and 发图 from Excel; these two columns are never edited on the list.</summary>
     internal const string DateImport = "outsource:date_import";

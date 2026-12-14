@@ -15,8 +15,8 @@ public sealed class DashboardAuthorizationTests
         [
             ("dash_none", [], HttpStatusCode.Forbidden),
             ("dash_only", ["dashboard"], HttpStatusCode.Forbidden),
-            ("dash_projects", ["project:list"], HttpStatusCode.Forbidden),
-            ("dash_both", ["dashboard", "project:list"], HttpStatusCode.OK),
+            ("dash_projects", ["project:view"], HttpStatusCode.Forbidden),
+            ("dash_both", ["dashboard", "project:view"], HttpStatusCode.OK),
         ];
         foreach (var (account, grants, expected) in cases)
         {

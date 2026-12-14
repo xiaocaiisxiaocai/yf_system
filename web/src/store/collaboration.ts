@@ -135,19 +135,18 @@ interface PollSession {
 }
 
 function currentPollSession(): PollSession {
-  const { generation, menus, permissions, token, user } = useAuth.getState()
+  const { generation, permissions, token, user } = useAuth.getState()
   const enabled = Boolean(
     token
     && user
-    && menus.includes('project:list')
-    && permissions.includes('project:list'),
+    && permissions.includes('project:view'),
   )
   return { key: enabled && user ? `${generation}:${user.id}` : null, enabled }
 }
 
 function authWakeSignature(): string {
-  const { generation, menus, permissions, token, user } = useAuth.getState()
-  return JSON.stringify([generation, user?.id ?? null, Boolean(token), [...menus].sort(), [...permissions].sort()])
+  const { generation, permissions, token, user } = useAuth.getState()
+  return JSON.stringify([generation, user?.id ?? null, Boolean(token), [...permissions].sort()])
 }
 
 /** Token rotations and unrelated auth fields must not collapse the poll backoff or create extra requests. */

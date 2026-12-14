@@ -22,8 +22,8 @@ describe('auth store migration', () => {
         supplierId: null,
         isSystemAdmin: false,
       },
-      permissions: ['project:list'],
-      menus: ['dashboard'],
+      permissions: ['project:view'],
+      
       mustChangePassword: false,
     })
     const saved = JSON.parse(localStorage.getItem('yf-auth')!) as { state: Record<string, any> }
@@ -36,8 +36,8 @@ describe('auth store migration', () => {
     auth = await import('../../../store/auth')
     expect(auth.useAuth.getState()).toMatchObject({
       user: { id: 7 },
-      permissions: ['project:list'],
-      menus: ['dashboard'],
+      permissions: ['project:view'],
+      
       mustChangePassword: false,
       token: null,
       booted: false,
@@ -49,7 +49,7 @@ describe('auth store migration', () => {
         user: { id: 9, employeeNo: 'legacy', realName: '旧姓名', email: 'legacy@example.invalid' },
         token: 'legacy-token',
         permissions: ['admin:all'],
-        menus: ['system:admin'],
+        
         mustChangePassword: true,
       },
     }))
@@ -58,7 +58,7 @@ describe('auth store migration', () => {
     expect(auth.useAuth.getState()).toMatchObject({
       user: null,
       permissions: [],
-      menus: [],
+      
       mustChangePassword: false,
       token: null,
       booted: false,

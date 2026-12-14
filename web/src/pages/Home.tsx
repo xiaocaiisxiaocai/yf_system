@@ -9,7 +9,7 @@ import { businessHomes } from '../layouts/navigation'
 const Dashboard = lazy(() => import('./Dashboard'))
 
 export default function Home() {
-  const grants = useAuth(useShallow(state => ({ menus: state.menus, permissions: state.permissions, user: state.user })))
+  const grants = useAuth(useShallow(state => ({ permissions: state.permissions, user: state.user })))
   const homes = businessHomes(grants)
   const home = homes.collaboration ?? homes.workOrder
   const navigate = useNavigate()

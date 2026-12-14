@@ -11,12 +11,6 @@ public sealed class PermissionService
         return await AccessService.PermissionCodesAsync(conn, tx, userId, ct);
     }
 
-    public async Task<(IReadOnlyList<string> Permissions, IReadOnlyList<string> Menus)> GetCodesAndMenusAsync(
-        MySqlConnection conn, MySqlTransaction? tx, ulong userId, CancellationToken ct)
-    {
-        return await AccessService.PermissionCodesAndMenusAsync(conn, tx, userId, ct);
-    }
-
     public async Task EnsureGrantableAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser actor,
         IReadOnlyCollection<ulong> ids, CancellationToken ct, IReadOnlySet<string>? exemptCodes = null)
     {

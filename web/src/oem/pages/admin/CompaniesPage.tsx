@@ -73,7 +73,7 @@ export default function CompaniesPage() {
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<number>>(new Set())
   const beginRequest = useLatestRequest()
   if (accountImportOpen && !can.manageAccounts) setAccountImportOpen(false)
-  if (contactImportOpen && !can.manageCompanies) setContactImportOpen(false)
+  if (contactImportOpen && !can.manageContacts) setContactImportOpen(false)
   if (recipientsOpen && !can.manageCompanies) setRecipientsOpen(false)
   if (orderOpen && !can.manageCompanies) setOrderOpen(false)
 
@@ -122,7 +122,7 @@ export default function CompaniesPage() {
     if (row.status !== 'ACTIVE') return []
     const problems: string[] = []
     if (can.viewAccounts && row.accountCount !== undefined && (row.activeAccountCount ?? 0) === 0) problems.push('没有启用的账号，厂商无法登录门户')
-    if (can.manageCompanies && row.contactCount !== undefined && row.contactCount === 0) problems.push('没有联络人，收不到文件传递邮件')
+    if (can.manageContacts && row.contactCount !== undefined && row.contactCount === 0) problems.push('没有联络人，收不到文件传递邮件')
     if (mailboxVendors && !mailboxVendors.has(row.id)) problems.push('没有外协邮箱，不能发送外发工令邮件')
     return problems
   }
@@ -271,12 +271,12 @@ export default function CompaniesPage() {
           <ToolbarMenuButton label="导入" items={[
             can.manageCompanies && { key: 'companies', label: '导入厂商', onClick: () => setImportOpen(true) },
             can.manageAccounts && { key: 'accounts', label: '导入账号', onClick: () => setAccountImportOpen(true) },
-            can.manageCompanies && { key: 'contacts', label: '导入联络人', onClick: () => setContactImportOpen(true) },
+            can.manageContacts && { key: 'contacts', label: '导入联络人', onClick: () => setContactImportOpen(true) },
           ]} />
           <ToolbarMenuButton label="导出" items={[
             (can.manageCompanies || can.manageAccounts) && { key: 'companies', label: '导出厂商', loading: exporting.companies, onClick: () => void runExport('companies', () => exportCompanies(api, keyword, status)) },
             can.manageAccounts && { key: 'accounts', label: '导出账号', loading: exporting.accounts, onClick: () => void runExport('accounts', () => exportAllAccounts(api, keyword, status)) },
-            can.manageCompanies && { key: 'contacts', label: '导出联络人', loading: exporting.contacts, onClick: () => void runExport('contacts', () => exportAllContacts(api, keyword, status)) },
+            can.manageContacts && { key: 'contacts', label: '导出联络人', loading: exporting.contacts, onClick: () => void runExport('contacts', () => exportAllContacts(api, keyword, status)) },
           ]} />
           {can.manageCompanies && <Button onClick={() => setOrderOpen(true)}>厂商排序</Button>}
           {can.manageCompanies && <Button onClick={() => setRecipientsOpen(true)}>可通知人员（全部厂商）</Button>}
@@ -364,7 +364,7 @@ export default function CompaniesPage() {
               </section>
 
               {(() => {
-                const showDirectory = can.viewAccounts || can.manageCompanies
+                const showDirectory = can.viewAccounts || can.manageContacts
                 // 两块都有权限时用页签分开：联络表是最常用的，默认显示；只有一块时不出页签。
                 const tab = showDirectory && canViewSheet ? detailTab : canViewSheet ? 'sheet' : 'accounts'
                 return (
@@ -378,10 +378,10 @@ export default function CompaniesPage() {
                     {showDirectory && (
                       <div hidden={tab !== 'accounts'} className="oem-detail-pane">
                         <DirectoryPanel
-                          key={`${selectedCompany.id}-${can.viewAccounts}-${can.manageAccounts}-${can.deleteAccounts}-${can.manageCompanies}`}
+                          key={`${selectedCompany.id}-${can.viewAccounts}-${can.manageAccounts}-${can.deleteAccounts}-${can.manageContacts}`}
                           company={selectedCompany}
                           showAccounts={can.viewAccounts}
-                          showContacts={can.manageCompanies}
+                          showContacts={can.manageContacts}
                           accountsRefreshVersion={accountsRefreshVersion}
                           contactsRefreshVersion={contactsRefreshVersion}
                           onAccountCreated={handleAccountCreated}

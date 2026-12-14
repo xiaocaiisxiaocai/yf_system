@@ -23,7 +23,6 @@ export default function AppRail({ active, variant = 'rail', onNavigate }: {
 }) {
   const grants = useAuth(useShallow((state) => ({
     generation: state.generation,
-    menus: state.menus,
     permissions: state.permissions,
     token: state.token,
     user: state.user,
@@ -40,8 +39,7 @@ export default function AppRail({ active, variant = 'rail', onNavigate }: {
   const canUseCollaboration = Boolean(
     collaborationPath
     && grants.token
-    && grants.menus.includes('project:list')
-    && grants.permissions.includes('project:list'),
+    && grants.permissions.includes('project:view'),
   )
   const shouldPollCollaboration = variant === 'rail' && active !== 'collaboration' && canUseCollaboration
   useEffect(() => {

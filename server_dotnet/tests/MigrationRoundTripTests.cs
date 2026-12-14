@@ -609,7 +609,7 @@ public sealed class MigrationRoundTripTests
             .Order(StringComparer.Ordinal).ToArray());
         Assert.Equal(1, await connection.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM permissions child JOIN permissions parent ON parent.id=child.parent_id
-            WHERE child.code='dept:leader_manage' AND parent.code='org:dept'
+            WHERE child.code='dept:leader_manage' AND parent.code='dept:view'
             """));
         Assert.Equal(OemAndLeaderCodes.Length - 2, await connection.ExecuteScalarAsync<int>("""
             SELECT COUNT(*) FROM permissions child JOIN permissions parent ON parent.id=child.parent_id
@@ -725,7 +725,7 @@ public sealed class MigrationRoundTripTests
             """));
     }
 
-    private static readonly string[] PreOemCodes = ["dashboard", "org:dept", "org:user", "user:manage", "dept:manage"];
+    private static readonly string[] PreOemCodes = ["dashboard", "dept:view", "org:user", "user:manage", "dept:manage"];
 
     private static readonly string[] AnnouncementCodes =
         ["announcement", "announcement:pin", "announcement:publish", "announcement:reads", "announcement:withdraw"];
@@ -838,7 +838,7 @@ public sealed class MigrationRoundTripTests
             INSERT INTO permissions(id,code,name,type,parent_id,sort_no) VALUES
               (1,'dashboard','工作台','MENU',NULL,0),
               (4,'org:user','用户管理','MENU',NULL,3),
-              (5,'org:dept','组织架构','MENU',NULL,4),
+              (5,'dept:view','组织架构','MENU',NULL,4),
               (28,'user:manage','用户管理','ACTION',4,19),
               (30,'dept:manage','组织架构管理','ACTION',5,21);
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at)
