@@ -51,7 +51,7 @@ public sealed class SmtpSettingsService(AppDb db, AppOptions options, AuditServi
         await AccessService.LockManagementAsync(conn, tx, ct);
         actor = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
         AccessService.RequireInternal(actor);
-        await AccessService.RequirePermissionAsync(conn, tx, actor, "config:manage", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, actor, "mail:manage", ct);
         var previous = await ResolveAsync(conn, tx, ct);
         if (string.IsNullOrEmpty(request.Password) && previous.Options.Password.Length > 0 &&
             (!string.Equals(request.Host?.Trim(), previous.Options.Host, StringComparison.OrdinalIgnoreCase) ||

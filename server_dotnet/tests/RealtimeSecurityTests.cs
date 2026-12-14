@@ -75,7 +75,7 @@ public sealed class RealtimeSecurityTests
             // Opened while the account belonged to supplier 200; it has since been moved to supplier 100.
             new RealtimeConnection("moved-supplier", 22, "s6", expires, "SUPPLIER", 200),
         };
-        // Every active internal account with project:list sees every project; 13 lacks project:list.
+        // Every active internal account with project:view sees every project; 13 lacks project:view.
         var audience = new ProjectRealtimeAudience(999, 100, 10, new HashSet<ulong> { 10, 11, 12 }, new HashSet<ulong> { 20, 22 });
 
         var candidates = ProjectRealtimeAuthorizer.SelectCandidates(connections, audience);
@@ -96,7 +96,7 @@ public sealed class RealtimeSecurityTests
             INSERT INTO roles(id,name,description,is_built_in,status)
             VALUES(9001,'实时项目负责人','实时权限复核',0,'ACTIVE');
             INSERT INTO role_permissions(role_id,permission_id)
-            SELECT 9001,id FROM permissions WHERE code='project:list';
+            SELECT 9001,id FROM permissions WHERE code='project:view';
             -- The role keeps seeing the project after a transfer, which is what the delivery assertions exercise.
             INSERT INTO role_data_scopes(role_id,domain,scope) VALUES(9001,'project','ALL');
             INSERT INTO users
@@ -149,14 +149,14 @@ public sealed class RealtimeSecurityTests
             UPDATE projects SET responsible_user_id=101 WHERE id=1001;
             DELETE rp FROM role_permissions rp
             INNER JOIN permissions p ON p.id=rp.permission_id
-            WHERE rp.role_id=9001 AND p.code='project:list';
+            WHERE rp.role_id=9001 AND p.code='project:view';
             """, ct);
         Assert.Equal(ProjectRealtimeAuthorization.Skip,
             await authorizer.AuthorizeProjectAsync(connection, 1001, ct));
 
         await database.SeedAsync("""
             INSERT INTO role_permissions(role_id,permission_id)
-            SELECT 9001,id FROM permissions WHERE code='project:list';
+            SELECT 9001,id FROM permissions WHERE code='project:view';
             UPDATE refresh_tokens SET expires_at=DATE_SUB(UTC_TIMESTAMP(),INTERVAL 1 SECOND)
             WHERE session_id='realtime-session';
             """, ct);

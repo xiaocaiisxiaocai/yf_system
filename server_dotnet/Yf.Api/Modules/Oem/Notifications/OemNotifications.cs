@@ -45,17 +45,14 @@ public sealed record MailRecipient(string Realm, ulong Id, string Email, string 
 /// <summary>Queries for people addressed by OEM notifications.</summary>
 internal static class OemRecipients
 {
-    /// <summary>Active internal users holding every one of <paramref name="codes"/> through an active role.</summary>
+    /// <summary>Active internal users holding every one of <paramref name="codes"/>.</summary>
     public static async Task<MailRecipient[]> InternalWithAllAsync(YfDbContext db, CancellationToken ct, params string[] codes)
     {
         var query = db.Users.AsNoTracking().Where(user => user.Status == OemStatus.Active && user.UserType == "INTERNAL");
         foreach (var code in codes)
         {
-            var required = code;
-            query = query.Where(user => db.UserRoles.Any(userRole => userRole.UserId == user.Id
-                && db.Roles.Any(role => role.Id == userRole.RoleId && role.Status == OemStatus.Active)
-                && db.RolePermissions.Any(rolePermission => rolePermission.RoleId == userRole.RoleId
-                    && db.Permissions.Any(permission => permission.Id == rolePermission.PermissionId && permission.Code == required))));
+            var holders = AccessService.UsersWithPermission(db, code);
+            query = query.Where(user => holders.Contains(user.Id));
         }
         return await query.OrderBy(user => user.Id)
             .Select(user => new MailRecipient(OemRealms.Internal, user.Id, user.Email, user.RealName, null)).ToArrayAsync(ct);

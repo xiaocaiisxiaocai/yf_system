@@ -321,7 +321,7 @@ public sealed class BackgroundProjectCopyTests
                 VALUES(@UserId,'limited-copy-owner','unused','受限复制人','','INTERNAL','ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
                 INSERT INTO roles(id,name,is_built_in,status) VALUES(@RoleId,'受限复制角色',0,'ACTIVE');
                 INSERT INTO role_permissions(role_id,permission_id)
-                SELECT @RoleId,id FROM permissions WHERE code IN ('project:list','project:create');
+                SELECT @RoleId,id FROM permissions WHERE code IN ('project:view','project:create');
                 -- The copy source belongs to someone else; ALL keeps the original "internal accounts see every project" premise.
                 INSERT INTO role_data_scopes(role_id,domain,scope) VALUES(@RoleId,'project','ALL');
                 INSERT INTO user_roles(user_id,role_id) VALUES(@UserId,@RoleId);
@@ -329,10 +329,10 @@ public sealed class BackgroundProjectCopyTests
             var limited = new CurrentUser(limitedId, "limited-copy-owner", "INTERNAL", null);
             var accepted = await service.EnqueueAsync(conn, limited, source.ProjectId,
                 new ProjectCopyRequest { Name = "失去可见性任务", IdempotencyKey = "visibility-loss-001" }, null, ct);
-            // Every internal account sees every project; without project:list it sees none.
+            // Every internal account sees every project; without project:view it sees none.
             await conn.ExecuteAsync(new CommandDefinition("""
                 DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
-                WHERE rp.role_id=@RoleId AND p.code='project:list';
+                WHERE rp.role_id=@RoleId AND p.code='project:view';
                 """, new { RoleId = limitedRoleId }, cancellationToken: ct));
             Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
                 service.GetJobAsync(conn, limited, accepted.JobId, ct))).Status);
@@ -447,7 +447,7 @@ public sealed class BackgroundProjectCopyTests
             INSERT INTO projects(id,name,description,supplier_id,status,created_by,machine_model,robot_part_id,responsible_user_id,section_id,priority_id,robot_type_id,robot_owner_name,expected_completion_date,created_at,updated_at)
             VALUES({projectId},'后台复制源项目','测试',{supplierId},'TERMINATED',@ActorId,'M1',{partId},@ActorId,NULL,{priorityId},{robotTypeId},'Robot 负责人','2026-12-31',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
             INSERT INTO roles(id,name,is_built_in,status) VALUES(99105,'后台复制厂商角色',0,'ACTIVE');
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 99105,id FROM permissions WHERE code IN ('project:list','file:upload');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 99105,id FROM permissions WHERE code IN ('project:view','file:upload');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at)
             VALUES(99106,'async-supplier','unused','后台复制厂商','','SUPPLIER',{supplierId},'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
             INSERT INTO user_roles(user_id,role_id) VALUES(99106,99105);

@@ -43,6 +43,7 @@ public sealed class OemDirectoryPermissionMigrationTests
             SELECT COUNT(*) FROM role_permissions rp INNER JOIN permissions p ON p.id=rp.permission_id
             WHERE rp.role_id=99 AND p.code IN ('oem:company_delete','oem:account_delete')
             """));
-        Assert.Equal(2, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions WHERE role_id=99"));
+        // The two it had plus oem:contact_manage, split off company management.
+        Assert.Equal(3, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions WHERE role_id=99"));
     }
 }

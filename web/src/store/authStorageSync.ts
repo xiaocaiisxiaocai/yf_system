@@ -3,12 +3,11 @@ export type AuthStorageAction =
   | { type: 'ignore' }
   | { type: 'logout' }
   | { type: 'reload' }
-  | { type: 'apply'; permissions: string[]; menus: string[]; mustChangePassword: boolean }
+  | { type: 'apply'; permissions: string[]; mustChangePassword: boolean }
 
 interface CurrentAuth {
   user: { id: number } | null
   permissions: string[]
-  menus: string[]
   mustChangePassword: boolean
 }
 
@@ -24,7 +23,7 @@ function sameSet(left: string[], right: string[]) {
 
 /**
  * 其他标签页登出：本页也登出。换了账号：整页重载（本页的访问令牌属于旧账号）。
- * 同一账号的权限或菜单变化：直接套用到本页，不重载，避免丢失未保存的表单；只是顺序不同则忽略。
+ * 同一账号的权限变化：直接套用到本页，不重载，避免丢失未保存的表单；只是顺序不同则忽略。
  */
 export function decideAuthStorageSync(newValue: string | null, current: CurrentAuth): AuthStorageAction {
   let nextState: Record<string, unknown> | null
@@ -40,9 +39,8 @@ export function decideAuthStorageSync(newValue: string | null, current: CurrentA
   if (!nextUser) return { type: 'logout' }
   if (nextUser.id !== current.user.id) return { type: 'reload' }
   const permissions = stringList(nextState?.permissions)
-  const menus = stringList(nextState?.menus)
   const mustChangePassword = nextState?.mustChangePassword === true
-  if (sameSet(permissions, current.permissions) && sameSet(menus, current.menus)
+  if (sameSet(permissions, current.permissions)
     && mustChangePassword === current.mustChangePassword) return { type: 'ignore' }
-  return { type: 'apply', permissions, menus, mustChangePassword }
+  return { type: 'apply', permissions, mustChangePassword }
 }

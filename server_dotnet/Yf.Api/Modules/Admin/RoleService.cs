@@ -10,7 +10,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
 {
     internal static FrozenSet<string> SupplierPermissionCodes { get; } = new[]
     {
-        "dashboard", "project:list", "file:upload", "file:download", "file:preview",
+        "project:view", "file:upload", "file:download", "file:preview",
         "message:create"
     }.ToFrozenSet(StringComparer.Ordinal);
 
@@ -30,7 +30,8 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var all = await context.Permissions.AsNoTracking().OrderBy(p => p.SortNo).ThenBy(p => p.Id).ToListAsync(ct);
         return all.Select(x => new PermissionResponse(
             x.Id, x.Code, x.Name, x.Type, x.ParentId, x.SortNo,
-            isAdmin || owned.Contains(x.Code),
+            // Module headings only group the catalog; nobody can be granted one.
+            x.Type != "MENU" && (isAdmin || owned.Contains(x.Code)),
             SupplierPermissionCodes.Contains(x.Code))).ToArray();
     }
 
@@ -131,6 +132,8 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var memberIds = await context.UserRoles.AsNoTracking().Where(member => member.RoleId == id)
             .Select(member => member.UserId).Distinct().ToArrayAsync(ct);
         var scopeSnapshot = await DataScopeCeiling.CaptureAsync(context, actor, memberIds, ct);
+        await DataScopeOrgs.EnsureChoosableAsync(context, actor, scopes, ct);
+        var beforeOrgs = await DataScopeOrgs.RoleOrgsAsync(context, id, ct);
         var before = await context.RoleDataScopes.AsNoTracking()
             .Where(setting => setting.RoleId == id)
             .ToDictionaryAsync(setting => setting.Domain, setting => setting.Scope, ct);
@@ -152,19 +155,23 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             else row.Scope = entry.Scope;
         }
         await context.SaveChangesAsync(ct);
+        await DataScopeOrgs.WriteRoleAsync(context, id, scopes, ct);
         await DataScopeCeiling.EnsureAsync(context, scopeSnapshot, memberIds, [], ct);
         var after = await context.RoleDataScopes.AsNoTracking()
             .Where(setting => setting.RoleId == id)
             .ToDictionaryAsync(setting => setting.Domain, setting => setting.Scope, ct);
+        var afterOrgs = await DataScopeOrgs.RoleOrgsAsync(context, id, ct);
+        var beforeText = await DataScopeOrgs.DescribeForAuditAsync(context, before, beforeOrgs, ct);
+        var afterText = await DataScopeOrgs.DescribeForAuditAsync(context, after, afterOrgs, ct);
         await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
             "ROLE_DATA_SCOPE", "role", id, new
             {
                 role.Name,
                 targetName = role.Name,
-                before = OrderedScopes(before),
-                after = OrderedScopes(after),
+                before = beforeText,
+                after = afterText,
                 changes = AuditChange.OnlyChanged(new AuditChange(
-                    "dataScopes", "数据范围", OrderedScopes(before), OrderedScopes(after))),
+                    "dataScopes", "数据范围", beforeText, afterText)),
             }, null, ct);
     }
 
@@ -179,7 +186,8 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             if (!seen.Add(entry.Domain))
                 throw ApiException.BadRequest($"数据范围重复: {entry.Domain}");
             if (entry.Scope is not null && !DataScopeValues.IsValid(entry.Scope))
-                throw ApiException.BadRequest("数据范围只能为 SELF、ORG 或 ALL");
+                throw ApiException.BadRequest("数据范围只能为 SELF、ORG、ORGS 或 ALL");
+            DataScopeOrgs.Validate(entry);
         }
     }
 
@@ -191,12 +199,13 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             .ToDictionaryAsync(setting => setting.Domain, setting => setting.Scope, ct);
         var announcementManager = !local.ContainsKey(DataScopeDomains.Announcement)
             && await DataScopeService.AnnouncementManagerRoles(context).AnyAsync(id => id == roleId, ct);
+        var orgs = await DataScopeOrgs.RoleOrgsAsync(context, roleId, ct);
         return DataScopeDomains.All.Select(domain =>
         {
             var scope = local.GetValueOrDefault(domain) ?? (domain == DataScopeDomains.Announcement && announcementManager
                 ? DataScopeValues.Org : DataScopeValues.Self);
             return new DataScopeResponse(domain, DataScopeDomains.Label(domain),
-                local.GetValueOrDefault(domain), scope, DataScopeValues.Label(scope));
+                local.GetValueOrDefault(domain), scope, DataScopeValues.Label(scope), orgs[domain].ToArray());
         }).ToArray();
     }
 
@@ -328,7 +337,9 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var supplierRestricted = assignedToSupplier || role.IsBuiltIn && role.Name == AdminBuiltIns.SupplierRoleName;
         await ceiling.EnsureGrantableAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, ids, ct,
             supplierRestricted ? SupplierExclusivePermissionCodes : null);
-        var valid = ids.Length == 0 ? [] : await context.Permissions.AsNoTracking().Where(p => Enumerable.Contains(ids, p.Id)).ToArrayAsync(ct);
+        var valid = ids.Length == 0 ? [] : await context.Permissions.AsNoTracking()
+            .Where(p => Enumerable.Contains(ids, p.Id) && p.Type != "MENU").ToArrayAsync(ct);
+        // 模块标题只用于分组，不是可授予的权限。
         if (valid.Length != ids.Length) throw ApiException.BadRequest("权限点不存在");
         if (!IsSupplierPermissionSetAllowed(role.IsBuiltIn, role.Name, valid.Select(x => x.Code)) ||
             assignedToSupplier && !IsSupplierAccountPermissionSetAllowed(valid.Select(x => x.Code)))
@@ -340,16 +351,16 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
                     && x.u.Status == AccountStatuses.Active, ct);
             if (boundActiveInternal > 0)
             {
-                var requiredCodes = new[] { "rbac:role", "role:manage", "org:user", "user:manage" };
+                var requiredCodes = new[] { "role:manage", "user:manage", "user:grant" };
                 var required = await context.Permissions.AsNoTracking().Where(p => Enumerable.Contains(requiredCodes, p.Code)).ToArrayAsync(ct);
-                if (required.Length != 4 || required.Any(x => !ids.Contains(x.Id))) throw ApiException.BadRequest("系统管理员角色绑定启用用户时，必须保留用户管理和角色管理权限");
+                if (required.Length != requiredCodes.Length || required.Any(x => !ids.Contains(x.Id))) throw ApiException.BadRequest("系统管理员角色绑定启用用户时，必须保留用户管理和角色管理权限");
             }
         }
         var oldPermissions = await context.RolePermissions.Where(rp => rp.RoleId == id)
             .Join(context.Permissions, rp => rp.PermissionId, p => p.Id, (rp, p) => p)
             .OrderBy(p => p.Id).AsNoTracking().ToArrayAsync(ct);
-        if (oldPermissions.Any(permission => permission.Code == "project:list")
-            && valid.All(permission => permission.Code != "project:list"))
+        if (oldPermissions.Any(permission => permission.Code == "project:view")
+            && valid.All(permission => permission.Code != "project:view"))
             await EnsureProjectListRemovalSafeAsync(context, id, ct);
         var old = oldPermissions.Select(x => x.Id).ToArray();
         var oldIds = old.ToHashSet();

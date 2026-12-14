@@ -56,7 +56,6 @@ export function ReceiptBody({ id, refreshKey = 0, onLoaded }: {
     user: state.user,
     generation: state.generation,
     permissions: state.permissions,
-    menus: state.menus,
     mustChangePassword: state.mustChangePassword,
   }))))
   const query = useQuery<{ id: number; names: string[]; readCount: number; totalCount: number }>({

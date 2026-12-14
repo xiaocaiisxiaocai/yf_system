@@ -5,7 +5,7 @@ import { useClampPage } from '../../hooks/useClampPage'
 import { useDiscardGuard } from '../../hooks/useDiscardGuard'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Button, Card, Drawer, Empty, Form, Input, Message, Modal, Popconfirm, Select, Space, Spin, Tag, Tooltip, Tree, Typography,
+  Button, Card, Drawer, Empty, Form, Input, Message, Modal, Popconfirm, Space, Spin, Tag, Tooltip, Tree, Typography,
 } from '@arco-design/web-react'
 import ResizableTable from '../../components/ResizableTable'
 import { IconPlus } from '@arco-design/web-react/icon'
@@ -19,6 +19,9 @@ import { OUTSOURCE_PERMISSIONS } from '../../outsource/outsourceNavigation'
 import { type PageResp } from '../../api/types'
 import type { ApiResponses } from '../../api/types'
 import type { DataScopeResponse, PermissionResponse } from '../../api/generated/api-types'
+import ScopeSelect from '../../components/ScopeSelect'
+import { draftsOf, sameScope, scopePayload, SCOPE_DOMAINS, type ScopeDraft } from '../../components/dataScope'
+import { toTreeData, type DeptNode } from '../org/users/shared'
 import LoadError from '../../components/LoadError'
 import EnterSubmit from '../../components/EnterSubmit'
 import StatusTag from '../../components/StatusTag'
@@ -41,19 +44,9 @@ type Perm = Omit<PermissionResponse, 'type'> & { type: 'MENU' | 'ACTION' }
 const WORK_ORDER_PERMISSION_NAMES: Record<string, string> = {
   oem: 'ODM/OEM工令协作',
   outsource: '外发工令',
-  'outsource:manage': '管理外发工令',
+  'outsource:fill': '编辑外发工令',
   'outsource:settings': '外发工令设定',
   'outsource:send': '发送外发工令邮件',
-}
-
-// 数据范围是独立维度：角色只给默认值，管理员可在用户上覆盖。
-const SCOPE_DOMAINS = [
-  { domain: 'project', label: '项目范围' },
-  { domain: 'oem_transfer', label: 'ODM/OEMA 传递单范围' },
-  { domain: 'announcement', label: '公告管理范围' },
-] as const
-const SCOPE_LABELS: Record<string, string> = {
-  SELF: '仅本人', ORG: '本组织及下级', ALL: '全部',
 }
 
 export default function RoleList() {
@@ -85,8 +78,9 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const permTarget = data.list.find((role) => role.id === permTargetId)
   const canAssign = canManageRoles && permTarget?.canManage === true
   const [permKeyword, setPermKeyword] = useState('')
-  const [roleScopes, setRoleScopes] = useState<Record<string, string>>({})
-  const [roleScopesOriginal, setRoleScopesOriginal] = useState<Record<string, string>>({})
+  const [roleScopes, setRoleScopes] = useState<Record<string, ScopeDraft>>({})
+  const [roleScopesOriginal, setRoleScopesOriginal] = useState<Record<string, ScopeDraft>>({})
+  const [departments, setDepartments] = useState<DeptNode[]>([])
   const [roleScopesLoading, setRoleScopesLoading] = useState(false)
   const [roleScopesLoadedFor, setRoleScopesLoadedFor] = useState<number | null>(null)
   // 保存实际权限；父节点的半选显示不改变已有的仅菜单授权。
@@ -167,8 +161,15 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       .filter((permission) => permission.grantable !== false
         && (!permTarget.supplierRestricted || permission.supplierAssignable !== false))
       .map((permission) => String(permission.id)))
+    // 模块标题（MENU）只用于分组、不会被授予；有任一子项可改时，标题可用来整组勾选。
+    const headings = new Set(perms.filter((p) => p.type === 'MENU').map((p) => String(p.id)))
+    headings.forEach((id) => result.delete(id))
     for (const permission of perms) {
-      if (permission.parentId && !result.has(String(permission.parentId))) result.delete(String(permission.id))
+      const parent = String(permission.parentId ?? '')
+      if (permission.parentId && !headings.has(parent) && !result.has(parent)) result.delete(String(permission.id))
+    }
+    for (const permission of perms) {
+      if (permission.parentId && headings.has(String(permission.parentId)) && result.has(String(permission.id))) result.add(String(permission.parentId))
     }
     return result
   }, [canAssign, permTarget, perms])
@@ -180,12 +181,13 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   ), [canAssign, checked, mutablePermissionIds, permTarget])
 
   const permTree = useMemo(() => {
-    const menus = perms.filter((p) => p.type === 'MENU')
+    // 没有任何子项的模块标题（如旧的“工作台”菜单行）什么也授予不了，不显示。
+    const roots = perms.filter((p) => !p.parentId && (p.type !== 'MENU' || perms.some((child) => child.parentId === p.id)))
     const title = (permission: Perm) => {
       const name = WORK_ORDER_PERMISSION_NAMES[permission.code] ?? permission.name
       return removablePermissionIds.has(String(permission.id)) ? `${name}（仅可移除）` : name
     }
-    return menus.map((m) => ({
+    return roots.map((m) => ({
       key: String(m.id),
       title: title(m),
       disabled: !mutablePermissionIds.has(String(m.id)) && !removablePermissionIds.has(String(m.id)),
@@ -225,6 +227,15 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   }, [normalizedPermKeyword, permTree, perms, savingPerms])
 
   const displayedChecks = canAssign ? checked : (permTarget?.permissionIds ?? []).map(String)
+  // 模块标题不存库：子项全部勾选时显示为已勾选。
+  const headingChecks = permTree
+    .filter((group) => perms.some((p) => String(p.id) === group.key && p.type === 'MENU'))
+    .filter((group) => {
+      const children = !canAssign ? group.children : group.children.filter((child) => !child.disabled)
+      return children.length > 0 && children.every((child) => displayedChecks.includes(child.key))
+    })
+    .map((group) => group.key)
+  const treeChecks = [...displayedChecks, ...headingChecks]
   const selectedCodes = new Set(perms.filter((p) => displayedChecks.includes(String(p.id))).map((p) => p.code))
   const needsOutsourceView = !selectedCodes.has(OUTSOURCE_PERMISSIONS.view) && [
     OUTSOURCE_PERMISSIONS.import, OUTSOURCE_PERMISSIONS.export, OUTSOURCE_PERMISSIONS.delete, OUTSOURCE_PERMISSIONS.dateImport,
@@ -235,8 +246,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         ? group.children
         : group.children.filter((child) => !child.disabled)
       return relevantChildren.length > 0
-        && (displayedChecks.includes(group.key) || relevantChildren.some((child) => displayedChecks.includes(child.key)))
-        && (!displayedChecks.includes(group.key) || !relevantChildren.every((child) => displayedChecks.includes(child.key)))
+        && (treeChecks.includes(group.key) || relevantChildren.some((child) => treeChecks.includes(child.key)))
+        && (!treeChecks.includes(group.key) || !relevantChildren.every((child) => treeChecks.includes(child.key)))
     })
     .map((group) => group.key)
 
@@ -272,8 +283,10 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
     try {
       const response = await http.get<ApiResponses['GET /admin/roles/{id}/data-scopes']>(
         `/admin/roles/${roleId}/data-scopes`, { quietNetworkError: true } as QuietRequestConfig)
-      const values: Record<string, string> = {}
-      for (const row of response.data as DataScopeResponse[]) values[row.domain] = row.localScope ?? ''
+      const values = draftsOf(response.data as DataScopeResponse[])
+      // 组织树只供“指定组织”挑选，加载失败不影响其他范围。
+      void http.get<ApiResponses['GET /departments']>('/departments', { quietNetworkError: true } as QuietRequestConfig)
+        .then((tree) => setDepartments((tree.data ?? []) as DeptNode[])).catch(() => setDepartments([]))
       setRoleScopes(values)
       setRoleScopesOriginal(values)
       setRoleScopesLoadedFor(roleId)
@@ -287,14 +300,14 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const savePerms = async () => {
     if (permissionSaveInFlight.current || permsLoading || permsError || perms.length === 0 || !canAssign) return
     permissionSaveInFlight.current = true
-    const ids = Array.from(new Set(checked)).map(Number)
+    const headings = new Set(perms.filter((p) => p.type === 'MENU').map((p) => p.id))
+    const ids = Array.from(new Set(checked)).map(Number).filter((id) => !headings.has(id))
     setSavingPerms(true)
     try {
       // 只提交改过的业务域：另一域可能已被他人调整，整份写回会把它恢复成旧值。
       const changedScopes = roleScopesLoadedFor === permTarget.id
         ? SCOPE_DOMAINS
-          .filter(({ domain }) => (roleScopes[domain] ?? '') !== (roleScopesOriginal[domain] ?? ''))
-          .map(({ domain }) => ({ domain, value: roleScopes[domain] ?? '' }))
+          .filter(({ domain }) => !sameScope(roleScopes[domain], roleScopesOriginal[domain]))
         : []
       // 只改范围时不重写整组动作权限：否则旧页面可能把另一位管理员刚撤销的授权恢复回去。
       const permsChanged = ids.length !== permOriginal.length
@@ -311,7 +324,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         {
           permissionIds: permsChanged ? ids : null,
           scopes: changedScopes.length > 0
-            ? changedScopes.map(({ domain, value }) => ({ domain, scope: value || null }))
+            ? changedScopes.map(({ domain }) => scopePayload(domain, roleScopes[domain]))
             : null,
         })
       Message.success('权限已保存')
@@ -562,7 +575,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
                 checkStrictly
                 defaultExpandedKeys={permTree.map((g) => g.key)}
                 treeData={displayedPermTree}
-                checkedKeys={displayedChecks.filter((key) => !halfChecked.includes(key))}
+                checkedKeys={treeChecks.filter((key) => !halfChecked.includes(key))}
                 halfCheckedKeys={halfChecked}
                 onCheck={(_, extra) => {
                   if (!canAssign || savingPerms) return
@@ -596,25 +609,24 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
           <>
             <div className="section-heading" style={{ marginTop: 20 }}>默认数据范围</div>
             <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              角色成员的默认可见范围，可在用户上单独覆盖。“未设置”时主管按所辖组织扩大；选“仅本人”则主管也只看本人。
+              角色成员的默认可见范围，可在用户上单独覆盖。“未设置”时主管按所辖组织扩大；选“仅与我相关”则主管也只看与本人相关的记录。
             </Typography.Text>
             <div style={{ marginTop: 12 }}>
-              {SCOPE_DOMAINS.map(({ domain, label }) => (
-                <div key={domain} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 12 }}>
+              {SCOPE_DOMAINS.map(({ domain, label, mine }) => (
+                <div key={domain} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: 12, marginBottom: 12 }}>
                   <span style={{ flex: '0 1 150px' }}>{label}</span>
-                  <Select
-                    aria-label={label}
-                    style={{ flex: '1 1 160px', maxWidth: '100%' }}
-                    value={(canAssign ? roleScopes : roleScopesOriginal)[domain] ?? ''}
-                    loading={roleScopesLoading}
-                    disabled={!canAssign || roleScopesLoading || roleScopesLoadedFor !== permTarget.id}
-                    onChange={(value) => setRoleScopes((prev) => ({ ...prev, [domain]: value }))}
-                  >
-                    <Select.Option value="">{domain === 'announcement' ? '未设置（公告管理按所属部门）' : '未设置（主管看所辖组织）'}</Select.Option>
-                    <Select.Option value="SELF">仅本人（主管也不扩大）</Select.Option>
-                    <Select.Option value="ORG">{SCOPE_LABELS.ORG}</Select.Option>
-                    <Select.Option value="ALL">{SCOPE_LABELS.ALL}</Select.Option>
-                  </Select>
+                  <div style={{ flex: '1 1 160px', maxWidth: '100%' }}>
+                    <ScopeSelect
+                      label={label}
+                      mine={mine}
+                      orgs={toTreeData(departments)}
+                      value={(canAssign ? roleScopes : roleScopesOriginal)[domain]}
+                      loading={roleScopesLoading}
+                      disabled={!canAssign || roleScopesLoading || roleScopesLoadedFor !== permTarget.id}
+                      defaultLabel={domain === 'announcement' ? '未设置（公告管理按所属部门）' : '未设置（主管看所辖组织）'}
+                      onChange={(next) => setRoleScopes((prev) => ({ ...prev, [domain]: next }))}
+                    />
+                  </div>
                 </div>
               ))}
             </div>

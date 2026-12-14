@@ -13,14 +13,19 @@ public sealed record PermissionAssign([property: JsonRequired] IReadOnlyList<ulo
 public sealed record RoleAssign([property: JsonRequired] IReadOnlyList<ulong> RoleIds);
 /// <param name="Scope">SELF / ORG / ALL; null clears an explicit setting so the role default applies. The member is
 /// required so a client that forgets it cannot clear an override by accident.</param>
-public sealed record DataScopeEntry([property: JsonRequired] string Domain, [property: JsonRequired] string? Scope);
+public sealed record DataScopeEntry([property: JsonRequired] string Domain, [property: JsonRequired] string? Scope,
+    // Only for 指定组织 (ORGS): the chosen organisations; their subordinates are included.
+    IReadOnlyList<ulong>? OrgIds = null);
 public sealed record DataScopeAssign([property: JsonRequired] IReadOnlyList<DataScopeEntry> Scopes);
 public sealed record DataScopeResponse(
     string Domain,
     string DomainLabel,
     string? LocalScope,
     string EffectiveScope,
-    string EffectiveScopeLabel);
+    string EffectiveScopeLabel,
+    IReadOnlyList<ulong> LocalOrgIds,
+    // Where the effective range comes from, for accounts: 个人指定, 角色默认, 主管默认, 系统管理员 or 系统默认.
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Source = null);
 /// <summary>Atomic role authorization write: a null member leaves that part untouched.</summary>
 public sealed record RoleAuthorizationUpdate(
     IReadOnlyList<ulong>? PermissionIds = null,
@@ -47,7 +52,13 @@ public sealed record UserUpdate(
     IReadOnlyList<DataScopeEntry>? Scopes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NetworkScope = null,
     IReadOnlyList<ulong>? OutsourceImportTypeIds = null,
-    IReadOnlyList<ulong>? OutsourceSendTypeIds = null);
+    IReadOnlyList<ulong>? OutsourceSendTypeIds = null,
+    // null leaves the personal overrides untouched; an empty list clears them.
+    IReadOnlyList<PermissionOverride>? PermissionOverrides = null);
+public sealed record PermissionOverride([property: JsonRequired] ulong PermissionId, [property: JsonRequired] string Effect);
+public sealed record UserAccessPermission(ulong Id, string Code, string Name, string Type, ulong? ParentId,
+    bool FromRole, string? Override, bool Effective);
+public sealed record UserAccessResponse(bool IsSystemAdmin, IReadOnlyList<string> RoleNames, IReadOnlyList<UserAccessPermission> Permissions);
 public sealed record UserBatchUpdate(
     [property: JsonRequired] ulong[] UserIds,
     ulong? RoleId = null,

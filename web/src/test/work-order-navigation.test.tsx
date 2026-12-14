@@ -17,7 +17,7 @@ const employee = {
   userType: 'INTERNAL' as const, supplierId: null, isSystemAdmin: false,
 }
 const allScreens = ['外发工令', '文件传递单', '审批', '对接联络表', '公告中心', '记录', 'IPMS 资料', '外协管理设定', '外发工令设定']
-const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
+const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
 
 function Location() {
   const { pathname, search } = useLocation()
@@ -47,7 +47,7 @@ function menuLabels() {
 describe('工令协作模块导航', () => {
   beforeEach(() => {
     features.OEM_UI_ENABLED = true
-    useAuth.setState({ user: employee, token: 'nav', permissions: [], menus: [] })
+    useAuth.setState({ user: employee, token: 'nav', permissions: [], })
     useSendQueue.setState({ count: 0 })
     vi.spyOn(http, 'get').mockResolvedValue({ data: { count: 0 } })
   })
@@ -76,9 +76,9 @@ describe('工令协作模块导航', () => {
     ['outsource:view', ['外发工令', '对接联络表', '公告中心']],
     // 有厂商目录权限的人在「外协管理设定」里看联络表，不再多一个入口。
     ['outsource:view,oem:directory_view', ['外发工令', '公告中心', '外协管理设定']],
-    ['outsource:manage', ['公告中心']],
+    ['outsource:fill', ['公告中心']],
     ['outsource:send', ['公告中心', '记录']],
-    ['outsource:settings', ['公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']],
+    ['outsource:settings,outsource:field_settings,outsource:ipms_settings', ['公告中心', 'IPMS 资料', '外协管理设定', '外发工令设定']],
     ['oem:company_manage', ['公告中心', '外协管理设定']],
     ['oem:account_manage', ['公告中心', '外协管理设定']],
     ['oem:directory_view', ['公告中心', '外协管理设定']],

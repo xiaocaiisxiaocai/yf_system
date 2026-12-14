@@ -19,7 +19,7 @@ function setSession(permissions: string[]) {
   useAuth.setState({
     token: 'token',
     user: { id: 7, employeeNo: 'buyer', realName: '采购', email: 'buyer@example.test', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
-    permissions, menus: [], mustChangePassword: false, booted: true, generation: 1,
+    permissions, mustChangePassword: false, booted: true, generation: 1,
   })
 }
 
@@ -50,7 +50,7 @@ describe('外协邮件发送', () => {
     else delete (document as unknown as Record<string, unknown>).hidden
     if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility)
     else delete (document as unknown as Record<string, unknown>).visibilityState
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [] })
+    useAuth.setState({ token: null, user: null, permissions: [], })
   })
 
   it('二次确认逐封列出收件人与默认抄送，另加的抄送只加在对应那封', async () => {

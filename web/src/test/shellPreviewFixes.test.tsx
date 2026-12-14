@@ -34,8 +34,8 @@ describe('壳层导航、404 与水印修复回归', () => {
     useAuth.setState({
       token: 'shell-token',
       user: internalUser,
-      menus: ['dashboard', 'project:list'],
-      permissions: ['project:list', 'oem:transfer_view', 'outsource:view', 'outsource:send'],
+      
+      permissions: ['project:view', 'oem:transfer_view', 'outsource:view', 'outsource:send'],
       mustChangePassword: false,
       booted: true,
       generation: 91,

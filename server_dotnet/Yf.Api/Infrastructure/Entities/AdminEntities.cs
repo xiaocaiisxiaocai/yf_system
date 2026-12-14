@@ -102,6 +102,84 @@ public sealed class UserDataScope
     public string Scope { get; set; } = null!;
 }
 
+/// <summary>One account's own adjustment of one permission on top of its role: GRANT adds it, DENY removes it.</summary>
+public sealed class UserPermissionOverride
+{
+    public ulong UserId { get; set; }
+    public ulong PermissionId { get; set; }
+    public string Effect { get; set; } = null!;
+}
+
+public static class PermissionEffects
+{
+    public const string Grant = "GRANT";
+    public const string Deny = "DENY";
+}
+
+public sealed class UserPermissionOverrideConfig : IEntityTypeConfiguration<UserPermissionOverride>
+{
+    public void Configure(EntityTypeBuilder<UserPermissionOverride> b)
+    {
+        b.ToTable("user_permission_overrides");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => new { x.UserId, x.PermissionId });
+        b.Property(x => x.UserId).HasColumnName("user_id");
+        b.Property(x => x.PermissionId).HasColumnName("permission_id");
+        b.Property(x => x.Effect).HasColumnName("effect").HasMaxLength(8).IsRequired();
+        b.HasIndex(x => x.PermissionId).HasDatabaseName("idx_upo_permission");
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).HasConstraintName("fk_upo_user").OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Permission>().WithMany().HasForeignKey(x => x.PermissionId).HasConstraintName("fk_upo_permission").OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+/// <summary>One organisation picked for a role's 指定组织 range (subordinate organisations are included).</summary>
+public sealed class RoleDataScopeOrg
+{
+    public ulong RoleId { get; set; }
+    public string Domain { get; set; } = null!;
+    public ulong OrgId { get; set; }
+}
+
+/// <summary>One organisation picked for an account's 指定组织 range.</summary>
+public sealed class UserDataScopeOrg
+{
+    public ulong UserId { get; set; }
+    public string Domain { get; set; } = null!;
+    public ulong OrgId { get; set; }
+}
+
+public sealed class RoleDataScopeOrgConfig : IEntityTypeConfiguration<RoleDataScopeOrg>
+{
+    public void Configure(EntityTypeBuilder<RoleDataScopeOrg> b)
+    {
+        b.ToTable("role_data_scope_orgs");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => new { x.RoleId, x.Domain, x.OrgId });
+        b.Property(x => x.RoleId).HasColumnName("role_id");
+        b.Property(x => x.Domain).HasColumnName("domain").HasMaxLength(32).IsRequired();
+        b.Property(x => x.OrgId).HasColumnName("org_id");
+        b.HasIndex(x => x.OrgId).HasDatabaseName("idx_rdso_org");
+        b.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).HasConstraintName("fk_rdso_role").OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Department>().WithMany().HasForeignKey(x => x.OrgId).HasConstraintName("fk_rdso_org").OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class UserDataScopeOrgConfig : IEntityTypeConfiguration<UserDataScopeOrg>
+{
+    public void Configure(EntityTypeBuilder<UserDataScopeOrg> b)
+    {
+        b.ToTable("user_data_scope_orgs");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => new { x.UserId, x.Domain, x.OrgId });
+        b.Property(x => x.UserId).HasColumnName("user_id");
+        b.Property(x => x.Domain).HasColumnName("domain").HasMaxLength(32).IsRequired();
+        b.Property(x => x.OrgId).HasColumnName("org_id");
+        b.HasIndex(x => x.OrgId).HasDatabaseName("idx_udso_org");
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).HasConstraintName("fk_udso_user").OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Department>().WithMany().HasForeignKey(x => x.OrgId).HasConstraintName("fk_udso_org").OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class DepartmentConfig : IEntityTypeConfiguration<Department>
 {
     public void Configure(EntityTypeBuilder<Department> b)

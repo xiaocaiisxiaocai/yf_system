@@ -23,7 +23,7 @@ function setSession() {
     token: 'internal-token',
     user: { id: 7, employeeNo: 'buyer', realName: '采购', email: 'buyer@example.test', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
     permissions: ['outsource:settings'],
-    menus: [],
+    
     mustChangePassword: false,
     booted: true,
     generation: 3,
@@ -45,7 +45,7 @@ async function openTab(user: ReturnType<typeof userEvent.setup>) {
 describe('外发工令设定 → 外协邮箱', () => {
   afterEach(() => {
     vi.restoreAllMocks()
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [] })
+    useAuth.setState({ token: null, user: null, permissions: [], })
   })
 
   it('与默认抄送并排，表格第一列是厂商、第二列是邮箱，并提示还没有邮箱的启用厂商', async () => {

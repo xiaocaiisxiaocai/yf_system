@@ -18,10 +18,10 @@ internal static class BootstrapSeedCatalog
     private static readonly (ulong Id, string Code, string Name, string Type, ulong? ParentId, int SortNo)[] Permissions =
     [
         (1, "dashboard", "工作台", "MENU", null, 0),
-        (2, "project:list", "项目列表", "MENU", null, 1),
+        (2, "project:view", "查看项目", "ACTION", null, 1),
         (3, "supplier:list", "供应商管理", "MENU", null, 2),
         (4, "org:user", "用户管理", "MENU", null, 3),
-        (5, "org:dept", "组织架构", "MENU", null, 4),
+        (5, "dept:view", "查看组织架构", "ACTION", null, 4),
         (6, "rbac:role", "角色权限", "MENU", null, 5),
         (7, "log:audit", "操作日志", "MENU", null, 6),
         (8, "system:config", "系统参数", "MENU", null, 7),
@@ -72,7 +72,7 @@ internal static class BootstrapSeedCatalog
         (216, "storage:manage", "存储位置管理", "ACTION", 8, 65),
         (217, "outsource", "外协清单", "MENU", null, 10),
         // 218 outsource:view, 219 outsource:import and 231 outsource:field_settings were retired by SimplifyOutsourcePermissions.
-        (220, "outsource:manage", "管理外协清单", "ACTION", 217, 68),
+        (220, "outsource:fill", "编辑外发工令", "ACTION", 217, 68),
         (221, "outsource:settings", "外协清单设定", "ACTION", 217, 69),
         (224, "user:view", "查看用户", "ACTION", 4, 71),
         (225, "supplier:view", "查看供应商", "ACTION", 3, 72),
@@ -96,6 +96,14 @@ internal static class BootstrapSeedCatalog
         (245, "outsource:delete", "删除外发工令", "ACTION", 217, 85),
         (246, "backup:manage", "数据库备份管理", "ACTION", 8, 87),
         (247, "outsource:type_owner_manage", "管理外发类型负责人", "ACTION", 217, 88),
+        (248, "user:grant", "分配角色、个人权限与数据范围", "ACTION", 4, 89),
+        (249, "user:import", "导入账号", "ACTION", 4, 90),
+        (250, "mail:manage", "邮件服务器与发送管理", "ACTION", 8, 91),
+        (251, "oem:contact_manage", "ODM/OEMA 联络人管理", "ACTION", 200, 92),
+        (252, "outsource:complete", "标记外发工令完成", "ACTION", 217, 93),
+        (253, "outsource:sync", "手动同步 IPMS", "ACTION", 217, 94),
+        (254, "outsource:field_settings", "外发工令栏位设定", "ACTION", 217, 95),
+        (255, "outsource:ipms_settings", "IPMS 连接设置", "ACTION", 217, 96),
     ];
 
     private static readonly (string Key, string Value, string Description)[] Configs =
@@ -208,7 +216,9 @@ internal static class BootstrapSeedCatalog
         db.Users.Add(administrator);
         await db.SaveChangesAsync(ct);
 
-        var allPermissionIds = await db.Permissions.Select(permission => permission.Id).ToArrayAsync(ct);
+        // Module headings (type MENU) group the catalog and are never granted.
+        var allPermissionIds = await db.Permissions.Where(permission => permission.Type != "MENU")
+            .Select(permission => permission.Id).ToArrayAsync(ct);
         db.RolePermissions.AddRange(allPermissionIds.Select(permissionId => new RolePermission
         {
             RoleId = AdministratorRoleId,

@@ -79,7 +79,7 @@ function loginPayload(token = 'fixture-token') {
       isSystemAdmin: false,
     },
     permissions: [],
-    menus: [],
+    
     mustChangePassword: false,
   }
 }
@@ -98,7 +98,7 @@ describe('login security migration', () => {
       token: null,
       user: null,
       permissions: [],
-      menus: [],
+      
       mustChangePassword: false,
       booted: true,
       bootUnavailable: false,
@@ -215,7 +215,7 @@ describe('login security migration', () => {
       token: null,
       user: { id: 7 } as any,
       permissions: [],
-      menus: [],
+      
       mustChangePassword: false,
       booted: true,
       bootUnavailable: true,

@@ -58,7 +58,7 @@ public sealed class ProjectStartPrerequisiteTests
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at)
             VALUES(9720,'无上传权限的厂商角色',0,'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
             INSERT INTO role_permissions(role_id,permission_id)
-            SELECT 9720,id FROM permissions WHERE code IN ('dashboard','project:list','file:download');
+            SELECT 9720,id FROM permissions WHERE code IN ('dashboard','project:view','file:download');
             INSERT INTO user_roles(user_id,role_id) VALUES(9712,9720);
             """, ct);
         await AssertCreateRejectedAsync(conn, projects, actor, ProjectService.SupplierWithoutUploaderStartMessage, ct);

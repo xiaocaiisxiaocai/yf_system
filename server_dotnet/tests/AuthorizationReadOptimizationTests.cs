@@ -64,7 +64,7 @@ public sealed class AuthorizationReadOptimizationTests
         await using var connection = await database.Database.OpenAsync(ct);
         await using var tx = await AppDb.BeginTransactionAsync(connection, ct);
         var current = await AccessService.ReadActorAsync(connection, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(connection, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(connection, tx, current, "project:view", ct);
         await ProjectAccessService.RequireViewForValidatedActorAsync(connection, tx, current, 9_400, false, ct);
 
         // 数据范围为「全部」的账号在转让后仍可读（可见性不再跟随负责人），而负责人写权限的实时检查会拒绝写入。
@@ -77,10 +77,10 @@ public sealed class AuthorizationReadOptimizationTests
         await database.ExecuteAsync("""
             UPDATE projects SET responsible_user_id=9200 WHERE id=9400;
             DELETE FROM role_permissions
-            WHERE role_id=9100 AND permission_id=(SELECT id FROM permissions WHERE code='project:list');
+            WHERE role_id=9100 AND permission_id=(SELECT id FROM permissions WHERE code='project:view');
             """, null, ct);
         await AssertForbiddenAsync(() => AccessService.RequirePermissionAsync(
-            connection, tx, current, "project:list", ct));
+            connection, tx, current, "project:view", ct));
 
         await database.ExecuteAsync("UPDATE users SET status='DISABLED' WHERE id=9200", null, ct);
         await AssertForbiddenAsync(() => AccessService.ReadActorAsync(connection, tx, actor, ct));
@@ -99,17 +99,16 @@ public sealed class AuthorizationReadOptimizationTests
 
         using (var counter = new EfCommandCounter(connection.Database))
         {
-            Assert.True(await AccessService.HasPermissionAsync(connection, tx, 9_200, "project:list", ct));
-            var (codes, menus) = await new PermissionService().GetCodesAndMenusAsync(connection, tx, 9_200, ct);
-            Assert.Contains("project:list", codes);
-            Assert.Contains("project:list", menus);
-            Assert.True(await AccessService.HasPermissionAsync(connection, tx, 9_200, "project:list", ct));
+            Assert.True(await AccessService.HasPermissionAsync(connection, tx, 9_200, "project:view", ct));
+            var codes = await new PermissionService().GetCodesAsync(connection, tx, 9_200, ct);
+            Assert.Contains("project:view", codes);
+            Assert.True(await AccessService.HasPermissionAsync(connection, tx, 9_200, "project:view", ct));
             Assert.Equal(1, counter.Count);
         }
         await using (var context = EfDb.Use(connection, tx))
         {
-            var permittedUsers = await AccessService.UsersWithPermission(context, "project:list").ToArrayAsync(ct);
-            // The seeded system administrator also retains project:list.
+            var permittedUsers = await AccessService.UsersWithPermission(context, "project:view").ToArrayAsync(ct);
+            // The seeded system administrator also retains project:view.
             Assert.Equal(ExpectedProjectListUsers, permittedUsers.Order().ToArray());
         }
         await tx.RollbackAsync(ct);
@@ -125,7 +124,7 @@ public sealed class AuthorizationReadOptimizationTests
     private static Task SeedAsync(MigratedTestDatabase database, CancellationToken ct) => database.ExecuteAsync("""
         INSERT INTO roles(id,name,status,is_built_in) VALUES(9100,'read role','ACTIVE',0);
         INSERT INTO role_permissions(role_id,permission_id)
-            SELECT 9100,id FROM permissions WHERE code='project:list';
+            SELECT 9100,id FROM permissions WHERE code='project:view';
         INSERT INTO role_data_scopes(role_id,domain,scope) VALUES(9100,'project','ALL');
         INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,status,must_change_password)
             VALUES(9200,'read-actor','unused','Read Actor','','INTERNAL','ACTIVE',0),

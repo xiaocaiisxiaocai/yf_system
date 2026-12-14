@@ -301,7 +301,7 @@ async function initializePassword(browser, user) {
     await page.waitForURL(s.base + '/oem/announcements');
     await page.getByRole('heading', { name: '公告中心', exact: true }).waitFor();
     await record('O07 无菜单账号仍可进入改密页并从账号菜单退出', async () => {
-      assert.deepEqual(noMenuAuth.menus, []);
+      assert.deepEqual(noMenuAuth.permissions, []);
       await page.getByRole('button', { name: '账号菜单：' + noMenu.realName, exact: true }).click();
       await page.getByRole('menuitem', { name: '个人资料', exact: true }).click();
       await page.waitForURL(s.base + '/profile');

@@ -246,8 +246,7 @@ def _read_count(conn, activity_id, user_id):
 def run_collaboration_checks(admin, Client, conn, check):
     section_id = _section(admin, secrets.token_hex(5))
     role_id = _role(admin, [
-        "project:list", "project:create", "dashboard",
-        "message:create", "message:delete_any", "file:upload",
+        "project:view", "project:create", "message:create", "message:delete_any", "file:upload",
     ])
     first_user, first = _internal(admin, Client, conn, role_id, "协作甲", section_id)
     second_user, second = _internal(admin, Client, conn, role_id, "协作乙", section_id)
@@ -367,7 +366,7 @@ def run_collaboration_checks(admin, Client, conn, check):
           second_supplier_page["list"] and all(
               item["projectId"] == hidden_project for item in second_supplier_page["list"]))
 
-    dashboard_only_role = _role(admin, ["dashboard"])
+    dashboard_only_role = _role(admin, [])
     dashboard_user, dashboard_client = _internal(
         admin, Client, conn, dashboard_only_role, "仅工作台用户", section_id)
     dashboard_client.call("GET", "/api/v1/collaboration/summary", expected=403)

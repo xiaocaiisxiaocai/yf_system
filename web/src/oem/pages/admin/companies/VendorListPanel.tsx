@@ -25,7 +25,7 @@ export default function VendorListPanel({ rows, total, page, pageSize, loading, 
   const can = useCan()
   const metaSummary = (row: Company) => [
     can.viewAccounts ? `账号 ${row.accountCount ?? 0}` : null,
-    can.manageCompanies ? `联络人 ${row.contactCount ?? 0}` : null,
+    can.manageContacts ? `联络人 ${row.contactCount ?? 0}` : null,
   ].filter(Boolean).join(' · ')
 
   return (

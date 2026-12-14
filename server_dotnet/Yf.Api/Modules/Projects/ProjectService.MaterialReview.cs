@@ -77,7 +77,7 @@ internal sealed partial class ProjectService
             throw ApiException.Forbidden("资料确认仅限项目负责人");
         }
         // The project row lock serializes with upload merges, so the latest supplier file read below is stable.
-        var (project, current) = await LockWorkflowProjectAsync(conn, tx, actor, projectId, "project:list", ct);
+        var (project, current) = await LockWorkflowProjectAsync(conn, tx, actor, projectId, "project:view", ct);
         if (project.ResponsibleUserId != current.Id)
         {
             throw ApiException.Forbidden("资料确认仅限项目负责人");

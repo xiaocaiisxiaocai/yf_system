@@ -598,7 +598,7 @@ try:
             missing_captcha = client.call("GET", "/api/v1/auth/captcha", expected=404)
             check("authenticated authentication API has no CAPTCHA endpoint", missing_captcha["code"] == 40401)
             profile = client.call("GET", "/api/v1/auth/profile")
-            check("profile has frontend permission/menu contract", bool(profile["permissions"]) and bool(profile["menus"]))
+            check("profile has frontend permission contract", bool(profile["permissions"]))
             _, cors_headers = client.call("OPTIONS", "/api/v1/projects", expected=204,
                 headers={"Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization"}, raw=True)
             check("routed API preflight keeps the configured credentialed origin",

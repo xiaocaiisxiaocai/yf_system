@@ -265,19 +265,19 @@ def _assert_no_approval_side_effect(conn, project_id):
 def run_project_remediation_checks(client, Client, conn, check, storage_root):
     section_id = _section(client, secrets.token_hex(5))
     supplier, supplier_user, supplier_client = _new_supplier(client, Client, conn)
-    dashboardless_role_id = _new_role(client, ["project:list", "project:create"])
+    dashboardless_role_id = _new_role(client, ["project:view", "project:create"])
     dashboardless_user, dashboardless_client = _new_internal(
         client, Client, conn, dashboardless_role_id, "无工作台权限用户", section_id)
     dashboardless_client.call("GET", "/api/v1/projects")
-    dashboardless_client.call("GET", "/api/v1/dashboard/summary", expected=403)
-    dashboardless_client.call("GET", "/api/v1/dashboard/pending-projects", expected=403)
-    check("dashboard endpoints require the dashboard menu permission", True)
+    dashboardless_client.call("GET", "/api/v1/dashboard/summary")
+    dashboardless_client.call("GET", "/api/v1/dashboard/pending-projects")
+    check("dashboard endpoints follow the project view permission", True)
 
     # Removing the project menu must revoke both the list and resource read paths.
     no_project_role_id = _new_role(client, [])
     _, no_project_client = _new_internal(
         client, Client, conn, no_project_role_id, "无项目菜单用户", section_id)
-    creator_role_id = _new_role(client, ["project:list", "project:create"])
+    creator_role_id = _new_role(client, ["project:view", "project:create"])
     creator_user, creator_client = _new_internal(
         client, Client, conn, creator_role_id, "项目创建控制用户", section_id)
     create_only_role_id = _new_role(client, ["project:create"])
@@ -291,7 +291,7 @@ def run_project_remediation_checks(client, Client, conn, check, storage_root):
         dashboardless_client, client, conn, supplier["id"], "项目菜单撤销")
     permission_rows = client.call("GET", "/api/v1/permissions")
     project_list_permission_id = next(
-        item["id"] for item in permission_rows if item["code"] == "project:list")
+        item["id"] for item in permission_rows if item["code"] == "project:view")
     client.call("PUT", f"/api/v1/admin/roles/{dashboardless_role_id}/permissions", {
         "permissionIds": [project_list_permission_id],
     })
@@ -411,7 +411,7 @@ def run_project_remediation_checks(client, Client, conn, check, storage_root):
     )
 
     permissions = client.call("GET", "/api/v1/permissions")
-    project_list_id = next(item["id"] for item in permissions if item["code"] == "project:list")
+    project_list_id = next(item["id"] for item in permissions if item["code"] == "project:view")
     role_page = client.call("GET", "/api/v1/admin/roles")
     supplier_role = next(role for role in role_page["list"] if role["name"] == "供应商人员")
     supplier_role_permissions = supplier_role["permissionIds"]
@@ -429,8 +429,8 @@ def run_project_remediation_checks(client, Client, conn, check, storage_root):
     check("project menu revocation blocks existing internal users and supplier participants", True)
 
     role_id = _new_role(
-        client, ["dashboard", "project:list", "project:create"])
-    view_all_role_id = _new_role(client, ["dashboard", "project:list"])
+        client, ["project:view", "project:create"])
+    view_all_role_id = _new_role(client, ["project:view"])
     old_user, old_client = _new_internal(client, Client, conn, role_id, "旧内部用户", section_id)
     view_all_user, view_all_client = _new_internal(
         client, Client, conn, view_all_role_id, "全局查看用户", section_id)

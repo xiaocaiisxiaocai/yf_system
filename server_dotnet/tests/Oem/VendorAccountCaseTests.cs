@@ -92,7 +92,7 @@ public sealed class VendorAccountCaseTests
             name = "大小写测试供应商角色",
             description = "仅包含供应商账号可用权限",
         }, ct).Ok();
-        var allowedCodes = new HashSet<string>(["dashboard", "project:list"], StringComparer.Ordinal);
+        var allowedCodes = new HashSet<string>(["project:view"], StringComparer.Ordinal);
         var permissionIds = (await admin.GetAsync("/api/v1/permissions", ct).Ok()).AsArray()
             .Where(permission => allowedCodes.Contains(permission!["code"]!.GetValue<string>()))
             .Select(permission => permission!.Id()).ToArray();

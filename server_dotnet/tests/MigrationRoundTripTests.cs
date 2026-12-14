@@ -29,7 +29,9 @@ public sealed class MigrationRoundTripTests
     private const string WidenRecipientEmail = "20261125140406_WidenOutsourceMailRecipientEmail";
     private const string BeforeOutsourceContacts = "20261128092337_AddAnnouncementRichContent";
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
-    private const string Latest = "20261211073059_AddOemCompanySortNo";
+    /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
+    private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
+    private const string Latest = "20261214014611_AddDataScopeOrgs";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -567,8 +569,8 @@ public sealed class MigrationRoundTripTests
             INSERT INTO role_permissions(role_id,permission_id) SELECT 3,id FROM permissions WHERE code='dashboard';
             """, ct);
 
-        await migrator.MigrateAsync(cancellationToken: ct);
-        await migrator.MigrateAsync(cancellationToken: ct);
+        await migrator.MigrateAsync(BeforeCatalogReorganisation, ct);
+        await migrator.MigrateAsync(BeforeCatalogReorganisation, ct);
 
         await using var connection = await database.Database.OpenAsync(ct);
         var catalog = (await connection.QueryAsync<(string Code, int Count)>("""
@@ -677,7 +679,7 @@ public sealed class MigrationRoundTripTests
             UNION ALL SELECT id,81 FROM outsource_fields WHERE field_key='workOrderNo';
             """, ct);
 
-        await migrator.MigrateAsync(Latest, ct);
+        await migrator.MigrateAsync(BeforeCatalogReorganisation, ct);
         async Task<string[]> GrantsAsync()
         {
             await using var connection = await database.Database.OpenAsync(ct);
@@ -709,14 +711,14 @@ public sealed class MigrationRoundTripTests
         var configured = await GrantsAsync();
         await migrator.MigrateAsync(BeforeOutsourceItemPermissions, ct);
         Assert.Equal(configured, await GrantsAsync());
-        await migrator.MigrateAsync(Latest, ct);
+        await migrator.MigrateAsync(BeforeCatalogReorganisation, ct);
         Assert.Equal(configured, await GrantsAsync());
 
         // The 2026-11-19 migration folded the original import into manage. An independent
         // import grant from this split must not become manage when that migration is replayed.
         await migrator.MigrateAsync(BeforeSimplifyOutsourcePermissions, ct);
         Assert.Equal(configured, await GrantsAsync());
-        await migrator.MigrateAsync(Latest, ct);
+        await migrator.MigrateAsync(BeforeCatalogReorganisation, ct);
         Assert.Equal(configured, await GrantsAsync());
         await using var check = await database.Database.OpenAsync(ct);
         Assert.Equal(0, await check.ExecuteScalarAsync<int>("""

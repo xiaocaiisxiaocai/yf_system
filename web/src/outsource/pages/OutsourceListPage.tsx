@@ -102,7 +102,8 @@ export default function OutsourceListPage() {
 }
 
 function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
-  const canManage = permissions.has(OUTSOURCE_PERMISSIONS.manage)
+  const canComplete = permissions.has(OUTSOURCE_PERMISSIONS.complete)
+  const canSync = permissions.has(OUTSOURCE_PERMISSIONS.sync)
   const canSend = permissions.has(OUTSOURCE_PERMISSIONS.send)
   const canImport = permissions.has(OUTSOURCE_PERMISSIONS.import)
   const canDelete = permissions.has(OUTSOURCE_PERMISSIONS.delete)
@@ -673,7 +674,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       </Space>
       <Space wrap className="outsource-list-actions">
         {syncStatus && <SyncBadge status={syncStatus} />}
-        {canManage && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && openSelected.length === 0)}
+        {canSync && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && openSelected.length === 0)}
           onClick={() => void syncNow()}>{openSelected.length > 0 ? `同步所选 (${openSelected.length})` : '立即同步'}</Button>}
         {canExport && <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>}
         {canDateImport && <Button icon={<IconUpload />} onClick={() => setDateImportOpen(true)}>导入BOM/发图</Button>}
@@ -688,7 +689,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     {selected.length > 0 && <div className="outsource-selection-bar" role="region" aria-label="已选记录" style={{ marginBottom: 8 }}>
       <Space wrap size={8}>
         <span>已选 {selected.length} 条（翻页后清空）</span>
-        {canManage && closedSelected > 0 && <Popconfirm title={`重新开启所选 ${closedSelected} 条已完成记录？之后会恢复同步、编辑和发送。`} onOk={() => setCompletion(false)}>
+        {canComplete && closedSelected > 0 && <Popconfirm title={`重新开启所选 ${closedSelected} 条已完成记录？之后会恢复同步、编辑和发送。`} onOk={() => setCompletion(false)}>
           <Button>重新开启 ({closedSelected})</Button>
         </Popconfirm>}
         {canSend && openSelected.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
@@ -702,7 +703,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         </Tooltip>}
         {editable.length > 0 && openSelected.length > 0
           && <Button icon={<IconEdit />} onClick={() => setBatchOpen(true)}>批量修改 ({openSelected.length})</Button>}
-        {canManage && openSelected.length > 0 && <Popconfirm
+        {canComplete && openSelected.length > 0 && <Popconfirm
           title={`将所选 ${openSelected.length} 条标记为已完成？之后不再同步、修改或发送。`} onOk={() => setCompletion(true)}>
           <Button icon={<IconCheckCircle />}>标记完成</Button>
         </Popconfirm>}
@@ -728,7 +729,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
           const key = one?.direction && typeof one.field === 'string' ? one.field : undefined
           setSort(key, key ? (one.direction === 'ascend' ? 'asc' : 'desc') : undefined)
         }}
-        rowSelection={canManage || canDelete || canSend || editable.length > 0 ? {
+        rowSelection={canSync || canComplete || canDelete || canSend || editable.length > 0 ? {
           type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
         } : undefined}
         noDataElement={loading ? <span /> : <Empty description={hasActiveFilters

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
 using Yf.Api.Infrastructure;
+using Yf.Api.Infrastructure.Entities;
 
 namespace Yf.Api.Modules.Identity;
 
@@ -9,12 +10,6 @@ public sealed class PermissionService
     public async Task<IReadOnlyList<string>> GetCodesAsync(MySqlConnection conn, MySqlTransaction? tx, ulong userId, CancellationToken ct)
     {
         return await AccessService.PermissionCodesAsync(conn, tx, userId, ct);
-    }
-
-    public async Task<(IReadOnlyList<string> Permissions, IReadOnlyList<string> Menus)> GetCodesAndMenusAsync(
-        MySqlConnection conn, MySqlTransaction? tx, ulong userId, CancellationToken ct)
-    {
-        return await AccessService.PermissionCodesAndMenusAsync(conn, tx, userId, ct);
     }
 
     public async Task EnsureGrantableAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser actor,
@@ -28,9 +23,10 @@ public sealed class PermissionService
         var requested = distinct.Length == 0
             ? Array.Empty<PermissionGuard>()
             : await context.Permissions.Where(permission => Enumerable.Contains(distinct, permission.Id))
-                .Select(permission => new PermissionGuard(permission.Id, permission.Code)).ToArrayAsync(ct);
+                .Select(permission => new PermissionGuard(permission.Id, permission.Code, permission.Type)).ToArrayAsync(ct);
         if (requested.Length != distinct.Length) throw ApiException.Forbidden();
-        EnsureCodesGrantable(owned, requested.Select(x => x.Code), exemptCodes);
+        // Module headings are not grants: nobody holds them, so they never limit what can be managed.
+        EnsureCodesGrantable(owned, requested.Where(x => x.Type != "MENU").Select(x => x.Code), exemptCodes);
     }
 
     internal async Task EnsureCodesGrantableAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser actor,
@@ -74,7 +70,7 @@ public sealed class PermissionService
             .Where(role => Enumerable.Contains(distinct, role.Id)
                 && !(role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator)
                 && !context.RolePermissions.Where(rolePermission => rolePermission.RoleId == role.Id)
-                    .Join(context.Permissions, rolePermission => rolePermission.PermissionId, permission => permission.Id, (_, permission) => permission.Code)
+                    .Join(context.Permissions.Where(permission => permission.Type != "MENU"), rolePermission => rolePermission.PermissionId, permission => permission.Id, (_, permission) => permission.Code)
                     .Any(code => !Enumerable.Contains(owned, code)
                         && !(Enumerable.Contains(supplierExemptions, code)
                             && (role.IsBuiltIn && role.Name == PermissionDelegationPolicy.SupplierRoleName
@@ -93,6 +89,11 @@ public sealed class PermissionService
         var roleIds = await context.UserRoles.Where(userRole => userRole.UserId == userId).Select(userRole => userRole.RoleId).ToArrayAsync(ct);
         foreach (var roleId in roleIds)
             await EnsureManageRoleAsync(conn, tx, actor, roleId, ct);
+        // Personal grants count too: nobody manages an account that was given something they do not hold.
+        var granted = await context.UserPermissionOverrides.Where(item => item.UserId == userId && item.Effect == PermissionEffects.Grant)
+            .Join(context.Permissions, item => item.PermissionId, permission => permission.Id, (_, permission) => permission.Code)
+            .ToArrayAsync(ct);
+        if (granted.Length > 0) await EnsureCodesGrantableAsync(conn, tx, actor, granted, ct);
     }
 
     private static void EnsureCodesGrantable(IReadOnlyCollection<string> owned, IEnumerable<string> requested,
@@ -102,5 +103,5 @@ public sealed class PermissionService
             throw ApiException.Forbidden();
     }
 
-    private sealed record PermissionGuard(ulong Id, string Code);
+    private sealed record PermissionGuard(ulong Id, string Code, string Type);
 }

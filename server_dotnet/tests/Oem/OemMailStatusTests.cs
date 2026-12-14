@@ -40,7 +40,7 @@ public sealed class OemMailStatusTests
         Assert.Contains("vendor@example.invalid", oem.ToJsonString());
         Assert.DoesNotContain("vendor@example.invalid", robot.ToJsonString());
         Assert.DoesNotContain("robot@example.invalid", oem.ToJsonString());
-        await host.CreateInternalUserAsync("smtp_only", "Mail#2026", ["config:manage"], null, ct);
+        await host.CreateInternalUserAsync("smtp_only", "Mail#2026", ["config:manage", "mail:manage"], null, ct);
         var operatorClient = await host.LoginInternalAsync("smtp_only", "Mail#2026", ct);
         await operatorClient.GetAsync("/api/v1/admin/system/mail-status", ct).Ok();
         await operatorClient.GetAsync("/api/v1/admin/system/mail-status?scope=oem", ct).Status(HttpStatusCode.Forbidden);

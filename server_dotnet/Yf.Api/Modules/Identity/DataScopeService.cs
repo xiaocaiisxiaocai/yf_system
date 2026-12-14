@@ -33,21 +33,27 @@ public static class DataScopeValues
     public const string Self = "SELF";
     public const string Org = "ORG";
     public const string All = "ALL";
+    /// <summary>
+    /// A stored setting only: the chosen organisations and everything below them. It resolves to <see cref="Org"/>
+    /// with those organisations, so every query that reads a resolved range already handles it.
+    /// </summary>
+    public const string Orgs = "ORGS";
 
-    public static bool IsValid(string? scope) => scope is Self or Org or All;
+    public static bool IsValid(string? scope) => scope is Self or Org or Orgs or All;
 
     public static int Rank(string scope) => scope switch
     {
         All => 2,
-        Org => 1,
+        Org or Orgs => 1,
         Self => 0,
         _ => -1,
     };
 
     public static string Label(string scope) => scope switch
     {
-        Self => "仅本人",
+        Self => "仅与我相关",
         Org => "本组织及下级",
+        Orgs => "指定组织",
         All => "全部",
         _ => scope,
     };
@@ -97,20 +103,25 @@ public static class DataScopeService
             if (!DataScopeValues.IsValid(scope)) scope = roleDefaults.GetValueOrDefault(id);
             if (DataScopeValues.IsValid(scope)) settled[id] = scope!;
         }
-        if (settled.Count == ids.Length && !settled.Values.Contains(DataScopeValues.Org))
+        // An explicit 指定组织 keeps the organisations chosen at the level that supplied the setting.
+        var fromUser = ids.Where(id => overrides.GetValueOrDefault(id) == DataScopeValues.Orgs).ToArray();
+        var fromRole = ids.Where(id => !DataScopeValues.IsValid(overrides.GetValueOrDefault(id))
+            && settled.GetValueOrDefault(id) == DataScopeValues.Orgs).ToArray();
+        var chosen = await ChosenOrgsAsync(db, fromUser, fromRole, domain, ct);
+        if (settled.Count == ids.Length && !settled.Values.Contains(DataScopeValues.Org)
+            && !settled.Values.Contains(DataScopeValues.Orgs))
         {
             return ids.ToDictionary(id => id, id => new DataScopeResolution(settled[id], NoOrgs));
         }
 
         // Only managers receive an implicit announcement range. Ordinary accounts keep their existing
         // delegation ceilings even when assigned to a different department.
-        var managerRoles = AnnouncementManagerRoles(db);
         var managerIds = domain == DataScopeDomains.Announcement && settled.Count < ids.Length
-            ? (await (from userRole in db.UserRoles
-                      join role in db.Roles on userRole.RoleId equals role.Id
-                      where Enumerable.Contains(ids, userRole.UserId) && role.Status == AccountStatuses.Active
-                         && managerRoles.Contains(role.Id)
-                      select userRole.UserId).Distinct().ToArrayAsync(ct)).ToHashSet()
+            ? (await AccessService.EffectivePermissionGrants(db)
+                .Where(grant => Enumerable.Contains(ids, grant.UserId)
+                    && (grant.Code == "announcement:publish" || grant.Code == "announcement:withdraw"
+                        || grant.Code == "announcement:pin" || grant.Code == "announcement:reads"))
+                .Select(grant => grant.UserId).Distinct().ToArrayAsync(ct)).ToHashSet()
             : [];
         var departments = await db.Departments.AsNoTracking()
             .Select(department => new { department.Id, department.ParentId, department.Status, department.LeaderAccountId, department.Kind })
@@ -150,6 +161,11 @@ public static class DataScopeService
         var result = new Dictionary<ulong, DataScopeResolution>(ids.Length);
         foreach (var id in ids)
         {
+            if (settled[id] == DataScopeValues.Orgs)
+            {
+                result[id] = new(DataScopeValues.Org, Subtree(chosen.GetValueOrDefault(id) ?? [], activeOrgs, children));
+                continue;
+            }
             if (settled[id] != DataScopeValues.Org)
             {
                 result[id] = new(settled[id], NoOrgs);
@@ -160,6 +176,25 @@ public static class DataScopeService
             result[id] = new(DataScopeValues.Org, Subtree(roots, activeOrgs, children));
         }
         return result;
+    }
+
+    /// <summary>The organisations picked for each account: its own setting's, or its active role's.</summary>
+    private static async Task<Dictionary<ulong, ulong[]>> ChosenOrgsAsync(
+        YfDbContext db, ulong[] fromUser, ulong[] fromRole, string domain, CancellationToken ct)
+    {
+        if (fromUser.Length == 0 && fromRole.Length == 0) return [];
+        var own = fromUser.Length == 0 ? [] : await db.UserDataScopeOrgs.AsNoTracking()
+            .Where(row => Enumerable.Contains(fromUser, row.UserId) && row.Domain == domain)
+            .Select(row => new { row.UserId, row.OrgId }).ToArrayAsync(ct);
+        var inherited = fromRole.Length == 0 ? [] : await (
+            from userRole in db.UserRoles
+            join role in db.Roles on userRole.RoleId equals role.Id
+            where Enumerable.Contains(fromRole, userRole.UserId) && role.Status == AccountStatuses.Active
+            join row in db.RoleDataScopeOrgs on role.Id equals row.RoleId
+            where row.Domain == domain
+            select new { userRole.UserId, row.OrgId }).ToArrayAsync(ct);
+        return own.Concat(inherited).GroupBy(row => row.UserId)
+            .ToDictionary(group => group.Key, group => group.Select(row => row.OrgId).Distinct().ToArray());
     }
 
     internal static IQueryable<ulong> AnnouncementManagerRoles(YfDbContext db) =>

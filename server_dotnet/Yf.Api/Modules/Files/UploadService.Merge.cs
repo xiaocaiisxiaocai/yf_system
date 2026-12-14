@@ -431,7 +431,7 @@ public sealed partial class UploadService
         await using var context = EfDb.Use(conn, tx);
         var project = await context.Projects.SingleAsync(item => item.Id == projectId, ct);
         var supplierActive = await context.Suppliers.AnyAsync(item => item.Id == project.SupplierId && item.Status == AccountStatuses.Active, ct);
-        var permittedUserIds = AccessService.UsersWithPermission(context, "project:list");
+        var permittedUserIds = AccessService.UsersWithPermission(context, "project:view");
         var recipientsQuery = context.Users.Where(user => user.Status == AccountStatuses.Active && user.Id != uploader.Id
             && permittedUserIds.Contains(user.Id));
         recipientsQuery = uploader.UserType == UserTypes.Supplier

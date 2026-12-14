@@ -150,7 +150,7 @@ internal sealed partial class ProjectService(
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         await AccessService.LockBusinessAsync(conn, tx, ct);
         var current = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         await AccessService.RequirePermissionAsync(conn, tx, current, "project:create", ct);
         await using var db = EfDb.Use(conn, tx);
         await EnsureSupplierAsync(db, request.SupplierId, ct);
@@ -408,7 +408,7 @@ internal sealed partial class ProjectService(
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
         AccessService.RequireInternal(current);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         await using var db = EfDb.Use(conn, tx);
         var rows = await db.Suppliers.Where(supplier => supplier.Status == AccountStatuses.Active)
             .OrderBy(supplier => supplier.Id)
@@ -450,7 +450,7 @@ internal sealed partial class ProjectService(
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
         AccessService.RequireInternal(current);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         await AccessService.RequirePermissionAsync(conn, tx, current, "project:transfer", ct);
         await using var db = EfDb.Use(conn, tx);
         var rows = await EligibleOwners(db)
@@ -764,14 +764,14 @@ internal sealed partial class ProjectService(
     }
 
     /// <summary>
-    /// Users who may own a project: active internal accounts granted project:list through an active role.
+    /// Users who may own a project: active internal accounts granted project:view through an active role.
     /// The section is the user's direct section when it and its ancestors are active, otherwise null.
     /// </summary>
     internal static IQueryable<EligibleOwnerRow> EligibleOwners(YfDbContext db) =>
         from user in db.Users
         where user.UserType == UserTypes.Internal
               && user.Status == AccountStatuses.Active
-              && AccessService.UsersWithPermission(db, "project:list").Contains(user.Id)
+              && AccessService.UsersWithPermission(db, "project:view").Contains(user.Id)
         select new EligibleOwnerRow
         {
             Id = user.Id, EmployeeNo = user.EmployeeNo, RealName = user.RealName,

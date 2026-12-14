@@ -44,16 +44,6 @@ export type DeptNode = Omit<ApiDepartmentTreeNode, 'kind' | 'children'> & {
 }
 
 export const ORG_KIND_LABEL = { DIVISION: '事业部', DEPARTMENT: '部门', SECTION: '课别' } as const
-// 数据范围与动作权限分开：管理员在这里按人覆盖角色默认值，不需要新增权限点或改代码。
-export const SCOPE_DOMAINS = [
-  { domain: 'project', label: '项目范围' },
-  { domain: 'oem_transfer', label: 'ODM/OEMA 传递单范围' },
-  { domain: 'announcement', label: '公告管理范围' },
-] as const
-export const SCOPE_LABELS: Record<string, string> = {
-  SELF: '仅本人', ORG: '本组织及下级', ALL: '全部',
-}
-
 export interface DepartmentSectionOption { id: number; name: string; active: boolean; kind: string }
 
 export interface DeptTreeData { key: string; title: string; value: string; disabled?: boolean; children?: DeptTreeData[] }

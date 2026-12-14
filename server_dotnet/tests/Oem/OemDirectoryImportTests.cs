@@ -51,7 +51,7 @@ public sealed class OemDirectoryImportTests
         await using (var permissionConn = await host.OpenAsync(ct))
         {
             var permissionIds = (await permissionConn.QueryAsync<ulong>(
-                "SELECT id FROM permissions WHERE code IN ('dashboard','project:list') ORDER BY id")).ToArray();
+                "SELECT id FROM permissions WHERE code='project:view' ORDER BY id")).ToArray();
             await admin.PutAsync($"/api/v1/admin/roles/{supplierRoleId}/permissions", new { permissionIds }, ct).Ok();
         }
         await admin.PostAsync($"/api/v1/admin/suppliers/{supplierId}/accounts", new

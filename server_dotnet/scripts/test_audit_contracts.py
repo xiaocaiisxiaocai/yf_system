@@ -208,7 +208,7 @@ def run_audit_checks(client, conn, check):
         "description": "owned audit regression fixture",
     })
     client.call("PUT", f"/api/v1/admin/roles/{supplier_role['id']}/permissions", {
-        "permissionIds": [perm_by_code["project:list"], perm_by_code["file:upload"]],
+        "permissionIds": [perm_by_code["project:view"], perm_by_code["file:upload"]],
     })
     client.call("POST", f"/api/v1/admin/suppliers/{supplier['id']}/accounts", {
         "employeeNo": "aud_sup_" + secrets.token_hex(4),

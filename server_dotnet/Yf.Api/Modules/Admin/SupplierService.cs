@@ -162,10 +162,10 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
             && !context.UserRoles.Any(ur => ur.RoleId == role.Id
                 && context.Users.Any(user => user.Id == ur.UserId && user.UserType == UserTypes.Internal))
             && !context.RolePermissions.Where(rp => rp.RoleId == role.Id)
-                .Join(context.Permissions, rp => rp.PermissionId, p => p.Id, (_, p) => p.Code)
+                .Join(context.Permissions.Where(p => p.Type != "MENU"), rp => rp.PermissionId, p => p.Id, (_, p) => p.Code)
                 .Any(code => !Enumerable.Contains(allowed, code))
             && (isAdmin || !context.RolePermissions.Where(rp => rp.RoleId == role.Id)
-                .Join(context.Permissions, rp => rp.PermissionId, p => p.Id, (_, p) => p.Code)
+                .Join(context.Permissions.Where(p => p.Type != "MENU"), rp => rp.PermissionId, p => p.Id, (_, p) => p.Code)
                 .Any(code => !Enumerable.Contains(owned, code))));
         if (term is not null)
         {
@@ -308,7 +308,7 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
                 && context.Users.Any(user => user.Id == x.UserId && user.UserType == UserTypes.Internal), ct))
             throw ApiException.BadRequest("该角色已分配给公司内部账号，不能绑定供应商账号");
         var codes = await context.RolePermissions.Where(x => x.RoleId == roleId)
-            .Join(context.Permissions, x => x.PermissionId, x => x.Id, (_, permission) => permission.Code).ToArrayAsync(ct);
+            .Join(context.Permissions.Where(x => x.Type != "MENU"), x => x.PermissionId, x => x.Id, (_, permission) => permission.Code).ToArrayAsync(ct);
         if (!RoleService.IsSupplierAccountPermissionSetAllowed(codes)) throw ApiException.BadRequest("供应商账号角色只能包含供应商自有项目所需权限");
         await EnsureSupplierRoleWithinCeilingAsync(context, actor, codes, ct);
         return role;
@@ -327,7 +327,7 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
     {
         if (!user.RoleId.HasValue) return;
         var codes = await context.RolePermissions.Where(x => x.RoleId == user.RoleId.Value)
-            .Join(context.Permissions, x => x.PermissionId, x => x.Id, (_, permission) => permission.Code).ToArrayAsync(ct);
+            .Join(context.Permissions.Where(x => x.Type != "MENU"), x => x.PermissionId, x => x.Id, (_, permission) => permission.Code).ToArrayAsync(ct);
         await EnsureSupplierRoleWithinCeilingAsync(context, actor, codes, ct);
     }
 

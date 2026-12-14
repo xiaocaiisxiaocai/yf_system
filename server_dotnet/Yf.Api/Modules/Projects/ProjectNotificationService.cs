@@ -32,7 +32,7 @@ internal static class ProjectNotificationService
         IReadOnlyList<UserRow>? participants = null)
     {
         var recipients = await SelectRecipientsAsync(
-            conn, tx, project, "MESSAGE_CREATED", OppositeSide(actor), ["project:list"], [], false, actor.Id,
+            conn, tx, project, "MESSAGE_CREATED", OppositeSide(actor), ["project:view"], [], false, actor.Id,
             ct, audit, participants);
         if (recipients.Count == 0) return;
 
@@ -105,7 +105,7 @@ internal static class ProjectNotificationService
             project,
             approved ? "PROJECT_MATERIAL_APPROVED" : "PROJECT_MATERIAL_RETURNED",
             "SUPPLIER",
-            ["project:list"],
+            ["project:view"],
             [],
             false,
             actor.Id,
@@ -143,7 +143,7 @@ internal static class ProjectNotificationService
             project,
             eventType,
             "SUPPLIER",
-            ["project:list"],
+            ["project:view"],
             [],
             false,
             actor.Id,
@@ -177,7 +177,7 @@ internal static class ProjectNotificationService
             project,
             overdue ? EmailNotificationPolicy.ProjectOverdueEvent : EmailNotificationPolicy.ProjectDueSoonEvent,
             "SUPPLIER",
-            ["project:list"],
+            ["project:view"],
             project.ResponsibleUserId is { } responsibleUserId ? [responsibleUserId] : [],
             true,
             null,
@@ -194,7 +194,7 @@ internal static class ProjectNotificationService
         CancellationToken ct)
     {
         await using var db = EfDb.Use(conn, tx);
-        var permittedUsers = AccessService.UsersWithPermission(db, "project:list");
+        var permittedUsers = AccessService.UsersWithPermission(db, "project:view");
         // Drive from the project's primary-key row so users are looked up by id (owner) or by the
         // supplier index, instead of evaluating a correlated project check for every active user.
         var rows = await (

@@ -55,10 +55,10 @@ def run_anonymous_route_contracts(anonymous, check):
 def run_recent_route_contracts(admin, Client, conn, check):
     suffix = secrets.token_hex(5)
     section_id = _section(admin, suffix)
-    role_id = _new_role(admin, ["project:list", "project:create", "message:create"])
+    role_id = _new_role(admin, ["project:view", "project:create", "message:create"])
     actor_user, actor = _new_internal(admin, Client, conn, role_id, "路由合同成员", section_id)
     transfer_role_id = _new_role(
-        admin, ["project:list", "project:transfer"]
+        admin, ["project:view", "project:transfer"]
     )
     transfer_user, transfer_actor = _new_internal(
         admin, Client, conn, transfer_role_id, "路由合同转移员", section_id

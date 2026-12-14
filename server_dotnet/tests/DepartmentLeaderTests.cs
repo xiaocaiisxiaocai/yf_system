@@ -176,7 +176,7 @@ public sealed class DepartmentLeaderTests
         var candidateId = await host.CreateInternalUserAsync(
             "permission_candidate", "Candidate#2026x", [], org.Section, ct);
         await host.CreateInternalUserAsync(
-            "department_editor", "Editor#2026x", ["org:dept", "dept:manage"], null, ct);
+            "department_editor", "Editor#2026x", ["dept:view", "dept:manage"], null, ct);
         var editor = await host.LoginInternalAsync("department_editor", "Editor#2026x", ct);
 
         await editor.GetAsync("/api/v1/admin/department-leader-options", ct)

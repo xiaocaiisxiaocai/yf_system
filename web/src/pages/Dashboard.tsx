@@ -8,6 +8,7 @@ import http, { type QuietRequestConfig } from '../api/client'
 import { createSessionQueryScope, queryClient } from '../api/queryClient'
 import { MATERIAL_REVIEW, type MaterialReviewStatus, fmtTime } from '../api/types'
 import { useShallow } from 'zustand/react/shallow'
+import { collaborationPages } from '../layouts/navigation'
 import { useAuth } from '../store/auth'
 import { useCollaboration } from '../store/collaboration'
 import { useClampPage } from '../hooks/useClampPage'
@@ -75,7 +76,6 @@ export default function Dashboard() {
     user: state.user,
     generation: state.generation,
     permissions: state.permissions,
-    menus: state.menus,
     mustChangePassword: state.mustChangePassword,
   })))
   const [sessionUserId, sessionGeneration, sessionGrants] = createSessionQueryScope(auth)
@@ -87,10 +87,9 @@ export default function Dashboard() {
   // 「未读 / 全部」的选择按账号记在本机，下次进来保持原样；默认只看未读。
   const unreadPrefKey = `yf:dashboard-unread-only:${user?.id ?? ''}`
   const [unreadOnly, setUnreadOnlyState] = useState(() => readUnreadPreference(unreadPrefKey))
-  const hasDashboardMenu = auth.menus.includes('dashboard')
-  const hasProjectAccess = auth.permissions.includes('project:list')
-  const hasDashboard = hasDashboardMenu && hasProjectAccess
-  const hasOtherMenus = auth.menus.some(menu => menu !== 'dashboard')
+  const hasProjectAccess = auth.permissions.includes('project:view')
+  const hasDashboard = hasProjectAccess
+  const hasOtherMenus = collaborationPages(auth).some(page => page.code !== 'dashboard')
   const collaborationRevision = useCollaboration((s) => s.revision)
   const collaborationStatus = useCollaboration((s) => s.status)
   const nav = useNavigate()
@@ -213,10 +212,8 @@ export default function Dashboard() {
       <Result
         status="403"
         title="工作台不可用"
-        subTitle={hasDashboardMenu && !hasProjectAccess
-          ? '当前账号未分配项目查看权限，请从导航进入已授权功能，或联系管理员调整权限。'
-          : hasOtherMenus
-          ? '当前账号未分配工作台菜单权限，请从导航进入已授权功能，或在右上角维护个人资料。'
+        subTitle={hasOtherMenus
+          ? '当前账号未分配项目查看权限，请从导航进入已授权功能，或在右上角维护个人资料。'
           : '请联系管理员分配功能权限，或在右上角维护个人资料。'}
       />
     )

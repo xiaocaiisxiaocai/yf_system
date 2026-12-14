@@ -20,7 +20,7 @@ function setInternalSession(permissions: string[]) {
     token: 'internal-token',
     user: { id: 7, employeeNo: 'buyer', realName: '采购', email: 'buyer@example.test', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
     permissions,
-    menus: [],
+    
     mustChangePassword: false,
     booted: true,
     generation: 3,
@@ -73,7 +73,7 @@ describe('外发类型负责人提示', () => {
 describe('工令协作入口与外发工令设定', () => {
   afterEach(() => {
     vi.restoreAllMocks()
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [] })
+    useAuth.setState({ token: null, user: null, permissions: [], })
   })
 
   it('有查看权的内部员工可从业务切换栏进入外发工令', async () => {
@@ -89,7 +89,7 @@ describe('工令协作入口与外发工令设定', () => {
   })
 
   it('厂商账号没有工令协作的内部入口', () => {
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     useAuth.setState({ user: { ...useAuth.getState().user!, userType: 'SUPPLIER', supplierId: 3 } })
     render(<MemoryRouter><AppRail active="collaboration" /></MemoryRouter>)
     expect(screen.queryByRole('button', { name: 'ODM/OEM工令协作' })).not.toBeInTheDocument()
@@ -97,7 +97,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('外发工令设定默认显示客户简称，仍加载默认抄送和邮箱所需厂商', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const get = mockSettings()
     render(<MemoryRouter><OutsourceSettingsPage /></MemoryRouter>)
 
@@ -116,7 +116,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('新增外发类型时只列启用厂商，创建时只提交类型资料及所选厂商', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     let savedTypes = [...types]
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url.endsWith('/types') ? savedTypes : [...vendors, { id: 2, name: '旧厂商', status: 'DISABLED' }],
@@ -155,7 +155,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('编辑外发类型保留已选停用厂商，停用确认后将厂商与状态一次保存', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const vendorOptions = [
       ...vendors, { id: 2, name: '原厂商', status: 'DISABLED' }, { id: 3, name: '其他停用厂商', status: 'DISABLED' },
     ]
@@ -242,7 +242,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('默认抄送的人员选项列出全部内部账号，可本地搜索，未填邮箱的不可选', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const people = Array.from({ length: 30 }, (_, i) => ({
       userId: 100 + i, employeeNo: `e${String(i).padStart(2, '0')}`, realName: `员工${i}`, email: `e${i}@example.test`, status: 'ACTIVE',
     }))
@@ -268,7 +268,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('默认抄送新增和修改时按人员保存多个模块，每人至少一个', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const option = { userId: 22, employeeNo: 'ee', realName: '电控甲', email: 'ee@example.test', status: 'ACTIVE' }
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url.endsWith('/cc-user-options') ? [option] : url.endsWith('/default-cc') ? cc : [],
@@ -311,7 +311,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('更新外发工令的定时同步可以停止和开启', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const syncStatus = {
       syncTime: '03:30', scheduleEnabled: true, ipmsConfigured: true, running: false, lastStartedAt: null, lastFinishedAt: null,
       lastSuccessAt: null, lastError: null, lastTrigger: null, lastProcessed: 0, lastChanged: 0, lastClosed: 0, lastMissing: 0,
@@ -343,7 +343,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('有管理权限时，更新外发工令可以立即同步全部未完成项目', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings', 'outsource:manage'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:complete', 'outsource:sync'])
     const syncStatus = {
       syncTime: '03:30', scheduleEnabled: true, ipmsConfigured: true, running: false, lastStartedAt: null, lastFinishedAt: null,
       lastSuccessAt: null, lastError: null, lastTrigger: null, lastProcessed: 0, lastChanged: 0, lastClosed: 0, lastMissing: 0,
@@ -371,7 +371,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('客户简称：从 IPMS 同步、搜索、编辑，以及为缺少简称的客户新增', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     let current = aliases
     let missing = [{ fullName: '深圳市泰雪科技有限公司', mesWorkOrders: 3, outsourceItems: 0 }]
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
@@ -434,7 +434,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('栏位设定：不能新增栏位，厂商可见可切换，固定显示的栏位不能关闭，内部填写可指定角色', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource', 'outsource:settings'])
+    setInternalSession(['outsource', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const field = (id: number, key: string, label: string, extra: Record<string, unknown> = {}) => ({
       id, key, builtIn: true, label, dataType: 'TEXT', options: [], category: 'MANUAL', sortNo: id * 10, status: 'ACTIVE', pinned: false,
       vendorVisible: true, vendorVisibleLocked: false, vendorEditable: false, vendorEditableAllowed: true, editorScope: 'ALL',
@@ -486,8 +486,8 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('有查看和发送权限时，业务切换栏的工令协作入口显示待发送数量，点击进入外发工令', async () => {
     const user = userEvent.setup()
-    setInternalSession(['dashboard', 'project:list', 'outsource:view', 'outsource:send'])
-    useAuth.setState({ menus: ['dashboard'] })
+    setInternalSession(['dashboard', 'project:view', 'outsource:view', 'outsource:send'])
+    useAuth.setState({ })
     const get = vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/send-queue' ? { count: 3 } : [],
     } as never))
@@ -502,7 +502,7 @@ describe('工令协作入口与外发工令设定', () => {
 
   it('栏位设定停用前需二次确认，启用按钮带绿色语义', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const fieldsSettings = {
       fields: [{
         id: 6, key: 'hasRobotV', builtIn: false, label: '是否有RobotV', dataType: 'BOOLEAN', options: [], category: 'CUSTOM',
@@ -553,7 +553,7 @@ describe('外协设定与入口回归保护', () => {
     else delete (document as unknown as Record<string, unknown>).hidden
     if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility)
     else delete (document as unknown as Record<string, unknown>).visibilityState
-    useAuth.setState({ token: null, user: null, permissions: [], menus: [] })
+    useAuth.setState({ token: null, user: null, permissions: [], })
   })
 
   it('非内部员工访问外发工令 403 页面提供返回首页按钮并可跳回首页', async () => {
@@ -577,7 +577,7 @@ describe('外协设定与入口回归保护', () => {
 
   it('父级设定加载失败仅阻断依赖页签，客户简称与 IPMS 同步等独立页签仍可正常加载', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings', 'outsource:manage'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:complete', 'outsource:sync'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => {
       if (url.endsWith('/vendors') || url.endsWith('/default-cc')) {
         return Promise.reject(new Error('parent failed'))
@@ -611,7 +611,7 @@ describe('外协设定与入口回归保护', () => {
 
   it('IPMS 未配置时立即同步按钮不可点击且不发起同步请求', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings', 'outsource:manage'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:complete', 'outsource:sync'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url.endsWith('/sync-status') ? { ...baseSyncStatus, ipmsConfigured: false, running: false }
         : url.endsWith('/mes-mirror/settings') ? baseMirrorSettings
@@ -631,7 +631,7 @@ describe('外协设定与入口回归保护', () => {
     vi.useFakeTimers()
     Object.defineProperty(document, 'hidden', { configurable: true, value: false })
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' })
-    setInternalSession(['outsource:settings', 'outsource:manage'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:complete', 'outsource:sync'])
     let syncStatusCalls = 0
     const get = vi.spyOn(http, 'get').mockImplementation((url: string) => {
       if (url === '/outsource/sync-status') {
@@ -674,7 +674,7 @@ describe('外协设定与入口回归保护', () => {
 
   it('客户简称搜索关键字时将分页重置回第 1 页', async () => {
     const user = userEvent.setup()
-    setInternalSession(['outsource:settings'])
+    setInternalSession(['outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const manyAliases = Array.from({ length: 105 }, (_, index) => ({
       id: index + 1,
       fullName: `测试客户全称${String(index + 1).padStart(2, '0')}`,

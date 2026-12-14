@@ -812,6 +812,46 @@
         }
       }
     },
+    "/api/v1/admin/users/{id}/access": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserAccessResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/users/{id}/data-scopes": {
       "get": {
         "tags": [
@@ -14466,6 +14506,7 @@
       "DataScopeEntry": {
         "required": [
           "domain",
+          "orgIds",
           "scope"
         ],
         "type": "object",
@@ -14475,6 +14516,14 @@
           },
           "scope": {
             "type": "string",
+            "nullable": true
+          },
+          "orgIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
             "nullable": true
           }
         },
@@ -14486,6 +14535,7 @@
           "domainLabel",
           "effectiveScope",
           "effectiveScopeLabel",
+          "localOrgIds",
           "localScope"
         ],
         "type": "object",
@@ -14505,6 +14555,17 @@
           },
           "effectiveScopeLabel": {
             "type": "string"
+          },
+          "localOrgIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "source": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -15362,7 +15423,6 @@
         "required": [
           "accessToken",
           "expiresAt",
-          "menus",
           "mustChangePassword",
           "permissions",
           "user"
@@ -15380,12 +15440,6 @@
             "type": "boolean"
           },
           "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "menus": {
             "type": "array",
             "items": {
               "type": "string"
@@ -22646,6 +22700,23 @@
         },
         "additionalProperties": false
       },
+      "PermissionOverride": {
+        "required": [
+          "effect",
+          "permissionId"
+        ],
+        "type": "object",
+        "properties": {
+          "permissionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "effect": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
       "PermissionResponse": {
         "required": [
           "code",
@@ -22692,7 +22763,6 @@
       },
       "ProfileResponse": {
         "required": [
-          "menus",
           "mustChangePassword",
           "permissions",
           "user"
@@ -22706,12 +22776,6 @@
             "type": "boolean"
           },
           "permissions": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "menus": {
             "type": "array",
             "items": {
               "type": "string"
@@ -24841,6 +24905,76 @@
         },
         "additionalProperties": false
       },
+      "UserAccessPermission": {
+        "required": [
+          "code",
+          "effective",
+          "fromRole",
+          "id",
+          "name",
+          "override",
+          "parentId",
+          "type"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "parentId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "fromRole": {
+            "type": "boolean"
+          },
+          "override": {
+            "type": "string",
+            "nullable": true
+          },
+          "effective": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UserAccessResponse": {
+        "required": [
+          "isSystemAdmin",
+          "permissions",
+          "roleNames"
+        ],
+        "type": "object",
+        "properties": {
+          "isSystemAdmin": {
+            "type": "boolean"
+          },
+          "roleNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserAccessPermission"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "UserBatchFailure": {
         "required": [
           "employeeNo",
@@ -25170,6 +25304,7 @@
           "email",
           "outsourceImportTypeIds",
           "outsourceSendTypeIds",
+          "permissionOverrides",
           "realName",
           "roleId",
           "roleIds",
@@ -25223,6 +25358,13 @@
             "items": {
               "type": "integer",
               "format": "int64"
+            },
+            "nullable": true
+          },
+          "permissionOverrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionOverride"
             },
             "nullable": true
           }

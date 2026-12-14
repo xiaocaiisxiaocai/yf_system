@@ -94,7 +94,7 @@ public sealed class ApprovalPlanningService
             .ToArray());
     }
 
-    /// <summary>Active internal accounts among <paramref name="userIds"/> that currently hold oem:flow_approve through an active role.</summary>
+    /// <summary>Active internal accounts among <paramref name="userIds"/> that currently hold oem:flow_approve.</summary>
     internal static async Task<IApproverEligibility> EligibilityAsync(OemUnitOfWork uow, IEnumerable<ulong> userIds, CancellationToken ct) =>
         new SetEligibility(await EligibleIdsAsync(uow.Db, userIds, ct));
 
@@ -104,10 +104,7 @@ public sealed class ApprovalPlanningService
         if (ids.Length == 0) return [];
         return await db.Users.AsNoTracking()
             .Where(user => Enumerable.Contains(ids, user.Id) && user.Status == OemStatus.Active && user.UserType == "INTERNAL")
-            .Where(user => db.UserRoles.Any(userRole => userRole.UserId == user.Id
-                && db.Roles.Any(role => role.Id == userRole.RoleId && role.Status == OemStatus.Active)
-                && db.RolePermissions.Any(rolePermission => rolePermission.RoleId == userRole.RoleId
-                    && db.Permissions.Any(permission => permission.Id == rolePermission.PermissionId && permission.Code == OemPermissions.FlowApprove))))
+            .Where(user => AccessService.UsersWithPermission(db, OemPermissions.FlowApprove).Contains(user.Id))
             .Select(user => user.Id).ToArrayAsync(ct);
     }
 }

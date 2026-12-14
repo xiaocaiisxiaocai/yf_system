@@ -5,14 +5,13 @@ export type SessionQueryIdentity = {
   user?: { id: number } | null
   generation?: number
   permissions?: readonly string[]
-  menus?: readonly string[]
   mustChangePassword?: boolean
 }
 
 /** Authorization changes get a fresh cache scope even if the account is unchanged. */
 export function createSessionQueryScope(state: SessionQueryIdentity): readonly [number | null, number, string] {
   return [state.user?.id ?? null, state.generation ?? 0, JSON.stringify([
-    [...(state.permissions ?? [])].sort(), [...(state.menus ?? [])].sort(), Boolean(state.mustChangePassword),
+    [...(state.permissions ?? [])].sort(), Boolean(state.mustChangePassword),
   ])]
 }
 

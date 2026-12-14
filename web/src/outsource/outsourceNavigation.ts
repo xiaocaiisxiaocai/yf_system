@@ -3,12 +3,19 @@ export const OUTSOURCE_PERMISSIONS = {
   export: 'outsource:export',
   import: 'outsource:import',
   delete: 'outsource:delete',
-  /** Complete/reopen, manual sync, and the columns whose editor setting is "everyone who manages". */
-  manage: 'outsource:manage',
+  /** The columns whose editor setting is "everyone". */
+  edit: 'outsource:fill',
+  /** Complete and reopen records. */
+  complete: 'outsource:complete',
+  /** Run an IPMS sync by hand. */
+  sync: 'outsource:sync',
   /** Vendor mails, the mail records and the send-queue count. */
   send: 'outsource:send',
-  /** The settings page (field settings included) and the IPMS data page. */
+  /** Types, default copies, customer aliases and vendor mail addresses. */
   settings: 'outsource:settings',
+  fieldSettings: 'outsource:field_settings',
+  /** The IPMS connection, sync schedule and IPMS data page. */
+  ipmsSettings: 'outsource:ipms_settings',
   /** Imports BOM时间 and 发图 from Excel; the list never edits these two columns. */
   dateImport: 'outsource:date_import',
   /** Manages per-vendor contact sheets (外协管理设定 → 厂商与账号) and the people master. */
@@ -16,6 +23,9 @@ export const OUTSOURCE_PERMISSIONS = {
   /** Names the outsourcing types an account imports and sends (用户管理 → 编辑用户). */
   typeOwnerManage: 'outsource:type_owner_manage',
 } as const
+
+/** Any of these opens 外发工令设定; each tab then needs its own. */
+export const OUTSOURCE_SETTINGS_PAGE_PERMISSIONS: string[] = [OUTSOURCE_PERMISSIONS.settings, OUTSOURCE_PERMISSIONS.fieldSettings, OUTSOURCE_PERMISSIONS.ipmsSettings]
 
 export const OEM_RECORDS_PATH = '/oem/records'
 export const OUTSOURCE_HOME = '/outsource/items'
@@ -25,6 +35,6 @@ export const CONTACT_SHEET_PATH = '/outsource/contacts'
 export function outsourceHome(permissions: readonly string[]) {
   if (permissions.includes(OUTSOURCE_PERMISSIONS.view)) return OUTSOURCE_HOME
   if (permissions.includes(OUTSOURCE_PERMISSIONS.send)) return OEM_RECORDS_PATH
-  if (permissions.includes(OUTSOURCE_PERMISSIONS.settings)) return '/outsource/settings'
+  if (OUTSOURCE_SETTINGS_PAGE_PERMISSIONS.some((code) => permissions.includes(code))) return '/outsource/settings'
   return null
 }

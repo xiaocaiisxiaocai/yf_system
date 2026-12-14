@@ -27,11 +27,9 @@ public sealed record LoginResponse(
     long ExpiresAt,
     bool MustChangePassword,
     IReadOnlyList<string> Permissions,
-    IReadOnlyList<string> Menus,
     UserBrief User);
 
 public sealed record ProfileResponse(
     UserBrief User,
     bool MustChangePassword,
-    IReadOnlyList<string> Permissions,
-    IReadOnlyList<string> Menus);
+    IReadOnlyList<string> Permissions);

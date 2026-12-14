@@ -72,11 +72,10 @@ export default function MessagePanel({
   const user = useAuth(state => state.user)
   const generation = useAuth(state => state.generation)
   const permissions = useAuth(state => state.permissions)
-  const menus = useAuth(state => state.menus)
   const mustChangePassword = useAuth(state => state.mustChangePassword)
   const scope = useMemo(
-    () => createSessionQueryScope({ user, generation, permissions, menus, mustChangePassword }),
-    [user, generation, permissions, menus, mustChangePassword],
+    () => createSessionQueryScope({ user, generation, permissions, mustChangePassword }),
+    [user, generation, permissions, mustChangePassword],
   )
   const [content, setContent] = useState('')
   const [images, setImages] = useState<File[]>([])

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUrlTab } from '../../hooks/useUrlTab'
 import {
   Button, Card, Checkbox, Descriptions, Empty, Message, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
@@ -28,6 +28,7 @@ type CcUserOption = ApiResponses['GET /outsource/settings/cc-user-options'][numb
 type SyncStatus = ApiResponses['GET /outsource/sync-status']
 const TAB_KEYS = ['customers', 'cc', 'emails', 'sync', 'fields'] as const
 type TabKey = (typeof TAB_KEYS)[number]
+const TAB_TITLES: Record<TabKey, string> = { customers: '客户简称', cc: '默认抄送', emails: '外协邮箱', sync: 'IPMS 同步', fields: '栏位设定' }
 
 const DEFAULT_CC_MODULES = [
   { label: '外发邮件', value: 'OUTSOURCE_NOTICE' },
@@ -36,8 +37,13 @@ const DEFAULT_CC_MODULES = [
 
 /** Purchasing-maintained reference data of the outsourcing list (外协清单契约 → 设定维护). */
 export default function OutsourceSettingsPage() {
-  // The route guard requires outsource:settings, which covers every tab here (field settings included).
-  const [tab, setTab] = useUrlTab(TAB_KEYS)
+  // Each tab has its own permission; the route guard only requires one of them.
+  const permissions = useAuth((state) => state.permissions)
+  const allowed = useMemo(() => TAB_KEYS.filter((key) => permissions.includes(key === 'sync' ? OUTSOURCE_PERMISSIONS.ipmsSettings
+    : key === 'fields' ? OUTSOURCE_PERMISSIONS.fieldSettings : OUTSOURCE_PERMISSIONS.settings)), [permissions])
+  const visible = allowed.length > 0 ? allowed : TAB_KEYS
+  const [tab, setTab] = useUrlTab(visible)
+  const usesVendorData = allowed.includes('cc') || allowed.includes('emails')
   const [vendors, setVendors] = useState<Vendor[]>([])
   const [cc, setCc] = useState<CcUser[]>([])
   const [loading, setLoading] = useState(true)
@@ -61,19 +67,16 @@ export default function OutsourceSettingsPage() {
   }, [])
 
   useEffect(() => {
+    if (!usesVendorData) return
     let active = true
     void Promise.resolve().then(() => { if (active) void load() })
     return () => { active = false; sequence.current += 1 }
-  }, [load])
+  }, [load, usesVendorData])
 
   return <Card className="page-card page-card--table outsource-settings-page">
     <h1 className="visually-hidden">外发工令设定</h1>
     <Tabs className="outsource-settings-tabs" activeTab={tab} onChange={(value) => setTab(value as TabKey)}>
-      <Tabs.TabPane key="customers" title="客户简称" />
-      <Tabs.TabPane key="cc" title="默认抄送" />
-      <Tabs.TabPane key="emails" title="外协邮箱" />
-      <Tabs.TabPane key="sync" title="IPMS 同步" />
-      <Tabs.TabPane key="fields" title="栏位设定" />
+      {visible.map((key) => <Tabs.TabPane key={key} title={TAB_TITLES[key]} />)}
     </Tabs>
     {tab === 'customers' ? <OutsourceCustomersTab />
       : tab === 'sync' ? <SyncTab />
@@ -182,7 +185,7 @@ function SyncTab() {
   const [error, setError] = useState(false)
   const { saving, run } = useOutsourceSaving()
   // Manual sync of the open items is the list page's "立即同步" and needs the same permission.
-  const canSync = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.manage))
+  const canSync = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.sync))
   const { saving: syncing, run: runSync } = useOutsourceSaving()
   const mounted = useRef(true)
   const refreshInFlight = useRef(false)

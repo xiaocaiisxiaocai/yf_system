@@ -32,7 +32,7 @@ public sealed class OutsourceIpmsSyncService(
     public async Task<OutsourceSyncStatusResponse> StatusAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings);
+        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.IpmsSettings);
         return await StatusAsync(context, ct);
     }
 
@@ -47,7 +47,7 @@ public sealed class OutsourceIpmsSyncService(
         var tx = context.Database.RequireTransaction();
         actor = await AccessService.LockActorAsync(connection, tx, actor, ct);
         AccessService.RequireInternal(actor);
-        await AccessService.RequirePermissionAsync(connection, tx, actor, OutsourcePermissions.Settings, ct);
+        await AccessService.RequirePermissionAsync(connection, tx, actor, OutsourcePermissions.IpmsSettings, ct);
         await EnsureRowAsync(context, ct);
         var before = await context.OutsourceSyncState.AsNoTracking().Where(x => x.Id == 1).Select(x => x.SyncTime).SingleAsync(ct);
         if (before != time)
@@ -72,7 +72,7 @@ public sealed class OutsourceIpmsSyncService(
         var tx = context.Database.RequireTransaction();
         actor = await AccessService.LockActorAsync(connection, tx, actor, ct);
         AccessService.RequireInternal(actor);
-        await AccessService.RequirePermissionAsync(connection, tx, actor, OutsourcePermissions.Settings, ct);
+        await AccessService.RequirePermissionAsync(connection, tx, actor, OutsourcePermissions.IpmsSettings, ct);
         await EnsureRowAsync(context, ct);
         var before = await context.OutsourceSyncState.AsNoTracking().Where(x => x.Id == 1).Select(x => x.ScheduleEnabled).SingleAsync(ct);
         if (before != request.Enabled)
@@ -208,8 +208,8 @@ public sealed class OutsourceIpmsSyncService(
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct);
         var grants = await AccessService.PermissionCodesAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct);
         // Only the settings page can run a full sync without list access.
-        var canChooseScope = grants.Contains(OutsourcePermissions.View) || (!selected && grants.Contains(OutsourcePermissions.Settings));
-        if (!grants.Contains(OutsourcePermissions.Manage) || !canChooseScope)
+        var canChooseScope = grants.Contains(OutsourcePermissions.View) || (!selected && grants.Contains(OutsourcePermissions.IpmsSettings));
+        if (!grants.Contains(OutsourcePermissions.Sync) || !canChooseScope)
             throw ApiException.Forbidden();
     }
 

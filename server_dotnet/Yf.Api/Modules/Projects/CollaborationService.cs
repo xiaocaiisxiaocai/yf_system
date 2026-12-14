@@ -19,7 +19,7 @@ internal sealed class CollaborationService
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         if (!current.IsInternal && current.SupplierId is null) throw ApiException.OutOfScope();
         await using var db = EfDb.Use(conn, tx);
         var supplierId = current.SupplierId ?? 0;
@@ -65,7 +65,7 @@ internal sealed class CollaborationService
         var (actualPage, size) = ProjectJson.ClampPage(page, pageSize);
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         await using var db = EfDb.Use(conn, tx);
         var visibleProjects = await ProjectAccessService.InboxQueryAsync(db, current, ct);
         var cutoff = await UnreadWindow.CutoffAsync(db, ct);
@@ -141,7 +141,7 @@ internal sealed class CollaborationService
 
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.LockActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         if (ids.Length == 0)
         {
             await tx.CommitAsync(ct);

@@ -5,11 +5,11 @@ import SessionRecoveryScreen from './components/SessionRecoveryScreen'
 import { useAuth } from './store/auth'
 import { bootAuth, isOemPortalPath, isSafeLoginReturnPath, retryBootAuth } from './api/client'
 import { OEM_SETTINGS_PERMISSIONS, OUTSOURCE_MANAGEMENT_PATH, OUTSOURCE_MANAGEMENT_PERMISSIONS } from './oem/oemNavigation'
-import { OUTSOURCE_PERMISSIONS } from './outsource/outsourceNavigation'
+import { OUTSOURCE_PERMISSIONS, OUTSOURCE_SETTINGS_PAGE_PERMISSIONS } from './outsource/outsourceNavigation'
 import { OEM_UI_ENABLED } from './features'
 import { decideAuthStorageSync } from './store/authStorageSync'
 import RouteErrorBoundary from './components/RouteErrorBoundary'
-import { canManageLeaders, canOpenStorageWithoutSystemConfig, pageGuard } from './layouts/navigation'
+import { isStorageOnly, pageGuard } from './layouts/navigation'
 import UploadLeaveGuard from './components/UploadLeaveGuard'
 import UploadNavigationGuard from './components/UploadNavigationGuard'
 
@@ -76,37 +76,32 @@ function LoginRoute() {
   return <Login />
 }
 
-export function Guard({ children, menu, permission, anyPermission }: { children: JSX.Element; menu?: string; permission?: string; anyPermission?: string[] }) {
+export function Guard({ children, permission, anyPermission }: { children: JSX.Element; permission?: string; anyPermission?: string[] }) {
   const token = useAuth((state) => state.token)
   const bootUnavailable = useAuth((state) => state.bootUnavailable)
   const logout = useAuth((state) => state.logout)
   const mustChangePassword = useAuth((state) => state.mustChangePassword)
-  const menus = useAuth((state) => state.menus)
   const permissions = useAuth((state) => state.permissions)
   const loc = useLocation()
   if (!token && bootUnavailable) return <SessionRecoveryScreen onRetry={retryBootAuth} onRelogin={logout} />
   if (!token) return <Navigate to="/login" state={{ from: `${loc.pathname}${loc.search}` }} replace />
   if (mustChangePassword) return <Navigate to="/change-password" replace />
-  if (menu && !menus.includes(menu)) return <Navigate to="/" replace />
   if (permission && !permissions.includes(permission)) {
-    return <Result status="403" title="无操作权限" subTitle="当前账号仅有此菜单权限，请联系管理员分配相应操作权限。" />
+    return <Result status="403" title="无操作权限" subTitle="当前账号没有访问此页面的权限，请联系管理员分配。" />
   }
   if (anyPermission && !anyPermission.some((item) => permissions.includes(item))) {
-    return <Result status="403" title="无操作权限" subTitle="当前账号仅有此菜单权限，请联系管理员分配相应操作权限。" />
+    return <Result status="403" title="无操作权限" subTitle="当前账号没有访问此页面的权限，请联系管理员分配。" />
   }
   return children
 }
 
 function OrganizationRoute() {
-  // 主管维护权限不需要组织架构菜单；其余情况与菜单同一规则。
-  const leaderManager = useAuth((state) => canManageLeaders(state))
-  return <Guard {...(leaderManager ? {} : pageGuard('org:dept'))}><DeptManage /></Guard>
+  return <Guard {...pageGuard('depts')}><DeptManage /></Guard>
 }
 
 function SystemConfigRoute() {
-  const storageOnly = useAuth(canOpenStorageWithoutSystemConfig)
-  const guard = storageOnly ? { permission: 'storage:manage' } : pageGuard('system:config')
-  return <Guard {...guard}><SysConfig storageOnly={storageOnly} /></Guard>
+  const storageOnly = useAuth(isStorageOnly)
+  return <Guard {...pageGuard('system')}><SysConfig storageOnly={storageOnly} /></Guard>
 }
 
 export default function App() {
@@ -133,7 +128,7 @@ export default function App() {
         location.reload()
       } else if (action.type === 'apply') {
         // 同一账号的权限变化直接生效（菜单、路由守卫和查询缓存范围随之更新），不重载页面。
-        useAuth.setState({ permissions: action.permissions, menus: action.menus, mustChangePassword: action.mustChangePassword })
+        useAuth.setState({ permissions: action.permissions, mustChangePassword: action.mustChangePassword })
       }
     }
     window.addEventListener('storage', onStorage)
@@ -190,8 +185,8 @@ export default function App() {
           <Route index element={<OutsourceLanding />} />
           <Route path="items" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><OutsourceList /></Guard>} />
           <Route path="contacts" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><ContactSheetPage /></Guard>} />
-          <Route path="ipms-data" element={<Guard permission={OUTSOURCE_PERMISSIONS.settings}><OutsourceIpmsData /></Guard>} />
-          <Route path="settings" element={<Guard permission={OUTSOURCE_PERMISSIONS.settings}><OutsourceSettings /></Guard>} />
+          <Route path="ipms-data" element={<Guard permission={OUTSOURCE_PERMISSIONS.ipmsSettings}><OutsourceIpmsData /></Guard>} />
+          <Route path="settings" element={<Guard anyPermission={OUTSOURCE_SETTINGS_PAGE_PERMISSIONS}><OutsourceSettings /></Guard>} />
         </Route>
         <Route
           path="/"
@@ -203,15 +198,15 @@ export default function App() {
         >
           <Route index element={<Home />} />
           <Route path="profile" element={<Profile />} />
-          <Route path="projects" element={<Guard {...pageGuard('project:list')}><ProjectList /></Guard>} />
-          <Route path="projects/:id" element={<Guard {...pageGuard('project:list')}><ProjectDetail /></Guard>} />
-          <Route path="suppliers" element={<Guard {...pageGuard('supplier:list')}><SupplierList /></Guard>} />
-          <Route path="org/users" element={<Guard {...pageGuard('org:user')}><UserList /></Guard>} />
+          <Route path="projects" element={<Guard {...pageGuard('projects')}><ProjectList /></Guard>} />
+          <Route path="projects/:id" element={<Guard {...pageGuard('projects')}><ProjectDetail /></Guard>} />
+          <Route path="suppliers" element={<Guard {...pageGuard('suppliers')}><SupplierList /></Guard>} />
+          <Route path="org/users" element={<Guard {...pageGuard('users')}><UserList /></Guard>} />
           <Route path="org/depts" element={<OrganizationRoute />} />
-          <Route path="rbac/roles" element={<Guard {...pageGuard('rbac:role')}><RoleList /></Guard>} />
-          <Route path="logs" element={<Guard {...pageGuard('log:audit')}><AuditLog /></Guard>} />
+          <Route path="rbac/roles" element={<Guard {...pageGuard('roles')}><RoleList /></Guard>} />
+          <Route path="logs" element={<Guard {...pageGuard('logs')}><AuditLog /></Guard>} />
           <Route path="system/config" element={<SystemConfigRoute />} />
-          <Route path="system/dictionaries" element={<Guard {...pageGuard('system:dict')}><Dictionaries /></Guard>} />
+          <Route path="system/dictionaries" element={<Guard {...pageGuard('dictionaries')}><Dictionaries /></Guard>} />
           {token ? <Route path="*" element={<NotFound />} /> : null}
         </Route>
         <Route path="*" element={<NotFound />} />

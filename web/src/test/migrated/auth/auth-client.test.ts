@@ -62,7 +62,7 @@ function completeRefreshPayload(token = 'refreshed-token', id = 7) {
       isSystemAdmin: false,
     },
     permissions: [`perm-${id}`],
-    menus: [`menu-${id}`],
+    
     mustChangePassword: false,
   }
 }
@@ -88,7 +88,7 @@ async function loadClient(harness = createAxiosHarness()) {
     token: null,
     user: null,
     permissions: [],
-    menus: [],
+    
     mustChangePassword: false,
     booted: false,
     generation: 0,
@@ -102,7 +102,7 @@ function seedBoot(auth: Awaited<ReturnType<typeof loadClient>>['auth']) {
     token: null,
     user: { id: 7 } as any,
     permissions: [],
-    menus: [],
+    
     mustChangePassword: false,
     booted: false,
     generation: 4,
@@ -644,7 +644,7 @@ describe('auth client migration', () => {
       token: 'new-token',
       user: { id: 1 },
       permissions: ['perm-1'],
-      menus: ['menu-1'],
+      
       generation: sessionGeneration,
     })
     expect(loaded.harness.axios.get).toHaveBeenCalledOnce()

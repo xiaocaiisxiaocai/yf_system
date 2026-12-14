@@ -74,9 +74,9 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
     assert.ok(departmentId, 'an active department fixture is required for internal access users');
     const marker = crypto.randomBytes(4).toString('hex');
     const noMenu = await createAccessUser(adminContext, adminToken, permissions, departmentId, marker, 'none', []);
-    const menuOnly = await createAccessUser(adminContext, adminToken, permissions, departmentId, marker, 'menu', ['org:user']);
+    const menuOnly = await createAccessUser(adminContext, adminToken, permissions, departmentId, marker, 'menu', ['project:view']);
     const revocable = await createAccessUser(
-      adminContext, adminToken, permissions, departmentId, marker, 'revoke', ['org:user', 'user:manage'],
+      adminContext, adminToken, permissions, departmentId, marker, 'revoke', ['user:manage'],
     );
     await adminContext.close();
     for (const user of [noMenu, menuOnly, revocable]) await initializePassword(browser, user);
@@ -176,10 +176,10 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
       assert.equal(new URL(page.url()).origin, s.base);
       assert.equal(new URL(page.url()).pathname, '/');
       assert.equal(externalRequests, 0);
-      assert.deepEqual(menuAuth.menus, ['org:user']);
+      assert.deepEqual(menuAuth.permissions, ['project:view']);
     });
 
-    await record('R6 仅菜单无动作显示403且未知路径正常返回', async () => {
+    await record('R6 没有用户权限访问用户页显示403且未知路径正常返回', async () => {
       let userDataRequests = 0;
       const countUsers = request => {
         if (new URL(request.url()).pathname === '/api/v1/admin/users') userDataRequests += 1;
@@ -219,7 +219,7 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
     await page.goto(s.base + '/org/users');
     await page.getByRole('heading', { name: '用户管理', exact: true }).waitFor();
 
-    await record('O08 运行中撤权后403刷新权限并收敛为空菜单壳', async () => {
+    await record('O08 运行中撤权后403刷新权限、移除菜单并显示无权限', async () => {
       await api(revokeContext, 'PUT', '/admin/roles/' + revocable.roleId + '/permissions', {
         permissionIds: [],
       }, adminToken);
@@ -238,8 +238,8 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
       await search.press('Enter');
       await denied;
       await refreshedProfile;
-      await page.waitForURL(s.base + '/oem/announcements');
-      await page.getByRole('heading', { name: '公告中心', exact: true }).waitFor();
+      // The page the account was on turns into the permission notice and its menu entry disappears.
+      await page.locator('.arco-result-title', { hasText: '无操作权限' }).waitFor();
       assert.equal(await page.getByRole('menuitem', { name: '用户管理', exact: true }).count(), 0);
       assert.equal(await page.getByRole('heading', { name: '用户管理', exact: true }).count(), 0);
       await api(revokeContext, 'GET', '/admin/users', undefined, revokeAuth.accessToken, 403);

@@ -41,6 +41,7 @@ internal static class HandwrittenTestSchemas
         );
         CREATE TABLE user_roles(user_id BIGINT UNSIGNED NOT NULL, role_id BIGINT UNSIGNED NOT NULL);
         CREATE TABLE role_permissions(role_id BIGINT UNSIGNED NOT NULL, permission_id BIGINT UNSIGNED NOT NULL);
+        CREATE TABLE user_permission_overrides(user_id BIGINT UNSIGNED NOT NULL, permission_id BIGINT UNSIGNED NOT NULL, effect VARCHAR(8) NOT NULL);
         CREATE TABLE role_data_scopes(
             role_id BIGINT UNSIGNED NOT NULL, domain VARCHAR(32) NOT NULL, scope VARCHAR(16) NOT NULL,
             PRIMARY KEY(role_id,domain)
@@ -202,7 +203,8 @@ internal static class HandwrittenTestSchemas
         );
         CREATE TABLE roles(
             id BIGINT UNSIGNED PRIMARY KEY,
-            status VARCHAR(16) NOT NULL
+            status VARCHAR(16) NOT NULL,
+            name VARCHAR(64) NOT NULL DEFAULT '', is_built_in BOOLEAN NOT NULL DEFAULT 0
         );
         CREATE TABLE user_roles(
             user_id BIGINT UNSIGNED NOT NULL,
@@ -212,6 +214,7 @@ internal static class HandwrittenTestSchemas
             role_id BIGINT UNSIGNED NOT NULL,
             permission_id BIGINT UNSIGNED NOT NULL
         );
+        CREATE TABLE user_permission_overrides(user_id BIGINT UNSIGNED NOT NULL, permission_id BIGINT UNSIGNED NOT NULL, effect VARCHAR(8) NOT NULL);
         CREATE TABLE suppliers(
             id BIGINT UNSIGNED PRIMARY KEY,
             status VARCHAR(16) NOT NULL
@@ -267,6 +270,7 @@ internal static class HandwrittenTestSchemas
             sort_no INT NOT NULL DEFAULT 0
         );
         CREATE TABLE role_permissions(role_id BIGINT UNSIGNED NOT NULL, permission_id BIGINT UNSIGNED NOT NULL);
+        CREATE TABLE user_permission_overrides(user_id BIGINT UNSIGNED NOT NULL, permission_id BIGINT UNSIGNED NOT NULL, effect VARCHAR(8) NOT NULL);
         CREATE TABLE user_roles(user_id BIGINT UNSIGNED NOT NULL, role_id BIGINT UNSIGNED NOT NULL);
         CREATE TABLE users(id BIGINT UNSIGNED PRIMARY KEY, employee_no VARCHAR(64) NOT NULL, real_name VARCHAR(64) NOT NULL);
         CREATE TABLE projects(id BIGINT UNSIGNED PRIMARY KEY, name VARCHAR(255) NOT NULL);

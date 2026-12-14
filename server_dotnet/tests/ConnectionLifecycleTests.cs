@@ -29,8 +29,8 @@ public sealed class ConnectionLifecycleTests
         await using var database = await LocalDatabaseScope.CreateOrSkipAsync("endpoint", ct);
         await database.SeedAsync(HandwrittenTestSchemas.EndpointFilter + Environment.NewLine + """
             INSERT INTO roles VALUES(1,'系统管理员','ACTIVE',1);
-            INSERT INTO permissions(id,code) VALUES(1,'config:manage'),(2,'log:view');
-            INSERT INTO role_permissions VALUES(1,1),(1,2);
+            INSERT INTO permissions(id,code) VALUES(1,'config:manage'),(2,'log:view'),(3,'mail:manage');
+            INSERT INTO role_permissions VALUES(1,1),(1,2),(1,3);
             INSERT INTO user_roles VALUES(1,1);
             INSERT INTO users VALUES(1,'pool_admin','连接池测试员');
             """, ct);

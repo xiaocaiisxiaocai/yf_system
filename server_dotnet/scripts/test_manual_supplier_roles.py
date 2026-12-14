@@ -17,7 +17,7 @@ def run_manual_supplier_role_checks(admin, conn, check):
     })
 
     # Deliberately without file:preview so the delegation ceiling can still be observed below.
-    account_operator_role = _role(admin, ['supplier:list', 'supplier:account', 'supplier:account_delete', 'role:manage', 'dashboard', 'project:list',
+    account_operator_role = _role(admin, ['supplier:account', 'supplier:account_delete', 'role:manage', 'project:view',
                                           'file:upload', 'file:download', 'message:create'])
     account_operator_password = _password()
     account_operator_employee = 'supplier_accounts_' + secrets.token_hex(4)
@@ -43,8 +43,8 @@ def run_manual_supplier_role_checks(admin, conn, check):
 
     # No supplier-only code is exempt any more: every code in the supplier role must be within the
     # operator's own permissions (file:preview is the one the operator lacks).
-    workflow_role = _role(admin, ['dashboard', 'project:list', 'file:upload', 'file:download', 'message:create'])
-    beyond_operator = _role(admin, ['dashboard', 'project:list', 'file:preview'])
+    workflow_role = _role(admin, ['project:view', 'file:upload', 'file:download', 'message:create'])
+    beyond_operator = _role(admin, ['project:view', 'file:preview'])
     operator_options = {role['id'] for role in account_operator.call('GET', '/api/v1/admin/supplier-role-options')}
     check('supplier role options keep the delegation ceiling',
           workflow_role in operator_options and beyond_operator not in operator_options)
@@ -60,7 +60,7 @@ def run_manual_supplier_role_checks(admin, conn, check):
     permission_ids = {item['code']: item['id'] for item in account_operator.call('GET', '/api/v1/permissions')}
     account_operator.call('PUT', f'/api/v1/admin/roles/{workflow_role}/permissions', {
         'permissionIds': [permission_ids[code] for code in (
-            'dashboard', 'project:list', 'file:upload', 'file:download', 'message:create')],
+            'project:view', 'file:upload', 'file:download', 'message:create')],
     })
     account_operator.call('PUT', f"/api/v1/admin/supplier-accounts/{delegated['id']}/status", {'status': 'DISABLED'})
     reenabled = account_operator.call('PUT', f"/api/v1/admin/supplier-accounts/{delegated['id']}/status", {'status': 'ACTIVE'})
@@ -109,7 +109,7 @@ def run_manual_supplier_role_checks(admin, conn, check):
     finally:
         with conn.cursor() as cursor:
             cursor.execute('UPDATE roles SET is_built_in=1 WHERE id=%s', (built_in['id'],))
-    safe = _role(admin, ['dashboard', 'project:list'])
+    safe = _role(admin, ['project:view'])
     unsafe = _role(admin, ['role:manage'])
     options = admin.call('GET', '/api/v1/admin/supplier-role-options')
     ids = {role['id'] for role in options}

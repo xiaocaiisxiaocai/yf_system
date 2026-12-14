@@ -117,6 +117,9 @@ public sealed class SchemaShapeTests
         "20261209010000_AlignOutsourceLatestDueDateToIpms",
         "20261209020000_AddOutsourceTypeOwners",
         "20261211073059_AddOemCompanySortNo",
+        "20261214005249_ReorganizePermissionCatalog",
+        "20261214013854_AddUserPermissionOverrides",
+        "20261214014611_AddDataScopeOrgs",
     ];
 
     [Fact]
@@ -389,8 +392,8 @@ public sealed class SchemaShapeTests
             Assert.False(await TableExistsAsync(conn, "seaql_migrations", ct));
             Assert.Equal("admin", await conn.ExecuteScalarAsync<string>("SELECT employee_no FROM users"));
             Assert.Equal("系统管理员", await conn.ExecuteScalarAsync<string>("SELECT name FROM roles"));
-            Assert.Equal(75, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
-            Assert.Equal(75, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
+            Assert.Equal(83, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
+            Assert.Equal(73, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
             Assert.Equal(4, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions action JOIN permissions parent ON parent.id=action.parent_id
                 JOIN role_permissions rp ON rp.permission_id=action.id JOIN roles r ON r.id=rp.role_id
@@ -422,7 +425,7 @@ public sealed class SchemaShapeTests
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code IN ('project:submit','project:confirm','project:withdraw')"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code='log:delete'"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE id BETWEEN 100 AND 113"));
-            Assert.Equal(19, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code='oem' OR code LIKE 'oem:%' OR code='dept:leader_manage'"));
+            Assert.Equal(20, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code='oem' OR code LIKE 'oem:%' OR code='dept:leader_manage'"));
             Assert.Equal(46, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs"));
             Assert.Equal(24, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs WHERE cfg_key LIKE 'oem.%'"));
             Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM system_configs WHERE cfg_key LIKE 'oem.scan.%'"));
@@ -777,15 +780,15 @@ public sealed class SchemaShapeTests
 
             var grants = new Dictionary<ulong, string[]>
             {
-                [2] = ["dashboard", "project:list", "project:create", "project:update", "project:status", "project:transfer", "file:upload", "file:download", "file:preview", "message:create"],
-                [3] = ["dashboard", "project:list", "file:upload", "file:download", "file:preview", "message:create"],
-                [4] = ["dashboard", "project:list", "file:upload", "file:download", "file:preview", "message:create"],
+                [2] = ["dashboard", "project:view", "project:create", "project:update", "project:status", "project:transfer", "file:upload", "file:download", "file:preview", "message:create"],
+                [3] = ["dashboard", "project:view", "file:upload", "file:download", "file:preview", "message:create"],
+                [4] = ["dashboard", "project:view", "file:upload", "file:download", "file:preview", "message:create"],
             };
             var permissions = await db.Permissions.AsNoTracking().ToDictionaryAsync(item => item.Code, ct);
             db.RolePermissions.AddRange(grants.SelectMany(role => role.Value.Select(code =>
                 new RolePermission { RoleId = role.Key, PermissionId = permissions[code].Id })));
             // 与部署迁移一致：能看项目列表的角色默认拿到「全部」数据范围，夹具沿用原来的“能看全部项目”前提。
-            db.RoleDataScopes.AddRange(grants.Where(role => role.Value.Contains("project:list")).Select(role => new RoleDataScope
+            db.RoleDataScopes.AddRange(grants.Where(role => role.Value.Contains("project:view")).Select(role => new RoleDataScope
             {
                 RoleId = role.Key,
                 Domain = DataScopeDomains.Project,

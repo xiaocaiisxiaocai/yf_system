@@ -232,7 +232,7 @@ public sealed class MesMirrorImportTests
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (80,'IPMS 导入',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (81,'外协查看',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 80,id FROM permissions WHERE code='outsource:settings';
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 80,id FROM permissions WHERE code IN ('outsource:settings','outsource:field_settings','outsource:ipms_settings');
             INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource';
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9821,'mes_import_editor','unused','编辑','editor@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),

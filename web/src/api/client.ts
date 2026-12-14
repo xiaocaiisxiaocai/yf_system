@@ -69,7 +69,7 @@ function isAuthProfileResponse(value: unknown): value is AuthProfileResponse {
       || (typeof user.supplierId === 'number' && Number.isFinite(user.supplierId) && user.supplierId > 0))
     && typeof user.isSystemAdmin === 'boolean'
     && typeof value.mustChangePassword === 'boolean'
-    && isStringArray(value.permissions) && isStringArray(value.menus)
+    && isStringArray(value.permissions)
 }
 
 export function isAuthLoginResponse(value: unknown): value is AuthLoginResponse {

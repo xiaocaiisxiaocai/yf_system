@@ -149,7 +149,7 @@ public sealed class MessageImageTests
             INSERT INTO suppliers(id,name,status,created_by) VALUES(100,'图片供应商','ACTIVE',1);
             INSERT INTO roles(id,name,description,is_built_in,status) VALUES(9001,'图片范围用户','图片测试',0,'ACTIVE');
             INSERT INTO role_permissions(role_id,permission_id)
-            SELECT 9001,id FROM permissions WHERE code='project:list';
+            SELECT 9001,id FROM permissions WHERE code='project:view';
             -- 项目数据范围是可见性的唯一来源：夹具沿用"内部账号能看该项目"的前提。
             INSERT INTO role_data_scopes(role_id,domain,scope) VALUES(9001,'project','ALL');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,status,must_change_password)

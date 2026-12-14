@@ -10,8 +10,8 @@ const mocks = vi.hoisted(() => {
   const auth = {
     generation: 1,
     token: 'test-token' as string | null,
-    menus: ['dashboard', 'project:list', 'supplier:list', 'org:user', 'org:dept', 'rbac:role', 'log:audit'],
-    permissions: ['project:list', 'project:create', 'project:update', 'project:delete', 'supplier:manage', 'supplier:account', 'supplier:delete', 'user:delete', 'role:delete'],
+    
+    permissions: ['project:view', 'project:create', 'project:update', 'project:delete', 'supplier:manage', 'supplier:account', 'supplier:delete', 'user:delete', 'role:delete'],
     user: {
       id: 8,
       employeeNo: 'supplier8',
@@ -110,8 +110,7 @@ describe('管理员布局与个人资料', () => {
     mocks.logout.mockReset()
     mocks.withAuthLock.mockReset()
     mocks.withAuthLock.mockImplementation(async (operation: () => Promise<unknown>) => operation())
-    mocks.auth.menus = ['dashboard', 'project:list', 'supplier:list', 'org:user', 'org:dept', 'rbac:role', 'log:audit']
-    mocks.auth.permissions = ['project:list', 'project:create', 'project:update', 'project:delete', 'supplier:manage', 'supplier:account', 'supplier:delete', 'user:delete', 'role:delete']
+    mocks.auth.permissions = ['project:view', 'project:create', 'project:update', 'project:delete', 'supplier:manage', 'supplier:account', 'supplier:delete', 'user:delete', 'role:delete']
     mocks.auth.user = {
       id: 8,
       employeeNo: 'supplier8',

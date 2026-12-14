@@ -31,7 +31,7 @@ public sealed class AuthorizationAtomicityTests
         var dashboardId = await database.ScalarAsync<ulong>(
             "SELECT id FROM permissions WHERE code='dashboard'", ct);
         var projectListId = await database.ScalarAsync<ulong>(
-            "SELECT id FROM permissions WHERE code='project:list'", ct);
+            "SELECT id FROM permissions WHERE code='project:view'", ct);
 
         var roles = new RoleService(EfTestSupport.DbContextFactory(database.Options), new PermissionService(), new AuditService([]));
         var admin = new CurrentUser(1, "admin", "INTERNAL", null);

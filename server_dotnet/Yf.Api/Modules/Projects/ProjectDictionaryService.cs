@@ -116,7 +116,7 @@ internal sealed class ProjectDictionaryService(AuditService audit)
         MySqlConnection conn, MySqlTransaction tx, CurrentUser current, CancellationToken ct)
     {
         AccessService.RequireInternal(current);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         var allowed = await ProjectAccessService.HasPermissionAsync(conn, tx, current.Id, "project:create", ct)
             || await ProjectAccessService.HasPermissionAsync(conn, tx, current.Id, "project:update", ct);
         if (!allowed) throw ApiException.Forbidden();

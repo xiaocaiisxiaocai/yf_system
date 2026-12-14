@@ -33,7 +33,6 @@ export default function UserList() {
     user: state.user,
     generation: state.generation,
     permissions: state.permissions,
-    menus: state.menus,
     mustChangePassword: state.mustChangePassword,
   })))
   // 编辑（含数据范围）需要 user:manage；只有 user:view 的账号只看列表，不给一个必然 403 的入口。

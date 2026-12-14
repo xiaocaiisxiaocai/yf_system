@@ -12,7 +12,8 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         DataScopeResolution Scope, bool IsAdmin)
     {
         public bool InScope(Announcement a) =>
-            Scope.IsAll || (Scope.IsOrg && a.DepartmentId is ulong departmentId && Scope.OrgIds.Contains(departmentId))
+            Scope.IsAll || (Scope.IsOrg && (a.PublisherId == ActorId
+                || a.DepartmentId is ulong departmentId && Scope.OrgIds.Contains(departmentId)))
             || (Scope.IsSelf && a.PublisherId == ActorId);
 
         public IQueryable<Announcement> Visible(YfDbContext db)
@@ -25,7 +26,8 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
                 ? Publish && a.CreatedBy == ActorId
                 : (Withdraw && a.PublisherId == ActorId) || ((Publish || Reads || Pin) &&
                     (all || (self && a.PublisherId == ActorId)
-                    || (org && a.DepartmentId.HasValue && orgIds.Contains(a.DepartmentId.Value)))));
+                    || (org && (a.PublisherId == ActorId
+                        || a.DepartmentId.HasValue && orgIds.Contains(a.DepartmentId.Value))))));
         }
     }
 

@@ -185,7 +185,7 @@ def run_identity_checks(client, Client, conn, check):
         "name": "受限角色管理员-" + secrets.token_hex(4), "description": "role capability projection"
     })
     client.call("PUT", f"/api/v1/admin/roles/{limited_role_manager['id']}/permissions", {
-        "permissionIds": [permission_ids["rbac:role"], permission_ids["role:manage"]]
+        "permissionIds": [permission_ids["role:manage"]]
     })
     limited_role_manager_password = _password()
     limited_role_manager_employee = "role_delegate_" + secrets.token_hex(4)
@@ -287,7 +287,7 @@ def run_identity_checks(client, Client, conn, check):
         and initial_session[3] <= initial_session[2]
         and rotated_session[3] <= rotated_session[2]
         and set(rotated) == {
-            "accessToken", "expiresAt", "mustChangePassword", "permissions", "menus", "user",
+            "accessToken", "expiresAt", "mustChangePassword", "permissions", "user",
         }
         and isinstance(rotated["accessToken"], str)
         and bool(rotated["accessToken"])
@@ -296,7 +296,7 @@ def run_identity_checks(client, Client, conn, check):
         and rotated["expiresAt"] > 0
         and rotated["mustChangePassword"] is False
         and isinstance(rotated["permissions"], list)
-        and isinstance(rotated["menus"], list)
+        and isinstance(rotated["permissions"], list)
         and set(rotated["user"]) == {
             "id", "employeeNo", "realName", "email", "userType", "supplierId", "isSystemAdmin",
         }

@@ -6,7 +6,7 @@ namespace Yf.Api.Tests;
 public sealed class DashboardAuthorizationTests
 {
     [Fact(Timeout = 180_000)]
-    public async Task AllDashboardReadsRequireBothDashboardAndProjectList()
+    public async Task AllDashboardReadsRequireProjectView()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
@@ -14,9 +14,8 @@ public sealed class DashboardAuthorizationTests
         (string Account, string[] Grants, HttpStatusCode Expected)[] cases =
         [
             ("dash_none", [], HttpStatusCode.Forbidden),
-            ("dash_only", ["dashboard"], HttpStatusCode.Forbidden),
-            ("dash_projects", ["project:list"], HttpStatusCode.Forbidden),
-            ("dash_both", ["dashboard", "project:list"], HttpStatusCode.OK),
+            ("dash_other", ["dict:manage"], HttpStatusCode.Forbidden),
+            ("dash_projects", ["project:view"], HttpStatusCode.OK),
         ];
         foreach (var (account, grants, expected) in cases)
         {

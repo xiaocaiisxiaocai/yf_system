@@ -1,7 +1,7 @@
 import { OUTSOURCE_PERMISSIONS } from '../outsource/outsourceNavigation'
 
 export const OUTSOURCE_MANAGEMENT_PATH = '/oem/admin/outsource-settings'
-export const OEM_DIRECTORY_PERMISSIONS = ['oem:company_manage', 'oem:account_manage', 'oem:directory_view']
+export const OEM_DIRECTORY_PERMISSIONS = ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:directory_view']
 export const OUTSOURCE_MANAGEMENT_PERMISSIONS = [...OEM_DIRECTORY_PERMISSIONS, OUTSOURCE_PERMISSIONS.settings]
 
 /** Permissions that each unlock one settings tab of the approvals page (审批模板、删除策略、文件与下载、邮件提醒). */

@@ -19,6 +19,11 @@ public sealed class AdminImportService(
         var rows = RequireRows(request.Rows);
         // This read checks permission before the duplicate lookup can reveal whether an account exists.
         await users.RoleOptionsAsync(actor, null, ct);
+        await using (var context = await dbFactory.CreateDbContextAsync(ct))
+        {
+            await context.Database.OpenConnectionAsync(ct);
+            await AccessService.RequirePermissionAsync(context.Database.Connection(), null, actor, "user:import", ct);
+        }
         var existing = await ExistingEmployeeNumbersAsync(rows.Select(row => row.EmployeeNo), ct);
         var duplicateRows = DuplicateRowIndexes(rows.Select(row => row.EmployeeNo));
         var results = new List<AdminImportRowResult>(rows.Length);

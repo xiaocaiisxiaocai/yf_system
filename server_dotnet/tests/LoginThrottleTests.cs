@@ -267,7 +267,6 @@ public sealed class LoginThrottleTests
         Assert.Equal("target", rotated.Response.User.EmployeeNo);
         Assert.False(rotated.Response.MustChangePassword);
         Assert.NotNull(rotated.Response.Permissions);
-        Assert.NotNull(rotated.Response.Menus);
         Assert.Equal(shortened.SessionId, current.SessionId);
         Assert.Equal(shortened.SessionCreatedAt, current.SessionCreatedAt);
         Assert.Equal(shortened.SessionExpiresAt, current.SessionExpiresAt);

@@ -24,7 +24,7 @@ public sealed class DashboardConcurrencyTests
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,status,is_built_in) VALUES(9001,'dashboard reader','ACTIVE',0);
             INSERT INTO role_permissions(role_id,permission_id)
-                SELECT 9001,id FROM permissions WHERE code IN ('dashboard','project:list');
+                SELECT 9001,id FROM permissions WHERE code IN ('dashboard','project:view');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,status,must_change_password)
                 VALUES(2,'reader','unused','Reader','','INTERNAL','ACTIVE',0),
                       (3,'replacement','unused','Replacement','','INTERNAL','ACTIVE',0);

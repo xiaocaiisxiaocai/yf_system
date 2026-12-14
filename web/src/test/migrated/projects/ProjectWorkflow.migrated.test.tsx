@@ -59,7 +59,7 @@ describe('ProjectWorkflowPanel migrated behavior', () => {
 
   it('suppliers only see the material state; there is no submit, withdraw or acceptance command', () => {
     mocks.auth.user = { id: 2, userType: 'SUPPLIER' }
-    mocks.auth.permissions = ['file:upload', 'project:list']
+    mocks.auth.permissions = ['file:upload', 'project:view']
     const { rerender } = render(<ProjectWorkflowPanel project={reviewProject(5, 'PENDING', 1)} onChanged={() => undefined} />)
     expect(screen.getByText('资料待审核')).toBeInTheDocument()
     expect(screen.queryByRole('button')).not.toBeInTheDocument()

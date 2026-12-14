@@ -294,6 +294,7 @@ export interface DataScopeAssign {
 export interface DataScopeEntry {
   domain: string
   scope?: string | null
+  orgIds?: Array<number> | null
 }
 
 export interface DataScopeResponse {
@@ -302,6 +303,8 @@ export interface DataScopeResponse {
   localScope: string | null
   effectiveScope: string
   effectiveScopeLabel: string
+  localOrgIds: Array<number>
+  source?: string | null
 }
 
 export interface DatabaseBackupRunResponse {
@@ -518,7 +521,6 @@ export interface LoginResponse {
   expiresAt: number
   mustChangePassword: boolean
   permissions: Array<string>
-  menus: Array<string>
   user: UserBrief
 }
 
@@ -2264,6 +2266,11 @@ export interface PermissionAssign {
   permissionIds: Array<number>
 }
 
+export interface PermissionOverride {
+  permissionId: number
+  effect: string
+}
+
 export interface PermissionResponse {
   id: number
   code: string
@@ -2279,7 +2286,6 @@ export interface ProfileResponse {
   user: UserBrief
   mustChangePassword: boolean
   permissions: Array<string>
-  menus: Array<string>
 }
 
 export interface ProjectActivityItem {
@@ -2803,6 +2809,23 @@ export interface UploadedChunkDigestResponse {
   sha256: string
 }
 
+export interface UserAccessPermission {
+  id: number
+  code: string
+  name: string
+  type: string
+  parentId: number | null
+  fromRole: boolean
+  override: string | null
+  effective: boolean
+}
+
+export interface UserAccessResponse {
+  isSystemAdmin: boolean
+  roleNames: Array<string>
+  permissions: Array<UserAccessPermission>
+}
+
 export interface UserBatchFailure {
   id: number
   employeeNo: string | null
@@ -2882,6 +2905,7 @@ export interface UserUpdate {
   networkScope?: string | null
   outsourceImportTypeIds?: Array<number> | null
   outsourceSendTypeIds?: Array<number> | null
+  permissionOverrides?: Array<PermissionOverride> | null
 }
 
 /** Success body of each endpoint, keyed by "METHOD path" relative to /api/v1 (the axios baseURL). */
@@ -2943,6 +2967,7 @@ export interface ApiResponses {
   "POST /admin/users/import": AdminImportResponse
   "DELETE /admin/users/{id}": EmptyResponse
   "PUT /admin/users/{id}": UserResponse
+  "GET /admin/users/{id}/access": UserAccessResponse
   "GET /admin/users/{id}/data-scopes": Array<DataScopeResponse>
   "PUT /admin/users/{id}/data-scopes": Array<DataScopeResponse>
   "GET /admin/users/{id}/outsource-types": UserOutsourceTypesResponse

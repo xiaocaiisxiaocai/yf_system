@@ -198,7 +198,7 @@ public sealed class OemDirectoryDeletionTests
         var accountId = await CreateAccountAsync(admin, companyId, "permission_vendor", ct, "Vendor#2026");
 
         await host.CreateInternalUserAsync("manage_only", "Manage#2026x",
-            ["oem:company_manage", "oem:account_manage"], null, ct);
+            ["oem:company_manage", "oem:contact_manage", "oem:account_manage"], null, ct);
         var manageOnly = await host.LoginInternalAsync("manage_only", "Manage#2026x", ct);
         await manageOnly.DeleteAsync($"/api/v1/oem/accounts/{accountId}", ct).Status(HttpStatusCode.Forbidden);
         await manageOnly.DeleteAsync($"/api/v1/oem/companies/{companyId}", ct).Status(HttpStatusCode.Forbidden);

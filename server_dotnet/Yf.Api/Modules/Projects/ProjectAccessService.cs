@@ -32,7 +32,7 @@ public static class ProjectAccessService
         CurrentUser current,
         CancellationToken ct)
     {
-        if (!await HasPermissionAsync(db, current.Id, "project:list", ct))
+        if (!await HasPermissionAsync(db, current.Id, "project:view", ct))
             throw ApiException.Forbidden();
         if (!current.IsInternal)
         {
@@ -177,7 +177,7 @@ public static class ProjectAccessService
         MySqlConnection conn, MySqlTransaction? tx, CurrentUser current, ulong projectId, bool forUpdate,
         CancellationToken ct, bool ownerOnly = false)
     {
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:list", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
         await using var db = EfDb.Use(conn, tx);
         var scope = current.IsInternal
             ? await DataScopeService.ResolveAsync(db, current.Id, DataScopeDomains.Project, ct)
