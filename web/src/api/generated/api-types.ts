@@ -294,6 +294,7 @@ export interface DataScopeAssign {
 export interface DataScopeEntry {
   domain: string
   scope?: string | null
+  orgIds?: Array<number> | null
 }
 
 export interface DataScopeResponse {
@@ -302,6 +303,7 @@ export interface DataScopeResponse {
   localScope: string | null
   effectiveScope: string
   effectiveScopeLabel: string
+  localOrgIds: Array<number>
 }
 
 export interface DatabaseBackupRunResponse {

@@ -8,6 +8,8 @@ import { OUTSOURCE_PERMISSIONS } from '../../../outsource/outsourceNavigation'
 import type { ApiResponses } from '../../../api/types'
 import type { DataScopeResponse } from '../../../api/generated/api-types'
 import EnterSubmit from '../../../components/EnterSubmit'
+import ScopeSelect from '../../../components/ScopeSelect'
+import { draftsOf, sameScope, scopePayload, SCOPE_DOMAINS, type ScopeDraft } from '../../../components/dataScope'
 import { useDiscardGuard } from '../../../hooks/useDiscardGuard'
 import PasswordInput from '../../../components/PasswordInput'
 import { ACCOUNT_NAME_MESSAGE, ACCOUNT_NAME_PATTERN, ACCOUNT_NAME_PLACEHOLDER } from '../../../utils/accountName'
@@ -16,7 +18,7 @@ import PermissionOverridesPanel from './PermissionOverridesPanel'
 import { overridesOf, sameOverrides, type OverrideValues, type UserAccess } from './permissionOverrides'
 import { optionalTextLengthRule, textLengthRule } from '../../../utils/textRules'
 import {
-  filterTreeNodeByTitle, NETWORK_SCOPE_LABELS, SCOPE_DOMAINS, SCOPE_LABELS, toTreeData,
+  filterTreeNodeByTitle, NETWORK_SCOPE_LABELS, toTreeData,
   type DeptNode, type RoleOpt, type UserRow,
 } from './shared'
 
@@ -35,15 +37,13 @@ type Props = {
 type OutsourceTypes = ApiResponses['GET /admin/users/{id}/outsource-types']
 const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((id) => b.includes(id))
 
-const scopeValuesOf = (rows: DataScopeResponse[]) => Object.fromEntries(rows.map((row) => [row.domain, row.localScope ?? '']))
-
 /** 新增 / 编辑账号；编辑时一并读取并提交该账号的数据范围覆盖值。 */
 export default function UserFormDialog({ editing, roles, departments, optionsLoading, optionsError, canManage, onClose, onSaved }: Props) {
   const [form] = Form.useForm()
   const confirmDiscard = useDiscardGuard(form)
   const saveInFlight = useRef(false)
-  const [scopeValues, setScopeValues] = useState<Record<string, string>>({})
-  const [scopeOriginal, setScopeOriginal] = useState<Record<string, string>>({})
+  const [scopeValues, setScopeValues] = useState<Record<string, ScopeDraft>>({})
+  const [scopeOriginal, setScopeOriginal] = useState<Record<string, ScopeDraft>>({})
   const [scopeEffective, setScopeEffective] = useState<Record<string, string>>({})
   const [scopesLoading, setScopesLoading] = useState(Boolean(editing))
   const [scopeLoadedFor, setScopeLoadedFor] = useState<number | null>(null)
@@ -77,7 +77,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       .then((response) => {
         if (!active) return
         const rows = response.data as DataScopeResponse[]
-        const values = scopeValuesOf(rows)
+        const values = draftsOf(rows)
         setScopeValues(values)
         setScopeOriginal(values)
         setScopeEffective(Object.fromEntries(rows.map((row) => [row.domain, row.effectiveScopeLabel])))
@@ -151,15 +151,14 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
         // 范围草稿只在确实加载完成（属于当前编辑对象）时参与比较。
         const changedScopes = scopeLoadedFor === editing.id
           ? SCOPE_DOMAINS
-            .filter(({ domain }) => (scopeValues[domain] ?? '') !== (scopeOriginal[domain] ?? ''))
-            .map(({ domain }) => ({ domain, value: scopeValues[domain] ?? '' }))
+            .filter(({ domain }) => !sameScope(scopeValues[domain], scopeOriginal[domain]))
           : []
         if (changedScopes.length > 0) {
           // 范围可能在打开弹窗后被另一位管理员收窄：写入前重读，避免旧表单把更宽的范围写回去。
           const latest = await http.get<ApiResponses['GET /admin/users/{id}/data-scopes']>(
             `/admin/users/${editing.id}/data-scopes`, { quietNetworkError: true } as QuietRequestConfig)
-          const remote = scopeValuesOf(latest.data as DataScopeResponse[])
-          const conflict = changedScopes.some(({ domain }) => (remote[domain] ?? '') !== (scopeOriginal[domain] ?? ''))
+          const remote = draftsOf(latest.data as DataScopeResponse[])
+          const conflict = changedScopes.some(({ domain }) => !sameScope(remote[domain], scopeOriginal[domain]))
           if (conflict) {
             Message.error('数据范围已被他人修改，请关闭编辑框后重新打开再保存')
             return
@@ -175,7 +174,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
             roleId: payload.roleId,
             ...(networkScope !== (editing.networkScope ?? 'ANY') ? { networkScope } : {}),
             ...(changedScopes.length > 0
-              ? { scopes: changedScopes.map(({ domain, value }) => ({ domain, scope: value || null })) }
+              ? { scopes: changedScopes.map(({ domain }) => scopePayload(domain, scopeValues[domain])) }
               : {}),
             ...(overridesSaved && !sameOverrides(overrides, overridesSaved)
               ? { permissionOverrides: Object.entries(overrides).map(([id, effect]) => ({ permissionId: Number(id), effect })) }
@@ -189,8 +188,8 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       } else {
         // 创建时给出的范围直接写在同一个事务里；留空表示跟随角色默认。
         const newScopes = SCOPE_DOMAINS
-          .filter(({ domain }) => scopeValues[domain])
-          .map(({ domain }) => ({ domain, scope: scopeValues[domain] }))
+          .filter(({ domain }) => scopeValues[domain]?.scope)
+          .map(({ domain }) => scopePayload(domain, scopeValues[domain]))
         await saveMutation.mutateAsync({
           payload: { ...payload, networkScope, ...(newScopes.length > 0 ? { scopes: newScopes } : {}) },
         })
@@ -249,21 +248,18 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
           <Radio value="ANY">{NETWORK_SCOPE_LABELS.ANY}</Radio>
         </Radio.Group>
       </Form.Item>
-      {canManage && SCOPE_DOMAINS.map(({ domain, label }) => (
+      {canManage && SCOPE_DOMAINS.map(({ domain, label, mine }) => (
         <Form.Item key={domain} label={label}>
-          <Select
-            value={scopeValues[domain] ?? ''}
+          <ScopeSelect
+            label={label}
+            mine={mine}
+            orgs={formDeptTreeData}
+            value={scopeValues[domain]}
             loading={scopesLoading}
             disabled={scopesLoading || (editing !== null && scopeLoadedFor !== editing.id)}
-            onChange={(value) => setScopeValues((prev) => ({ ...prev, [domain]: value }))}
-          >
-            <Select.Option value="">
-              跟随角色默认{scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}
-            </Select.Option>
-            <Select.Option value="SELF">{SCOPE_LABELS.SELF}</Select.Option>
-            <Select.Option value="ORG">{SCOPE_LABELS.ORG}</Select.Option>
-            <Select.Option value="ALL">{SCOPE_LABELS.ALL}</Select.Option>
-          </Select>
+            defaultLabel={`跟随角色默认${scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}`}
+            onChange={(next) => setScopeValues((prev) => ({ ...prev, [domain]: next }))}
+          />
         </Form.Item>
       ))}
     </div>
