@@ -1306,6 +1306,7 @@ export interface OemTransferFileResponse {
   purgeDueAt: string | null
   purgedAt: string | null
   downloadable: boolean
+  previewable: boolean
 }
 
 export interface OemTransferRetentionResponse {
@@ -2560,6 +2561,7 @@ export interface RoleAuthorizationResponse {
 export interface RoleAuthorizationUpdate {
   permissionIds?: Array<number> | null
   scopes?: Array<DataScopeEntry> | null
+  expectedAuthorizationVersion?: string | null
 }
 
 export interface RoleOption {
@@ -2579,6 +2581,7 @@ export interface RoleResponse {
   supplierRestricted: boolean
   permissionsFixed: boolean
   createdAt: string
+  authorizationVersion: string
 }
 
 export interface RoleUpsert {
@@ -2874,6 +2877,8 @@ export interface UserOutsourceTypesResponse {
   options: Array<OutsourceTypeOptionResponse>
   importTypeIds: Array<number>
   sendTypeIds: Array<number>
+  lastImportTypeIds: Array<number>
+  lastSendTypeIds: Array<number>
 }
 
 export interface UserResponse {
@@ -2894,6 +2899,23 @@ export interface UserResponse {
   roleName: string | null
   roleIds: Array<number>
   roleNames: Array<string>
+  authorizationVersion: string
+}
+
+export interface UserScopePreviewRequest {
+  roleId: number
+  departmentId: number
+  userId?: number | null
+  scopes?: Array<DataScopeEntry> | null
+  permissionOverrides?: Array<PermissionOverride> | null
+}
+
+export interface UserScopePreviewResponse {
+  domain: string
+  effectiveScope: string
+  effectiveScopeLabel: string
+  source: string
+  organizationNames: Array<string>
 }
 
 export interface UserUpdate {
@@ -2907,6 +2929,9 @@ export interface UserUpdate {
   outsourceImportTypeIds?: Array<number> | null
   outsourceSendTypeIds?: Array<number> | null
   permissionOverrides?: Array<PermissionOverride> | null
+  expectedAuthorizationVersion?: string | null
+  confirmedLastImportTypeIds?: Array<number> | null
+  confirmedLastSendTypeIds?: Array<number> | null
 }
 
 /** Success body of each endpoint, keyed by "METHOD path" relative to /api/v1 (the axios baseURL). */
@@ -2947,9 +2972,11 @@ export interface ApiResponses {
   "PUT /admin/suppliers/{id}": SupplierResponse
   "GET /admin/suppliers/{id}/accounts": Array<SupplierAccountResponse>
   "POST /admin/suppliers/{id}/accounts": SupplierAccountResponse
+  "GET /admin/suppliers/{id}/accounts/export": Array<SupplierAccountResponse>
   "POST /admin/suppliers/{id}/accounts/import": AdminImportResponse
   "GET /admin/suppliers/{id}/contacts": Array<SupplierContactResponse>
   "POST /admin/suppliers/{id}/contacts": SupplierContactResponse
+  "GET /admin/suppliers/{id}/contacts/export": Array<SupplierContactResponse>
   "POST /admin/suppliers/{id}/contacts/import": AdminImportResponse
   "PUT /admin/suppliers/{id}/status": SupplierResponse
   "GET /admin/system/configs": Array<SystemConfigResponse>
@@ -2965,7 +2992,9 @@ export interface ApiResponses {
   "GET /admin/users": PageResponseOfUserResponse
   "POST /admin/users": UserResponse
   "PUT /admin/users/batch": UserBatchResponse
+  "GET /admin/users/export": PageResponseOfUserResponse
   "POST /admin/users/import": AdminImportResponse
+  "POST /admin/users/scope-preview": Array<UserScopePreviewResponse>
   "DELETE /admin/users/{id}": EmptyResponse
   "PUT /admin/users/{id}": UserResponse
   "GET /admin/users/{id}/access": UserAccessResponse

@@ -6,6 +6,29 @@ namespace Yf.Api.Tests;
 public sealed partial class AnnouncementAcceptanceTests
 {
     [Fact]
+    public async Task WithdrawalAndDeletionAreIndependentAndDeletingAnOwnDraftOnlyNeedsPublish()
+    {
+        await w.EnsureAsync(Ct);
+        const string account = "ann_delete_split";
+        var author = await w.Staff(account, w.Department, ["announcement:publish"], Ct);
+        var draft = await author.PostAsync(Manage, Draft("Draft held by author", "OWN", "SELECTED", companies: [w.Company]), Ct).Ok();
+        await author.DeleteAsync($"{Manage}/{draft.Id()}", Ct).Ok();
+        var id = await Publish(author, "Withdraw only", companies: [w.Company]);
+        await w.SetGrant(account, "announcement:publish", false, Ct);
+        await w.SetGrant(account, "announcement:withdraw", true, Ct);
+        await author.PostAsync($"{Manage}/{id}/withdraw", null, Ct).Ok();
+        var row = await author.GetAsync($"{Manage}/{id}", Ct).Ok();
+        Assert.False(row["canDelete"]!.GetValue<bool>());
+        await Denied(author.DeleteAsync($"{Manage}/{id}", Ct));
+        await w.SetGrant(account, "announcement:withdraw", false, Ct);
+        await w.SetGrant(account, "announcement:delete", true, Ct);
+        var visible = (await author.GetAsync(Manage, Ct).Ok())["list"]!.AsArray().Single()!;
+        Assert.Equal(id, visible.Id());
+        Assert.True(visible["canDelete"]!.GetValue<bool>());
+        await author.DeleteAsync($"{Manage}/{id}", Ct).Ok();
+    }
+
+    [Fact]
     public async Task DraftsCanBeDeletedOnlyByTheirAuthorAndPublishedRowsMustBeWithdrawn()
     {
         await w.EnsureAsync(Ct);

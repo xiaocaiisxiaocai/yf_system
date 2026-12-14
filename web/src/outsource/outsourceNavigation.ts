@@ -9,8 +9,10 @@ export const OUTSOURCE_PERMISSIONS = {
   complete: 'outsource:complete',
   /** Run an IPMS sync by hand. */
   sync: 'outsource:sync',
-  /** Vendor mails, the mail records and the send-queue count. */
+  /** New vendor mails and the send-queue count. */
   send: 'outsource:send',
+  mailView: 'outsource:mail_view',
+  mailRetry: 'outsource:mail_retry',
   /** Types, default copies, customer aliases and vendor mail addresses. */
   settings: 'outsource:settings',
   fieldSettings: 'outsource:field_settings',
@@ -36,7 +38,7 @@ export const CONTACT_SHEET_PATH = '/outsource/contacts'
 
 export function outsourceHome(permissions: readonly string[]) {
   if (permissions.includes(OUTSOURCE_PERMISSIONS.view)) return OUTSOURCE_HOME
-  if (permissions.includes(OUTSOURCE_PERMISSIONS.send)) return OEM_RECORDS_PATH
+  if (permissions.includes(OUTSOURCE_PERMISSIONS.mailView)) return OEM_RECORDS_PATH
   if (OUTSOURCE_SETTINGS_PAGE_PERMISSIONS.some((code) => permissions.includes(code))) return '/outsource/settings'
   if (permissions.includes(OUTSOURCE_PERMISSIONS.ipmsView)) return '/outsource/ipms-data'
   return null

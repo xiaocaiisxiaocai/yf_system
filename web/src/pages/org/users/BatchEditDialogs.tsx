@@ -7,16 +7,14 @@ import {
 } from './shared'
 
 /** 选中账号后出现的批量操作条。 */
-export function BatchToolbar({ batch, selectedCount, onClear, canGrant, rolesReady, organizationsReady }: {
+export function BatchToolbar({ batch, selectedCount, onClear, rolesReady, organizationsReady }: {
   batch: BatchEdit
   selectedCount: number
   onClear: () => void
-  /** 改角色是授权操作，需要 user:grant。 */
-  canGrant: boolean
   rolesReady: boolean
   organizationsReady: boolean
 }) {
-  const { pending, disabled, open, submit } = batch
+  const { canManage, canGrant, canStatus, pending, disabled, open, submit } = batch
   return (
     <div className="page-toolbar responsive-toolbar">
       <Space wrap>
@@ -28,27 +26,30 @@ export function BatchToolbar({ batch, selectedCount, onClear, canGrant, rolesRea
             {BATCH_EDIT_LABELS.roleId}
           </Button>
         )}
-        <Button size="small" disabled={disabled} onClick={() => open('networkScope')}>
-          {BATCH_EDIT_LABELS.networkScope}
-        </Button>
-        <Button size="small" disabled={disabled || !organizationsReady} onClick={() => open('departmentId')}>
-          {BATCH_EDIT_LABELS.departmentId}
-        </Button>
-        <Popconfirm title={`启用所选 ${selectedCount} 个账号？`} okText="确认启用" onOk={() => submit({ status: 'ACTIVE' })}>
-          <Button size="small" disabled={disabled}>启用</Button>
-        </Popconfirm>
-        <DangerPopconfirm title={`停用所选 ${selectedCount} 个账号？`} okText="确认停用" onOk={() => submit({ status: 'DISABLED' })}>
-          <Button size="small" status="danger" disabled={disabled}>停用</Button>
-        </DangerPopconfirm>
+        {canManage && <>
+          <Button size="small" disabled={disabled} onClick={() => open('networkScope')}>
+            {BATCH_EDIT_LABELS.networkScope}
+          </Button>
+          <Button size="small" disabled={disabled || !organizationsReady} onClick={() => open('departmentId')}>
+            {BATCH_EDIT_LABELS.departmentId}
+          </Button>
+        </>}
+        {canStatus && <>
+          <Popconfirm title={`启用所选 ${selectedCount} 个账号？`} okText="确认启用" onOk={() => submit({ status: 'ACTIVE' })}>
+            <Button size="small" disabled={disabled}>启用</Button>
+          </Popconfirm>
+          <DangerPopconfirm title={`停用所选 ${selectedCount} 个账号？`} okText="确认停用" onOk={() => submit({ status: 'DISABLED' })}>
+            <Button size="small" status="danger" disabled={disabled}>停用</Button>
+          </DangerPopconfirm>
+        </>}
       </Space>
     </div>
   )
 }
 
 /** 批量改角色 / 登录网络 / 组织的弹窗，以及部分失败时的明细弹窗。 */
-export function BatchEditDialogs({ batch, canManage, roles, deptTreeData }: {
+export function BatchEditDialogs({ batch, roles, deptTreeData }: {
   batch: BatchEdit
-  canManage: boolean
   roles: RoleOpt[]
   deptTreeData: DeptTreeData[]
 }) {
@@ -57,7 +58,7 @@ export function BatchEditDialogs({ batch, canManage, roles, deptTreeData }: {
     <>
       <Modal
         title={field ? BATCH_EDIT_LABELS[field] : ''}
-        visible={canManage && field !== null}
+        visible={field !== null && (field === 'roleId' ? batch.canGrant : batch.canManage)}
         style={{ width: 360, maxWidth: 'calc(100vw - 32px)' }}
         unmountOnExit
         confirmLoading={pending}
@@ -94,7 +95,7 @@ export function BatchEditDialogs({ batch, canManage, roles, deptTreeData }: {
       <Modal
         className="form-dialog"
         title={`操作失败（${failures.length} 项）`}
-        visible={canManage && failures.length > 0}
+        visible={failures.length > 0}
         unmountOnExit
         footer={<Button type="primary" onClick={clearFailures}>关闭</Button>}
         onCancel={clearFailures}

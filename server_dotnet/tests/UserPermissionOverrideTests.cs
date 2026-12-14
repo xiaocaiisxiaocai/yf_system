@@ -249,7 +249,7 @@ public sealed class UserPermissionOverrideTests
         {
             "config:manage", "dept:view", "mail:manage", "oem:company_manage", "oem:contact_manage", "outsource:complete",
             "outsource:field_settings", "outsource:fill", "outsource:ipms_settings", "outsource:ipms_view", "outsource:settings", "outsource:sync",
-            "project:view", "user:grant", "user:import", "user:manage",
+            "project:view", "user:create", "user:export", "user:grant", "user:import", "user:manage", "user:reset_password", "user:status",
         }, await Grants(95));
         Assert.Empty(await Grants(96));
     }

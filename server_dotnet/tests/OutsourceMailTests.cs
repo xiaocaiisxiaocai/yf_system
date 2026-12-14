@@ -195,13 +195,13 @@ public sealed class OutsourceMailTests
         await settings.UpdateTypeSettingsAsync(buyer, oema, ct, vendorIds: [dingya.Id]);
         var blocked = await Assert.ThrowsAsync<ApiException>(() => mails.PreviewAsync(buyer, new([Id("C1")]), ct));
         Assert.Contains("外发类型与厂商不符", blocked.Message, StringComparison.Ordinal);
-        // Send-only operators retain the mail history and recipient choices after losing list access.
+        // Sending alone still covers recipient choices, but no longer gives access to archived mail.
         await database.ExecuteAsync("""
             DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
             WHERE rp.role_id=90 AND p.code<>'outsource:send'
             """, ct);
-        Assert.NotEmpty((await mails.ListAsync(buyer, null, null, 1, 20, 0, ct)).List);
-        Assert.Equal(partial.AttachmentName, (await mails.AttachmentAsync(buyer, partial.Id, ct)).Name);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.ListAsync(buyer, null, null, 1, 20, 0, ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.AttachmentAsync(buyer, partial.Id, ct))).Status);
         Assert.NotEmpty(await settings.VendorsAsync(buyer, ct));
         Assert.NotEmpty(await settings.DefaultCcAsync(buyer, ct));
         Assert.NotEmpty(await settings.CcUserOptionsAsync(buyer, null, ct));
@@ -209,6 +209,25 @@ public sealed class OutsourceMailTests
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.SendAsync(buyer,
             new([a.Id, b.Id], again.Fingerprint, "key-second-0001", null), ct))).Status);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => items.SendQueueAsync(buyer, ct))).Status);
+        await database.ExecuteAsync("INSERT INTO role_permissions(role_id,permission_id) SELECT 91,id FROM permissions WHERE code='outsource:send'", ct);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => mails.SendAsync(viewer,
+            new([a.Id, b.Id], again.Fingerprint, "key-second-0001", null), ct))).Status);
+
+        // Record viewers may obtain previous attachments without list access, recipient choices or new mail.
+        await database.ExecuteAsync("""
+            DELETE FROM role_permissions WHERE role_id=90;
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code='outsource:mail_view';
+            """, ct);
+        Assert.All((await mails.ListAsync(buyer, null, null, 1, 20, 0, ct)).List, mail => Assert.False(mail.CanSend));
+        Assert.Equal(partial.AttachmentName, (await mails.AttachmentAsync(buyer, partial.Id, ct)).Name);
+        Assert.NotEmpty(await settings.VendorsAsync(buyer, ct));
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => settings.DefaultCcAsync(buyer, ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.RetryAsync(buyer, failed.Id, ct))).Status);
+        await database.ExecuteAsync("""
+            DELETE FROM role_permissions WHERE role_id=90;
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code='outsource:mail_retry';
+            """, ct);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.RetryAsync(buyer, failed.Id, ct))).Status);
     }
 
     [Fact]
@@ -286,6 +305,11 @@ public sealed class OutsourceMailTests
             Assert.True(timestamps.ItemUpdatedAt <= timestamps.MailUpdatedAt);
         }
 
+        // A retry uses the archived content and does not need authority to compose a new mail.
+        await database.ExecuteAsync("""
+            DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+            WHERE rp.role_id=90 AND p.code NOT IN ('outsource:mail_view', 'outsource:mail_retry', 'outsource:view')
+            """, ct);
         var retried = await mails.RetryAsync(buyer, mailId, ct);
         Assert.Equal("QUEUED", retried.Status);
         Assert.Equal("SENT", Assert.Single((await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List).SendStatus);

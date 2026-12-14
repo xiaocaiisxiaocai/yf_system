@@ -68,6 +68,9 @@ const SUPPLIER_CONTACT_WORKBOOK: ExcelWorkbookSheet[] = [
 export default function SupplierList() {
   const canManageSuppliers = useAuth((state) => state.hasPerm('supplier:manage'))
   const canManageAccounts = useAuth((state) => state.hasPerm('supplier:account'))
+  const canResetPasswords = useAuth((state) => state.hasPerm('supplier:reset_password'))
+  const canExportAccounts = useAuth((state) => state.hasPerm('supplier:account_export'))
+  const canExportContacts = useAuth((state) => state.hasPerm('supplier:contact_export'))
   const canDelete = useAuth((state) => state.hasPerm('supplier:delete'))
   const {
     data, loading, keyword, status, page, pageSize, loadError,
@@ -259,7 +262,8 @@ export default function SupplierList() {
       const suppliers = await fetchAllSuppliers({ keyword: keyword || undefined, status })
       const rows: string[][] = []
       for (const supplier of suppliers) {
-        const accounts = (await fetchSupplierAccounts([supplier])).get(supplier.id) ?? []
+        const { data: accounts } = await http.get<ApiResponses['GET /admin/suppliers/{id}/accounts/export']>(
+          `/admin/suppliers/${supplier.id}/accounts/export`)
         rows.push(...accounts.map(account => [
           supplier.name, account.employeeNo, account.roleName ?? '', account.status, account.lastLoginAt ?? '',
         ]))
@@ -281,7 +285,8 @@ export default function SupplierList() {
       const suppliers = await fetchAllSuppliers({ keyword: keyword || undefined, status })
       const rows: string[][] = []
       for (const supplier of suppliers) {
-        const contacts = (await fetchSupplierContacts([supplier])).get(supplier.id) ?? []
+        const { data: contacts } = await http.get<ApiResponses['GET /admin/suppliers/{id}/contacts/export']>(
+          `/admin/suppliers/${supplier.id}/contacts/export`)
         rows.push(...contacts.map(contact => [supplier.name, contact.name, contact.email, String(contact.sortNo), contact.status]))
       }
       await downloadExcelWorkbook('Robot供应商联络人.xlsx', [
@@ -377,8 +382,8 @@ export default function SupplierList() {
             canManageSuppliers && { key: 'contacts', label: '导入联络人', onClick: () => setContactImportOpen(true) },
           ]} />
           <ToolbarMenuButton label="导出" items={[
-            canManageAccounts && { key: 'accounts', label: '导出账号', loading: accountExporting, onClick: () => void exportSupplierAccounts() },
-            canManageSuppliers && { key: 'contacts', label: '导出联络人', loading: contactExporting, onClick: () => void exportSupplierContacts() },
+            canExportAccounts && { key: 'accounts', label: '导出账号', loading: accountExporting, onClick: () => void exportSupplierAccounts() },
+            canExportContacts && { key: 'contacts', label: '导出联络人', loading: contactExporting, onClick: () => void exportSupplierContacts() },
           ]} />
           {canManageSuppliers && <Button
             type="primary"
@@ -526,7 +531,7 @@ export default function SupplierList() {
                   )}
                 </section>
 
-                {canManageAccounts && (
+                {(canManageAccounts || canResetPasswords) && (
                   <SupplierAccountsPanel
                     key={`accounts-${selectedSupplier.id}`}
                     supplier={selectedSupplier}

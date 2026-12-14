@@ -56,13 +56,14 @@ function detail(): TransferDetail {
       purgeDueAt: null,
       purgedAt: null,
       downloadable: true,
+      previewable: false,
     }],
     approval: null,
   } as unknown as TransferDetail
 }
 
-function renderDetail(startDownload: (id: number) => Promise<unknown>) {
-  const api = { transfer: vi.fn().mockResolvedValue(detail()), startDownload } as unknown as OemApi
+function renderDetail(startDownload: (id: number) => Promise<unknown>, transfer = detail()) {
+  const api = { transfer: vi.fn().mockResolvedValue(transfer), startDownload } as unknown as OemApi
   return render(
     <QueryClientProvider client={createAppQueryClient()}>
       <MemoryRouter initialEntries={['/oem/transfers/90']}>
@@ -79,6 +80,16 @@ const frames = () => Array.from(document.querySelectorAll<HTMLIFrameElement>('if
 describe('ODM/OEMA 传递单下载', () => {
   afterEach(() => {
     for (const frame of frames()) frame.remove()
+  })
+
+  it.each([[true, false], [false, true]])('同一 PDF 独立控制预览 %s 与下载 %s', async (previewable, downloadable) => {
+    const transfer = detail()
+    transfer.files[0] = { ...transfer.files[0], ext: 'pdf', originalName: '图纸.pdf', previewable, downloadable }
+    renderDetail(vi.fn(), transfer)
+    const preview = await screen.findByRole('button', { name: /预览/ })
+    const download = screen.getByRole('button', { name: /下载/ })
+    expect(preview.hasAttribute('disabled')).toBe(!previewable)
+    expect(download.hasAttribute('disabled')).toBe(!downloadable)
   })
 
   it('下载经隐藏 iframe 发起，不整页导航', async () => {

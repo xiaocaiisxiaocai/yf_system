@@ -13,8 +13,7 @@ internal sealed class RobotPartService(AuditService audit)
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
-        AccessService.RequireInternal(current);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "dict:manage", ct);
+        await ProjectDictionaryService.RequireReadAsync(conn, tx, current, ct, catalogOnly: true);
         await using var db = EfDb.Use(conn, tx);
         var result = await db.Suppliers.AsNoTracking().OrderBy(supplier => supplier.Id)
             .Select(supplier => new RobotPartSupplierOption(supplier.Id, supplier.Name, supplier.Status))
@@ -47,7 +46,7 @@ internal sealed class RobotPartService(AuditService audit)
     {
         var input = Normalize(request);
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-        var current = await ProjectDictionaryService.RequireWriteAsync(conn, tx, actor, ct);
+        var current = await ProjectDictionaryService.RequireWriteAsync(conn, tx, actor, "dict:create", ct);
         await using var db = EfDb.Use(conn, tx);
         await RequireSupplierAsync(db, input.SupplierId, ct);
         var entity = new RobotPart
@@ -76,7 +75,7 @@ internal sealed class RobotPartService(AuditService audit)
     {
         var input = Normalize(request);
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-        var current = await ProjectDictionaryService.RequireWriteAsync(conn, tx, actor, ct);
+        var current = await ProjectDictionaryService.RequireWriteAsync(conn, tx, actor, "dict:manage", ct);
         await using var db = EfDb.Use(conn, tx);
         var before = await LockAsync(db, id, ct) ?? throw ApiException.NotFound();
         await RequireSupplierAsync(db, input.SupplierId, ct);
@@ -113,7 +112,7 @@ internal sealed class RobotPartService(AuditService audit)
         MySqlConnection conn, CurrentUser actor, ulong id, string? ip, CancellationToken ct)
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-        var current = await ProjectDictionaryService.RequireWriteAsync(conn, tx, actor, ct);
+        var current = await ProjectDictionaryService.RequireWriteAsync(conn, tx, actor, "dict:manage", ct);
         await AccessService.RequirePermissionAsync(conn, tx, current, "dict:delete", ct);
         await using var db = EfDb.Use(conn, tx);
         var before = await LockAsync(db, id, ct) ?? throw ApiException.NotFound();

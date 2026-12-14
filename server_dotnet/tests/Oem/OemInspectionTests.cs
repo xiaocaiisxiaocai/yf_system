@@ -45,6 +45,36 @@ public sealed class OemInspectionTests
     }
 
     [Fact]
+    public void PreviewAndDownloadUseDistinctPermissionsWithoutChangingWorkflowAndReferenceAccess()
+    {
+        var released = TransferLifecycle.Released;
+        var previewer = Staff(4, view: true, scope: true) with { CanPreview = true };
+        var downloader = Staff(5, view: true, scope: true, download: true);
+        foreach (var transfer in new[] { Inbound(released), Outbound(released) })
+        {
+            var preview = TransferAccess.Evaluate(transfer, previewer);
+            Assert.True(preview.CanPreview);
+            Assert.False(preview.CanDownload);
+            Assert.False(preview.IsRecipient);
+            var download = TransferAccess.Evaluate(transfer, downloader);
+            Assert.True(download.CanDownload);
+            Assert.False(download.CanPreview);
+            Assert.False(TransferAccess.Evaluate(transfer, previewer with { InScope = false }).CanReadContent);
+        }
+
+        var linked = Inbound(released) with { BoundToOutsourceItem = true };
+        var viaReference = TransferAccess.Evaluate(linked, previewer with { HasOutsourceFileAccess = true });
+        Assert.Equal(ContentPurpose.Recipient, viaReference.PreviewAccess);
+        Assert.Equal(ContentPurpose.Reference, viaReference.DownloadAccess);
+        Assert.False(viaReference.IsRecipient);
+        var approved = TransferAccess.Evaluate(Outbound(released), Staff(3, anyTask: true));
+        Assert.Equal(ContentPurpose.Review, approved.PreviewAccess);
+        Assert.Equal(ContentPurpose.Review, approved.DownloadAccess);
+        Assert.True(TransferAccess.Evaluate(Outbound(released), Vendor()).CanPreview);
+        Assert.True(TransferAccess.Evaluate(Outbound(released), Staff(1)).CanPreview);
+    }
+
+    [Fact]
     public void OutboundContentIsGatedByReviewAndRelease()
     {
         var sealedTransfer = Outbound(TransferLifecycle.Sealed);

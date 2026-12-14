@@ -8,17 +8,21 @@ using Yf.Api.Modules.SystemManagement;
 
 namespace Yf.Api.Modules.Admin;
 
-public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, PermissionService permissionCeiling, AuditService audit)
+public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory, PermissionService permissionCeiling, AuditService audit)
 {
-    // The individual profile and status endpoints currently share this permission.
     private const string UserManagePermission = "user:manage";
+    private const string UserStatusPermission = "user:status";
 
-    public async Task<PageResponse<UserResponse>> ListAsync(CurrentUser actor, ulong page, uint size, ulong offset, string? keyword, ulong? departmentId, string? status, CancellationToken ct)
+    public async Task<PageResponse<UserResponse>> ListAsync(CurrentUser actor, ulong page, uint size, ulong offset, string? keyword, ulong? departmentId, string? status, CancellationToken ct, bool forExport = false)
     {
         AccessService.RequireInternal(actor);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
-        await RequireUserReadAsync(context, actor, ct);
+        // List access follows the action. Export rechecks its own grant on every page of the workbook.
+        var codes = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
+        if (forExport ? !codes.Contains("user:export")
+            : !codes.Any(code => code is "user:view" or UserManagePermission or "user:create" or UserStatusPermission or "user:reset_password" or "user:export"))
+            throw ApiException.Forbidden();
         var query = context.Users.AsNoTracking().Where(x => x.UserType == UserTypes.Internal);
         var term = keyword?.Trim();
         if (!string.IsNullOrWhiteSpace(term))
@@ -71,12 +75,13 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
     /// permission, since it decides who may import or send which type; a null list leaves that action untouched.
     /// </summary>
     private static async Task<AuditChange[]> ApplyOutsourceTypesAsync(
-        YfDbContext context, CurrentUser actor, ulong userId, IReadOnlyList<ulong>? importIds, IReadOnlyList<ulong>? sendIds, CancellationToken ct)
+        YfDbContext context, CurrentUser actor, ulong userId, IReadOnlyList<ulong>? importIds, IReadOnlyList<ulong>? sendIds, CancellationToken ct,
+        IReadOnlyList<ulong>? confirmedImport = null, IReadOnlyList<ulong>? confirmedSend = null)
     {
         if (importIds is null && sendIds is null) return [];
         if (!await AccessService.HasPermissionAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, OutsourcePermissions.TypeOwnerManage, ct))
             throw ApiException.Forbidden("设定外发类型负责人需要「管理外发类型负责人」权限");
-        return await OutsourceTypeOwners.ApplyForUserAsync(context, userId, importIds?.ToArray(), sendIds?.ToArray(), ct);
+        return await OutsourceTypeOwners.ApplyForUserAsync(context, userId, importIds?.ToArray(), sendIds?.ToArray(), ct, confirmedImport, confirmedSend);
     }
 
     /// <summary>
@@ -235,8 +240,9 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
         var connection = context.Database.Connection();
-        await AccessService.RequirePermissionAsync(connection, null, actor, "user:manage", ct);
         var owned = (await permissionCeiling.GetCodesAsync(connection, null, actor.Id, ct)).ToArray();
+        if (!owned.Any(code => code is UserManagePermission or "user:create" or "user:export"))
+            throw ApiException.Forbidden();
         var isAdmin = await AccessService.IsSystemAdminAsync(connection, null, actor.Id, ct);
         var term = string.IsNullOrWhiteSpace(keyword) ? null : keyword.Trim();
         var query = context.Roles.AsNoTracking().Where(role => role.Status == AccountStatuses.Active
@@ -262,13 +268,17 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var roleId = AdminValidation.OneRole(request.RoleId, request.RoleIds, true);
         if (request.DepartmentId is not ulong departmentId) throw ApiException.BadRequest("请选择所属组织");
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await ManagementAuthorization.PrecheckAsync(context, actor, "user:manage", ct);
+        await ManagementAuthorization.PrecheckAsync(context, actor, "user:create", ct);
         var passwordHash = importedInitialPassword
             ? await PasswordService.HashInitialAsync(request.Password, ct)
             : await PasswordService.HashAsync(request.Password, ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
-        await ManagementAsync(context, actor, "user:manage", ct);
+        await ManagementAsync(context, actor, "user:create", ct);
         var connection = context.Database.Connection(); var dbTransaction = context.Database.RequireTransaction();
+        if (importedInitialPassword)
+            await AccessService.RequirePermissionAsync(connection, dbTransaction, actor, "user:import", ct);
+        if (request.OutsourceImportTypeIds is not null || request.OutsourceSendTypeIds is not null)
+            await AccessService.RequirePermissionAsync(connection, dbTransaction, actor, UserManagePermission, ct);
         await permissionCeiling.EnsureManageRoleAsync(connection, dbTransaction, actor, roleId, ct);
         var scopeSnapshot = await DataScopeCeiling.CaptureAsync(context, actor, [], ct);
         await DepartmentService.EnsureActiveAsync(context, departmentId, ct);
@@ -327,13 +337,19 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         };
         var roleId = AdminValidation.OneRole(request.RoleId, request.RoleIds, false);
         var changes = new UserChanges(roleId, departmentId, departmentSpecified, networkScope, request.RealName, request.Email, request.Scopes,
-            request.OutsourceImportTypeIds, request.OutsourceSendTypeIds, request.PermissionOverrides);
+            request.OutsourceImportTypeIds, request.OutsourceSendTypeIds, request.PermissionOverrides,
+            request.ConfirmedLastImportTypeIds, request.ConfirmedLastSendTypeIds);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await ManagementAsync(context, actor, UserManagePermission, ct);
         var user = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
         if (user.UserType != UserTypes.Internal) throw ApiException.BadRequest("供应商人员请在供应商模块维护");
         await EnsureManageUserAsync(context, actor, id, ct);
+        if (request.ExpectedAuthorizationVersion is { } expected)
+        {
+            var current = (await context.UserRoles.AsNoTracking().Where(x => x.UserId == id).ToArrayAsync(ct)).ToLookup(x => x.UserId, x => x.RoleId);
+            AuthorizationStamp.Check(expected, (await AuthorizationStamp.UsersAsync(context, [user], current, ct))[id]);
+        }
         var updated = await UpdateUserAsync(context, actor, user, changes, null, ct);
         var result = await JsonAsync(context, updated, ct);
         await transaction.CommitAsync(ct);
@@ -347,8 +363,14 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var hasProfileChanges = request.RoleId is not null || request.DepartmentId is not null || request.NetworkScope is not null;
         if (!hasProfileChanges && request.Status is null) throw ApiException.BadRequest("请提供要变更的字段");
 
+        // Combined edits need both grants, including when permissions change midway through a batch.
+        var permission = hasProfileChanges ? UserManagePermission : UserStatusPermission;
+        var combined = hasProfileChanges && request.Status is not null;
         await using (var context = await dbFactory.CreateDbContextAsync(ct))
-            await ManagementAuthorization.PrecheckAsync(context, actor, UserManagePermission, ct);
+        {
+            await ManagementAuthorization.PrecheckAsync(context, actor, permission, ct);
+            if (combined) await ManagementAuthorization.PrecheckAsync(context, actor, UserStatusPermission, ct);
+        }
 
         var changes = new UserChanges(
             AdminValidation.OneRole(request.RoleId, null, false),
@@ -364,7 +386,9 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             {
                 await using var context = await dbFactory.CreateDbContextAsync(ct);
                 await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
-                await ManagementAsync(context, actor, UserManagePermission, ct);
+                await ManagementAsync(context, actor, permission, ct);
+                if (combined)
+                    await AccessService.RequirePermissionAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, UserStatusPermission, ct);
                 var user = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
                 employeeNo = user.EmployeeNo;
                 if (user.UserType != UserTypes.Internal) throw ApiException.BadRequest("仅支持内部账号");
@@ -397,7 +421,8 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
     private sealed record UserChanges(ulong RoleId, ulong? DepartmentId, bool DepartmentSpecified, string? NetworkScope,
         string? RealName = null, string? Email = null, IReadOnlyList<DataScopeEntry>? Scopes = null,
         IReadOnlyList<ulong>? OutsourceImportTypeIds = null, IReadOnlyList<ulong>? OutsourceSendTypeIds = null,
-        IReadOnlyList<PermissionOverride>? PermissionOverrides = null);
+        IReadOnlyList<PermissionOverride>? PermissionOverrides = null,
+        IReadOnlyList<ulong>? ConfirmedLastImportTypeIds = null, IReadOnlyList<ulong>? ConfirmedLastSendTypeIds = null);
 
     private static async Task EnsureResponsibleKeepsProjectViewAsync(YfDbContext context, ulong id, CancellationToken ct)
     {
@@ -434,7 +459,10 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         YfDbContext context, CurrentUser actor, User user, UserChanges request, string? status, CancellationToken ct)
     {
         var id = user.Id;
-        var (roleId, departmentId, departmentSpecified, networkScope, _, _, _, _, _, _) = request;
+        var roleId = request.RoleId;
+        var departmentId = request.DepartmentId;
+        var departmentSpecified = request.DepartmentSpecified;
+        var networkScope = request.NetworkScope;
         var connection = context.Database.Connection(); var dbTransaction = context.Database.RequireTransaction();
         // Range, role and organisation can change together, so the per-part checks below cannot see the combined
         // result; this baseline lets the final check compare the range the account really ends up with.
@@ -483,7 +511,8 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             await EnsureAdminOemTransferScopeAsync(context, id, request.Scopes, ct);
             await ApplyUserScopeAssignmentAsync(context, actor, user, id, request.Scopes, ct);
         }
-        var outsourceChanges = await ApplyOutsourceTypesAsync(context, actor, id, request.OutsourceImportTypeIds, request.OutsourceSendTypeIds, ct);
+        var outsourceChanges = await ApplyOutsourceTypesAsync(context, actor, id, request.OutsourceImportTypeIds, request.OutsourceSendTypeIds, ct,
+            request.ConfirmedLastImportTypeIds, request.ConfirmedLastSendTypeIds);
         var overrideChanges = request.PermissionOverrides is null ? []
             : await UserPermissionOverrides.ApplyAsync(context, permissionCeiling, actor, id, request.PermissionOverrides, ct);
         // Whatever changed the permissions, an account still responsible for projects must keep seeing them.
@@ -519,7 +548,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         status = AdminValidation.Status(status);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
-        await ManagementAsync(context, actor, UserManagePermission, ct);
+        await ManagementAsync(context, actor, UserStatusPermission, ct);
         if (id == actor.Id) throw ApiException.BadRequest("不能停用自己的账号");
         var user = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
         if (user.UserType != UserTypes.Internal) throw ApiException.BadRequest("供应商人员请在供应商模块维护");
@@ -566,10 +595,10 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         if (id == actor.Id) throw ApiException.BadRequest("不能重置自己的密码，请在个人设置中修改密码");
         PasswordService.Validate(password);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await ManagementAuthorization.PrecheckAsync(context, actor, "user:manage", ct);
+        await ManagementAuthorization.PrecheckAsync(context, actor, "user:reset_password", ct);
         var hash = await PasswordService.HashAsync(password, ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
-        await ManagementAsync(context, actor, "user:manage", ct);
+        await ManagementAsync(context, actor, "user:reset_password", ct);
         var user = await LockUserAsync(context, id, ct) ?? throw ApiException.NotFound();
         if (user.UserType != UserTypes.Internal) throw ApiException.BadRequest("供应商人员请在供应商模块维护");
         var connection = context.Database.Connection(); var dbTransaction = context.Database.RequireTransaction();
@@ -752,10 +781,11 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
     private static async Task<List<UserResponse>> ToResponsesAsync(YfDbContext context, IReadOnlyList<User> users, CancellationToken ct)
     {
         var userIds = users.Select(user => user.Id).ToArray();
-        var rolesByUser = (await context.UserRoles.AsNoTracking().Where(x => Enumerable.Contains(userIds, x.UserId))
+        var roleRows = (await context.UserRoles.AsNoTracking().Where(x => Enumerable.Contains(userIds, x.UserId))
                 .Join(context.Roles.AsNoTracking(), x => x.RoleId, x => x.Id, (userRole, role) => new { userRole.UserId, role.Id, role.Name })
-                .OrderBy(x => x.Id).ToListAsync(ct))
-            .ToLookup(x => x.UserId);
+                .OrderBy(x => x.Id).ToListAsync(ct));
+        var rolesByUser = roleRows.ToLookup(x => x.UserId);
+        var versions = await AuthorizationStamp.UsersAsync(context, users, roleRows.ToLookup(x => x.UserId, x => x.Id), ct);
         var departmentIds = users.Where(user => user.DepartmentId is not null).Select(user => user.DepartmentId!.Value).Distinct().ToArray();
         var departmentNames = departmentIds.Length == 0
             ? new Dictionary<ulong, string>()
@@ -769,7 +799,7 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             return new UserResponse(
                 user.Id, user.EmployeeNo, user.RealName, user.Email, user.UserType, user.NetworkScope, user.SupplierId, user.DepartmentId, departmentName,
                 user.Status, user.MustChangePassword, user.LastLoginAt, user.CreatedAt, firstRole?.Id, firstRole?.Name,
-                roles.Select(x => x.Id).ToArray(), roles.Select(x => x.Name).ToArray());
+                roles.Select(x => x.Id).ToArray(), roles.Select(x => x.Name).ToArray(), versions[user.Id]);
         }).ToList();
     }
 

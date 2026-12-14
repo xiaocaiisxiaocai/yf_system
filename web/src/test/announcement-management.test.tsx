@@ -247,6 +247,7 @@ describe('公告管理端', () => {
     const disabled = (item: HTMLElement) => item.className.includes('disabled')
     fireEvent.click(await screen.findByRole('button', { name: '同事公告更多操作' }))
     expect(disabled(await screen.findByRole('menuitem', { name: '下架' }))).toBe(true)
+    expect(screen.queryByRole('menuitem', { name: '删除' })).not.toBeInTheDocument()
     fireEvent.click(await screen.findByRole('button', { name: '本人公告更多操作' }))
     const items = await screen.findAllByRole('menuitem', { name: '下架' })
     const enabled = items.filter(item => !disabled(item))
@@ -258,7 +259,7 @@ describe('公告管理端', () => {
   })
 
   it('已下架公告只有发布人或管理员能删除，删除前需要确认；在架公告不能删除', async () => {
-    useAuth.setState({ permissions: ['announcement:withdraw'] })
+    useAuth.setState({ permissions: ['announcement:delete'] })
     const mine = { ...source, id: 21, status: 'WITHDRAWN', title: '我的下架公告', canDelete: true }
     const others = { ...mine, id: 22, title: '他人下架公告', canDelete: false }
     const published = { ...source, id: 23, status: 'PUBLISHED', title: '在架公告', canDelete: false }
@@ -270,6 +271,7 @@ describe('公告管理端', () => {
       fireEvent.click(await screen.findByRole('button', { name: `${title}更多操作` }))
     }
     const blocked = await screen.findAllByRole('menuitem', { name: '删除' })
+    expect(screen.queryByRole('menuitem', { name: '下架' })).not.toBeInTheDocument()
     expect(blocked.every(disabled)).toBe(true)
     fireEvent.click(await screen.findByRole('button', { name: '我的下架公告更多操作' }))
     const usable = (await screen.findAllByRole('menuitem', { name: '删除' })).filter(item => !disabled(item))

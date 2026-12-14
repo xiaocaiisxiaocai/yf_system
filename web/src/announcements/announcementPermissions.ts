@@ -1,6 +1,7 @@
 export const ANNOUNCEMENT_PERMISSIONS = {
   publish: 'announcement:publish',
   withdraw: 'announcement:withdraw',
+  delete: 'announcement:delete',
   pin: 'announcement:pin',
   reads: 'announcement:reads',
 } as const

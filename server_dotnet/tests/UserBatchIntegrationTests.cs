@@ -91,7 +91,7 @@ public sealed class UserBatchIntegrationTests
         await using var host = await OemTestHost.StartAsync(ct);
         var admin = await host.LoginAdminAsync(ct);
         var org = await host.CreateOrgPathAsync("授权测试", ct);
-        await host.CreateInternalUserAsync("batch_manager", Password, ["user:manage", "user:grant"], org.Section, ct);
+        await host.CreateInternalUserAsync("batch_manager", Password, ["user:manage", "user:grant", "user:status"], org.Section, ct);
         var target = await host.CreateInternalUserAsync("batch_target", Password, [], org.Section, ct);
         var privileged = await host.CreateInternalUserAsync("batch_privileged", Password, ["role:manage"], org.Section, ct);
         var manager = await host.LoginInternalAsync("batch_manager", Password, ct);
@@ -158,6 +158,57 @@ public sealed class UserBatchIntegrationTests
         var accepted = await UpdateAsync(admin, new(Enumerable.Repeat(viewer, 100).ToArray(), NetworkScope: "INTERNAL_ONLY"), ct);
         Assert.Equal(viewer, Assert.Single(accepted.Succeeded));
         Assert.Empty(accepted.Failed);
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task AccountActionsAreIndependentAndCombinedBatchesRequireBothGrants()
+    {
+        const string users = "/api/v1/admin/users";
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        var org = await host.CreateOrgPathAsync("账号操作权限", ct);
+        var roleId = await CreateRoleAsync(admin, "普通账号", ct);
+        var target = await CreateUserAsync(admin, "split_target", org.Section, roleId, ct);
+
+        async Task<ApiClient> Operator(string employeeNo, params string[] grants)
+        {
+            await host.CreateInternalUserAsync(employeeNo, Password, grants, org.Section, ct);
+            var client = await host.LoginInternalAsync(employeeNo, Password, ct);
+            await client.GetAsync(users, ct).Ok();
+            return client;
+        }
+
+        var editor = await Operator("split_editor", "user:manage");
+        var creator = await Operator("split_create", "user:create");
+        var status = await Operator("split_status", "user:status");
+        var reset = await Operator("split_reset", "user:reset_password");
+        var export = await Operator("split_export", "user:export");
+        var creation = new { employeeNo = "split_new", password = Password, realName = "分工测试", email = "", departmentId = org.Section, roleId };
+        var password = new { newPassword = "Reset#2026!Lamp" };
+        var combined = new UserBatchUpdate([target], NetworkScope: "INTERNAL_ONLY", Status: "DISABLED");
+        await editor.PostAsync(users, creation, ct).Status(HttpStatusCode.Forbidden);
+        await editor.PutAsync($"{users}/{target}/status", new { status = "DISABLED" }, ct).Status(HttpStatusCode.Forbidden);
+        await editor.PutAsync($"{users}/{target}/password", password, ct).Status(HttpStatusCode.Forbidden);
+        await editor.GetAsync($"{users}/export", ct).Status(HttpStatusCode.Forbidden);
+        await editor.PutAsync(Path, combined, ct).Status(HttpStatusCode.Forbidden);
+        await status.PutAsync(Path, combined, ct).Status(HttpStatusCode.Forbidden);
+        await status.PutAsync($"{users}/{target}", new { realName = "禁止变更" }, ct).Status(HttpStatusCode.Forbidden);
+
+        await creator.GetAsync("/api/v1/admin/user-role-options", ct).Ok();
+        await creator.PostAsync(users, creation, ct).Ok();
+        var import = new InternalUserImportRequest([new(2, "split_excel", "导入权限", "", org.Section, roleId, "123456")]);
+        await creator.PostAsync($"{users}/import", import, ct).Status(HttpStatusCode.Forbidden);
+        var importer = await Operator("split_import", "user:create", "user:import");
+        Assert.Equal(1, (await importer.PostAsync($"{users}/import", import, ct).Ok())["created"]!.GetValue<int>());
+        await reset.PutAsync($"{users}/{target}/password", password, ct).Ok();
+        await status.PutAsync($"{users}/{target}/status", new { status = "DISABLED" }, ct).Ok();
+        Assert.Equal(target, Assert.Single((await UpdateAsync(status, new([target], Status: "ACTIVE"), ct)).Succeeded));
+        var exported = await export.GetAsync($"{users}/export?keyword=split_target&departmentId={org.Section}&status=ACTIVE", ct).Ok();
+        var row = Assert.Single(exported["list"]!.AsArray())!;
+        Assert.Equal(target, row.Id());
+        Assert.Equal("ANY", row["networkScope"]!.GetValue<string>());
+        Assert.False(row.AsObject().ContainsKey("passwordHash"));
     }
 
     private static async Task<UserBatchResponse> UpdateAsync(ApiClient client, UserBatchUpdate request, CancellationToken ct) =>

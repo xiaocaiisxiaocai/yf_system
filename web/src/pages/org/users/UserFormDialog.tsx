@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Form, Input, Message, Modal, Radio, Select, Tabs, TreeSelect } from '@arco-design/web-react'
+import { Button, Form, Input, Message, Modal, Radio, Select, Tabs, TreeSelect } from '@arco-design/web-react'
 import { useMutation } from '@tanstack/react-query'
 import http, { type QuietRequestConfig } from '../../../api/client'
 import { queryClient } from '../../../api/queryClient'
@@ -12,12 +12,14 @@ import ScopeSelect from '../../../components/ScopeSelect'
 import { draftsOf, sameScope, scopeHelp, scopePayload, SCOPE_DOMAINS, type ScopeDraft } from '../../../components/dataScope'
 import HelpTip from '../../../components/HelpTip'
 import type { ScopeDomain } from '../../../components/permissions/permissionCatalog'
-import { useDiscardGuard } from '../../../hooks/useDiscardGuard'
+import { confirmDiscard } from '../../../hooks/useDiscardGuard'
+import LoadError from '../../../components/LoadError'
+import { isVersionConflict } from '../../../api/versionConflict'
 import PasswordInput from '../../../components/PasswordInput'
 import { ACCOUNT_NAME_MESSAGE, ACCOUNT_NAME_PATTERN, ACCOUNT_NAME_PLACEHOLDER } from '../../../utils/accountName'
 import { passwordRule } from '../../../utils/password'
 import PermissionOverridesPanel from './PermissionOverridesPanel'
-import { overridesOf, sameOverrides, type OverrideValues, type UserAccess } from './permissionOverrides'
+import { overridePayload, overridesOf, sameOverrides, useAccessPreview, useScopePreview, type OverrideValues, type UserAccess } from './permissionOverrides'
 import { optionalTextLengthRule, textLengthRule } from '../../../utils/textRules'
 import {
   filterTreeNodeByTitle, NETWORK_SCOPE_LABELS, toTreeData,
@@ -39,14 +41,30 @@ type Props = {
 type OutsourceTypes = ApiResponses['GET /admin/users/{id}/outsource-types']
 const sameIds = (a: number[], b: number[]) => a.length === b.length && a.every((id) => b.includes(id))
 
+function confirmRelease(items: string[]) {
+  return new Promise<boolean>(resolve => {
+    Modal.confirm({
+      title: '确认移除最后一名负责人？',
+      content: <>{items.join('、')} 将开放给所有具有相应操作权限的账号。</>,
+      okText: '确认移除', cancelText: '继续编辑', okButtonProps: { status: 'danger' },
+      onOk: () => { resolve(true) }, onCancel: () => { resolve(false) },
+    })
+  })
+}
+
 /** 新增 / 编辑账号；编辑时一并读取并提交该账号的数据范围覆盖值。 */
 export default function UserFormDialog({ editing, roles, departments, optionsLoading, optionsError, canManage, onClose, onSaved }: Props) {
   const [form] = Form.useForm()
-  const confirmDiscard = useDiscardGuard(form)
+  const [saving, setSaving] = useState(false)
+  const [conflict, setConflict] = useState(false)
+  const [scopeError, setScopeError] = useState(false)
+  const [scopeAttempt, retryScopes] = useState(0)
+  const [outsourceError, setOutsourceError] = useState(false)
+  const [outsourceAttempt, retryOutsource] = useState(0)
   const saveInFlight = useRef(false)
   const [scopeValues, setScopeValues] = useState<Record<string, ScopeDraft>>({})
   const [scopeOriginal, setScopeOriginal] = useState<Record<string, ScopeDraft>>({})
-  const [scopeEffective, setScopeEffective] = useState<Record<string, string>>({})
+  const [scopeRows, setScopeRows] = useState<DataScopeResponse[]>([])
   const [scopesLoading, setScopesLoading] = useState(Boolean(editing))
   const [scopeLoadedFor, setScopeLoadedFor] = useState<number | null>(null)
   // 负责的外发类型：导入与发送各一份，按账号设定；没人负责的类型，有功能权限的人都能做。
@@ -72,9 +90,8 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       : http.post<ApiResponses['POST /admin/users']>('/admin/users', payload),
     onSuccess: onSaved,
   }, queryClient)
-  const saving = saveMutation.isPending
 
-  // 打开编辑时读取该账号的显式覆盖值；加载失败就保持“跟随角色默认”，避免误清空已有设置。
+  // 加载失败时保留“未知”，不可当成空值写回。
   const editingId = editing?.id
   useEffect(() => {
     if (editingId === undefined) return
@@ -86,14 +103,13 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
         const values = draftsOf(rows)
         setScopeValues(values)
         setScopeOriginal(values)
-        setScopeEffective(Object.fromEntries(rows.map((row) => [row.domain,
-          row.source ? `${row.effectiveScopeLabel}，来自${row.source}` : row.effectiveScopeLabel])))
+        setScopeRows(rows)
         setScopeLoadedFor(editingId)
       })
-      .catch(() => { if (active) Message.error('数据范围加载失败，本次保存不会修改数据范围') })
+      .catch(() => { if (active) setScopeError(true) })
       .finally(() => { if (active) setScopesLoading(false) })
     return () => { active = false }
-  }, [editingId])
+  }, [editingId, scopeAttempt])
 
   useEffect(() => {
     if (editingId === undefined || !canAssignOutsource) return
@@ -105,9 +121,9 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
         setImportTypeIds(response.data.importTypeIds)
         setSendTypeIds(response.data.sendTypeIds)
       })
-      .catch(() => { if (active) Message.error('外发类型加载失败，本次保存不会修改外发类型') })
+      .catch(() => { if (active) setOutsourceError(true) })
     return () => { active = false }
-  }, [editingId, canAssignOutsource])
+  }, [editingId, canAssignOutsource, outsourceAttempt])
 
   const editingRoleId = editing?.roleId ?? editing?.roleIds?.[0]
   const editingRoleUnavailable = editingRoleId != null
@@ -129,85 +145,109 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
     networkScope: editing.networkScope ?? 'ANY',
   } : { networkScope: 'ANY' }
 
+  const accessPreview = useAccessPreview(canGrant ? editingId : undefined, previewRoleId, onAccessLoaded)
+  const department = Form.useWatch('departmentId', form) as string | undefined
+  const departmentId = Number(department ?? editing?.departmentId)
+  const roleId = Number(selectedRole ?? editingRoleId)
+  const departmentChanged = Boolean(editing && departmentId !== editing.departmentId)
+  const changedScopes = SCOPE_DOMAINS.filter(({ domain }) => !sameScope(scopeValues[domain], scopeOriginal[domain]))
+  const invalidScope = changedScopes.find(({ domain }) => scopeValues[domain]?.scope === 'ORGS' && !scopeValues[domain].orgIds.length)
+  const overridesChanged = Boolean(overridesSaved && !sameOverrides(overrides, overridesSaved))
+  const importChanged = Boolean(outsourceTypes && !sameIds(importTypeIds, outsourceTypes.importTypeIds))
+  const sendChanged = Boolean(outsourceTypes && !sameIds(sendTypeIds, outsourceTypes.sendTypeIds))
+  const authChanged = Boolean(previewRoleId || departmentChanged || changedScopes.length || overridesChanged)
+  const draftScopes = changedScopes.map(({ domain }) => scopePayload(domain, scopeValues[domain]))
+  const extraChanges = {
+    ...(draftScopes.length ? { scopes: draftScopes } : {}),
+    ...(overridesChanged ? { permissionOverrides: overridePayload(overrides) } : {}),
+  }
+  const scopesReady = !editing || scopeLoadedFor === editing.id
+  const needsPreview = editing ? authChanged || scopeRows.some(row => row.effectiveScope === 'ORG') : canGrant
+  const scopeBody = needsPreview && scopesReady && !invalidScope && roleId && departmentId
+    ? JSON.stringify({ userId: editingId, roleId, departmentId, ...extraChanges }) : null
+  const preview = useScopePreview(scopeBody)
+  const admin = accessPreview.access?.isSystemAdmin ?? (preview.rows ?? (previewRoleId ? [] : scopeRows))
+    .some(row => row.domain === 'oem_transfer' && row.source === '系统管理员')
+  const adminConflict = admin && (overridesChanged || changedScopes.some(({ domain }) => domain === 'oem_transfer'))
+  const denied = (!canGrant && (overridesChanged || changedScopes.length > 0 || previewRoleId))
+    || (!canAssignOutsource && (importChanged || sendChanged))
+  const accessBlocked = Boolean((previewRoleId || overridesChanged) && !accessPreview.access)
+  const previewBlocked = authChanged && (!scopesReady || !preview.rows || !scopeBody)
+  const dirty = authChanged || sendChanged || importChanged
+  const pendingPreview = (previewBlocked && !preview.failed && !scopeError && !invalidScope)
+    || (accessBlocked && !accessPreview.failed)
+  const lastImport = (outsourceTypes?.lastImportTypeIds ?? []).filter(id => !importTypeIds.includes(id))
+  const lastSend = (outsourceTypes?.lastSendTypeIds ?? []).filter(id => !sendTypeIds.includes(id))
+  const releases = [
+    ...lastImport.map(id => `导入 · ${outsourceTypes?.options.find(type => type.id === id)?.code ?? id}`),
+    ...lastSend.map(id => `发送 · ${outsourceTypes?.options.find(type => type.id === id)?.code ?? id}`),
+  ]
+
   const submit = async () => {
-    if (saveInFlight.current) return
+    if (saveInFlight.current || conflict) return
+    if (invalidScope) return Message.warning(`请为「${invalidScope.label}」选择组织`)
+    if (denied || adminConflict || accessBlocked || previewBlocked) {
+      Message.warning(pendingPreview ? '正在计算权限与范围，请稍候' : '请先核对权限与范围，再保存用户')
+      return
+    }
     saveInFlight.current = true
+    setSaving(true)
     try {
       const v = await form.validate().catch(() => null)
       if (!v) return
-      const selectedDepartmentId = v.departmentId ? Number(v.departmentId) : 0
-      if (!selectedDepartmentId) {
-        Message.error('请选择所属组织')
-        return
-      }
+      const selectedDepartmentId = Number(v.departmentId)
       const selectedRoleId = Number(v.roleId)
-      const keepsUnavailableRole = editing?.status === 'DISABLED'
-        && editingRoleUnavailable
-        && selectedRoleId === editingRoleId
+      const keepsUnavailableRole = editing?.status === 'DISABLED' && editingRoleUnavailable && selectedRoleId === editingRoleId
       if (optionsLoading || optionsError || (!roles.some((role) => role.id === selectedRoleId) && !keepsUnavailableRole)) {
         Message.error('组织和角色选项尚未就绪，请重试加载')
         return
       }
-      const { roleId, networkScope, ...values } = v
-      const payload = {
-        ...values,
-        // 邮箱可选；留空时提交空字符串（清空已有邮箱），该账号不再收到邮件通知。
-        email: typeof values.email === 'string' ? values.email.trim() : '',
-        departmentId: selectedDepartmentId,
-        roleId: Number(roleId),
+      if (roleId !== selectedRoleId || departmentId !== selectedDepartmentId) {
+        Message.warning('组织或角色已变化，请重新核对')
+        return
       }
+      const email = v.email?.trim() ?? ''
       if (editing) {
-        // 只提交真正改过的业务域：另一域可能已被他人调整，整份写回会把它恢复成旧值。
-        // 范围草稿只在确实加载完成（属于当前编辑对象）时参与比较。
-        const changedScopes = scopeLoadedFor === editing.id
-          ? SCOPE_DOMAINS
-            .filter(({ domain }) => !sameScope(scopeValues[domain], scopeOriginal[domain]))
-          : []
-        if (changedScopes.length > 0) {
-          // 范围可能在打开弹窗后被另一位管理员收窄：写入前重读，避免旧表单把更宽的范围写回去。
-          const latest = await http.get<ApiResponses['GET /admin/users/{id}/data-scopes']>(
-            `/admin/users/${editing.id}/data-scopes`, { quietNetworkError: true } as QuietRequestConfig)
-          const remote = draftsOf(latest.data as DataScopeResponse[])
-          const conflict = changedScopes.some(({ domain }) => !sameScope(remote[domain], scopeOriginal[domain]))
-          if (conflict) {
-            Message.error('数据范围已被他人修改，请关闭编辑框后重新打开再保存')
-            return
-          }
+        const patch = {
+          ...(v.realName !== editing.realName ? { realName: v.realName } : {}),
+          ...(email !== editing.email ? { email } : {}),
+          ...(departmentChanged ? { departmentId } : {}),
+          ...(previewRoleId ? { roleId } : {}),
+          ...(v.networkScope !== (editing.networkScope ?? 'ANY') ? { networkScope: v.networkScope } : {}),
+          ...extraChanges,
+          ...(importChanged ? { outsourceImportTypeIds: importTypeIds } : {}),
+          ...(sendChanged ? { outsourceSendTypeIds: sendTypeIds } : {}),
         }
-        // 资料与范围同一接口、同一事务提交：任何一步被拒绝都不会留下半状态。
+        if (!Object.keys(patch).length) {
+          Message.info('没有需要保存的修改')
+          return
+        }
+        if (releases.length && !await confirmRelease(releases)) return
         await saveMutation.mutateAsync({
           id: editing.id,
           payload: {
-            realName: payload.realName,
-            email: payload.email,
-            departmentId: payload.departmentId,
-            roleId: payload.roleId,
-            ...(networkScope !== (editing.networkScope ?? 'ANY') ? { networkScope } : {}),
-            ...(changedScopes.length > 0
-              ? { scopes: changedScopes.map(({ domain }) => scopePayload(domain, scopeValues[domain])) }
-              : {}),
-            ...(overridesSaved && !sameOverrides(overrides, overridesSaved)
-              ? { permissionOverrides: Object.entries(overrides).map(([id, effect]) => ({ permissionId: Number(id), effect })) }
-              : {}),
-            // 只提交改过的一份；没加载成功时不提交，避免把已有设定清空。
-            ...(outsourceTypes && !sameIds(importTypeIds, outsourceTypes.importTypeIds) ? { outsourceImportTypeIds: importTypeIds } : {}),
-            ...(outsourceTypes && !sameIds(sendTypeIds, outsourceTypes.sendTypeIds) ? { outsourceSendTypeIds: sendTypeIds } : {}),
+            ...patch,
+            expectedAuthorizationVersion: editing.authorizationVersion,
+            ...(lastImport.length ? { confirmedLastImportTypeIds: lastImport } : {}),
+            ...(lastSend.length ? { confirmedLastSendTypeIds: lastSend } : {}),
           },
         })
         Message.success('用户已更新')
       } else {
-        // 创建时给出的范围直接写在同一个事务里；留空表示跟随角色默认。
-        const newScopes = SCOPE_DOMAINS
-          .filter(({ domain }) => scopeValues[domain]?.scope)
-          .map(({ domain }) => scopePayload(domain, scopeValues[domain]))
-        await saveMutation.mutateAsync({
-          payload: { ...payload, networkScope, ...(newScopes.length > 0 ? { scopes: newScopes } : {}) },
-        })
+        await saveMutation.mutateAsync({ payload: { ...v, email, departmentId, roleId, ...extraChanges } })
         Message.success('用户已创建（首次登录需改密）')
       }
       onClose()
+    } catch (error) {
+      // 请求层已显示具体错误，保留草稿供核对。版本冲突时不能基于旧授权再次保存；
+      // 同时让列表重读，关闭后重新打开拿到的才是新版本。
+      if (isVersionConflict(error)) {
+        setConflict(true)
+        onSaved()
+      }
     } finally {
       saveInFlight.current = false
+      setSaving(false)
     }
   }
 
@@ -216,18 +256,39 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   const roleLocked = editing !== null && !canGrant
   // 能调整个人权限时，数据范围随权限一起放在所属页面里；否则留在基本资料里。
   const scopeInPanel = Boolean(editing && canGrant)
-  const scopeSelect = (domain: ScopeDomain) => (
-    <ScopeSelect
-      label={SCOPE_DOMAINS.find((item) => item.domain === domain)!.label}
-      orgs={formDeptTreeData}
-      value={scopeValues[domain]}
-      loading={scopesLoading}
-      disabled={!canGrant || scopesLoading || (editing !== null && scopeLoadedFor !== editing.id)}
-      defaultLabel={previewRoleId !== undefined ? '跟随角色默认（保存后按新角色计算）'
-        : `跟随角色默认${scopeEffective[domain] ? `（当前：${scopeEffective[domain]}）` : ''}`}
-      onChange={(next) => setScopeValues((prev) => ({ ...prev, [domain]: next }))}
-    />
-  )
+  const scopeSelect = (domain: ScopeDomain) => {
+    const label = SCOPE_DOMAINS.find((item) => item.domain === domain)!.label
+    const before = scopeRows.find(row => row.domain === domain)
+    const after = preview.rows?.find(row => row.domain === domain)
+    const fixed = domain === 'oem_transfer' && admin
+    const effective = after ?? (!authChanged ? before : undefined)
+    const orgs = after?.organizationNames ?? []
+    const summary = effective ? [effective.effectiveScopeLabel, effective.source].filter(Boolean).join(' · ') : ''
+    return (
+      <>
+        {fixed ? <span>全部 · 系统管理员固定</span> : (
+          <ScopeSelect
+            label={label}
+            orgs={formDeptTreeData}
+            value={scopeValues[domain]}
+            loading={scopesLoading}
+            disabled={saving || !canGrant || !scopesReady || (domain === 'oem_transfer' && Boolean(previewRoleId && !accessPreview.access))}
+            defaultLabel={scopeError ? '范围未知' : '跟随角色默认'}
+            onChange={(next) => setScopeValues((prev) => ({ ...prev, [domain]: next }))}
+          />
+        )}
+        {!fixed && summary && (
+          <div className="perm-note" role="status">
+            {authChanged || !editing ? '保存后' : '当前'} · {summary}
+            {orgs.length > 0 && <div>{orgs.slice(0, 3).join('、')}{orgs.length > 3 && (
+              <>等 {orgs.length} 个组织<HelpTip label={`${label}覆盖组织`} content={orgs.join('、')} /></>
+            )}</div>}
+            {after?.effectiveScope === 'ORG' && !orgs.length && <div>没有匹配的有效组织</div>}
+          </div>
+        )}
+      </>
+    )
+  }
   const panelScope = (domain: ScopeDomain) => {
     const { label } = SCOPE_DOMAINS.find((item) => item.domain === domain)!
     return (
@@ -239,7 +300,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   }
 
   const profileForm = (
-  <Form onSubmit={() => void submit()} form={form} layout="vertical" initialValues={initialValues}>
+  <Form disabled={saving} onSubmit={() => void submit()} form={form} layout="vertical" initialValues={initialValues}>
     <div className="form-grid">
       {!editing && (
         <>
@@ -263,12 +324,12 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
           placeholder="选择组织"
           treeData={formDeptTreeData}
           loading={optionsLoading}
-          disabled={optionsError}
+          disabled={optionsError || saving}
           filterTreeNode={filterTreeNodeByTitle}
         />
       </Form.Item>
       <Form.Item label={<>角色{roleLocked && grantHint}</>} field="roleId" rules={[{ required: true, message: '请选择角色' }]}>
-        <Select showSearch placeholder="选择角色" loading={optionsLoading} disabled={optionsError || roleLocked}>
+        <Select showSearch placeholder="选择角色" loading={optionsLoading} disabled={optionsError || roleLocked || saving}>
           {editingRoleUnavailable && (
             <Select.Option key={editingRoleId} value={editingRoleId} disabled>
               {editing?.roleName || `角色 #${editingRoleId}`}（已停用）
@@ -302,7 +363,8 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
               aria-label={label}
               mode="multiple"
               allowClear
-              placeholder="不限"
+              disabled={saving}
+              placeholder="未指定"
               value={value}
               onChange={(ids: number[]) => setValue(ids)}
               options={outsourceTypes.options.map((type) => ({
@@ -314,7 +376,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       </div>
     )}
     {editing && canAssignOutsource && outsourceTypes && (
-      <div className="dialog-note">外发类型一旦有人负责，该动作就只有负责的人和系统管理员能做。</div>
+      <div className="dialog-note">有分工时，仅负责人和系统管理员能执行。无人负责时，所有有相应权限的账号都能执行。</div>
     )}
     {!editing && <div className="dialog-note">新用户首次登录时需要修改初始密码。</div>}
     <EnterSubmit />
@@ -335,13 +397,34 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       cancelButtonProps={{ disabled: saving }}
       okText={editing ? '保存用户' : '创建用户'}
       onOk={submit}
-      onCancel={() => { if (!saving) confirmDiscard(onClose) }}
+      okButtonProps={{ disabled: Boolean(conflict || adminConflict || denied || invalidScope || previewBlocked || accessBlocked) }}
+      onCancel={() => { if (!saveInFlight.current) confirmDiscard(dirty || form.getTouchedFields().length > 0, onClose) }}
     >
+      {conflict && <div role="alert">账号授权已变更，请核对草稿后关闭并重新打开。</div>}
+      {scopeError && <LoadError message="数据范围加载失败，无法核对范围" onRetry={() => { setScopeError(false); setScopesLoading(true); retryScopes(n => n + 1) }} />}
+      {outsourceError && <LoadError message="外发分工加载失败，本次保存不会修改分工" onRetry={() => { setOutsourceError(false); retryOutsource(n => n + 1) }} />}
+      {accessPreview.failed && (
+        <LoadError message={accessBlocked ? '权限预览失败，修改已保留，重试成功后才能保存' : '个人权限加载失败，本次保存不会修改个人权限'}
+          onRetry={accessPreview.retry} />
+      )}
+      {preview.failed && <LoadError message="数据范围预览失败，请重试" onRetry={preview.retry} />}
+      {pendingPreview && !denied && <div role="status">正在计算权限与范围…</div>}
+      {invalidScope && <div role="alert">请为「{invalidScope.label}」选择组织</div>}
+      {denied && <div role="alert">当前账号已失去本次修改需要的权限，请重新打开。</div>}
+      {adminConflict && (
+        <div role="alert">
+          系统管理员无法单独调整权限或传递单范围。
+          <Button size="small" disabled={saving} onClick={() => {
+            setOverrides(overridesSaved ?? {})
+            setScopeValues(prev => ({ ...prev, oem_transfer: scopeOriginal.oem_transfer }))
+          }}>撤销这两项修改</Button>
+        </div>
+      )}
       {editing && canGrant ? (
         <Tabs defaultActiveTab="profile">
           <Tabs.TabPane key="profile" title="基本资料">{profileForm}</Tabs.TabPane>
           <Tabs.TabPane key="access" title="权限">
-            <PermissionOverridesPanel userId={editing.id} previewRoleId={previewRoleId} value={overrides} onChange={setOverrides} onLoaded={onAccessLoaded} disabled={saving} renderScope={panelScope} />
+            <PermissionOverridesPanel userId={editing.id} previewRoleId={previewRoleId} value={overrides} onChange={setOverrides} access={accessPreview.access} failed={accessPreview.failed} disabled={saving} renderScope={panelScope} />
           </Tabs.TabPane>
         </Tabs>
       ) : profileForm}

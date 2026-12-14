@@ -534,7 +534,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   )
 }
 
-const canPreview = (file: TransferFile) => Boolean(oemPreviewKind(file.ext)) && file.sizeBytes <= OEM_PREVIEW_MAX_BYTES
+const canPreview = (file: TransferFile) => file.previewable && Boolean(oemPreviewKind(file.ext)) && file.sizeBytes <= OEM_PREVIEW_MAX_BYTES
 
 /** Lists a transfer's readable files when there is more than one: each previews or starts its own browser download. */
 function DownloadPicker({ title, files, onPreview, onClose }: {
@@ -570,7 +570,7 @@ function DownloadPicker({ title, files, onPreview, onClose }: {
               canPreview(file) && (
                 <Button key="preview" size="mini" icon={<IconEye />} aria-label={`预览 ${file.originalName}`} onClick={() => onPreview(file)}>预览</Button>
               ),
-              <Button key="download" size="mini" icon={<IconDownload />} aria-label={`下载 ${file.originalName}`}
+              file.downloadable && <Button key="download" size="mini" icon={<IconDownload />} aria-label={`下载 ${file.originalName}`}
                 loading={busyId === file.id} disabled={busyId !== null && busyId !== file.id}
                 onClick={() => void download(file)}>下载</Button>,
             ], 'oem-file'),
@@ -717,18 +717,16 @@ export default function TransferListPage() {
     setDownloadingId(row.id)
     try {
       const detail = await api.transfer(row.id)
-      const files = detail.files.filter((file) => file.downloadable)
-      if (files.length === 0) {
-        Message.warning('文件已不可下载')
+      const files = detail.files.filter((file) => file.downloadable || canPreview(file))
+      if (!files.some((file) => action === 'download' ? file.downloadable : canPreview(file))) {
+        Message.warning(action === 'download' ? '文件已不可下载' : '文件已不可预览')
         void transfers.refetch()
       } else if (files.length > 1) {
         setPicking({ title: detail.summary.title, files })
       } else if (action === 'download') {
         await downloadOemFile(api, files[0].id)
-      } else if (canPreview(files[0])) {
-        setPreviewing(files[0])
       } else {
-        Message.info('该文件类型不支持在线预览，请下载后查看')
+        setPreviewing(files[0])
       }
     } catch {
       // The HTTP client already shows the reason.
@@ -816,7 +814,7 @@ export default function TransferListPage() {
       render: (_: unknown, row: TransferSummary) => {
         const previewDisabled = row.previewableCount === 0 || (downloadingId !== null && downloadingId !== row.id)
         const previewReason = row.previewableCount === 0
-          ? (row.downloadableCount === 0 ? '当前没有可预览的文件' : '该文件类型不支持在线预览')
+          ? '当前没有可预览的文件'
           : '正在处理其他文件，请稍候'
         const downloadDisabled = row.downloadableCount === 0 || (downloadingId !== null && downloadingId !== row.id)
         const downloadReason = row.downloadableCount === 0

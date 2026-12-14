@@ -8,6 +8,8 @@ import { NETWORK_SCOPE_LABELS, type NetworkScope, type UserRow } from './shared'
 
 type Options = {
   canManage: boolean
+  canResetPassword: boolean
+  canStatus: boolean
   canDelete: boolean
   currentUserId?: number
   onEdit: (user: UserRow) => void
@@ -17,7 +19,7 @@ type Options = {
 }
 
 /** 用户表格的列；内置管理员和当前登录账号的停用/删除按钮保留但不可用，各行操作上下对齐。 */
-export function buildUserColumns({ canManage, canDelete, currentUserId, onEdit, onResetPassword, onToggleStatus, onRemove }: Options): TableColumnProps<UserRow>[] {
+export function buildUserColumns({ canManage, canResetPassword, canStatus, canDelete, currentUserId, onEdit, onResetPassword, onToggleStatus, onRemove }: Options): TableColumnProps<UserRow>[] {
   return [
     { title: '账号', dataIndex: 'employeeNo', width: 110, ellipsis: true },
     { title: '姓名', dataIndex: 'realName', width: 110, align: 'left' as const, ellipsis: true },
@@ -57,8 +59,8 @@ export function buildUserColumns({ canManage, canDelete, currentUserId, onEdit, 
         const protectedAccount = r.employeeNo === 'admin' || r.id === currentUserId
         return actionSlots([
           canManage && <Button key="edit" size="mini" type="text" onClick={() => onEdit(r)}>编辑</Button>,
-          canManage && <Button key="reset-password" size="mini" type="text" onClick={() => onResetPassword(r)}>重置密码</Button>,
-          canManage && (protectedAccount ? (
+          canResetPassword && <Button key="reset-password" disabled={r.id === currentUserId} size="mini" type="text" onClick={() => onResetPassword(r)}>重置密码</Button>,
+          canStatus && (protectedAccount ? (
             <Tooltip key="status" content={r.employeeNo === 'admin' ? '内置管理员不可停用' : '当前登录账号不可停用'}>
               <Button size="mini" type="text" status={r.status === 'ACTIVE' ? 'danger' : 'success'} disabled>
                 {r.status === 'ACTIVE' ? '停用' : '启用'}

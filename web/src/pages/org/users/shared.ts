@@ -7,6 +7,7 @@ export const NETWORK_SCOPE_LABELS = { INTERNAL_ONLY: '仅内网', ANY: '内外�
 export type NetworkScope = keyof typeof NETWORK_SCOPE_LABELS & UserResponse['networkScope']
 
 export interface UserRow {
+  authorizationVersion?: string
   id: number
   employeeNo: string
   realName: string
@@ -82,16 +83,21 @@ export function departmentSections(nodes: DeptNode[], parentActive = true): Depa
 export const filterTreeNodeByTitle = (input: string, node: { props?: { title?: unknown } }) =>
   String(node.props?.title ?? '').toLowerCase().includes(input.trim().toLowerCase())
 
-export async function fetchAllUsers(query: { keyword?: string; departmentId?: number; status?: string } = {}): Promise<UserRow[]> {
+export async function fetchAllUsers(query: { keyword?: string; departmentId?: number; status?: string } = {}, forExport = false): Promise<UserRow[]> {
   const pageSize = 100
-  const first = await http.get<ApiResponses['GET /admin/users']>('/admin/users', { params: { ...query, page: 1, pageSize } })
+  // 两个地址分开写字面量：接口契约检查按字面量核对路由。
+  const read = (page: number) => {
+    const config = { params: { ...query, page, pageSize } }
+    return forExport
+      ? http.get<ApiResponses['GET /admin/users/export']>('/admin/users/export', config)
+      : http.get<ApiResponses['GET /admin/users']>('/admin/users', config)
+  }
+  const first = await read(1)
   const firstPage = first.data as PageResp<UserRow>
   const users = [...firstPage.list]
   const pages = Math.ceil(firstPage.total / pageSize)
   for (let pageIndex = 2; pageIndex <= pages; pageIndex++) {
-    const response = await http.get<ApiResponses['GET /admin/users']>('/admin/users', {
-      params: { ...query, page: pageIndex, pageSize },
-    })
+    const response = await read(pageIndex)
     users.push(...(response.data as PageResp<UserRow>).list)
   }
   return users

@@ -28,8 +28,12 @@ internal static class OutsourcePermissions
     internal const string IpmsSettings = "outsource:ipms_settings";
     /// <summary>Reads the IPMS data page; grants nothing about the connection.</summary>
     internal const string IpmsView = "outsource:ipms_view";
-    /// <summary>Previews and sends vendor mails, queues failed ones again, sees the mail records and the send queue.</summary>
+    /// <summary>Previews and sends vendor mails and sees the send queue.</summary>
     internal const string Send = "outsource:send";
+    /// <summary>Reads delivery history and the archived attachments.</summary>
+    internal const string MailView = "outsource:mail_view";
+    /// <summary>Queues failed mails again, together with MailView and the original type-owner check.</summary>
+    internal const string MailRetry = "outsource:mail_retry";
     /// <summary>Types, default copies, customer aliases and vendor mail addresses.</summary>
     internal const string Settings = "outsource:settings";
     /// <summary>Imports BOM时间 and 发图 from Excel; these two columns are never edited on the list.</summary>
@@ -69,7 +73,8 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     public async Task<OutsourceVendorResponse[]> VendorsAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings, OutsourcePermissions.Send);
+        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings,
+            OutsourcePermissions.Send, OutsourcePermissions.MailView);
         return await context.OemCompanies.AsNoTracking().OrderBy(x => x.SortNo).ThenBy(x => x.Id)
             .Select(x => new OutsourceVendorResponse(x.Id, x.Name, x.Status)).ToArrayAsync(ct);
     }

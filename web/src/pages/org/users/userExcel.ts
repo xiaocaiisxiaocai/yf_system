@@ -106,7 +106,7 @@ export async function exportUsersWorkbook(
   departments: DeptNode[],
   sheets: ExcelWorkbookSheet[],
 ): Promise<number> {
-  const allUsers = await fetchAllUsers(query)
+  const allUsers = await fetchAllUsers(query, true)
   const sectionsById = new Map(departmentSections(departments).map(item => [item.id, item.name]))
   const rows = allUsers.map(user => [
     user.employeeNo, user.realName, user.email,

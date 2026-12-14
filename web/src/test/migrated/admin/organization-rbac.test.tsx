@@ -400,8 +400,8 @@ describe('组织、角色与权限行为', () => {
     await waitFor(() => expect(mocks.delete).toHaveBeenCalledWith('/admin/departments/1'))
   })
 
-  it('adds the view permission an action depends on and removes the action with it', async () => {
-    mocks.permissions = ['role:manage']
+  it('组织维护可独立授权，不随目录父项自动勾选或移除', async () => {
+    mocks.permissions = ['role:manage', 'role:grant']
     mocks.roles = [{ id: 7, name: '测试', isBuiltIn: false, permissionIds: [], assignedUserCount: 0, status: 'ACTIVE' }]
     mocks.permissionCatalog = [
       { id: 5, code: 'dept:view', name: '部门', type: 'ACTION', parentId: null, grantable: true, supplierAssignable: true },
@@ -412,9 +412,11 @@ describe('组织、角色与权限行为', () => {
     await openRolePermissions(user)
     openPage('组织架构')
     await user.click(box('维护组织'))
-    expect(box('查看组织').checked).toBe(true)
+    expect(box('查看组织').checked).toBe(false)
+    expect(screen.getByText('可进入')).toBeVisible()
     await user.click(box('查看组织'))
-    expect(box('维护组织').checked).toBe(false)
+    await user.click(box('查看组织'))
+    expect(box('维护组织').checked).toBe(true)
   })
 
   it('supplier route accepts either supplier capability while account-only UI keeps supplier writes hidden', async () => {
@@ -435,7 +437,7 @@ describe('组织、角色与权限行为', () => {
   })
 
   it('role capabilities make protected roles read-only and exclude unsafe supplier permissions from cascades', async () => {
-    mocks.permissions = ['role:manage']
+    mocks.permissions = ['role:manage', 'role:grant']
     mocks.roles = [
       { id: 7, name: '供应商人员', isBuiltIn: true, permissionIds: [2], assignedUserCount: 0, status: 'ACTIVE', canManage: true, supplierRestricted: true },
       { id: 1, name: '系统管理员', isBuiltIn: true, permissionIds: [6, 32], assignedUserCount: 1, status: 'ACTIVE', canManage: false, supplierRestricted: false },
@@ -459,8 +461,8 @@ describe('组织、角色与权限行为', () => {
     expect(box('删除项目').checked).toBe(false)
   })
 
-  it('checking a view permission grants only itself, unchecking it removes what depends on it', async () => {
-    mocks.permissions = ['role:manage']
+  it('组织删除要求维护组织，查看组织不能代替维护，撤销维护确认后联动移除删除', async () => {
+    mocks.permissions = ['role:manage', 'role:grant']
     mocks.roles = [{ id: 7, name: '测试', isBuiltIn: false, permissionIds: [5], assignedUserCount: 0, status: 'ACTIVE' }]
     mocks.permissionCatalog = [
       { id: 1, code: 'dashboard', name: '工作台', type: 'MENU', parentId: null, grantable: true },
@@ -477,11 +479,12 @@ describe('组织、角色与权限行为', () => {
     expect(screen.queryByText('工作台')).not.toBeInTheDocument()
 
     await user.click(box('删除组织'))
-    await user.click(box('查看组织'))
-    expect(box('删除组织').checked).toBe(false)
-
-    await user.click(box('查看组织'))
+    expect(screen.getByText('还需要：组织架构 · 维护组织')).toBeVisible()
     expect(box('维护组织').checked).toBe(false)
+    await user.click(box('维护组织'))
+    expect(screen.queryByText(/还需要/)).not.toBeInTheDocument()
+    await user.click(box('维护组织'))
+    await user.click(await screen.findByRole('button', { name: '确认移除' }))
     expect(box('删除组织').checked).toBe(false)
 
     await user.click(box('维护组织'))
@@ -493,7 +496,7 @@ describe('组织、角色与权限行为', () => {
   })
 
   it('shows the system administrator role read-only because it always holds everything', async () => {
-    mocks.permissions = ['role:manage']
+    mocks.permissions = ['role:manage', 'role:grant']
     mocks.roles = [{ id: 1, name: '系统管理员', isBuiltIn: true, permissionIds: [24], assignedUserCount: 1, status: 'ACTIVE', canManage: true, permissionsFixed: true }]
     mocks.permissionCatalog = [{ id: 24, code: 'dept:manage', name: '管理部门', type: 'ACTION', parentId: null, grantable: true }]
     const user = userEvent.setup()
@@ -531,7 +534,7 @@ describe('组织、角色与权限行为', () => {
     expect(comboOf('可查看的项目').closest('.arco-select')).toHaveClass('arco-select-disabled')
     view.unmount()
 
-    mocks.permissions = ['user:manage', 'user:import', 'user:grant']
+    mocks.permissions = ['user:manage', 'user:create', 'user:import', 'user:grant']
     render(<MemoryRouter><UserList /></MemoryRouter>)
     const granted = (await screen.findByText('成员甲')).closest('tr')!
     expect(screen.getByRole('button', { name: '导入 Excel' })).toBeInTheDocument()
@@ -563,12 +566,14 @@ describe('组织、角色与权限行为', () => {
     expect(retired.closest('li')).toHaveClass('arco-select-option-disabled')
     expect(screen.queryByText(/另一个已停用角色/)).not.toBeInTheDocument()
 
+    await user.type(screen.getByPlaceholderText('姓名'), '乙')
     await user.click(screen.getByRole('button', { name: '保存用户' }))
-    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/users/9', expect.objectContaining({ roleId: 41 })))
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/users/9', expect.objectContaining({ realName: '停用用户乙' })))
+    expect(mocks.put.mock.calls[0][1]).not.toHaveProperty('roleId')
   })
 
   it('user status toggle confirms success and a failed background refresh keeps the loaded table', async () => {
-    mocks.permissions = ['user:manage']
+    mocks.permissions = ['user:status']
     mocks.users = [{
       id: 9, employeeNo: 'e9', realName: '在职用户', email: 'e9@example.invalid',
       departmentId: 4, departmentName: '研发部', roleId: 7, roleName: '内部成员', status: 'ACTIVE', createdAt: '',
@@ -608,7 +613,7 @@ describe('组织、角色与权限行为', () => {
   })
 
   it('disables the current user status action and still offers it for another account', async () => {
-    mocks.permissions = ['user:manage']
+    mocks.permissions = ['user:status', 'user:reset_password']
     mocks.user = { id: 9, employeeNo: 'e9', realName: '在职用户', userType: 'INTERNAL', isSystemAdmin: false }
     mocks.users = [
       {
@@ -624,7 +629,34 @@ describe('组织、角色与权限行为', () => {
     const self = (await screen.findByText('在职用户')).closest('tr')!
     const other = screen.getByText('其他用户').closest('tr')!
     expect(within(self).getByRole('button', { name: '停用' })).toBeDisabled()
+    expect(within(self).getByRole('button', { name: '重置密码' })).toBeDisabled()
     expect(within(other).getByRole('button', { name: '停用' })).toBeVisible()
+    expect(within(other).getByRole('button', { name: '重置密码' })).toBeEnabled()
+  })
+
+  it.each([
+    ['user:create', '新增用户'],
+    ['user:manage', '编辑'],
+    ['user:export', '导出 Excel'],
+    ['user:status', '停用'],
+    ['user:reset_password', '重置密码'],
+  ])('授权 %s 时仅提供其对应的账号操作', async (permission, action) => {
+    mocks.permissions = [permission]
+    mocks.users = [{ id: 9, employeeNo: 'e9', realName: '普通员工', status: 'ACTIVE' }]
+    mocks.roles = [{ id: 7, name: '内部成员', status: 'ACTIVE' }]
+    render(<MemoryRouter><UserList /></MemoryRouter>)
+    const row = (await screen.findByText('普通员工')).closest('tr')!
+    await waitFor(() => expect(screen.getByRole('button', { name: action })).toBeEnabled())
+    for (const name of ['新增用户', '编辑', '导出 Excel', '停用', '重置密码', '导入 Excel', '删除']) {
+      if (name !== action) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+    }
+    if (permission === 'user:status' || permission === 'user:manage') {
+      fireEvent.click(within(row).getByRole('checkbox'))
+      const toolbar = within((await screen.findByText('已选 1 项')).closest('.page-toolbar')!)
+      expect(Boolean(toolbar.queryByRole('button', { name: '停用' }))).toBe(permission === 'user:status')
+      expect(Boolean(toolbar.queryByRole('button', { name: '调整组织' }))).toBe(permission === 'user:manage')
+      expect(toolbar.queryByRole('button', { name: '更换角色' })).not.toBeInTheDocument()
+    } else expect(within(row).queryByRole('checkbox')).not.toBeInTheDocument()
   })
 
   it('confirms disabling a division and reports which kind changed', async () => {

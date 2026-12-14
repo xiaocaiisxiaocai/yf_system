@@ -53,7 +53,7 @@ public sealed class OutsourceTypeOwnerTests
             INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p
               ON p.code IN ('outsource:view','outsource:import','outsource:date_import') WHERE r.id IN (80,81);
             INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p
-              ON p.code IN ('outsource:view','outsource:send') WHERE r.id IN (82,83);
+              ON p.code IN ('outsource:view','outsource:send','outsource:mail_view','outsource:mail_retry') WHERE r.id IN (82,83);
             INSERT INTO role_permissions(role_id,permission_id) SELECT 84,id FROM permissions WHERE code LIKE 'outsource%';
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9800,'to_admin','unused','管理员','admin@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
@@ -159,8 +159,10 @@ public sealed class OutsourceTypeOwnerTests
 
         // An unknown type cannot be named; clearing the lists hands every type back to everyone holding the permission.
         Assert.Equal(400, await StatusOfAsync(() => users.UpdateAsync(Admin, SenderA.Id, new(OutsourceSendTypeIds: [123456]), ct)));
-        await Assign(SenderA, send: []);
-        await Assign(SenderB, send: []);
+        Assert.Equal(409, await StatusOfAsync(() => users.UpdateAsync(Admin, SenderA.Id, new(OutsourceSendTypeIds: []), ct)));
+        Assert.Equal([oema.Id], (await users.GetOutsourceTypesAsync(Admin, SenderA.Id, ct)).LastSendTypeIds);
+        await users.UpdateAsync(Admin, SenderA.Id, new(OutsourceSendTypeIds: [], ConfirmedLastSendTypeIds: [oema.Id]), ct);
+        await users.UpdateAsync(Admin, SenderB.Id, new(OutsourceSendTypeIds: [], ConfirmedLastSendTypeIds: [odm.Id]), ct);
         Assert.Equal(4, (await items.SendQueueAsync(SenderB, ct)).Count);
         Assert.Empty((await items.SendQueueAsync(SenderB, ct)).BlockedTypeCodes);
 
@@ -174,8 +176,17 @@ public sealed class OutsourceTypeOwnerTests
         Assert.False(Assert.Single((await mails.ListAsync(SenderB, null, null, 1, 50, 0, ct)).List).CanSend);
         Assert.True(Assert.Single((await mails.ListAsync(Admin, null, null, 1, 50, 0, ct)).List).CanSend);
 
-        await using var connection = await database.Database.OpenAsync(ct);
-        var audits = (await connection.QueryAsync<string>(
+        // The scope pools one connection: close it before calling services that open their own.
+        ulong failedId;
+        await using (var connection = await database.Database.OpenAsync(ct))
+        {
+            failedId = await connection.QuerySingleAsync<ulong>("SELECT id FROM outsource_mails WHERE batch_key='owner-test-0001'");
+            await connection.ExecuteAsync("UPDATE outsource_mails SET status='FAILED' WHERE id=@failedId", new { failedId });
+        }
+        Assert.Equal(403, await StatusOfAsync(() => mails.RetryAsync(SenderB, failedId, ct)));
+        Assert.Equal("QUEUED", (await mails.RetryAsync(SenderA, failedId, ct)).Status);
+        await using var connection2 = await database.Database.OpenAsync(ct);
+        var audits = (await connection2.QueryAsync<string>(
             "SELECT detail FROM audit_logs WHERE action='USER_UPDATE' ORDER BY id")).ToArray();
         Assert.Contains(audits, x => x.Contains("发送分工") && x.Contains("ODM"));
 

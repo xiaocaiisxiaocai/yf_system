@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { Input, Typography } from '@arco-design/web-react'
-import { LEVEL_TITLES, PERMISSION_AREAS, permissionItem, type PermissionLevel, type PermissionPage, type ScopeDomain } from './permissionCatalog'
+import { conditionalRequirement, LEVEL_TITLES, PERMISSION_AREAS, permissionItem, type PermissionLevel, type PermissionPage, type ScopeDomain } from './permissionCatalog'
+import { pageEntry } from './pageEntry'
 import './PermissionPages.css'
 
 export interface PagePermission { id: number; code: string; name: string }
@@ -14,10 +15,10 @@ export default function PermissionPages<T extends PagePermission>({ permissions,
   permissions: T[]
   /** 用于页面上的已开数量。 */
   isOn: (permission: T) => boolean
-  renderItem: (row: PageRow<T>) => ReactNode
+  renderItem: (row: PageRow<T>, visible: PageRow<T>[]) => ReactNode
   /** 带数据范围的页面在操作下面显示它。 */
   renderScope?: (domain: ScopeDomain) => ReactNode
-  renderPageActions?: (rows: PageRow<T>[]) => ReactNode
+  renderPageActions?: (rows: PageRow<T>[], filtered: boolean) => ReactNode
   /** 每行一项（个人调整需要放下拉框）。 */
   stacked?: boolean
 }) {
@@ -25,6 +26,7 @@ export default function PermissionPages<T extends PagePermission>({ permissions,
   const [pageId, setPageId] = useState<string | null>(null)
 
   const byCode = new Map(permissions.map((permission) => [permission.code, permission]))
+  const selected = new Set(permissions.filter(isOn).map((p) => p.code))
   const term = keyword.trim().toLowerCase()
   const matches = (...texts: string[]) => texts.some((text) => text.toLowerCase().includes(term))
   // 目录里有、但还没登记页面的权限放进「其他」，保证任何权限都能被看到和收回。
@@ -48,10 +50,13 @@ export default function PermissionPages<T extends PagePermission>({ permissions,
   })).filter((area) => area.pages.length > 0)
   const visible = areas.flatMap((area) => area.pages)
   const current = visible.find((page) => page.id === pageId) ?? visible.find((page) => page.rows.length > 0) ?? visible[0]
+  const entry = current && pageEntry(current.id, selected)
+  const conditional = [...selected].map((code) => conditionalRequirement(code, selected)).filter(Boolean)
 
   return (
     <div className="perm-pages">
       <Input allowClear placeholder="筛选权限名称或标识" value={keyword} onChange={setKeyword} />
+      {conditional.length > 0 && <div role="status" className="dialog-note">{conditional.join('。')}</div>}
       {!current ? <Typography.Text type="secondary">未找到匹配的权限点</Typography.Text> : (
         <div className="perm-pages-body">
           <nav className="perm-pages-nav" aria-label="权限页面">
@@ -59,12 +64,13 @@ export default function PermissionPages<T extends PagePermission>({ permissions,
               <div key={area.name}>
                 <h4>{area.name}</h4>
                 {area.pages.map((page) => {
-                  const on = page.rows.filter((row) => isOn(row.permission)).length
+                  const all = page.items.filter((item) => byCode.has(item.code))
+                  const on = all.filter((item) => selected.has(item.code)).length
                   return (
                     <button type="button" key={page.id} aria-current={page.id === current.id}
-                      aria-label={`${page.name} ${on}/${page.rows.length}`} onClick={() => setPageId(page.id)}>
+                      aria-label={`${page.name} ${on}/${all.length}`} onClick={() => setPageId(page.id)}>
                       <span>{page.name}</span>
-                      {page.rows.length > 0 && <small className={on ? 'on' : undefined}>{on}/{page.rows.length}</small>}
+                      {all.length > 0 && <small className={on ? 'on' : undefined}>{on}/{all.length}</small>}
                     </button>
                   )
                 })}
@@ -73,8 +79,8 @@ export default function PermissionPages<T extends PagePermission>({ permissions,
           </nav>
           <section className="perm-pages-main" aria-label={current.name}>
             <header>
-              <h3>{current.name}</h3>
-              {current.rows.length > 0 && renderPageActions?.(current.rows)}
+              <h3>{current.name}{entry && <small className="perm-entry">{entry}</small>}</h3>
+              {current.rows.length > 0 && renderPageActions?.(current.rows, !!term)}
             </header>
             {LEVELS.map((level) => {
               const rows = current.rows.filter((row) => row.level === level)
@@ -82,14 +88,14 @@ export default function PermissionPages<T extends PagePermission>({ permissions,
                 <div className={`perm-group perm-group--${level}`} key={level}>
                   <h5>{LEVEL_TITLES[level]}</h5>
                   <div className={stacked ? 'perm-items perm-items--stacked' : 'perm-items'}>
-                    {rows.map((row) => <div className="perm-item" key={row.permission.id}>{renderItem(row)}</div>)}
+                    {rows.map((row) => <div className="perm-item" key={row.permission.id}>{renderItem(row, current.rows)}</div>)}
                   </div>
                 </div>
               )
             })}
             {current.scope && renderScope && (
               <div className="perm-group">
-                <h5>能看到哪些数据</h5>
+                <h5>{current.scope === 'announcement' ? '管理范围' : '查看范围'}</h5>
                 {renderScope(current.scope)}
               </div>
             )}

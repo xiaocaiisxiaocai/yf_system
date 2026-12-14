@@ -28,7 +28,8 @@ function file(id: number, originalName: string, downloadable = true): TransferFi
   return {
     id, originalName, ext: originalName.split('.').pop()!, sizeBytes: 1024, sha256: 'a'.repeat(64),
     validationStatus: 'VALID', payloadStatus: 'AVAILABLE', validationAttempts: 0, validationMessage: null,
-    createdAt: '2026-11-10T00:00:00Z', firstRecipientDownloadAt: null, purgeDueAt: null, purgedAt: null, downloadable,
+    createdAt: '2026-11-10T00:00:00Z', firstRecipientDownloadAt: null, purgeDueAt: null, purgedAt: null,
+    downloadable, previewable: downloadable && !originalName.endsWith('.step'),
   } as TransferFile
 }
 
@@ -109,6 +110,33 @@ describe('ODM/OEMA 传递单列表直接下载', () => {
 
     expect(await screen.findByRole('button', { name: '下载 底座.step' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '预览 底座.step' })).toBeDisabled()
+  })
+
+  it('仅可预览时仍能打开多文件选择器，不提供单个或批量下载', async () => {
+    const user = userEvent.setup()
+    const row = summary(49, '只读图纸', 0, 2)
+    const { startDownload } = renderList([row], { 49: detail(row, [
+      { ...file(401, '一.pdf'), downloadable: false }, { ...file(402, '二.pdf'), downloadable: false },
+    ]) })
+    expect(await screen.findByRole('button', { name: '下载 只读图纸' })).toBeDisabled()
+    expect(within(screen.getByRole('link', { name: '只读图纸' }).closest('tr')!).getByRole('checkbox')).toBeDisabled()
+    await user.click(screen.getByRole('button', { name: '预览 只读图纸' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByRole('button', { name: /下载/ })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '预览 一.pdf' }))
+    expect(await screen.findByRole('region', { name: '文件预览' })).toHaveTextContent('一.pdf')
+    expect(startDownload).not.toHaveBeenCalled()
+  })
+
+  it('点击下载后若最新详情仅可预览，不再发起下载', async () => {
+    const user = userEvent.setup()
+    const row = summary(50, '状态变化', 1, 1)
+    const { startDownload } = renderList([row], { 50: detail(row, [
+      { ...file(405, '一.pdf'), downloadable: false },
+    ]) })
+    await user.click(await screen.findByRole('button', { name: '下载 状态变化' }))
+    expect(await screen.findByText('文件已不可下载')).toBeVisible()
+    expect(startDownload).not.toHaveBeenCalled()
   })
 
   it('多个文件时弹窗逐个预览或下载', async () => {

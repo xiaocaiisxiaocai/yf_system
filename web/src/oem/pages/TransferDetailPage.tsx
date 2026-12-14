@@ -217,14 +217,14 @@ function TransferFilesTable({ files, approval, approvalStatus, canEdit, onDownlo
       key: 'actions', title: '操作',
       // 只有可编辑时才有“移除”位。预览、下载不可用时按钮保留但置灰，各行上下对齐。
       render: (_: unknown, file: TransferFile) => {
-        const previewable = Boolean(file.downloadable && oemPreviewKind(file.ext) && file.sizeBytes <= OEM_PREVIEW_MAX_BYTES)
-        const previewReason = !file.downloadable
-          ? (file.purgedAt ? '文件已删除，无法预览' : '当前状态暂不可预览')
+        const previewable = Boolean(file.previewable && oemPreviewKind(file.ext) && file.sizeBytes <= OEM_PREVIEW_MAX_BYTES)
+        const previewReason = file.purgedAt
+          ? '文件已删除，无法预览'
           : !oemPreviewKind(file.ext)
             ? '该文件类型不支持在线预览'
             : file.sizeBytes > OEM_PREVIEW_MAX_BYTES
-              ? '文件过大，请下载后查看'
-              : ''
+              ? '文件超过在线预览上限'
+              : '当前不可预览'
         const downloadReason = !file.downloadable
           ? (file.purgedAt ? '文件已删除，无法下载' : '当前状态暂不可下载')
           : ''

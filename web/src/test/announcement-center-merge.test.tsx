@@ -68,8 +68,8 @@ describe('公告中心合并公告管理', () => {
     expect(screen.queryByRole('button', { name: '发布第一条公告' })).not.toBeInTheDocument()
   })
 
-  it('地址带 view=manage 时直接进入管理视图', async () => {
-    useAuth.setState({ permissions: ['announcement:reads'] })
+  it.each(['announcement:reads', 'announcement:delete'])('仅持有 %s 时可直接进入管理视图', async (permission) => {
+    useAuth.setState({ permissions: [permission] })
     mount('internal', '/announcements?view=manage')
     expect(await screen.findByText('待发布的草稿')).toBeVisible()
   })

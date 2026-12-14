@@ -424,6 +424,35 @@
         }
       }
     },
+    "/api/v1/admin/users/export": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageResponseOfUserResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/user-role-options": {
       "get": {
         "tags": [
@@ -928,6 +957,48 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/DataScopeResponse"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/scope-preview": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserScopePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/UserScopePreviewResponse"
                   }
                 }
               }
@@ -1936,6 +2007,49 @@
         }
       }
     },
+    "/api/v1/admin/suppliers/{id}/accounts/export": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SupplierAccountResponse"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/admin/suppliers/{id}/contacts": {
       "get": {
         "tags": [
@@ -2010,6 +2124,49 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SupplierContactResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/suppliers/{id}/contacts/export": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SupplierContactResponse"
+                  }
                 }
               }
             }
@@ -18542,6 +18699,7 @@
           "id",
           "originalName",
           "payloadStatus",
+          "previewable",
           "purgeDueAt",
           "purgedAt",
           "sha256",
@@ -18604,6 +18762,9 @@
             "nullable": true
           },
           "downloadable": {
+            "type": "boolean"
+          },
+          "previewable": {
             "type": "boolean"
           }
         },
@@ -23924,6 +24085,7 @@
       },
       "RoleAuthorizationUpdate": {
         "required": [
+          "expectedAuthorizationVersion",
           "permissionIds",
           "scopes"
         ],
@@ -23942,6 +24104,10 @@
             "items": {
               "$ref": "#/components/schemas/DataScopeEntry"
             },
+            "nullable": true
+          },
+          "expectedAuthorizationVersion": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -23967,6 +24133,7 @@
       "RoleResponse": {
         "required": [
           "assignedUserCount",
+          "authorizationVersion",
           "canManage",
           "createdAt",
           "description",
@@ -24020,6 +24187,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "authorizationVersion": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -25179,6 +25349,8 @@
       "UserOutsourceTypesResponse": {
         "required": [
           "importTypeIds",
+          "lastImportTypeIds",
+          "lastSendTypeIds",
           "options",
           "sendTypeIds"
         ],
@@ -25203,12 +25375,27 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          "lastImportTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "lastSendTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         },
         "additionalProperties": false
       },
       "UserResponse": {
         "required": [
+          "authorizationVersion",
           "createdAt",
           "departmentId",
           "departmentName",
@@ -25298,14 +25485,91 @@
             "items": {
               "type": "string"
             }
+          },
+          "authorizationVersion": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UserScopePreviewRequest": {
+        "required": [
+          "departmentId",
+          "permissionOverrides",
+          "roleId",
+          "scopes",
+          "userId"
+        ],
+        "type": "object",
+        "properties": {
+          "roleId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "departmentId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataScopeEntry"
+            },
+            "nullable": true
+          },
+          "permissionOverrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PermissionOverride"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "UserScopePreviewResponse": {
+        "required": [
+          "domain",
+          "effectiveScope",
+          "effectiveScopeLabel",
+          "organizationNames",
+          "source"
+        ],
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": "string"
+          },
+          "effectiveScope": {
+            "type": "string"
+          },
+          "effectiveScopeLabel": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "organizationNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "additionalProperties": false
       },
       "UserUpdate": {
         "required": [
+          "confirmedLastImportTypeIds",
+          "confirmedLastSendTypeIds",
           "departmentId",
           "email",
+          "expectedAuthorizationVersion",
           "outsourceImportTypeIds",
           "outsourceSendTypeIds",
           "permissionOverrides",
@@ -25369,6 +25633,26 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PermissionOverride"
+            },
+            "nullable": true
+          },
+          "expectedAuthorizationVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "confirmedLastImportTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "confirmedLastSendTypeIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
             },
             "nullable": true
           }

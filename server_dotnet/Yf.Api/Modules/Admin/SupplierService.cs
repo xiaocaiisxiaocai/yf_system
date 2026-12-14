@@ -132,12 +132,16 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
         await context.Suppliers.Where(x => x.Id == id).ExecuteDeleteAsync(ct); await transaction.CommitAsync(ct);
     }
 
-    public async Task<SupplierAccountResponse[]> AccountsAsync(CurrentUser actor, ulong supplierId, CancellationToken ct)
+    public async Task<SupplierAccountResponse[]> AccountsAsync(CurrentUser actor, ulong supplierId, CancellationToken ct, bool forExport = false)
     {
         AccessService.RequireInternal(actor);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
-        await AccessService.RequirePermissionAsync(context.Database.Connection(), null, actor, "supplier:account", ct);
+        var codes = await permissions.GetCodesAsync(context.Database.Connection(), null, actor.Id, ct);
+        if (forExport
+            ? !codes.Contains("supplier:account_export")
+            : !codes.Contains("supplier:account") && !codes.Contains("supplier:reset_password"))
+            throw ApiException.Forbidden();
         if (await FindAsync(context, supplierId, ct) is null) throw ApiException.NotFound();
         var users = await context.Users.AsNoTracking().Where(x => x.UserType == UserTypes.Supplier && x.SupplierId == supplierId).OrderBy(x => x.Id).ToListAsync(ct);
         var results = new List<SupplierAccountResponse>(users.Count);
@@ -243,10 +247,10 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
     {
         AccessService.RequireInternal(actor); PasswordService.Validate(password);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await ManagementAuthorization.PrecheckAsync(context, actor, "supplier:account", ct);
+        await ManagementAuthorization.PrecheckAsync(context, actor, "supplier:reset_password", ct);
         var hash = await PasswordService.HashAsync(password, ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
-        await GateAsync(context, actor, "supplier:account", ct);
+        await GateAsync(context, actor, "supplier:reset_password", ct);
         var locked = await context.Users.FromSqlInterpolated($"SELECT * FROM users WHERE id={id} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
         var user = await AccountRowAsync(context, locked, ct);
@@ -290,7 +294,10 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
         var codes = await permissions.GetCodesAsync(context.Database.Connection(), context.Database.Transaction(), actor.Id, ct);
         if (!codes.Contains("supplier:view", StringComparer.Ordinal)
             && !codes.Contains("supplier:manage", StringComparer.Ordinal)
-            && !codes.Contains("supplier:account", StringComparer.Ordinal)) throw ApiException.Forbidden();
+            && !codes.Contains("supplier:account", StringComparer.Ordinal)
+            && !codes.Contains("supplier:reset_password", StringComparer.Ordinal)
+            && !codes.Contains("supplier:account_export", StringComparer.Ordinal)
+            && !codes.Contains("supplier:contact_export", StringComparer.Ordinal)) throw ApiException.Forbidden();
     }
 
     private static async Task<ulong> FallbackSupplierRoleIdAsync(YfDbContext context, CancellationToken ct) =>

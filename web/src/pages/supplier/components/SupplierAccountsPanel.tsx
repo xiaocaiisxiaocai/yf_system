@@ -39,7 +39,9 @@ interface SupplierAccountsPanelProps {
 }
 
 export function SupplierAccountsPanel({ supplier, refreshVersion = 0 }: SupplierAccountsPanelProps) {
-  const canDelete = useAuth((state) => state.hasPerm('supplier:account_delete'))
+  const canManage = useAuth((state) => state.hasPerm('supplier:account'))
+  const canReset = useAuth((state) => state.hasPerm('supplier:reset_password'))
+  const canDelete = useAuth((state) => state.hasPerm('supplier:account_delete') && state.hasPerm('supplier:account'))
   const [accountsState, setAccountsState] = useState<{ supplierId: number | null; list: Account[]; error?: boolean }>({ supplierId: null, list: [] })
   const [refreshing, setRefreshing] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
@@ -219,7 +221,7 @@ export function SupplierAccountsPanel({ supplier, refreshVersion = 0 }: Supplier
             {loading ? '账号加载中…' : accountsFailed ? '账号列表暂不可用' : `共 ${accounts.length} 个账号`}
           </Typography.Text>
         </div>
-        <Tooltip content="供应商已停用，无法新增账号" disabled={supplier.status !== 'DISABLED'}>
+        {canManage && <Tooltip content="供应商已停用，无法新增账号" disabled={supplier.status !== 'DISABLED'}>
           <Button
             type="primary"
             size="small"
@@ -233,7 +235,7 @@ export function SupplierAccountsPanel({ supplier, refreshVersion = 0 }: Supplier
           >
             新增账号
           </Button>
-        </Tooltip>
+        </Tooltip>}
       </div>
       <div className="supplier-subpanel-body">
         {accountsFailed && (
@@ -272,10 +274,10 @@ export function SupplierAccountsPanel({ supplier, refreshVersion = 0 }: Supplier
               width: 204,
               fixed: 'right' as const,
               render: (_: unknown, account: Account) => actionSlots([
-                <Button key="reset-password" size="mini" type="text" onClick={() => openPasswordReset(account)}>
+                canReset && <Button key="reset-password" size="mini" type="text" onClick={() => openPasswordReset(account)}>
                   重置密码
                 </Button>,
-                account.status === 'ACTIVE' ? (
+                canManage && (account.status === 'ACTIVE' ? (
                   <DangerPopconfirm key="status" title="停用后该账号立即无法登录，确认停用？" disabled={togglingAccountIds.has(account.id)} onOk={() => toggle(account)}>
                     <Button
                       size="mini"
@@ -299,7 +301,7 @@ export function SupplierAccountsPanel({ supplier, refreshVersion = 0 }: Supplier
                   >
                     启用
                   </Button>
-                ),
+                )),
                 canDelete && (
                   <DangerPopconfirm key="delete" title="删除后不可恢复，确认删除该账号？" onOk={() => removeAccount(account)}>
                     <Button size="mini" type="text" status="danger">删除</Button>
@@ -313,7 +315,7 @@ export function SupplierAccountsPanel({ supplier, refreshVersion = 0 }: Supplier
         <Modal
           className="form-dialog"
           title="新增供应商账号"
-          visible={editOpen}
+          visible={canManage && editOpen}
           unmountOnExit
           confirmLoading={saving}
           closable={!saving}
@@ -361,7 +363,7 @@ export function SupplierAccountsPanel({ supplier, refreshVersion = 0 }: Supplier
         <Modal
           className="form-dialog"
           title={`重置密码 · ${resetTarget?.employeeNo ?? ''}`}
-          visible={!!resetTarget}
+          visible={canReset && !!resetTarget}
           unmountOnExit
           confirmLoading={resettingPassword}
           closable={!resettingPassword}

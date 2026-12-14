@@ -78,6 +78,8 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
   const publish = grants.includes(ANNOUNCEMENT_PERMISSIONS.publish)
   const pin = grants.includes(ANNOUNCEMENT_PERMISSIONS.pin)
   const withdraw = grants.includes(ANNOUNCEMENT_PERMISSIONS.withdraw)
+  const canDelete = grants.includes(ANNOUNCEMENT_PERMISSIONS.delete)
+  const moreActions = pin || withdraw || canDelete
   const reads = grants.includes(ANNOUNCEMENT_PERMISSIONS.reads)
   const [searchInput, setSearchInput] = useState('')
   const [keyword, setKeyword] = useState('')
@@ -166,13 +168,13 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
             ...(reads ? [{ title: '已读人数', key: 'readCount', width: 90, render: (_: unknown, row: ManageRow) => row.readCount == null ? '—'
               : <button type="button" className="table-link" aria-label={`${row.title}已读 ${row.readCount} 人`}
                 onClick={() => setPanel({ mode: 'reads', row })}>{row.readCount}</button> }] : []),
-            { title: '操作', key: 'actions', width: 75 * [publish, reads, pin || withdraw].filter(Boolean).length + 24, fixed: 'right',
+            { title: '操作', key: 'actions', width: 75 * [publish, reads, moreActions].filter(Boolean).length + 24, fixed: 'right',
               render: (_, row) => actionSlots([
                 publish && <Button key="copy" size="mini" type="text" disabled={busy}
                   onClick={() => setPanel({ mode: 'copy', row })}>复制</Button>,
                 reads && <Button key="reads" size="mini" type="text" disabled={busy || !row.canReadDetails}
                   onClick={() => setPanel({ mode: 'reads', row })}>阅读明细</Button>,
-                (pin || withdraw) && <Dropdown key="more" trigger="click" position="br" disabled={busy} droplist={
+                moreActions && <Dropdown key="more" trigger="click" position="br" disabled={busy} droplist={
                   <Menu onClickMenuItem={key => {
                     if (key === 'pin') void changeState(row, row.pinnedAt ? 'unpin' : 'pin')
                     else if (key === 'withdraw') setPanel({ mode: 'withdraw', row })
@@ -180,7 +182,7 @@ function ManagementContent({ heading }: { heading: ReactNode }) {
                   }}>
                     {pin && <Menu.Item key="pin" disabled={!row.canPin}>{row.pinnedAt ? '取消置顶' : '置顶'}</Menu.Item>}
                     {withdraw && <Menu.Item key="withdraw" disabled={!row.canWithdraw}>下架</Menu.Item>}
-                    {withdraw && <Menu.Item key="remove" disabled={!row.canDelete}>删除</Menu.Item>}
+                    {canDelete && <Menu.Item key="remove" disabled={!row.canDelete}>删除</Menu.Item>}
                   </Menu>}>
                   <Button size="mini" type="text" aria-label={`${row.title}更多操作`} disabled={busy}>更多<IconDown /></Button>
                 </Dropdown>,

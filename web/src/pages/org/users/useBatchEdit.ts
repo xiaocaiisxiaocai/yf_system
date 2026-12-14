@@ -8,8 +8,10 @@ import type { UserBatchFailure, UserBatchUpdate } from '../../../api/generated/a
 import { MAX_BATCH_USERS, type BatchChanges, type BatchEditField } from './shared'
 
 /** 批量修改所选账号：字段草稿、提交与失败明细。 */
-export function useBatchEdit({ canManage, selectedIds, setSelectedIds, onDone }: {
+export function useBatchEdit({ canManage, canGrant, canStatus, selectedIds, setSelectedIds, onDone }: {
   canManage: boolean
+  canGrant: boolean
+  canStatus: boolean
   selectedIds: number[]
   setSelectedIds: (update: (ids: number[]) => number[]) => void
   onDone: () => void
@@ -30,7 +32,10 @@ export function useBatchEdit({ canManage, selectedIds, setSelectedIds, onDone }:
   }
 
   const submit = async (payload: BatchChanges) => {
-    if (!canManage || inFlight.current || disabled || !selectedIds.length) return
+    if (inFlight.current || disabled || !selectedIds.length) return
+    if (payload.status && !canStatus) return
+    if (payload.roleId != null && !canGrant) return
+    if ((payload.networkScope || payload.departmentId != null) && !canManage) return
     inFlight.current = true
     try {
       const { data: result } = await mutation.mutateAsync({ userIds: selectedIds, ...payload })
@@ -47,7 +52,7 @@ export function useBatchEdit({ canManage, selectedIds, setSelectedIds, onDone }:
     }
   }
 
-  return { field, changes, setChanges, failures, clearFailures: () => setFailures([]), inFlight, pending, disabled, open, close: () => setField(null), submit }
+  return { canManage, canGrant, canStatus, field, changes, setChanges, failures, clearFailures: () => setFailures([]), inFlight, pending, disabled, open, close: () => setField(null), submit }
 }
 
 export type BatchEdit = ReturnType<typeof useBatchEdit>

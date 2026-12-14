@@ -40,6 +40,7 @@ const AnnouncementCenter = lazy(() => import('./announcements/AnnouncementCenter
 const AnnouncementDetail = lazy(() => import('./announcements/AnnouncementDetail'))
 const OutsourceManagement = lazy(() => import('./oem/pages/admin/OutsourceManagementPage'))
 const OemRecords = lazy(() => import('./oem/pages/OemHubs').then((m) => ({ default: m.RecordsHub })))
+const OutsourceMails = lazy(() => import('./outsource/pages/OutsourceMailsPage'))
 const ContactSheetPage = lazy(() => import('./outsource/contactSheet/ContactSheetPage'))
 const OutsourceLayout = lazy(() => import('./outsource/OutsourceLayout'))
 const OutsourceLanding = lazy(() => import('./outsource/OutsourceLayout').then((m) => ({ default: m.OutsourceLanding })))
@@ -167,7 +168,7 @@ export default function App() {
             <Route path={OUTSOURCE_MANAGEMENT_PATH} element={<Guard anyPermission={OUTSOURCE_MANAGEMENT_PERMISSIONS}><OutsourceManagement /></Guard>} />
             <Route path="admin/flow-templates" element={<Navigate to="/oem/approvals?tab=flow" replace />} />
             <Route path="admin/retention" element={<Navigate to="/oem/approvals?tab=retention" replace />} />
-            <Route path="records" element={<Guard anyPermission={[OUTSOURCE_PERMISSIONS.send, 'oem:audit_view']}><OemRecords /></Guard>} />
+            <Route path="records" element={<Guard anyPermission={[OUTSOURCE_PERMISSIONS.mailView, 'oem:audit_view']}><OemRecords /></Guard>} />
           </Route>
           <Route path="/oem-portal/login" element={<PortalLogin />} />
           <Route path="/oem-portal/change-password" element={<PortalChangePassword />} />
@@ -181,6 +182,9 @@ export default function App() {
             <Route path="announcements/:id" element={<AnnouncementDetail />} />
           </Route>
         </>}
+        {!OEM_UI_ENABLED && <Route path="/oem" element={<Guard><OutsourceLayout /></Guard>}>
+          <Route path="records" element={<Guard permission={OUTSOURCE_PERMISSIONS.mailView}><OutsourceMails /></Guard>} />
+        </Route>}
         <Route path="/outsource" element={<Guard><OutsourceLayout /></Guard>}>
           <Route index element={<OutsourceLanding />} />
           <Route path="items" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><OutsourceList /></Guard>} />

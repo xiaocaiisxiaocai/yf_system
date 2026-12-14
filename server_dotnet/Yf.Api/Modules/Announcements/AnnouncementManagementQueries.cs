@@ -90,7 +90,7 @@ public sealed partial class AnnouncementManagementService
             CanWithdraw = a.Status == "PUBLISHED" && access.Withdraw && a.PublisherId == access.ActorId,
             CanPin = a.Status == "PUBLISHED" && access.Pin && inScope,
             CanReadDetails = a.Status != "DRAFT" && access.Reads && inScope,
-            CanDelete = a.Status == "WITHDRAWN" && access.Withdraw && (a.PublisherId == access.ActorId || (access.IsAdmin && inScope)),
+            CanDelete = a.Status == "WITHDRAWN" && access.Delete && (a.PublisherId == access.ActorId || (access.IsAdmin && inScope)),
         };
     }
 

@@ -42,7 +42,7 @@ internal sealed class ProjectDictionaryService(AuditService audit)
     {
         var input = Normalize(request, null);
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-        var current = await RequireWriteAsync(conn, tx, actor, ct);
+        var current = await RequireWriteAsync(conn, tx, actor, "dict:create", ct);
         await using var db = EfDb.Use(conn, tx);
         var entity = new ProjectDictionary
         {
@@ -69,7 +69,7 @@ internal sealed class ProjectDictionaryService(AuditService audit)
         MySqlConnection conn, CurrentUser actor, ulong id, ProjectDictionaryUpsertRequest request, string? ip, CancellationToken ct)
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-        var current = await RequireWriteAsync(conn, tx, actor, ct);
+        var current = await RequireWriteAsync(conn, tx, actor, "dict:manage", ct);
         await using var db = EfDb.Use(conn, tx);
         var before = await FindAsync(db, id, ct, true) ?? throw ApiException.NotFound();
         var input = Normalize(request, before.Type);
@@ -100,7 +100,7 @@ internal sealed class ProjectDictionaryService(AuditService audit)
     internal async Task DeleteAsync(MySqlConnection conn, CurrentUser actor, ulong id, string? ip, CancellationToken ct)
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-        var current = await RequireWriteAsync(conn, tx, actor, ct);
+        var current = await RequireWriteAsync(conn, tx, actor, "dict:manage", ct);
         await AccessService.RequirePermissionAsync(conn, tx, current, "dict:delete", ct);
         await using var db = EfDb.Use(conn, tx);
         var row = await FindAsync(db, id, ct, true) ?? throw ApiException.NotFound();
@@ -122,20 +122,23 @@ internal sealed class ProjectDictionaryService(AuditService audit)
         if (!allowed) throw ApiException.Forbidden();
     }
 
-    internal static async Task RequireReadAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser current, CancellationToken ct)
+    internal static async Task RequireReadAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser current, CancellationToken ct,
+        bool catalogOnly = false)
     {
         AccessService.RequireInternal(current);
-        if (await ProjectAccessService.HasPermissionAsync(conn, tx, current.Id, "dict:manage", ct)) return;
+        var codes = await AccessService.PermissionCodesAsync(conn, tx, current.Id, ct);
+        if (codes.Any(code => code is "dict:view" or "dict:create" or "dict:manage")) return;
+        if (catalogOnly) throw ApiException.Forbidden();
         await RequireOptionReadAsync(conn, tx, current, ct);
     }
 
     internal static async Task<CurrentUser> RequireWriteAsync(
-        MySqlConnection conn, MySqlTransaction tx, CurrentUser actor, CancellationToken ct)
+        MySqlConnection conn, MySqlTransaction tx, CurrentUser actor, string permission, CancellationToken ct)
     {
         await AccessService.LockManagementAsync(conn, tx, ct);
         var current = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
         AccessService.RequireInternal(current);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "dict:manage", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, permission, ct);
         return current;
     }
 

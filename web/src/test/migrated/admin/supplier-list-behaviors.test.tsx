@@ -107,6 +107,7 @@ describe('供应商与分页列表行为', () => {
   beforeEach(() => {
     mocks.downloadExcelWorkbook.mockReset()
     mocks.permissions = ['project:create', 'project:update', 'project:delete', 'supplier:manage', 'supplier:account', 'supplier:delete', 'supplier:account_delete', 'user:manage', 'user:delete', 'role:manage', 'role:delete', 'file:download', 'file:delete']
+    mocks.permissions.push('supplier:reset_password', 'supplier:account_export', 'supplier:contact_export')
     mocks.user = { id: 1, employeeNo: 'admin', realName: '管理员', userType: 'INTERNAL', isSystemAdmin: true }
     installGet(async (url: string) => {
       if (url === '/departments' || url === '/admin/user-role-options' || url === '/permissions' || url === '/supplier-options' || url === '/project-dictionaries' || url.endsWith('/accounts') || url.endsWith('/contacts')) return { data: [] }
@@ -131,11 +132,19 @@ describe('供应商与分页列表行为', () => {
   })
 
   it('供应商账号导出不包含姓名、邮箱或任何密码列', async () => {
+    mocks.permissions = ['supplier:account_export']
+    installGet(async (url: string) => {
+      if (url === '/admin/suppliers') return { data: page([supplierRow()]) }
+      if (url === '/admin/suppliers/8/accounts/export') return { data: [account(15, 'sup15')] }
+      throw new Error('Unexpected URL ' + url)
+    })
     const user = userEvent.setup()
     render(<MemoryRouter><SupplierList /></MemoryRouter>)
 
     await user.click(await screen.findByRole('button', { name: '导出' }))
     const exportAccounts = await screen.findByRole('menuitem', { name: '导出账号' })
+    expect(screen.queryByRole('menuitem', { name: '导出联络人' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('region', { name: '账号管理' })).not.toBeInTheDocument()
     // 下拉菜单展开动画期间菜单不接收指针事件，等动画结束再点击。
     await waitFor(() => expect(getComputedStyle(exportAccounts.closest('.arco-dropdown') ?? exportAccounts).pointerEvents).not.toBe('none'))
     await user.click(exportAccounts)
@@ -143,10 +152,42 @@ describe('供应商与分页列表行为', () => {
 
     const sheets = mocks.downloadExcelWorkbook.mock.calls[0][1] as Array<{ headers: string[]; rows: string[][] }>
     expect(sheets).toHaveLength(1)
+    expect(sheets[0].rows).toEqual([['fixture', 'sup15', '供应商人员', 'ACTIVE', '']])
     expect(sheets[0].headers).toEqual(['供应商名称', '账号', '角色', '状态', '最近登录'])
     expect(sheets[0].headers).not.toContain('姓名')
     expect(sheets[0].headers).not.toContain('邮箱')
     expect(sheets[0].headers).not.toContain('初始密码')
+  })
+
+  it('导出联络人单独授权，使用专属导出接口', async () => {
+    mocks.permissions = ['supplier:contact_export']
+    installGet(async (url: string) => {
+      if (url === '/admin/suppliers') return { data: page([supplierRow()]) }
+      if (url === '/admin/suppliers/8/contacts/export') return { data: [{ name: '张工', email: 'test@example.invalid', sortNo: 1, status: 'ACTIVE' }] }
+      throw new Error('Unexpected URL ' + url)
+    })
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
+    fireEvent.click(await screen.findByRole('button', { name: '导出' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: '导出联络人' }))
+    await waitFor(() => expect(mocks.downloadExcelWorkbook).toHaveBeenCalledTimes(1))
+    expect(mocks.downloadExcelWorkbook.mock.calls[0][1][0].rows).toEqual([['fixture', '张工', 'test@example.invalid', '1', 'ACTIVE']])
+    expect(screen.queryByRole('button', { name: '导入' })).not.toBeInTheDocument()
+  })
+
+  it('重置供应商密码与启停、新增、导出分开', async () => {
+    installGet(async (url: string) => url.endsWith('/accounts') ? { data: [account(13, 'sup13')] } : { data: page([supplierRow()]) })
+    mocks.permissions = ['supplier:reset_password']
+    const view = render(<MemoryRouter><SupplierList /></MemoryRouter>)
+    const panel = await findAccountsPanel()
+    expect(await within(panel).findByRole('button', { name: '重置密码' })).toBeVisible()
+    expect(within(panel).queryByRole('button', { name: '新增账号' })).not.toBeInTheDocument()
+    expect(within(panel).queryByRole('button', { name: '停用' })).not.toBeInTheDocument()
+    mocks.permissions = ['supplier:account']
+    view.rerender(<MemoryRouter><SupplierList /></MemoryRouter>)
+    expect(within(panel).getByRole('button', { name: '新增账号' })).toBeVisible()
+    expect(within(panel).getByRole('button', { name: '停用' })).toBeVisible()
+    expect(within(panel).queryByRole('button', { name: '重置密码' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '导出' })).not.toBeInTheDocument()
   })
 
   it.each([
@@ -166,8 +207,29 @@ describe('供应商与分页列表行为', () => {
     expect(sheets[0]).toEqual({ name: '数据', headers, rows: [example] })
   })
 
+  it('内部账号导出在每一页复用筛选并请求独立导出接口', async () => {
+    mocks.permissions = ['user:export']
+    const pages: number[] = []
+    installGet(async (url, config) => {
+      if (url === '/admin/users/export') {
+        const params = (config as { params: { page: number; keyword: string } }).params
+        expect(params.keyword).toBe('sample')
+        pages.push(params.page)
+        return { data: page([{ employeeNo: 'user-' + params.page }], 100, params.page, 101) }
+      }
+      return { data: url === '/admin/users' ? page() : [] }
+    })
+    render(<MemoryRouter initialEntries={['/org/users?q=sample']}><UserList /></MemoryRouter>)
+    const button = await screen.findByRole('button', { name: '导出 Excel' })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() => expect(mocks.downloadExcelWorkbook).toHaveBeenCalledTimes(1))
+    expect(pages).toEqual([1, 2])
+    expect(mocks.downloadExcelWorkbook.mock.calls[0][1][0].rows.map((row: string[]) => row[0])).toEqual(['user-1', 'user-2'])
+  })
+
   it('公司内部账号导入模板同时包含一行范例和组织角色选项', async () => {
-    mocks.permissions = [...mocks.permissions, 'user:import']
+    mocks.permissions = ['user:create', 'user:import']
     installGet(async (url: string) => {
       if (url === '/departments') return { data: [{ id: 1, name: '业务部门', kind: 'DEPARTMENT', status: 'ACTIVE', children: [] }] }
       if (url === '/admin/user-role-options') return { data: [{ id: 1, name: '业务角色' }] }
@@ -252,6 +314,7 @@ describe('供应商与分页列表行为', () => {
   })
 
   it('password reset dialogs discard a cancelled password before another account opens', async () => {
+    mocks.permissions = [...mocks.permissions, 'user:reset_password']
     const rows = [
       { id: 11, employeeNo: 'user-a', realName: '甲', email: 'a@example.invalid', status: 'ACTIVE', createdAt: '' },
       { id: 12, employeeNo: 'user-b', realName: '乙', email: 'b@example.invalid', status: 'ACTIVE', createdAt: '' },

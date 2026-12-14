@@ -48,6 +48,32 @@ public sealed class AuthorizationAtomicityTests
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task RoleSaveWithTheCurrentVersionRewritesTheSamePermissionRows()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await MigratedTestDatabase.CreateOrSkipAsync(ct);
+        await database.ExecuteAsync("""
+            UPDATE users SET must_change_password=0 WHERE id=1;
+            INSERT INTO roles(id,name,status,is_built_in) VALUES(9101,'atomic role','ACTIVE',0);
+            INSERT INTO role_permissions(role_id,permission_id)
+                SELECT 9101,id FROM permissions WHERE code='user:view';
+            """, null, ct);
+        var userViewId = await database.ScalarAsync<ulong>("SELECT id FROM permissions WHERE code='user:view'", ct);
+        var projectListId = await database.ScalarAsync<ulong>("SELECT id FROM permissions WHERE code='project:view'", ct);
+
+        var roles = new RoleService(EfTestSupport.DbContextFactory(database.Options), new PermissionService(), new AuditService([]));
+        var admin = new CurrentUser(1, "admin", "INTERNAL", null);
+        var first = await roles.SetAuthorizationAsync(admin, RoleId, new(PermissionIds: [userViewId]), ct);
+        // The version check reads the stored rows; the rewrite of the same keys must not clash with that read.
+        var second = await roles.SetAuthorizationAsync(admin, RoleId, new(
+            PermissionIds: [userViewId, projectListId], ExpectedAuthorizationVersion: first.Role.AuthorizationVersion), ct);
+        Assert.Equal(2, second.Role.PermissionIds.Count);
+        var stale = await Assert.ThrowsAsync<ApiException>(() => roles.SetAuthorizationAsync(admin, RoleId, new(
+            PermissionIds: [userViewId], ExpectedAuthorizationVersion: first.Role.AuthorizationVersion), ct));
+        Assert.Equal(409, stale.Status);
+    }
+
+    [Fact(Timeout = 120_000)]
     public async Task RejectedUserRangeLeavesTheProfileUnchanged()
     {
         var ct = TestContext.Current.CancellationToken;
