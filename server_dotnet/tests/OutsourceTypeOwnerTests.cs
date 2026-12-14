@@ -51,7 +51,7 @@ public sealed class OutsourceTypeOwnerTests
               (85,'主管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO role_permissions(role_id,permission_id) SELECT 85,id FROM permissions WHERE code IN ('user:manage','outsource:settings');
             INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p
-              ON p.code IN ('outsource:view','outsource:import') WHERE r.id IN (80,81);
+              ON p.code IN ('outsource:view','outsource:import','outsource:date_import') WHERE r.id IN (80,81);
             INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p
               ON p.code IN ('outsource:view','outsource:send') WHERE r.id IN (82,83);
             INSERT INTO role_permissions(role_id,permission_id) SELECT 84,id FROM permissions WHERE code LIKE 'outsource%';
@@ -126,6 +126,18 @@ public sealed class OutsourceTypeOwnerTests
         var movedRow = Assert.Single(moved.Rows);
         Assert.Equal("INVALID", movedRow.Status);
         Assert.Contains("无权改动外发类型", movedRow.Message);
+
+        // BOM时间与发图 follow the import owners too: PlannerB (ODM) cannot date an OEMA work order, the ODM one goes in.
+        var dates = new OutsourceDateImportService(factory, audit);
+        var dated = await dates.ImportAsync(PlannerB, new([new(2, "Y1", "2026-12-01", null), new(3, "Y2", "2026-12-01", "2026-12-02"), new(4, "Y3", "2026-12-01", null)]), ct);
+        var datedRows = dated.Rows.ToDictionary(x => x.Key);
+        Assert.Equal("SKIPPED", datedRows["Y1"].Status);
+        Assert.Equal("CREATED", datedRows["Y2"].Status);
+        Assert.Equal("FAILED", datedRows["Y3"].Status);
+        Assert.Contains("无权导入外发类型", datedRows["Y3"].Message);
+        var datedPreview = (await dates.PreviewAsync(PlannerA, new([new(2, "Y2", "2026-12-05", null), new(3, "Y3", "2026-12-05", null)]), ct)).Rows;
+        Assert.Equal(["INVALID", "READY"], datedPreview.Select(x => x.Status));
+        Assert.Equal(1, (await dates.ImportAsync(Admin, new([new(2, "Y3", "2026-12-06", null)]), ct)).Created);
 
         // Sending: each sender's queue holds only its own types, and a request with another group's item is refused whole.
         var list = (await items.ListAsync(Buyer, All(), 1, 50, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
