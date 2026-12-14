@@ -186,7 +186,8 @@ public sealed class AccessService
 
     /// <summary>
     /// Composable effective grants: the active role's permissions plus the account's own GRANT overrides, minus its DENY
-    /// overrides. A system administrator is never denied anything. Every permission decision goes through here, so
+    /// overrides. A system administrator holds every permission, whatever its role rows or overrides say. Every
+    /// permission decision goes through here, so
     /// callers can keep recipient authorization in one bulk SQL query.
     /// </summary>
     internal static IQueryable<EffectivePermissionGrant> EffectivePermissionGrants(YfDbContext context)
@@ -203,10 +204,14 @@ public sealed class AccessService
             .Join(context.Roles.Where(role => role.Status == AccountStatuses.Active
                 && role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator),
                 userRole => userRole.RoleId, role => role.Id, (userRole, _) => userRole.UserId);
+        var everything = from userId in administrators
+                         from permission in context.Permissions
+                         select new { UserId = userId, PermissionId = permission.Id };
         return fromRoles.Concat(granted)
             .Where(pair => !context.UserPermissionOverrides.Any(item => item.UserId == pair.UserId
                 && item.PermissionId == pair.PermissionId && item.Effect == PermissionEffects.Deny)
-                || administrators.Contains(pair.UserId))
+                && !administrators.Contains(pair.UserId))
+            .Concat(everything)
             .Join(context.Permissions.Where(permission => permission.Type != "MENU"),
                 grant => grant.PermissionId, permission => permission.Id,
                 (grant, permission) => new EffectivePermissionGrant

@@ -185,7 +185,7 @@ export default function App() {
           <Route index element={<OutsourceLanding />} />
           <Route path="items" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><OutsourceList /></Guard>} />
           <Route path="contacts" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><ContactSheetPage /></Guard>} />
-          <Route path="ipms-data" element={<Guard permission={OUTSOURCE_PERMISSIONS.ipmsSettings}><OutsourceIpmsData /></Guard>} />
+          <Route path="ipms-data" element={<Guard permission={OUTSOURCE_PERMISSIONS.ipmsView}><OutsourceIpmsData /></Guard>} />
           <Route path="settings" element={<Guard anyPermission={OUTSOURCE_SETTINGS_PAGE_PERMISSIONS}><OutsourceSettings /></Guard>} />
         </Route>
         <Route

@@ -332,6 +332,8 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
     private async Task<DataScopeResolution?> ApplyPermissionAssignmentAsync(
         YfDbContext context, CurrentUser actor, Role role, ulong id, ulong[] ids, CancellationToken ct)
     {
+        // 系统管理员的权限不由角色行决定，改了也不生效，直接拒绝。
+        if (IsSystemAdministrator(role)) throw ApiException.BadRequest("系统管理员角色固定拥有全部权限");
         var assignedToSupplier = await context.UserRoles.Join(context.Users, ur => ur.UserId, u => u.Id, (ur, u) => new { ur, u })
             .AnyAsync(x => x.ur.RoleId == id && x.u.UserType == UserTypes.Supplier, ct);
         var supplierRestricted = assignedToSupplier || role.IsBuiltIn && role.Name == AdminBuiltIns.SupplierRoleName;
@@ -344,18 +346,6 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         if (!IsSupplierPermissionSetAllowed(role.IsBuiltIn, role.Name, valid.Select(x => x.Code)) ||
             assignedToSupplier && !IsSupplierAccountPermissionSetAllowed(valid.Select(x => x.Code)))
             throw ApiException.BadRequest("供应商账号角色只能授予供应商自有项目所需权限");
-        if (role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator)
-        {
-            var boundActiveInternal = await context.UserRoles.Join(context.Users, ur => ur.UserId, u => u.Id, (ur, u) => new { ur, u })
-                .CountAsync(x => x.ur.RoleId == id && x.u.UserType == UserTypes.Internal
-                    && x.u.Status == AccountStatuses.Active, ct);
-            if (boundActiveInternal > 0)
-            {
-                var requiredCodes = new[] { "role:manage", "user:manage", "user:grant" };
-                var required = await context.Permissions.AsNoTracking().Where(p => Enumerable.Contains(requiredCodes, p.Code)).ToArrayAsync(ct);
-                if (required.Length != requiredCodes.Length || required.Any(x => !ids.Contains(x.Id))) throw ApiException.BadRequest("系统管理员角色绑定启用用户时，必须保留用户管理和角色管理权限");
-            }
-        }
         var oldPermissions = await context.RolePermissions.Where(rp => rp.RoleId == id)
             .Join(context.Permissions, rp => rp.PermissionId, p => p.Id, (rp, p) => p)
             .OrderBy(p => p.Id).AsNoTracking().ToArrayAsync(ct);
@@ -471,12 +461,19 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
                 .Join(context.Users, ur => ur.UserId, u => u.Id, (ur, u) => new { ur.RoleId, u.UserType })
                 .Where(x => x.UserType == UserTypes.Supplier).Select(x => x.RoleId).Distinct().ToListAsync(ct))
             .ToHashSet();
+        var everyPermissionId = roles.Any(IsSystemAdministrator)
+            ? await context.Permissions.Where(p => p.Type != "MENU").Select(p => p.Id).ToArrayAsync(ct)
+            : [];
         return roles.Select(r => new RoleResponse(
             r.Id, r.Name, r.Description, r.IsBuiltIn, r.Status,
-            permissionIds[r.Id].ToArray(),
+            IsSystemAdministrator(r) ? everyPermissionId : permissionIds[r.Id].ToArray(),
             (ulong)assignedCounts.GetValueOrDefault(r.Id),
             canManage(r.Id),
             assignedToSupplier.Contains(r.Id) || r.IsBuiltIn && r.Name == AdminBuiltIns.SupplierRoleName,
+            IsSystemAdministrator(r),
             r.CreatedAt)).ToList();
     }
+
+    private static bool IsSystemAdministrator(Role role) =>
+        role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator;
 }

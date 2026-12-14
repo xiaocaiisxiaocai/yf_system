@@ -222,6 +222,27 @@ public sealed class MesMirrorImportTests
         Assert.Equal("VALID", Assert.Single(await connection.QueryAsync<string>("SELECT work_order_no FROM mes_work_orders")));
     }
 
+    [Fact(Timeout = 180_000)]
+    public async Task ViewingIpmsDataNeedsNoConnectionSettingsPermission()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("ipms_view_split", ct);
+        var service = await PrepareAsync(database, ct);
+        await database.ExecuteAsync(
+            "INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource:ipms_view'", ct);
+        async Task Forbidden(Func<Task> action) => Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(action)).Status);
+
+        await service.OrdersAsync(Viewer, 1, 20, 0, null, ct);
+        await service.StatusAsync(Viewer, ct);
+        await Forbidden(() => service.SettingsAsync(Viewer, ct));
+        await Forbidden(() => service.StopAsync(Viewer, ct));
+
+        // 能改连接设置不代表能看资料：两项各自授予。
+        await service.SettingsAsync(Editor, ct);
+        await service.StatusAsync(Editor, ct);
+        await Forbidden(() => service.OrdersAsync(Editor, 1, 20, 0, null, ct));
+    }
+
     private static MesImportRow Row(int rowNumber, string workOrder, params (string Field, string? Value)[] values) =>
         new(rowNumber, workOrder, values.ToDictionary(x => x.Field, x => x.Value, StringComparer.Ordinal));
 

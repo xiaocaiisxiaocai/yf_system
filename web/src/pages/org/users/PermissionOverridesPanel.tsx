@@ -14,32 +14,41 @@ const GROUP_TITLES: Record<string, string> = {
  * 一个账号每项权限的来源与结果：角色给什么、个人怎么调整、最终能不能做。
  * 编辑时只改个人调整，随账号资料一起提交。
  */
-export default function PermissionOverridesPanel({ userId, value, onChange, onLoaded, disabled }: {
+export default function PermissionOverridesPanel({ userId, previewRoleId, value, onChange, onLoaded, disabled }: {
   userId: number
+  /** 编辑框里选了但还没保存的角色；权限来源按它预览。 */
+  previewRoleId?: number
   value: OverrideValues
   onChange: (next: OverrideValues) => void
   onLoaded: (access: UserAccess) => void
   disabled?: boolean
 }) {
-  const [access, setAccess] = useState<UserAccess | null>(null)
-  const [failed, setFailed] = useState(false)
+  // 结果连同它对应的角色一起保存，换角色后旧结果立即作废。
+  const [loaded, setLoaded] = useState<{ roleId?: number; access: UserAccess } | null>(null)
+  const [failedRole, setFailedRole] = useState<{ roleId?: number } | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [keyword, setKeyword] = useState('')
 
   useEffect(() => {
     let active = true
-    http.get<UserAccess>(`/admin/users/${userId}/access`, { quietNetworkError: true } as QuietRequestConfig)
+    http.get<UserAccess>(`/admin/users/${userId}/access`, {
+      quietNetworkError: true, ...(previewRoleId === undefined ? {} : { params: { roleId: previewRoleId } }),
+    } as QuietRequestConfig)
       .then((response) => {
         if (!active) return
-        setFailed(false)
-        setAccess(response.data)
+        setFailedRole(null)
+        setLoaded({ roleId: previewRoleId, access: response.data })
         onLoaded(response.data)
       })
-      .catch(() => { if (active) setFailed(true) })
+      .catch(() => { if (active) setFailedRole({ roleId: previewRoleId }) })
     return () => { active = false }
-  }, [userId, attempt, onLoaded])
+  }, [userId, previewRoleId, attempt, onLoaded])
 
-  if (failed) return <LoadError message="权限加载失败，本次保存不会修改个人权限" onRetry={() => { setFailed(false); setAttempt((n) => n + 1) }} />
+  const access = loaded && loaded.roleId === previewRoleId ? loaded.access : null
+  if (failedRole && failedRole.roleId === previewRoleId) return (
+    <LoadError message={previewRoleId === undefined ? '权限加载失败，本次保存不会修改个人权限' : '所选角色的权限预览加载失败'}
+      onRetry={() => { setFailedRole(null); setAttempt((n) => n + 1) }} />
+  )
   if (!access) return <Spin loading style={{ display: 'block', minHeight: 80 }} />
   if (access.isSystemAdmin) return <Typography.Paragraph>该账号是系统管理员，拥有全部权限，不能单独调整。</Typography.Paragraph>
 
@@ -56,7 +65,7 @@ export default function PermissionOverridesPanel({ userId, value, onChange, onLo
   return (
     <div className="user-access">
       <Input.Search aria-label="筛选权限" allowClear placeholder="筛选权限名称或标识" value={keyword} onChange={setKeyword} />
-      <Typography.Text type="secondary">角色：{access.roleNames.join('、') || '无'}</Typography.Text>
+      <Typography.Text type="secondary">{`角色：${access.roleNames.join('、') || '无'}${previewRoleId === undefined ? '' : '（尚未保存）'}`}</Typography.Text>
       <div className="user-access-list">
         {groups.map(({ root, rows }) => (
           <section key={root.id} aria-label={GROUP_TITLES[root.code] ?? root.name}>

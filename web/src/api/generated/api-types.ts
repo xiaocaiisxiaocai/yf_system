@@ -2577,6 +2577,7 @@ export interface RoleResponse {
   assignedUserCount: number
   canManage: boolean
   supplierRestricted: boolean
+  permissionsFixed: boolean
   createdAt: string
 }
 

@@ -36,6 +36,8 @@ interface Role {
   assignedUserCount: number
   canManage: boolean
   supplierRestricted?: boolean
+  /** 系统管理员：权限固定为全部，只能查看。 */
+  permissionsFixed?: boolean
 }
 
 // Permission points from the API, with type narrowed to the two kinds the tree distinguishes.
@@ -76,7 +78,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const [editing, setEditing] = useState<Role | null>(null)
   const [permTargetId, setPermTargetId] = useState<number | null>(null)
   const permTarget = data.list.find((role) => role.id === permTargetId)
-  const canAssign = canManageRoles && permTarget?.canManage === true
+  const canAssign = canManageRoles && permTarget?.canManage === true && !permTarget.permissionsFixed
   const [permKeyword, setPermKeyword] = useState('')
   const [roleScopes, setRoleScopes] = useState<Record<string, ScopeDraft>>({})
   const [roleScopesOriginal, setRoleScopesOriginal] = useState<Record<string, ScopeDraft>>({})
@@ -227,9 +229,10 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   }, [normalizedPermKeyword, permTree, perms, savingPerms])
 
   const displayedChecks = canAssign ? checked : (permTarget?.permissionIds ?? []).map(String)
+  // 只有模块标题（MENU）代表整组；带子项的权限（如查看项目）是独立的一项，勾选状态只看它自己。
+  const headingGroups = permTree.filter((group) => perms.some((p) => String(p.id) === group.key && p.type === 'MENU'))
   // 模块标题不存库：子项全部勾选时显示为已勾选。
-  const headingChecks = permTree
-    .filter((group) => perms.some((p) => String(p.id) === group.key && p.type === 'MENU'))
+  const headingChecks = headingGroups
     .filter((group) => {
       const children = !canAssign ? group.children : group.children.filter((child) => !child.disabled)
       return children.length > 0 && children.every((child) => displayedChecks.includes(child.key))
@@ -240,7 +243,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
   const needsOutsourceView = !selectedCodes.has(OUTSOURCE_PERMISSIONS.view) && [
     OUTSOURCE_PERMISSIONS.import, OUTSOURCE_PERMISSIONS.export, OUTSOURCE_PERMISSIONS.delete, OUTSOURCE_PERMISSIONS.dateImport,
   ].some((code) => selectedCodes.has(code))
-  const halfChecked = permTree
+  const halfChecked = headingGroups
     .filter((group) => {
       const relevantChildren = !canAssign
         ? group.children
@@ -429,7 +432,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
                   void loadRoleScopes(r.id)
                 }}
               >
-                {canManageRoles && r.canManage ? '分配权限' : '查看权限'}
+                {canManageRoles && r.canManage && !r.permissionsFixed ? '分配权限' : '查看权限'}
               </Button>,
               canManageRoles && <Button
                 key="edit"
@@ -535,6 +538,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         }
       >
         <div className="section-heading">权限范围</div>
+        {permTarget?.permissionsFixed && <div className="dialog-note" role="status">系统管理员固定拥有全部权限</div>}
         {permTarget && (
           <div style={{ marginBottom: 12 }}>
             <Typography.Text type="secondary">
@@ -591,7 +595,9 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
                     }
                     return
                   }
-                  const branch = [key, ...(group?.children.map((child) => child.key) || [])]
+                  // 模块标题整组勾选；带子项的权限勾选时只授予自己，取消时连同依赖它的子项一起取消。
+                  const withChildren = !extra.checked || permission?.type === 'MENU'
+                  const branch = [key, ...(withChildren ? group?.children.map((child) => child.key) || [] : [])]
                     .filter((id) => mutablePermissionIds.has(id))
                   if (extra.checked) {
                     branch.forEach((id) => next.add(id))
@@ -632,7 +638,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
             </div>
           </>
         )}
-        {canManageRoles && permTarget && !permTarget.canManage && (
+        {canManageRoles && permTarget && !permTarget.canManage && !permTarget.permissionsFixed && (
           <div className="dialog-note">该角色超出当前账号的委派范围，仅可查看。</div>
         )}
       </Drawer>

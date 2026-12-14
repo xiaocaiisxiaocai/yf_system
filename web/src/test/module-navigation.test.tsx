@@ -195,7 +195,7 @@ describe('按可用功能决定模块导航与首页', () => {
     const put = vi.spyOn(http, 'put').mockReturnValue(pendingSave)
     const user = userEvent.setup()
     render(<MemoryRouter initialEntries={['/system/config']}><App /></MemoryRouter>)
-    expect(await screen.findByRole('tab', { name: 'SMTP 配置' })).toBeVisible()
+    expect(await screen.findByRole('tab', { name: '系统参数' })).toBeVisible()
     const networks = screen.getByRole('textbox', { name: '内网网段' })
     await user.clear(networks)
     await user.type(networks, '192.168.0.0/16')

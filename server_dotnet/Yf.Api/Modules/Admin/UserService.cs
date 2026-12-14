@@ -214,7 +214,9 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             var source = domain == DataScopeDomains.OemTransfer && isAdmin ? "系统管理员"
                 : stored is not null ? "个人指定"
                 : inherited is not null ? "角色默认"
-                : effective == DataScopeValues.Org ? "主管默认" : "系统默认";
+                : effective != DataScopeValues.Org ? "系统默认"
+                // 公告范围的默认扩大只来自公告管理权限，与是否担任主管无关。
+                : domain == DataScopeDomains.Announcement ? "公告权限默认" : "主管默认";
             // A resolved ORG may come from 指定组织; the editor then names the setting behind it.
             var label = effective == DataScopeValues.Org && (stored ?? inherited) == DataScopeValues.Orgs
                 ? DataScopeValues.Label(DataScopeValues.Orgs) : DataScopeValues.Label(effective);
@@ -403,7 +405,8 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             await EnsureNoActiveProjectResponsibilityAsync(context, id, ct);
     }
 
-    public async Task<UserAccessResponse> GetAccessAsync(CurrentUser actor, ulong id, CancellationToken ct)
+    /// <param name="roleId">编辑框里尚未保存的角色：按它预览权限来源，不改账号。</param>
+    public async Task<UserAccessResponse> GetAccessAsync(CurrentUser actor, ulong id, CancellationToken ct, ulong? roleId = null)
     {
         AccessService.RequireInternal(actor);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
@@ -413,7 +416,12 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             throw ApiException.Forbidden();
         var user = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
         if (user.UserType != UserTypes.Internal) throw ApiException.BadRequest("供应商人员请在供应商模块维护");
-        return await UserPermissionOverrides.DescribeAsync(context, id, ct);
+        // 预览会看到那个角色带的权限，所以只给能分配它的人。
+        if (roleId is ulong preview
+            && (!await AccessService.HasPermissionAsync(context.Database.Connection(), null, actor.Id, "user:grant", ct)
+                || !(await permissionCeiling.GetManageableRoleIdsAsync(context.Database.Connection(), null, actor, [preview], ct)).Contains(preview)))
+            throw ApiException.Forbidden();
+        return await UserPermissionOverrides.DescribeAsync(context, id, ct, roleId);
     }
 
     private static Task RequireGrantAsync(YfDbContext context, CurrentUser actor, CancellationToken ct) =>

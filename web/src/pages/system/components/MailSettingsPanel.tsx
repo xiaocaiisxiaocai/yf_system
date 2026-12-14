@@ -12,6 +12,8 @@ import {
 } from './systemConfigModel'
 
 interface MailSettingsPanelProps {
+  /** 能否查看并修改 Robot 邮件规则；不能时规则页只显示 ODM/OEMA。 */
+  robotRules?: boolean
   rulesBusiness?: 'robot' | 'oem'
   onRulesBusinessChange?: (value: 'robot' | 'oem') => void
   oemRules?: ReactNode
@@ -38,6 +40,7 @@ interface MailSettingsPanelProps {
 }
 
 export function renderMailSettingsPanel({
+  robotRules = true,
   rulesBusiness = 'robot',
   onRulesBusinessChange,
   oemRules,
@@ -62,6 +65,10 @@ export function renderMailSettingsPanel({
   onSaveNotifications,
   onViewLogs,
 }: MailSettingsPanelProps, view: 'smtp' | 'rules' = 'smtp') {
+  if (view === 'rules' && !robotRules) return (
+    <Card className="page-card system-mail-card system-reminder-card" title="邮件提醒规则">{oemRules}</Card>
+  )
+
   if (!mail) {
     return (
       <Card className="page-card system-mail-card" title="SMTP 配置与邮件提醒">

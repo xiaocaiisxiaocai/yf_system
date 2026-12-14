@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import http from '../../api/client'
 import MesOrdersPage from '../../outsource/pages/MesOrdersPage'
+import { useAuth } from '../../store/auth'
 
 const mirrorIdle = {
   phase: 'IDLE', runMode: null, page: null, pageSize: 100, fetched: 0, pages: 0, total: null, pendingReason: null, startedAt: null,
@@ -11,7 +12,17 @@ const mirrorIdle = {
 const mirrorRunning = { ...mirrorIdle, phase: 'RUNNING', runMode: 'ALL', fetched: 200, pages: 2, total: 1794, lastTrigger: 'MANUAL' }
 
 describe('IPMS 资料', () => {
-  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks() })
+  beforeEach(() => { useAuth.setState({ permissions: ['outsource:ipms_view', 'outsource:ipms_settings'] }) })
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); useAuth.setState({ permissions: [] }) })
+
+  it('只能查看资料时看得到抓取进度，但没有同步按钮', async () => {
+    useAuth.setState({ permissions: ['outsource:ipms_view'] })
+    vi.spyOn(http, 'get').mockResolvedValue({ data: mirrorIdle } as never)
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { list: [], total: 0, page: 1, pageSize: 100 } } as never)
+    render(<MemoryRouter><MesOrdersPage /></MemoryRouter>)
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/mes-mirror/orders/query', expect.anything()))
+    expect(screen.queryByRole('button', { name: /同步/ })).not.toBeInTheDocument()
+  })
 
   it('同步按钮发起全部抓取，进行中显示进度，完成后重新加载列表', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })

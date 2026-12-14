@@ -26,13 +26,15 @@ interface HttpClient {
 
 interface Snapshot {
   configs: Cfg[]
-  mail: MailStatus
+  mail: MailStatus | null
   smtp: SmtpSettings
 }
 
 const quietRequest = { quietNetworkError: true } as QuietRequestConfig
 
-export function useSystemConfig(http: HttpClient) {
+/** 系统参数与邮件是两项独立权限，只读取本账号有权读取的部分。 */
+export function useSystemConfig(http: HttpClient, access: { config: boolean; mail: boolean }) {
+  const { config: canReadConfig, mail: canReadMail } = access
   const [configs, setConfigs] = useState<Cfg[]>([])
   const [mail, setMail] = useState<MailStatus | null>(null)
   const [editing, setEditing] = useState<Record<string, string>>({})
@@ -58,20 +60,20 @@ export function useSystemConfig(http: HttpClient) {
 
   const fetchSnapshot = useCallback(async (): Promise<Snapshot> => {
     const [configsResponse, mailResponse, smtpResponse] = await Promise.all([
-      http.get<ApiResponses['GET /admin/system/configs']>('/admin/system/configs', quietRequest),
-      http.get<ApiResponses['GET /admin/system/mail-status']>('/admin/system/mail-status', quietRequest),
-      http.get<ApiResponses['GET /admin/system/mail-settings']>('/admin/system/mail-settings', quietRequest),
+      canReadConfig ? http.get<ApiResponses['GET /admin/system/configs']>('/admin/system/configs', quietRequest) : null,
+      canReadMail ? http.get<ApiResponses['GET /admin/system/mail-status']>('/admin/system/mail-status', quietRequest) : null,
+      canReadMail ? http.get<ApiResponses['GET /admin/system/mail-settings']>('/admin/system/mail-settings', quietRequest) : null,
     ])
     return {
-      configs: (configsResponse.data as Cfg[])
+      configs: ((configsResponse?.data ?? []) as Cfg[])
         .filter((item) => item.key !== 'storage.warn_percent' && !NOTIFICATION_CONFIG_KEYS.has(item.key))
         .map((item) => CONFIG_META[item.key]?.lineList
           ? { ...item, value: (item.value ?? '').split(/[,\r\n]/).map((entry) => entry.trim()).filter(Boolean).join('\n') }
           : item),
-      mail: normalizeMailStatus(mailResponse.data),
-      smtp: { ...EMPTY_SMTP, ...smtpResponse.data } as SmtpSettings,
+      mail: mailResponse ? normalizeMailStatus(mailResponse.data) : null,
+      smtp: { ...EMPTY_SMTP, ...smtpResponse?.data } as SmtpSettings,
     }
-  }, [http])
+  }, [http, canReadConfig, canReadMail])
 
   const applySnapshot = useCallback((next: Snapshot) => {
     setConfigs(next.configs)

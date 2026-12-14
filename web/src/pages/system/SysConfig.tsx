@@ -32,15 +32,25 @@ type ConfigTab = (typeof CONFIG_TABS)[number]
 
 function ConfigurationTabs() {
   const navigate = useNavigate()
-  const state = useSystemConfig(http)
+  const canManageConfig = useAuth().hasPerm('config:manage')
+  const canManageMail = useAuth().hasPerm('mail:manage')
+  const state = useSystemConfig(http, { config: canManageConfig, mail: canManageMail })
   const canManageStorage = useAuth().hasPerm('storage:manage')
   const canManageBackup = useAuth().hasPerm('backup:manage')
   const canManageOemNotify = useAuth().hasPerm('oem:notify_manage')
   const [rulesBusiness, setRulesBusiness] = useState<'robot' | 'oem'>('robot')
-  const visibleTabs = useMemo(
-    () => CONFIG_TABS.filter((key) => (key !== 'storage' || canManageStorage) && (key !== 'backup' || canManageBackup)),
-    [canManageStorage, canManageBackup],
-  )
+  // Robot 邮件规则要读邮件状态（mail:manage），保存走系统参数接口（config:manage）；ODM/OEMA 规则另有权限。
+  const robotRules = canManageMail && canManageConfig
+  const visibleTabs = useMemo(() => {
+    const allowed: Record<ConfigTab, boolean> = {
+      system: canManageConfig,
+      smtp: canManageMail,
+      'mail-rules': robotRules || canManageOemNotify,
+      storage: canManageStorage,
+      backup: canManageBackup,
+    }
+    return CONFIG_TABS.filter((key) => allowed[key])
+  }, [canManageConfig, canManageMail, robotRules, canManageOemNotify, canManageStorage, canManageBackup])
   const [tab, setTab] = useUrlTab(visibleTabs)
   const oemApi = useMemo(() => new OemApi(http), [])
 
@@ -80,6 +90,7 @@ function ConfigurationTabs() {
     onTested: state.refreshMailStatus,
     onSaveNotifications: state.saveNotifications,
     onViewLogs: () => navigate('/logs'),
+    robotRules,
     rulesBusiness,
     onRulesBusinessChange: setRulesBusiness,
     oemRules: canManageOemNotify ? <OemMailRulesPanel api={oemApi} /> : undefined,
@@ -91,10 +102,10 @@ function ConfigurationTabs() {
   if (state.loading) return <Spin loading style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', minHeight: 120 }} />
 
   return (
-    <Tabs key={`${canManageStorage}-${canManageBackup}`} className="system-config-tabs" activeTab={tab} onChange={(key) => setTab(key as ConfigTab)}>
-      <Tabs.TabPane key="system" title="系统参数">{systemPanel}</Tabs.TabPane>
-      <Tabs.TabPane key="smtp" title="SMTP 配置">{smtpPanel}</Tabs.TabPane>
-      <Tabs.TabPane key="mail-rules" title="邮件提醒规则">{reminderPanel}</Tabs.TabPane>
+    <Tabs key={visibleTabs.join()} className="system-config-tabs" activeTab={tab} onChange={(key) => setTab(key as ConfigTab)}>
+      {visibleTabs.includes('system') && <Tabs.TabPane key="system" title="系统参数">{systemPanel}</Tabs.TabPane>}
+      {visibleTabs.includes('smtp') && <Tabs.TabPane key="smtp" title="SMTP 配置">{smtpPanel}</Tabs.TabPane>}
+      {visibleTabs.includes('mail-rules') && <Tabs.TabPane key="mail-rules" title="邮件提醒规则">{reminderPanel}</Tabs.TabPane>}
       {canManageStorage && (
         <Tabs.TabPane key="storage" title="存储位置"><StorageLocationsPanel /></Tabs.TabPane>
       )}

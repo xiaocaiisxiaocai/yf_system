@@ -167,6 +167,7 @@ describe('供应商与分页列表行为', () => {
   })
 
   it('公司内部账号导入模板同时包含一行范例和组织角色选项', async () => {
+    mocks.permissions = [...mocks.permissions, 'user:import']
     installGet(async (url: string) => {
       if (url === '/departments') return { data: [{ id: 1, name: '业务部门', kind: 'DEPARTMENT', status: 'ACTIVE', children: [] }] }
       if (url === '/admin/user-role-options') return { data: [{ id: 1, name: '业务角色' }] }

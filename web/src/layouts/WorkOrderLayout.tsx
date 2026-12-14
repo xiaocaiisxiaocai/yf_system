@@ -38,7 +38,7 @@ export default function WorkOrderLayout() {
     { path: CONTACT_SHEET_PATH, label: '对接联络表', icon: <IconBook />, visible: has(OUTSOURCE_PERMISSIONS.view) && !(oem && OEM_DIRECTORY_PERMISSIONS.some(has)) },
     { path: '/oem/announcements', label: '公告中心', icon: <IconNotification />, visible: oem },
     { path: '/oem/records', label: '记录', icon: <IconEmail />, visible: canSend || (oem && has('oem:audit_view')) },
-    { path: '/outsource/ipms-data', label: 'IPMS 资料', icon: <IconStorage />, visible: has(OUTSOURCE_PERMISSIONS.ipmsSettings), admin: true },
+    { path: '/outsource/ipms-data', label: 'IPMS 资料', icon: <IconStorage />, visible: has(OUTSOURCE_PERMISSIONS.ipmsView), admin: true },
     { path: OUTSOURCE_MANAGEMENT_PATH, label: '外协管理设定', icon: <IconUserGroup />, visible: oem && OUTSOURCE_MANAGEMENT_PERMISSIONS.some(has), admin: true },
     { path: '/outsource/settings', label: '外发工令设定', icon: <IconSettings />, visible: OUTSOURCE_SETTINGS_PAGE_PERMISSIONS.some(has), admin: true },
   ]

@@ -24,6 +24,8 @@ public sealed class MessageBodyConnectionTests
         await using var database = await MigratedTestDatabase.CreateOrSkipAsync(ct);
         await database.ExecuteAsync("""
             UPDATE users SET must_change_password=0 WHERE id=1;
+            -- 系统管理员的权限撤不掉；要模拟请求途中撤权，发送人必须是普通角色。
+            UPDATE roles SET is_built_in=0 WHERE id IN (SELECT role_id FROM user_roles WHERE user_id=1);
             INSERT INTO suppliers(id,name,status,created_by)
                 VALUES(9700,'slow body supplier','ACTIVE',1);
             INSERT INTO projects(id,name,supplier_id,status,created_by,responsible_user_id)

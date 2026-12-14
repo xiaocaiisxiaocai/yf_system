@@ -11,26 +11,39 @@ namespace Yf.Api.Modules.Admin;
 /// </summary>
 internal static class UserPermissionOverrides
 {
-    /// <summary>Every grantable permission with how this account currently gets (or loses) it.</summary>
-    public static async Task<UserAccessResponse> DescribeAsync(YfDbContext context, ulong userId, CancellationToken ct)
+    /// <summary>
+    /// Every grantable permission with how this account currently gets (or loses) it, or would with
+    /// <paramref name="previewRoleId"/> as its role.
+    /// </summary>
+    public static async Task<UserAccessResponse> DescribeAsync(YfDbContext context, ulong userId, CancellationToken ct,
+        ulong? previewRoleId = null)
     {
-        var roles = await context.UserRoles.Where(x => x.UserId == userId)
-            .Join(context.Roles, x => x.RoleId, role => role.Id, (_, role) => role)
-            .AsNoTracking().ToArrayAsync(ct);
+        var assigned = previewRoleId is ulong previewed
+            ? context.Roles.Where(role => role.Id == previewed)
+            : context.UserRoles.Where(x => x.UserId == userId)
+                .Join(context.Roles, x => x.RoleId, role => role.Id, (_, role) => role);
+        var roles = await assigned.AsNoTracking().ToArrayAsync(ct);
         var isAdministrator = roles.Any(role => role.Status == AccountStatuses.Active && role.IsBuiltIn
             && role.Name == BuiltInRoleNames.SystemAdministrator);
         var activeRoleIds = roles.Where(role => role.Status == AccountStatuses.Active).Select(role => role.Id).ToArray();
-        var fromRole = (await context.RolePermissions.Where(x => Enumerable.Contains(activeRoleIds, x.RoleId))
-            .Select(x => x.PermissionId).ToArrayAsync(ct)).ToHashSet();
+        var fromRole = (await (isAdministrator
+            ? context.Permissions.Where(x => x.Type != "MENU").Select(x => x.Id)
+            : context.RolePermissions.Where(x => Enumerable.Contains(activeRoleIds, x.RoleId)).Select(x => x.PermissionId))
+            .ToArrayAsync(ct)).ToHashSet();
         var overrides = await context.UserPermissionOverrides.AsNoTracking().Where(x => x.UserId == userId)
             .ToDictionaryAsync(x => x.PermissionId, x => x.Effect, ct);
         var effective = (await AccessService.EffectivePermissionGrants(context).Where(x => x.UserId == userId)
             .Select(x => x.PermissionId).ToArrayAsync(ct)).ToHashSet();
+        // 预览的角色还没保存，有效权限按同一规则现算：（角色 ∪ 授予）− 扣减，系统管理员不受扣减。
+        bool Effective(ulong id) => previewRoleId is null
+            ? effective.Contains(id)
+            : (fromRole.Contains(id) || overrides.GetValueOrDefault(id) == PermissionEffects.Grant)
+                && (isAdministrator || overrides.GetValueOrDefault(id) != PermissionEffects.Deny);
         var permissions = await context.Permissions.AsNoTracking()
             .OrderBy(x => x.SortNo).ThenBy(x => x.Id).ToArrayAsync(ct);
         return new(isAdministrator, roles.Select(x => x.Name).ToArray(), permissions.Select(x => new UserAccessPermission(
             x.Id, x.Code, x.Name, x.Type, x.ParentId, fromRole.Contains(x.Id), overrides.GetValueOrDefault(x.Id),
-            x.Type != "MENU" && effective.Contains(x.Id))).ToArray());
+            x.Type != "MENU" && Effective(x.Id))).ToArray());
     }
 
     /// <summary>

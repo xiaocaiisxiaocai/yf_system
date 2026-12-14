@@ -23974,6 +23974,7 @@
           "isBuiltIn",
           "name",
           "permissionIds",
+          "permissionsFixed",
           "status",
           "supplierRestricted"
         ],
@@ -24011,6 +24012,9 @@
             "type": "boolean"
           },
           "supplierRestricted": {
+            "type": "boolean"
+          },
+          "permissionsFixed": {
             "type": "boolean"
           },
           "createdAt": {
