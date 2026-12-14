@@ -13,14 +13,17 @@ public sealed record PermissionAssign([property: JsonRequired] IReadOnlyList<ulo
 public sealed record RoleAssign([property: JsonRequired] IReadOnlyList<ulong> RoleIds);
 /// <param name="Scope">SELF / ORG / ALL; null clears an explicit setting so the role default applies. The member is
 /// required so a client that forgets it cannot clear an override by accident.</param>
-public sealed record DataScopeEntry([property: JsonRequired] string Domain, [property: JsonRequired] string? Scope);
+public sealed record DataScopeEntry([property: JsonRequired] string Domain, [property: JsonRequired] string? Scope,
+    // Only for 指定组织 (ORGS): the chosen organisations; their subordinates are included.
+    IReadOnlyList<ulong>? OrgIds = null);
 public sealed record DataScopeAssign([property: JsonRequired] IReadOnlyList<DataScopeEntry> Scopes);
 public sealed record DataScopeResponse(
     string Domain,
     string DomainLabel,
     string? LocalScope,
     string EffectiveScope,
-    string EffectiveScopeLabel);
+    string EffectiveScopeLabel,
+    IReadOnlyList<ulong> LocalOrgIds);
 /// <summary>Atomic role authorization write: a null member leaves that part untouched.</summary>
 public sealed record RoleAuthorizationUpdate(
     IReadOnlyList<ulong>? PermissionIds = null,

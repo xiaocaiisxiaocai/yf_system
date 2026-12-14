@@ -132,6 +132,54 @@ public sealed class UserPermissionOverrideConfig : IEntityTypeConfiguration<User
     }
 }
 
+/// <summary>One organisation picked for a role's 指定组织 range (subordinate organisations are included).</summary>
+public sealed class RoleDataScopeOrg
+{
+    public ulong RoleId { get; set; }
+    public string Domain { get; set; } = null!;
+    public ulong OrgId { get; set; }
+}
+
+/// <summary>One organisation picked for an account's 指定组织 range.</summary>
+public sealed class UserDataScopeOrg
+{
+    public ulong UserId { get; set; }
+    public string Domain { get; set; } = null!;
+    public ulong OrgId { get; set; }
+}
+
+public sealed class RoleDataScopeOrgConfig : IEntityTypeConfiguration<RoleDataScopeOrg>
+{
+    public void Configure(EntityTypeBuilder<RoleDataScopeOrg> b)
+    {
+        b.ToTable("role_data_scope_orgs");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => new { x.RoleId, x.Domain, x.OrgId });
+        b.Property(x => x.RoleId).HasColumnName("role_id");
+        b.Property(x => x.Domain).HasColumnName("domain").HasMaxLength(32).IsRequired();
+        b.Property(x => x.OrgId).HasColumnName("org_id");
+        b.HasIndex(x => x.OrgId).HasDatabaseName("idx_rdso_org");
+        b.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).HasConstraintName("fk_rdso_role").OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Department>().WithMany().HasForeignKey(x => x.OrgId).HasConstraintName("fk_rdso_org").OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class UserDataScopeOrgConfig : IEntityTypeConfiguration<UserDataScopeOrg>
+{
+    public void Configure(EntityTypeBuilder<UserDataScopeOrg> b)
+    {
+        b.ToTable("user_data_scope_orgs");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => new { x.UserId, x.Domain, x.OrgId });
+        b.Property(x => x.UserId).HasColumnName("user_id");
+        b.Property(x => x.Domain).HasColumnName("domain").HasMaxLength(32).IsRequired();
+        b.Property(x => x.OrgId).HasColumnName("org_id");
+        b.HasIndex(x => x.OrgId).HasDatabaseName("idx_udso_org");
+        b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).HasConstraintName("fk_udso_user").OnDelete(DeleteBehavior.Cascade);
+        b.HasOne<Department>().WithMany().HasForeignKey(x => x.OrgId).HasConstraintName("fk_udso_org").OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class DepartmentConfig : IEntityTypeConfiguration<Department>
 {
     public void Configure(EntityTypeBuilder<Department> b)

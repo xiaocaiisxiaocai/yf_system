@@ -81,6 +81,48 @@ public sealed class UserPermissionOverrideTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task ChosenOrganisationsResolveToThoseSubtreesAndStayWithinTheGrantorsRange()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("scope_orgs", ct);
+        await database.InitializeBusinessFixtureAsync(ct);
+        await database.ExecuteAsync("""
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
+              (90,'账号主管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),(91,'普通成员',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code IN ('user:view','user:manage','user:grant');
+            INSERT INTO departments(id,name,parent_id,kind,sort_no,status,created_at,updated_at) VALUES
+              (9880,'甲部',NULL,'DEPARTMENT',0,'ACTIVE',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+              (9881,'甲一课',9880,'SECTION',0,'ACTIVE',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6)),
+              (9882,'乙部',NULL,'DEPARTMENT',0,'ACTIVE',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));
+            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,department_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
+              (9900,'po_admin','unused','管理员','a@example.invalid','INTERNAL',NULL,9882,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              (9901,'po_lead','unused','主管','l@example.invalid','INTERNAL',NULL,9882,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              (9902,'po_member','unused','成员','m@example.invalid','INTERNAL',NULL,9882,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO user_roles(user_id,role_id) VALUES(9901,90),(9902,91);
+            INSERT INTO user_roles(user_id,role_id) SELECT 9900,id FROM roles WHERE is_built_in=1 AND name='系统管理员';
+            """, ct);
+        var factory = EfTestSupport.DbContextFactory(database.Options);
+        var users = new UserService(factory, new PermissionService(), new AuditService([]));
+        Task Set(CurrentUser actor, params ulong[] orgs) => users.UpdateAsync(actor, Member.Id,
+            new(Scopes: [new("project", "ORGS", orgs)]), ct);
+
+        await Set(Admin, 9880);
+        await using (var context = await factory.CreateDbContextAsync(ct))
+        {
+            var range = await DataScopeService.ResolveAsync(context, Member.Id, DataScopeDomains.Project, ct);
+            Assert.True(range.IsOrg);
+            Assert.Equal([9880UL, 9881UL], range.OrgIds.Order().ToArray());
+        }
+        var described = (await users.GetDataScopesAsync(Admin, Member.Id, ct)).Single(x => x.Domain == "project");
+        Assert.Equal(("ORGS", "指定组织"), (described.LocalScope!, described.EffectiveScopeLabel));
+        Assert.Equal([9880UL], described.LocalOrgIds);
+
+        // The lead only sees itself, so it cannot hand out another department; an empty list is refused.
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => Set(Lead, 9880))).Status);
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => Set(Admin))).Status);
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task CatalogMigrationGivesEverySplitCodeToExactlyTheHoldersOfItsSource()
     {
         var ct = TestContext.Current.CancellationToken;

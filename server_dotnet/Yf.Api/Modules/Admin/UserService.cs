@@ -116,6 +116,8 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
     {
         var connection = context.Database.Connection();
         var dbTransaction = context.Database.RequireTransaction();
+        await DataScopeOrgs.EnsureChoosableAsync(context, actor, entries, ct);
+        var beforeOrgs = await DataScopeOrgs.UserOrgsAsync(context, id, ct);
         var before = await context.UserDataScopes.AsNoTracking()
             .Where(setting => setting.UserId == id)
             .ToDictionaryAsync(setting => setting.Domain, setting => setting.Scope, ct);
@@ -137,17 +139,21 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             else row.Scope = entry.Scope;
         }
         await context.SaveChangesAsync(ct);
+        await DataScopeOrgs.WriteUserAsync(context, id, entries, ct);
         var after = await context.UserDataScopes.AsNoTracking()
             .Where(setting => setting.UserId == id)
             .ToDictionaryAsync(setting => setting.Domain, setting => setting.Scope, ct);
+        var afterOrgs = await DataScopeOrgs.UserOrgsAsync(context, id, ct);
+        var beforeText = await DataScopeOrgs.DescribeForAuditAsync(context, before, beforeOrgs, ct);
+        var afterText = await DataScopeOrgs.DescribeForAuditAsync(context, after, afterOrgs, ct);
         await audit.WriteAsync(connection, dbTransaction, actor.Id, "USER_DATA_SCOPE", "user", id, new
         {
             user.EmployeeNo,
             targetName = UserAuditName(user),
-            before = OrderedScopes(before),
-            after = OrderedScopes(after),
+            before = beforeText,
+            after = afterText,
             changes = AuditChange.OnlyChanged(new AuditChange(
-                "dataScopes", "数据范围", OrderedScopes(before), OrderedScopes(after))),
+                "dataScopes", "数据范围", beforeText, afterText)),
         }, null, ct);
     }
 
@@ -174,7 +180,8 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
             if (!seen.Add(entry.Domain))
                 throw ApiException.BadRequest($"数据范围重复: {entry.Domain}");
             if (entry.Scope is not null && !DataScopeValues.IsValid(entry.Scope))
-                throw ApiException.BadRequest("数据范围只能为 SELF、ORG 或 ALL");
+                throw ApiException.BadRequest("数据范围只能为 SELF、ORG、ORGS 或 ALL");
+            DataScopeOrgs.Validate(entry);
         }
     }
 
@@ -191,14 +198,18 @@ public sealed class UserService(IDbContextFactory<YfDbContext> dbFactory, Permis
         // instead of showing a configured SELF that the query ignores.
         var isAdmin = await AccessService.IsSystemAdminAsync(
             context.Database.Connection(), context.Database.Transaction(), id, ct);
+        var orgs = await DataScopeOrgs.UserOrgsAsync(context, id, ct);
         var result = new List<DataScopeResponse>(DataScopeDomains.All.Length);
         foreach (var domain in DataScopeDomains.All)
         {
             var effective = domain == DataScopeDomains.OemTransfer && isAdmin
                 ? DataScopeValues.All
                 : (await DataScopeService.ResolveAsync(context, id, domain, ct)).Scope;
-            result.Add(new(domain, DataScopeDomains.Label(domain), local.GetValueOrDefault(domain),
-                effective, DataScopeValues.Label(effective)));
+            var stored = local.GetValueOrDefault(domain);
+            // A resolved ORG may come from 指定组织; the editor then names the stored setting.
+            var label = effective == DataScopeValues.Org && stored == DataScopeValues.Orgs
+                ? DataScopeValues.Label(DataScopeValues.Orgs) : DataScopeValues.Label(effective);
+            result.Add(new(domain, DataScopeDomains.Label(domain), stored, effective, label, orgs[domain].ToArray()));
         }
         return result.ToArray();
     }

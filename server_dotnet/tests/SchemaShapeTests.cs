@@ -119,6 +119,7 @@ public sealed class SchemaShapeTests
         "20261211073059_AddOemCompanySortNo",
         "20261214005249_ReorganizePermissionCatalog",
         "20261214013854_AddUserPermissionOverrides",
+        "20261214014611_AddDataScopeOrgs",
     ];
 
     [Fact]

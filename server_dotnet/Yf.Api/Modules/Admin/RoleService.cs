@@ -131,6 +131,8 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         var memberIds = await context.UserRoles.AsNoTracking().Where(member => member.RoleId == id)
             .Select(member => member.UserId).Distinct().ToArrayAsync(ct);
         var scopeSnapshot = await DataScopeCeiling.CaptureAsync(context, actor, memberIds, ct);
+        await DataScopeOrgs.EnsureChoosableAsync(context, actor, scopes, ct);
+        var beforeOrgs = await DataScopeOrgs.RoleOrgsAsync(context, id, ct);
         var before = await context.RoleDataScopes.AsNoTracking()
             .Where(setting => setting.RoleId == id)
             .ToDictionaryAsync(setting => setting.Domain, setting => setting.Scope, ct);
@@ -152,19 +154,23 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             else row.Scope = entry.Scope;
         }
         await context.SaveChangesAsync(ct);
+        await DataScopeOrgs.WriteRoleAsync(context, id, scopes, ct);
         await DataScopeCeiling.EnsureAsync(context, scopeSnapshot, memberIds, [], ct);
         var after = await context.RoleDataScopes.AsNoTracking()
             .Where(setting => setting.RoleId == id)
             .ToDictionaryAsync(setting => setting.Domain, setting => setting.Scope, ct);
+        var afterOrgs = await DataScopeOrgs.RoleOrgsAsync(context, id, ct);
+        var beforeText = await DataScopeOrgs.DescribeForAuditAsync(context, before, beforeOrgs, ct);
+        var afterText = await DataScopeOrgs.DescribeForAuditAsync(context, after, afterOrgs, ct);
         await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
             "ROLE_DATA_SCOPE", "role", id, new
             {
                 role.Name,
                 targetName = role.Name,
-                before = OrderedScopes(before),
-                after = OrderedScopes(after),
+                before = beforeText,
+                after = afterText,
                 changes = AuditChange.OnlyChanged(new AuditChange(
-                    "dataScopes", "数据范围", OrderedScopes(before), OrderedScopes(after))),
+                    "dataScopes", "数据范围", beforeText, afterText)),
             }, null, ct);
     }
 
@@ -179,7 +185,8 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             if (!seen.Add(entry.Domain))
                 throw ApiException.BadRequest($"数据范围重复: {entry.Domain}");
             if (entry.Scope is not null && !DataScopeValues.IsValid(entry.Scope))
-                throw ApiException.BadRequest("数据范围只能为 SELF、ORG 或 ALL");
+                throw ApiException.BadRequest("数据范围只能为 SELF、ORG、ORGS 或 ALL");
+            DataScopeOrgs.Validate(entry);
         }
     }
 
@@ -191,12 +198,13 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             .ToDictionaryAsync(setting => setting.Domain, setting => setting.Scope, ct);
         var announcementManager = !local.ContainsKey(DataScopeDomains.Announcement)
             && await DataScopeService.AnnouncementManagerRoles(context).AnyAsync(id => id == roleId, ct);
+        var orgs = await DataScopeOrgs.RoleOrgsAsync(context, roleId, ct);
         return DataScopeDomains.All.Select(domain =>
         {
             var scope = local.GetValueOrDefault(domain) ?? (domain == DataScopeDomains.Announcement && announcementManager
                 ? DataScopeValues.Org : DataScopeValues.Self);
             return new DataScopeResponse(domain, DataScopeDomains.Label(domain),
-                local.GetValueOrDefault(domain), scope, DataScopeValues.Label(scope));
+                local.GetValueOrDefault(domain), scope, DataScopeValues.Label(scope), orgs[domain].ToArray());
         }).ToArray();
     }
 

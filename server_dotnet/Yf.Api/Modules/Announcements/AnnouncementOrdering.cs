@@ -49,7 +49,8 @@ public sealed partial class AnnouncementManagementService
         {
             var departments = access.Scope.OrgIds.ToArray();
             query = access.Scope.IsOrg
-                ? query.Where(a => a.DepartmentId.HasValue && departments.Contains(a.DepartmentId.Value))
+                ? query.Where(a => a.PublisherId == access.ActorId
+                    || a.DepartmentId.HasValue && departments.Contains(a.DepartmentId.Value))
                 : query.Where(a => a.PublisherId == access.ActorId);
         }
         var rows = await query.InReaderOrder().Select(a => new AnnouncementOrderRow(a.Id, a.Title, a.DepartmentName,

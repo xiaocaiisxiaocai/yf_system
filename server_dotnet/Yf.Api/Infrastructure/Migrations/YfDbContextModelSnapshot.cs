@@ -3603,6 +3603,31 @@ namespace Yf.Api.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
 
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.RoleDataScopeOrg", b =>
+                {
+                    b.Property<ulong>("RoleId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("role_id");
+
+                    b.Property<string>("Domain")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("domain");
+
+                    b.Property<ulong>("OrgId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("org_id");
+
+                    b.HasKey("RoleId", "Domain", "OrgId");
+
+                    b.HasIndex("OrgId")
+                        .HasDatabaseName("idx_rdso_org");
+
+                    b.ToTable("role_data_scope_orgs", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.RolePermission", b =>
                 {
                     b.Property<ulong>("RoleId")
@@ -4130,6 +4155,31 @@ namespace Yf.Api.Infrastructure.Migrations
                     b.HasKey("UserId", "Domain");
 
                     b.ToTable("user_data_scopes", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.UserDataScopeOrg", b =>
+                {
+                    b.Property<ulong>("UserId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("user_id");
+
+                    b.Property<string>("Domain")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("domain");
+
+                    b.Property<ulong>("OrgId")
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("org_id");
+
+                    b.HasKey("UserId", "Domain", "OrgId");
+
+                    b.HasIndex("OrgId")
+                        .HasDatabaseName("idx_udso_org");
+
+                    b.ToTable("user_data_scope_orgs", (string)null);
 
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
@@ -6424,6 +6474,23 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasConstraintName("fk_rds_role");
                 });
 
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.RoleDataScopeOrg", b =>
+                {
+                    b.HasOne("Yf.Api.Infrastructure.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("OrgId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_rdso_org");
+
+                    b.HasOne("Yf.Api.Infrastructure.Entities.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_rdso_role");
+                });
+
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.RolePermission", b =>
                 {
                     b.HasOne("Yf.Api.Infrastructure.Entities.Permission", null)
@@ -6503,6 +6570,23 @@ namespace Yf.Api.Infrastructure.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_uds_user");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.UserDataScopeOrg", b =>
+                {
+                    b.HasOne("Yf.Api.Infrastructure.Entities.Department", null)
+                        .WithMany()
+                        .HasForeignKey("OrgId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_udso_org");
+
+                    b.HasOne("Yf.Api.Infrastructure.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_udso_user");
                 });
 
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.UserPermissionOverride", b =>

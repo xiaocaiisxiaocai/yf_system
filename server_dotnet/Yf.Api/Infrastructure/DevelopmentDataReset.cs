@@ -30,7 +30,7 @@ internal static class DevelopmentDataReset
         "project_status_logs", "upload_sessions", "files", "file_blobs", "messages",
         "project_robot_owners", "project_work_orders", "projects",
         "robot_parts", "supplier_contacts", "refresh_tokens",
-        "user_data_scopes", "user_permission_overrides", "role_data_scopes", "user_roles", "role_permissions", "departments", "audit_logs"
+        "user_data_scopes", "user_data_scope_orgs", "user_permission_overrides", "role_data_scopes", "role_data_scope_orgs", "user_roles", "role_permissions", "departments", "audit_logs"
     ];
 
     private static readonly IReadOnlyDictionary<string, Func<YfDbContext, CancellationToken, Task<long>>> TableCounts =
@@ -104,6 +104,8 @@ internal static class DevelopmentDataReset
             ["refresh_tokens"] = (db, ct) => db.RefreshTokens.LongCountAsync(ct),
             ["user_data_scopes"] = (db, ct) => db.UserDataScopes.LongCountAsync(ct),
             ["user_permission_overrides"] = (db, ct) => db.UserPermissionOverrides.LongCountAsync(ct),
+            ["user_data_scope_orgs"] = (db, ct) => db.UserDataScopeOrgs.LongCountAsync(ct),
+            ["role_data_scope_orgs"] = (db, ct) => db.RoleDataScopeOrgs.LongCountAsync(ct),
             ["role_data_scopes"] = (db, ct) => db.RoleDataScopes.LongCountAsync(ct),
             ["user_roles"] = (db, ct) => db.UserRoles.LongCountAsync(ct),
             ["role_permissions"] = (db, ct) => db.RolePermissions.LongCountAsync(ct),
@@ -382,6 +384,8 @@ internal static class DevelopmentDataReset
         await db.RefreshTokens.ExecuteDeleteAsync(ct);
         await db.UserDataScopes.ExecuteDeleteAsync(ct);
         await db.UserPermissionOverrides.ExecuteDeleteAsync(ct);
+        await db.UserDataScopeOrgs.ExecuteDeleteAsync(ct);
+        await db.RoleDataScopeOrgs.ExecuteDeleteAsync(ct);
         await db.RoleDataScopes.ExecuteDeleteAsync(ct);
         await db.UserRoles.ExecuteDeleteAsync(ct);
         await db.RolePermissions.ExecuteDeleteAsync(ct);
