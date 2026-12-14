@@ -22,7 +22,8 @@ public sealed record OutsourceDateImportPreviewResponse(int Ready, int Skipped, 
 /// <summary>
 /// BOM时间 and 发图 are not edited on the list: they arrive from an Excel sheet (工令, BOM时间, 发图) that updates the
 /// existing open records with the same work order, under its own permission <c>outsource:date_import</c>
-/// (外协清单契约 → BOM时间与发图导入). Preview then confirm; the confirmation re-plans against the locked rows.
+/// (外协清单契约 → BOM时间与发图导入). Like the regular import, a work order of a type someone else imports is refused
+/// row by row (外发类型分管). Preview then confirm; the confirmation re-plans against the locked rows.
 /// </summary>
 public sealed class OutsourceDateImportService(IDbContextFactory<YfDbContext> dbFactory, AuditService audit)
 {
@@ -36,7 +37,7 @@ public sealed class OutsourceDateImportService(IDbContextFactory<YfDbContext> db
         var parsed = Parse(rows);
         var workOrders = parsed.Where(x => x.Valid).Select(x => x.WorkOrderNo).ToArray();
         var items = await context.OutsourceItems.AsNoTracking().Where(x => workOrders.Contains(x.WorkOrderNo)).ToArrayAsync(ct);
-        var planned = Plan(parsed, items);
+        var planned = Plan(parsed, items, await ImportCheckAsync(context, actor.Id, ct));
         return Summary(planned);
     }
 
@@ -57,7 +58,7 @@ public sealed class OutsourceDateImportService(IDbContextFactory<YfDbContext> db
                 .AsNoTracking().SingleOrDefaultAsync(ct);
             if (row is not null) locked.Add(row);
         }
-        var planned = Plan(parsed, locked);
+        var planned = Plan(parsed, locked, await ImportCheckAsync(context, actor.Id, ct));
         var ready = planned.Where(x => x.Status == "READY").ToArray();
         if (ready.Length > 0)
         {
@@ -137,7 +138,19 @@ public sealed class OutsourceDateImportService(IDbContextFactory<YfDbContext> db
         return true;
     }
 
-    private static List<PlannedRow> Plan(ParsedRow[] parsed, IReadOnlyCollection<OutsourceItem> items)
+    /// <summary>
+    /// 外发类型分管: a row whose work order is of a type someone else imports is refused, the rest go ahead.
+    /// Returns the refusal message for an item, or null when the account may import its type.
+    /// </summary>
+    private static async Task<Func<OutsourceItem, string?>> ImportCheckAsync(YfDbContext context, ulong actorId, CancellationToken ct)
+    {
+        var access = await OutsourceTypeAccess.LoadAsync(context, actorId, OutsourceTypeActions.Import, ct);
+        if (access.BlockedCodes.Length == 0) return _ => null;
+        var reference = await OutsourceReference.LoadAsync(context, ct);
+        return item => access.Allows(item.TypeCode) ? null : $"无权导入外发类型「{reference.Label(item.TypeCode)}」";
+    }
+
+    private static List<PlannedRow> Plan(ParsedRow[] parsed, IReadOnlyCollection<OutsourceItem> items, Func<OutsourceItem, string?> refused)
     {
         var byWorkOrder = items.ToDictionary(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
         return parsed.Select(row =>
@@ -152,6 +165,8 @@ public sealed class OutsourceDateImportService(IDbContextFactory<YfDbContext> db
             var drawing = row.DrawingReleasedOn ?? item.DrawingReleasedOn;
             if (item.ClosedAt is not null)
                 return new PlannedRow("SKIPPED", Preview("SKIPPED", "已完成的记录不更新", item, bom, drawing), null, null, null);
+            if (refused(item) is { } denied)
+                return new PlannedRow("INVALID", Preview("INVALID", denied, item, bom, drawing), null, null, null);
             if (bom == item.BomOn && drawing == item.DrawingReleasedOn)
                 return new PlannedRow("SKIPPED", Preview("SKIPPED", "与现有资料相同", item, bom, drawing), null, null, null);
             return new PlannedRow("READY", Preview("READY", null, item, bom, drawing), item, bom, drawing);
