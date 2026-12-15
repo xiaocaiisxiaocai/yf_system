@@ -49,6 +49,82 @@ public sealed class StorageLocationTests
     }
 
     [Fact]
+    public void AnEmptySourceIsValidButAnUnavailableSourceIsNotAnEmptyPass()
+    {
+        var sandbox = Sandbox();
+        try
+        {
+            var ct = TestContext.Current.CancellationToken;
+            var source = Directory.CreateDirectory(Path.Combine(sandbox, "source")).FullName;
+            Assert.Equal((0L, 0L), StoragePathPolicy.Measure(source, ct));
+            Directory.Delete(source);
+            Assert.Throws<DirectoryNotFoundException>(() => StoragePathPolicy.Measure(source, ct));
+            Assert.Throws<DirectoryNotFoundException>(() => StorageTree.Files(source, ct).ToArray());
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task MissingSourceRejectsStartAndPreservesTheFallbackForRetryAfterTheSwitch()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sandbox = Sandbox();
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("storage_missing", ct);
+        try
+        {
+            await database.InitializeAsync(ct);
+            var (app, oldRoot, newRoot) = Roots(sandbox);
+            var options = database.Options;
+            options.StorageRoot = oldRoot;
+            options.OemStorageRoot = "";
+            await StorageLocationBootstrap.ApplyAsync(options, app, seed: true, ct);
+            var (service, worker, admin) = await ServicesAsync(database, app, ct);
+            var original = await WriteAsync(oldRoot, "payload.bin", 1024, ct);
+            var offline = Path.Combine(sandbox, "offline");
+            Task<StorageLocationResponse> Start() =>
+                service.MigrateAsync(admin, "COLLAB", new StorageMigrationRequest { Path = newRoot }, null, ct);
+
+            // Lose the disk between the size walk and the transaction, then retry while still offline.
+            service.BeforeLocking = () =>
+            {
+                Directory.Move(oldRoot, offline);
+                return Task.CompletedTask;
+            };
+            Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(Start)).Status);
+            service.BeforeLocking = null;
+            Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(Start)).Status);
+            Assert.False(Directory.Exists(newRoot));
+            Assert.Equal("IDLE", (await ReadAsync(service, "COLLAB", ct)).Status);
+            Assert.Equal(oldRoot, options.StorageRoot);
+
+            // After the switch, the missing root is a recoverable failure, not a completed migration.
+            Directory.Move(offline, oldRoot);
+            await Start();
+            Directory.Move(oldRoot, offline);
+            Assert.True(await worker.RunOnceAsync(ct));
+            var failure = await ReadAsync(service, "COLLAB", ct);
+            Assert.Equal(("FAILED", oldRoot), (failure.Status, failure.PreviousPath));
+            Assert.Null(failure.CompletedAt);
+            Assert.Equal(oldRoot, options.StorageFallbackRoot);
+            Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => service.CancelAsync(admin, "COLLAB", null, ct))).Status);
+            Assert.False(Directory.Exists(oldRoot));
+            Directory.Move(offline, oldRoot);
+            await service.RetryAsync(admin, "COLLAB", null, ct);
+            Assert.True(await worker.RunOnceAsync(ct));
+            Assert.Equal("IDLE", (await ReadAsync(service, "COLLAB", ct)).Status);
+            Assert.Equal(original, await DigestAsync(Path.Combine(newRoot, "payload.bin"), ct));
+            Assert.Null(options.StorageFallbackRoot);
+
+            // The first OEM setup has no previous path and must not require a source.
+            var firstOem = Path.Combine(sandbox, "first-oem");
+            var pending = await service.MigrateAsync(admin, "OEM", new StorageMigrationRequest { Path = firstOem }, null, ct);
+            Assert.Equal(firstOem, pending.PendingPath);
+            Assert.Null(pending.PreviousPath);
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact]
     public void OemStorageReadsAndMovesExistingContentInTheRootThatHoldsIt()
     {
         var sandbox = Sandbox();

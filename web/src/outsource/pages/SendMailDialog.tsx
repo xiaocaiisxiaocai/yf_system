@@ -42,6 +42,9 @@ export default function SendMailDialog({ itemIds, onClose, onSent }: {
     try {
       const response = await http.post<ApiResponses['POST /outsource/mails/preview']>('/outsource/mails/preview', { itemIds: ids }, { quietClientError: true } as QuietRequestConfig)
       setPreview(response.data)
+      // A re-preview can change who the mails go to; extra Cc for a mail that no longer exists would be refused.
+      const keys = new Set(response.data.mails.map((mail) => mail.key))
+      setExtra((current) => Object.fromEntries(Object.entries(current).filter(([key]) => keys.has(key))))
     } catch (failure) {
       setError(requestErrorMessage(failure, '预览失败，请稍后重试'))
     }

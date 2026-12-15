@@ -19,10 +19,13 @@ public sealed partial class UploadService
     /// <summary>Deterministic slow-read seam for the single-connection merge recovery tests.</summary>
     internal Func<string, Stream>? MergeChunkStreamFactory { get; set; }
 
+    /// <summary>Allows testing migrations across volumes without filling a real disk.</summary>
+    internal Action<string, ulong> CheckMergeSpace { get; set; } = FileStorage.EnsureFreeSpace;
+
     public async Task<FileResponse> MergeAsync(HttpContext context, string sessionId, CancellationToken ct)
     {
         var actor = AccessService.GetCurrent(context);
-        var roots = options.StorageRoots;
+        string root;
         UploadSessionRow session;
         await using (var conn = await db.OpenAsync(ct))
         {
@@ -50,7 +53,9 @@ public sealed partial class UploadService
             var uploaded = await UploadedChunksAsync(session, repairMetadata: true, ct);
             if ((uint)uploaded.Count != session.TotalChunks)
                 throw ApiException.BadRequest($"分片不完整：已传 {uploaded.Count}/{session.TotalChunks}");
-            FileStorage.EnsureFreeSpace(options.StorageRoot, session.FileSize);
+            // Check the volume that receives the staging file, even after a root switch.
+            root = FileStorage.SessionRoot(options.StorageRoots, session.Id);
+            CheckMergeSpace(root, session.FileSize);
             // Fail fast before claiming: rejection leaves the session UPLOADING and resumable.
             await using (var precheck = EfDb.Use(conn))
                 await EnsureMaterialForMergeAsync(precheck, actor, session, ct);
@@ -61,7 +66,7 @@ public sealed partial class UploadService
         await using var mergeHeartbeat = new MergeLeaseHeartbeat(this, session.Id, session.UpdatedAt, hashing);
         try
         {
-            var result = await DoMergeAsync(context, actor, session, roots, mergeHeartbeat, ct);
+            var result = await DoMergeAsync(context, actor, session, root, mergeHeartbeat, ct);
             await TryCleanupSessionArtifactsAsync(session.Id, CancellationToken.None);
             return result;
         }
@@ -77,12 +82,10 @@ public sealed partial class UploadService
     }
 
     private async Task<FileResponse> DoMergeAsync(HttpContext context, CurrentUser actor,
-        UploadSessionRow session, StorageRootPair roots, MergeLeaseHeartbeat mergeHeartbeat, CancellationToken ct)
+        UploadSessionRow session, string root, MergeLeaseHeartbeat mergeHeartbeat, CancellationToken ct)
     {
         var extension = ExtensionOf(session.FileName);
         var storedName = $"{Guid.NewGuid():D}.{extension}";
-        // A session started before a storage migration merges in its old root; the migration copies the blob.
-        var root = FileStorage.SessionRoot(roots, session.Id);
         var mergeTemp = FileStorage.EnsureLexicallyWithin(root,
             Path.Combine(FileStorage.SessionDirectory(root, session.Id), $"{storedName}.tmp"), false);
         TryDeleteFile(mergeTemp, "merge-staging-before-start");

@@ -50,6 +50,17 @@ describe('操作日志真实界面', () => {
     mocks.get.mockResolvedValue({ data: page([]) })
   })
 
+  it('repeated resets on the empty first page reload and settle', async () => {
+    const user = userEvent.setup()
+    await renderLoaded()
+    for (const total of [1, 2]) {
+      mocks.get.mockResolvedValueOnce({ data: page([loginRow()], 1, total) })
+      await user.click(screen.getByRole('button', { name: '重置' }))
+      expect(await screen.findByText(`共 ${total} 条记录`)).toBeVisible()
+    }
+    expect(mocks.get).toHaveBeenCalledTimes(3)
+  })
+
   it('a capped audit count is shown as a lower bound with a filter hint', async () => {
     mocks.get.mockResolvedValue({ data: page([loginRow()], 1, 10_001) })
     render(<MemoryRouter><AuditLog /></MemoryRouter>)

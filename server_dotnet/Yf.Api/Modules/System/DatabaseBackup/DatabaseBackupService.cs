@@ -128,13 +128,15 @@ public sealed class DatabaseBackupService(
     internal async Task RecoverAsync(CancellationToken ct)
     {
         await using var conn = await db.OpenAsync(ct);
-        await using var context = EfDb.Use(conn);
+        await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
+        await using var context = EfDb.Use(conn, tx);
         await EnsureRowAsync(context, ct);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         await context.DatabaseBackupRuns.Where(x => x.Status == "RUNNING")
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "FAILED").SetProperty(x => x.FinishedAt, now)
                 .SetProperty(x => x.Error, "服务重启，备份被中断"), ct);
         await context.DatabaseBackupSettings.Where(x => x.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(x => x.LeaseUntil, (DateTime?)null), ct);
+        await tx.CommitAsync(ct);
     }
 
     internal async Task<(DatabaseBackupSettings Settings, DateTime Now)> ScheduleSnapshotAsync(CancellationToken ct)
@@ -173,7 +175,11 @@ public sealed class DatabaseBackupService(
             if (trigger == "MANUAL") throw ApiException.BadRequest("请先在页面填写备份目录并保存");
             return null;
         }
-        var run = new DatabaseBackupRun { Trigger = trigger, Status = "RUNNING", StartedAt = now, RequestedBy = actorId };
+        var run = new DatabaseBackupRun
+        {
+            Trigger = trigger, Status = "RUNNING", StartedAt = now, RequestedBy = actorId,
+            BackupDirectory = settings.BackupDirectory,
+        };
         context.DatabaseBackupRuns.Add(run);
         await context.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
@@ -236,7 +242,8 @@ public sealed class DatabaseBackupService(
         var stamp = DateTime.UtcNow.AddHours(8).ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
         var baseName = $"{FilePrefix}{stamp}-{SafeName(connection.Database)}";
         var finalName = baseName + FileSuffix;
-        for (var n = 2; File.Exists(Path.Combine(directory, finalName)); n++) finalName = $"{baseName}-{n}{FileSuffix}";
+        for (var n = 2; Path.Exists(Path.Combine(directory, finalName)) || Path.Exists(Path.Combine(directory, finalName + ".sha256")); n++)
+            finalName = $"{baseName}-{n}{FileSuffix}";
         var zipPart = Path.Combine(directory, $".yf-zip-{token}.part");
         var finalPath = Path.Combine(directory, finalName);
         try
@@ -270,14 +277,40 @@ public sealed class DatabaseBackupService(
             await using (var read = File.OpenRead(zipPart))
                 hash = Convert.ToHexString(await SHA256.HashDataAsync(read, ct)).ToLowerInvariant();
             var size = new FileInfo(zipPart).Length;
-            File.Move(zipPart, finalPath);
-            await File.WriteAllTextAsync(finalPath + ".sha256", $"{hash} *{finalName}\n", new UTF8Encoding(false), ct);
+            await PublishArchiveAsync(zipPart, finalPath, hash, ct);
             return (finalName, size, hash);
         }
         finally
         {
             TryDelete(dumpPart);
             TryDelete(zipPart);
+        }
+    }
+
+    // Publish the checksum first, without overwriting any existing file. If writing
+    // or renaming it fails, the archive remains a temporary file owned by DumpAsync.
+    internal static async Task PublishArchiveAsync(string zipPart, string finalPath, string hash, CancellationToken ct)
+    {
+        var checksum = finalPath + ".sha256";
+        var pending = zipPart + ".sha256";
+        await using var stream = new FileStream(pending, FileMode.CreateNew, FileAccess.Write, FileShare.None, 4096, useAsync: true);
+        try
+        {
+            await stream.WriteAsync(Encoding.UTF8.GetBytes($"{hash} *{Path.GetFileName(finalPath)}\n"), ct);
+            await stream.DisposeAsync();
+            ct.ThrowIfCancellationRequested();
+            File.Move(pending, checksum);
+            try { File.Move(zipPart, finalPath); }
+            catch
+            {
+                TryDelete(checksum);
+                throw;
+            }
+        }
+        finally
+        {
+            await stream.DisposeAsync();
+            TryDelete(pending);
         }
     }
 
@@ -289,7 +322,14 @@ public sealed class DatabaseBackupService(
         stream.Seek(-length, SeekOrigin.End);
         var buffer = new byte[length];
         await stream.ReadExactlyAsync(buffer, ct);
-        return Encoding.UTF8.GetString(buffer).Contains("-- Dump completed", StringComparison.Ordinal);
+        var tail = Encoding.UTF8.GetString(buffer).TrimEnd();
+        var start = tail.LastIndexOf('\n') + 1;
+        if (start == 0 && stream.Length > length) return false;
+        var line = tail[start..].TrimStart('\uFEFF');
+        const string prefix = "-- Dump completed on ";
+        return line == "-- Dump completed" || line.StartsWith(prefix, StringComparison.Ordinal)
+            && DateTime.TryParseExact(line[prefix.Length..], "yyyy-MM-dd H:mm:ss",
+                CultureInfo.InvariantCulture, DateTimeStyles.AllowInnerWhite, out _);
     }
 
     /// <summary>Keeps the newest N successful backups and deletes only the files this feature created.</summary>
@@ -298,29 +338,52 @@ public sealed class DatabaseBackupService(
         await using var conn = await db.OpenAsync(ct);
         await using var context = EfDb.Use(conn);
         var expired = await context.DatabaseBackupRuns
-            .Where(x => x.Status == "SUCCESS" && !x.FileRemoved && x.FileName != null)
+            .Where(x => x.Status == "SUCCESS" && !x.FileRemoved && x.FileName != null && x.BackupDirectory != null)
             .OrderByDescending(x => x.Id).Skip(Math.Max(1, settings.RetentionCount)).ToListAsync(ct);
         foreach (var run in expired)
         {
             var name = run.FileName!;
-            if (name != Path.GetFileName(name) || !name.StartsWith(FilePrefix, StringComparison.Ordinal) || !name.EndsWith(FileSuffix, StringComparison.Ordinal))
+            if (name != Path.GetFileName(name) || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || !name.StartsWith(FilePrefix, StringComparison.Ordinal) || !name.EndsWith(FileSuffix, StringComparison.Ordinal))
                 continue;
-            var path = Path.Combine(settings.BackupDirectory!, name);
             try
             {
-                TryDelete(path + ".sha256");
-                if (File.Exists(path)) File.Delete(path);
+                var directory = StoragePathPolicy.NormalizeFormat(run.BackupDirectory);
+                var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                if (!Directory.Exists(directory) || !directory.Equals(AppOptions.ResolveComparisonPath(directory), comparison))
+                    continue;
+                var path = Path.Combine(directory, name);
+                if (!await MatchesRunAsync(run, path, ct)) continue;
+                File.Delete(path);
                 run.FileRemoved = true;
+                File.Delete(path + ".sha256");
             }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or ApiException or InvalidOperationException)
             {
                 logger.LogWarning(error, "Could not delete the rotated backup {File}.", name);
             }
         }
         var oldestKept = await context.DatabaseBackupRuns.OrderByDescending(x => x.Id).Skip(KeptRunRecords).Select(x => (ulong?)x.Id).FirstOrDefaultAsync(ct);
-        if (oldestKept is { } cutoff)
-            await context.DatabaseBackupRuns.Where(x => x.Id <= cutoff && x.Status != "RUNNING").ExecuteDeleteAsync(ct);
         await context.SaveChangesAsync(ct);
+        // Retention can exceed the history window. Keep the provenance needed for
+        // later rotation, including while an old volume is temporarily offline.
+        if (oldestKept is { } cutoff)
+            await context.DatabaseBackupRuns.Where(x => x.Id <= cutoff && x.Status != "RUNNING"
+                && (x.Status != "SUCCESS" || x.FileRemoved || x.BackupDirectory == null)).ExecuteDeleteAsync(ct);
+    }
+
+    private static async Task<bool> MatchesRunAsync(DatabaseBackupRun run, string path, CancellationToken ct)
+    {
+        var archive = new FileInfo(path);
+        var checksum = new FileInfo(path + ".sha256");
+        if (run.Sha256 is not { Length: 64 } || !archive.Exists || archive.Length != run.SizeBytes
+            || !checksum.Exists || checksum.Length > 1024
+            || ((archive.Attributes | checksum.Attributes) & FileAttributes.ReparsePoint) != 0)
+            return false;
+        if ((await File.ReadAllTextAsync(checksum.FullName, ct)).TrimEnd() != $"{run.Sha256} *{run.FileName}")
+            return false;
+        await using var stream = archive.OpenRead();
+        return Convert.ToHexString(await SHA256.HashDataAsync(stream, ct)).Equals(run.Sha256, StringComparison.OrdinalIgnoreCase);
     }
 
     internal static bool IsDue(string backupTime, DateOnly? scheduledFor, DateTime utcNow, out DateOnly businessDay)

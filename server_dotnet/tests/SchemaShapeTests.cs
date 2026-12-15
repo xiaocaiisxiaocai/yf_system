@@ -122,6 +122,7 @@ public sealed class SchemaShapeTests
         "20261214014611_AddDataScopeOrgs",
         "20261214070503_SplitIpmsViewPermission",
         "20261214082707_SplitManagementActions",
+        "20261215035535_TrackDatabaseBackupDirectory",
     ];
 
     [Fact]

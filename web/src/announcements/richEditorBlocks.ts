@@ -53,8 +53,31 @@ export function dropSelectedBlock(editor: Editor, from: number, target: EventTar
   return insertion !== null && reorder(editor, source, insertion > source.index ? insertion - 1 : insertion)
 }
 
+// Match AnnouncementDocument.AllowedChild. Move incompatible blocks between
+// quotes instead of letting the editor discard a legacy image, table or text.
+const quoteChildren = ['paragraph', 'heading', 'bulletList', 'orderedList', 'horizontalRule']
+export const quoteContent = '(' + quoteChildren.join(' | ') + ')+'
+
+function splitQuotes(node: JSONContent): JSONContent[] {
+  if (!node.content) return [node]
+  const content = node.content.flatMap(splitQuotes)
+  if (node.type !== 'blockquote') return [{ ...node, content }]
+  const blocks: JSONContent[] = []
+  let quoted: JSONContent[] = []
+  const flush = () => {
+    if (quoted.length) blocks.push({ ...node, content: quoted })
+    quoted = []
+  }
+  for (const child of content) {
+    if (child.type && quoteChildren.includes(child.type)) quoted.push(child)
+    else { flush(); blocks.push(child) }
+  }
+  flush()
+  return blocks.length ? blocks : [{ ...node, content: [{ type: 'paragraph' }] }]
+}
+
 export function editorDocument(json: string | null, legacy: string): JSONContent {
-  if (json) return JSON.parse(json) as JSONContent
+  if (json) return splitQuotes(JSON.parse(json) as JSONContent)[0]
   return { type: 'doc', content: legacy.split(/\r\n?|\n/).map(line =>
     line ? { type: 'paragraph', content: [{ type: 'text', text: line }] } : { type: 'paragraph' }) }
 }

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
@@ -22,6 +22,40 @@ const sheet = {
 } as unknown as ApiResponses['GET /oem/contacts']
 
 describe('PortalContactsPage', () => {
+  it.each([true, false])('厂商粘贴多个项目名，同值合并为一批，失败时停止并刷新（中途失败 %s）', async (failure) => {
+    const dto = {
+      ...sheet, departments: [{
+        id: 3, name: '电控', version: 4, internalTitle: '迅得', vendorTitle: '甲厂商', headerNote: '', vendorHeaderNote: '',
+        internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }],
+        vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
+        orgId: null, canManage: false,
+        rows: ['One', 'One', 'Two', 'Three'].map((text, index) => ({
+          id: 11 + index, version: 3 + index, cells: [{ columnId: 9, text, mergeUp: index === 1 }],
+        })),
+      }],
+    }
+    const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue(dto)
+    const saveContactVendorProject = vi.fn<OemApi['saveContactVendorProject']>().mockResolvedValue(dto)
+    if (failure) saveContactVendorProject.mockResolvedValueOnce(dto).mockRejectedValueOnce(new Error('冲突'))
+    render(<MemoryRouter><OemProvider value={{
+      api: { contactMatrix, saveContactVendorProject } as unknown as OemApi,
+      realm: 'oem', base: '/oem-portal', permissions: new Set(), userId: 5, queryScope: ['portal', 5],
+    }}><PortalContactsPage /></OemProvider></MemoryRouter>)
+    const cell = await screen.findByText('One')
+    fireEvent.mouseDown(cell, { button: 0 })
+    fireEvent.paste(cell.closest('.contact-sheet-scroll')!, { clipboardData: { getData: () => 'A\nA\nB\nC\n越界' } })
+    expect(saveContactVendorProject).not.toHaveBeenCalled()
+    fireEvent.paste(cell.closest('.contact-sheet-scroll')!, { clipboardData: { getData: () => 'A\nA\nB\nC' } })
+    await waitFor(() => expect(saveContactVendorProject).toHaveBeenCalledTimes(failure ? 2 : 3))
+    expect(saveContactVendorProject).toHaveBeenNthCalledWith(1, [{ rowId: 11, expectedVersion: 3 }, { rowId: 12, expectedVersion: 4 }], 'A', 9)
+    expect(saveContactVendorProject).toHaveBeenNthCalledWith(2, [{ rowId: 13, expectedVersion: 5 }], 'B', 9)
+    if (failure) {
+      expect(contactMatrix).toHaveBeenCalledTimes(2)
+      expect(await screen.findByText(/已保存 2 行/)).toBeVisible()
+    } else {
+      expect(saveContactVendorProject).toHaveBeenNthCalledWith(3, [{ rowId: 14, expectedVersion: 6 }], 'C', 9)
+    }
+  })
   it('shows the vendor sheet read-only with the shared 串接工作 cell and exports it', async () => {
     const user = userEvent.setup()
     const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue(sheet)

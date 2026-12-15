@@ -10,10 +10,10 @@ import { OEM_PREVIEW_MAX_BYTES } from '../../oem/components/oemPreview'
 import OutsourceListPage from '../../outsource/pages/OutsourceListPage'
 import { useAuth } from '../../store/auth'
 
-const available: OutsourceItemFileResponse = {
+const available = {
   fileId: 81, transferId: 19, name: '装配图.PNG', sizeBytes: 2048, direction: 'INTERNAL_TO_OEM',
   vendorName: '原外发厂商', sentAt: '2026-11-24T01:30:00Z', state: 'AVAILABLE',
-}
+} satisfies OutsourceItemFileResponse
 
 function item(id: number, fileCount: number, purgedFileCount = 0): OutsourceItemResponse {
   return {
@@ -127,6 +127,18 @@ describe('外发工令档案', () => {
 
     await user.click(await screen.findByRole('button', { name: '档案：1 个文件' }))
     expect(await screen.findByText(available.name)).toBeInTheDocument()
+    expect(fileActions()).toHaveLength(0)
+  })
+
+  it('viewer without file-view gets only names and no size, vendor, time or state', async () => {
+    const user = userEvent.setup()
+    renderList([item(1, 1)], async () => ({ canOpen: false, files: [{ name: available.name }] }), ['outsource:file_view'])
+
+    await user.click(await screen.findByRole('button', { name: '档案：1 个文件' }))
+    const row = within((await screen.findByText(available.name)).closest('li')!)
+    expect(row.queryByText(available.vendorName)).not.toBeInTheDocument()
+    expect(row.queryByText('可用')).not.toBeInTheDocument()
+    expect(row.queryByText('发给厂商')).not.toBeInTheDocument()
     expect(fileActions()).toHaveLength(0)
   })
 

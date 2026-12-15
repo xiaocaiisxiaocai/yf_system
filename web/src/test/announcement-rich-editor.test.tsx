@@ -31,6 +31,39 @@ function setup(options: Partial<React.ComponentProps<typeof RichAnnouncementEdit
 }
 
 describe('公告图文编辑器', () => {
+  it('在引用中插入表格，引用文字和表格都保留且不把表格嵌进引用', async () => {
+    const { value } = setup()
+    fireEvent.click(screen.getByRole('button', { name: '引用' }))
+    await waitFor(() => expect(value().content![0].type).toBe('blockquote'))
+    fireEvent.click(screen.getByRole('button', { name: '表格' }))
+    expect(value().content?.some(n => n.type === 'table')).toBe(true)
+    expect(value().content?.find(n => n.type === 'blockquote')?.content?.[0].content?.[0].text).toBe('第一步')
+  })
+
+  it('在引用中粘贴图片，上传完成后图片独立于引用', async () => {
+    const { value, unfinished } = setup()
+    fireEvent.click(screen.getByRole('button', { name: '引用' }))
+    await waitFor(() => expect(value().content![0].type).toBe('blockquote'))
+    const file = new File(['content'], '步骤.png', { type: 'image/png' })
+    fireEvent.paste(screen.getByRole('textbox', { name: '公告正文' }),
+      { clipboardData: { files: [file], getData: () => '', types: ['Files'] } })
+    await waitFor(() => expect(unfinished).toHaveBeenLastCalledWith(0))
+    expect(value().content?.find(n => n.type === 'image')?.attrs?.assetId).toBe(1)
+    expect(value().content?.filter(n => n.type === 'blockquote')).toHaveLength(1)
+    expect(value().content?.find(n => n.type === 'blockquote')?.content?.[0].content?.[0].text).toBe('第一步')
+  })
+
+  it('粘贴嵌套引用及表格时保持内容、先后顺序和可保存的结构', async () => {
+    const { value } = setup({ legacyBody: '' })
+    const html = '<blockquote><p>甲</p><blockquote><p>乙</p></blockquote><table><tr><td>丙</td></tr></table><p>丁</p></blockquote>'
+    fireEvent.paste(screen.getByRole('textbox', { name: '公告正文' }),
+      { clipboardData: { files: [], getData: (key: string) => key === 'text/html' ? html : '', types: ['text/html'] } })
+    await waitFor(() => expect(value().content?.some(n => n.type === 'table')).toBe(true))
+    expect(JSON.stringify(value())).toMatch(/甲.*乙.*丙.*丁/)
+    for (const quote of value().content!.filter(n => n.type === 'blockquote'))
+      expect(quote.content?.every(n => n.type === 'paragraph')).toBe(true)
+  })
+
   it('把段落拖到图片下半部时移到图片正后方', () => {
     const editor = new Editor({
       extensions: [StarterKit, Node.create({ name: 'image', group: 'block', atom: true, renderHTML: () => ['figure'] })],

@@ -120,7 +120,7 @@ export default function AuditLog() {
     const next = { ...draft, ...patch }
     beginReload(); setPage(1); setDraft(next); setFilters(next)
   }
-  const resetFilters = () => { beginReload(); setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); setPage(1) }
+  const resetFilters = () => { setDraft(EMPTY_FILTERS); setFilters(EMPTY_FILTERS); setPage(1); reload() }
 
   return (
     <Card className="page-card page-card--table audit-page">

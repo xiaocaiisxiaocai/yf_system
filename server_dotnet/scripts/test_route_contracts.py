@@ -88,6 +88,24 @@ def run_recent_route_contracts(admin, Client, conn, check):
         {"responsibleUserId": transfer_user["id"]},
         expected=403,
     )
+    # An explicit project:delete grant is a deletion override only: it never makes someone a transferer.
+    delete_role_id = _new_role(admin, ["project:view", "project:transfer", "project:delete"])
+    delete_user, delete_actor = _new_internal(
+        admin, Client, conn, delete_role_id, "路由合同删除授权员", section_id
+    )
+    admin.call("PUT", f"/api/v1/admin/users/{delete_user['id']}/data-scopes",
+               {"scopes": [{"domain": "project", "scope": "ALL"}]})
+    seen_by_delete_holder = delete_actor.call("GET", f"/api/v1/projects/{project_id}")
+    denied = delete_actor.call(
+        "PUT",
+        f"/api/v1/projects/{project_id}/responsible",
+        {"responsibleUserId": transfer_user["id"]},
+        expected=403,
+    )
+    seen_by_admin = admin.call("GET", f"/api/v1/projects/{project_id}")
+    check("an explicit project:delete grant does not allow transferring someone else's project",
+          seen_by_delete_holder["canTransfer"] is False and seen_by_admin["canTransfer"] is True
+          and "仅项目负责人、所属组织主管或系统管理员" in denied.get("message", ""))
     transferred = admin.call(
         "PUT",
         f"/api/v1/projects/{project_id}/responsible",

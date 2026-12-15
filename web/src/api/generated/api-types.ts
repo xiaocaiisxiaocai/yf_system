@@ -1768,14 +1768,14 @@ export interface OutsourceItemChangeResponse {
 }
 
 export interface OutsourceItemFileResponse {
-  fileId: number
-  transferId: number
   name: string
-  sizeBytes: number
-  direction: string
-  vendorName: string
-  sentAt: string
-  state: string
+  fileId?: number | null
+  transferId?: number | null
+  sizeBytes?: number | null
+  direction?: string | null
+  vendorName?: string | null
+  sentAt?: string | null
+  state?: string | null
 }
 
 export interface OutsourceItemFilesResponse {

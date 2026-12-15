@@ -213,6 +213,8 @@ public sealed class DatabaseBackupRun
     public string Status { get; set; } = null!;
     public DateTime StartedAt { get; set; }
     public DateTime? FinishedAt { get; set; }
+    /// <summary>Directory captured at claim time. Unknown for historical runs, which must not be rotated by path.</summary>
+    public string? BackupDirectory { get; set; }
     public string? FileName { get; set; }
     public long? SizeBytes { get; set; }
     public string? Sha256 { get; set; }
@@ -253,6 +255,7 @@ public sealed class DatabaseBackupRunConfig : IEntityTypeConfiguration<DatabaseB
         builder.Property(x => x.Status).HasColumnName("status").HasMaxLength(16).IsRequired();
         builder.Property(x => x.StartedAt).HasColumnName("started_at").HasColumnType("datetime(3)");
         builder.Property(x => x.FinishedAt).HasColumnName("finished_at").HasColumnType("datetime(3)");
+        builder.Property(x => x.BackupDirectory).HasColumnName("backup_directory").HasMaxLength(500);
         builder.Property(x => x.FileName).HasColumnName("file_name").HasMaxLength(200);
         builder.Property(x => x.SizeBytes).HasColumnName("size_bytes");
         builder.Property(x => x.Sha256).HasColumnName("sha256").HasMaxLength(64);

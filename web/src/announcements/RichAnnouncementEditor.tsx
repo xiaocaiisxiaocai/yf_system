@@ -15,7 +15,7 @@ import { ImageControlsContext, imageFormats, type ImageTask } from './richEditor
 import { UploadedImage, UploadPlaceholder } from './richEditorImageNodes'
 import { BlockAlignment, type BlockAlign } from './richEditorAlign'
 import { TEXT_COLORS, TextColor } from './richEditorColor'
-import { dropSelectedBlock, editorDocument, moveSelectedBlock, persistedDocument, selectedBlock } from './richEditorBlocks'
+import { dropSelectedBlock, editorDocument, moveSelectedBlock, persistedDocument, quoteContent, selectedBlock } from './richEditorBlocks'
 import './richAnnouncementEditor.css'
 
 interface Props {
@@ -32,8 +32,17 @@ function allowedLink(value: string) {
   try { return ['https:', 'http:', 'mailto:'].includes(new URL(value).protocol) } catch { return false }
 }
 
+// Keep StarterKit's commands, paste rules and shortcuts, while making invalid
+// quote children impossible in the editor schema, including pending images.
+const AnnouncementKit = StarterKit.extend({
+  addExtensions() {
+    return (this.parent?.() ?? []).map(extension =>
+      extension.name === 'blockquote' ? extension.extend({ content: quoteContent }) : extension)
+  },
+})
+
 const extensions = [
-  StarterKit.configure({
+  AnnouncementKit.configure({
     heading: { levels: [2, 3] },
     code: false, codeBlock: false,
     link: { openOnClick: false, autolink: false, linkOnPaste: false, isAllowedUri: allowedLink },
@@ -92,10 +101,20 @@ export default function RichAnnouncementEditor(props: Props) {
     const original = replacing && at != null ? current.state.doc.nodeAt(at)?.attrs : null
     const batch = files.map(file => ({ key: newClientUuid(), file, percent: 0, error: '', controller: new AbortController() }))
     const placeholders = batch.map(task => ({ type: 'pendingImage', attrs: { key: task.key, original } }))
-    const range = at == null ? current.state.selection : { from: at, to: replacing ? at + 1 : at }
+    let { from, to } = at == null ? current.state.selection : { from: at, to: replacing ? at + 1 : at }
+    if (from === to) {
+      // At a quote boundary, place the image beside the quote. Splitting at
+      // its first/last character otherwise leaves an empty quotation behind.
+      const pos = current.state.doc.resolve(from)
+      const depth = pos.depth - 1
+      if (depth > 0 && pos.node(depth).type.name === 'blockquote') {
+        if (from === pos.start(depth) + 1) from = to = pos.before(depth)
+        else if (from === pos.end(depth) - 1) from = to = pos.after(depth)
+      }
+    }
     for (const task of batch) taskMap.current.set(task.key, task)
     const inserted = current.chain().command(({ tr }) => { closeHistory(tr); return true })
-      .insertContentAt({ from: range.from, to: range.to }, placeholders).run()
+      .insertContentAt({ from, to }, placeholders).run()
     if (!inserted) {
       for (const task of batch) taskMap.current.delete(task.key)
       return

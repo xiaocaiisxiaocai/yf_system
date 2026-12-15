@@ -4,10 +4,17 @@ using Yf.Api.Infrastructure;
 
 namespace Yf.Api.Modules.Projects;
 
-internal sealed record ProjectDeletionScope(bool HasExplicitPermission, IReadOnlySet<ulong> SupervisedSectionIds)
+/// <summary>
+/// What the caller may do beyond being a project's owner: supervise it (administrator, or leader of its section or of an
+/// organization above it; this alone allows transferring) and delete it (supervising, or an explicit project:delete grant).
+/// </summary>
+internal sealed record ProjectDeletionScope(
+    bool HasExplicitPermission, IReadOnlySet<ulong> SupervisedSectionIds, bool IsAdministrator = false)
 {
-    internal bool CanDelete(ulong? sectionId) =>
-        HasExplicitPermission || sectionId is ulong id && SupervisedSectionIds.Contains(id);
+    internal bool CanSupervise(ulong? sectionId) =>
+        IsAdministrator || sectionId is ulong id && SupervisedSectionIds.Contains(id);
+
+    internal bool CanDelete(ulong? sectionId) => HasExplicitPermission || CanSupervise(sectionId);
 }
 
 /// <summary>
@@ -38,11 +45,13 @@ internal static class ProjectDeletionAuthorization
         MySqlConnection conn, MySqlTransaction? tx, CurrentUser current, CancellationToken ct)
     {
         if (!current.IsInternal) return new(false, new HashSet<ulong>());
-        if (await AccessService.HasPermissionAsync(conn, tx, current.Id, "project:delete", ct))
-            return new(true, new HashSet<ulong>());
+        var explicitPermission = await AccessService.HasPermissionAsync(conn, tx, current.Id, "project:delete", ct);
+        // Holding every permission is not the same as being the administrator: only the built-in role may transfer on that basis.
+        if (await AccessService.IsSystemAdminAsync(conn, tx, current.Id, ct))
+            return new(explicitPermission, new HashSet<ulong>(), true);
         await using var db = EfDb.Use(conn, tx);
         var sections = await SectionsLedBy(db, current.Id).ToHashSetAsync(ct);
-        return new(false, sections);
+        return new(explicitPermission, sections);
     }
 
     internal static async Task RequireAsync(

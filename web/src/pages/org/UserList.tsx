@@ -323,6 +323,7 @@ export default function UserList() {
             canStatus,
             canDelete,
             currentUserId: me?.id,
+            viewerIsAdministrator: me?.isSystemAdmin === true,
             onEdit: (user) => setFormTarget({ editing: user }),
             onResetPassword: setResetTarget,
             onToggleStatus: toggle,

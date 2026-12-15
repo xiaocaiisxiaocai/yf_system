@@ -284,6 +284,45 @@ public sealed class OutsourceFieldTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task ReimportMergesIpmsThenExcelThenExistingValuesAndRechecksThePreview()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var f = await CreateAsync("outsource_ipms_merge", ct);
+        await using var scope = f.Database;
+        const string number = "WO-MERGE";
+        var row = new OutsourceImportRow(2, "2026-11-04", number, "鼎亚", "OEMA", new()
+        {
+            ["machineModel"] = "原机型", ["electricalOwner"] = "原电控", ["quantity"] = "9", ["remark"] = "保留备注",
+        });
+        Assert.Equal(1, (await f.Items.ImportAsync(f.Planner, new([row]), ct)).Created);
+        f.Ipms.Add(number);
+        var snapshot = f.Ipms.Orders[number] with { ElectricalOwner = null, Quantity = 0 };
+        f.Ipms.Orders[number] = snapshot;
+        row = row with { FieldValues = new() { ["machineModel"] = " ", ["quantity"] = null, ["remark"] = "" } };
+        async Task<OutsourceImportPreviewRow> Preview() =>
+            Assert.Single((await f.Items.PreviewImportAsync(f.Planner, new([row]), ct)).Rows);
+        var preview = await Preview();
+        Assert.Equal("READY_UPDATE", preview.Status);
+        Assert.Equal(("ST-201L", 0, snapshot.DueDate), (preview.MachineModel, preview.Quantity, preview.LatestDueDate));
+        var stale = ConfirmUpdate(row, preview);
+        f.Ipms.Orders[number] = snapshot with { MachineModel = "新机型" };
+        Assert.Equal(409, await StatusOfAsync(() => f.Items.ImportAsync(f.Planner, new([stale]), ct)));
+        Assert.Equal(1, (await f.Items.ImportAsync(f.Planner, new([ConfirmUpdate(row, await Preview())]), ct)).Updated);
+        async Task<OutsourceItemResponse> Read() => Assert.Single((await f.Items.ListAsync(f.Buyer, All(), 1, 10, 0, ct)).List);
+        var saved = await Read();
+        Assert.Equal(("新机型", "原电控", "保留备注", 0), (saved.MachineModel, saved.ElectricalOwner, saved.Remark, saved.Quantity));
+        Assert.Equal(snapshot.DueDate, saved.OriginalDueDate);
+        Assert.NotNull(saved.IpmsSyncedAt);
+        row = row with { FieldValues = null };
+        var newer = new DateOnly(2027, 1, 8);
+        f.Ipms.Orders[number] = snapshot with { DueDate = newer, MachineModel = null, Quantity = null };
+        Assert.Equal(1, (await f.Items.ImportAsync(f.Planner, new([ConfirmUpdate(row, await Preview())]), ct)).Updated);
+        var final = await Read();
+        Assert.Equal((snapshot.DueDate, newer, "新机型", 0), (final.OriginalDueDate, final.LatestDueDate, final.MachineModel, final.Quantity));
+        Assert.Equal("SKIPPED", (await Preview()).Status);
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task ImportConfirmationRechecksTheWorkOrderVersionIdentityAndPermissions()
     {
         var ct = TestContext.Current.CancellationToken;

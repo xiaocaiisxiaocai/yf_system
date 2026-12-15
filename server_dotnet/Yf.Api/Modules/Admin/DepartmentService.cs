@@ -288,6 +288,12 @@ public sealed class DepartmentService(IDbContextFactory<YfDbContext> dbFactory, 
         // oem_flow_template_scopes.department_id has no FK, so check it explicitly instead of orphaning the binding.
         if (await context.OemFlowTemplateScopes.AnyAsync(scope => scope.DepartmentId == id, ct))
             throw ApiException.BadRequest("该组织仍绑定 ODM/OEMA 审批模板，请先在审批模板中解除绑定");
+        // Both would otherwise surface as a foreign-key failure (500) or silently shrink someone's data range.
+        if (await context.Projects.AnyAsync(project => project.SectionId == id, ct))
+            throw ApiException.BadRequest("该课别仍被项目引用，请停用组织以保留历史");
+        if (await context.RoleDataScopeOrgs.AnyAsync(scope => scope.OrgId == id, ct)
+            || await context.UserDataScopeOrgs.AnyAsync(scope => scope.OrgId == id, ct))
+            throw ApiException.BadRequest("该组织仍在角色或账号的指定组织范围中，请先调整范围");
         await audit.WriteAsync(context.Database.Connection(), context.Database.Transaction(), actor.Id, "DEPT_DELETE", "department", id, new { row.Name, row.Kind, targetName = row.Name, changes = Array.Empty<AuditChange>() }, null, ct);
         await context.Departments.Where(d => d.Id == id).ExecuteDeleteAsync(ct);
         await tx.CommitAsync(ct);

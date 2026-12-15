@@ -265,6 +265,19 @@ public sealed class PrecompressedStaticFilesTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData("/client.dll.")]
+    [InlineData("/client.dll ")]
+    [InlineData("/sub/appsettings.json.")]
+    public void BlockedFilesStayBlockedWithATrailingDotOrSpace(string path)
+    {
+        File.WriteAllBytes(Path.Combine(root, "client.dll"), [1]);
+        var provider = PublicStaticFileProvider.Create(new TestEnvironment(root));
+
+        Assert.False(PublicStaticFileProvider.IsSafePath(path));
+        Assert.False(provider.GetFileInfo(path).Exists);
+    }
+
     [Fact]
     public async Task DefaultDocumentIsPrecompressedBeforeFallbackRouting()
     {

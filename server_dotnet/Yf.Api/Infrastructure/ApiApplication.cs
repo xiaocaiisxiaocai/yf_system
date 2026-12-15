@@ -222,7 +222,11 @@ public static class ApiApplication
         });
         app.Map("/api/{**path}", () => Results.Json(new ApiErrorResponse(40401, "接口不存在"), statusCode: 404));
         if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html")))
-            app.MapFallbackToFile("index.html");
+            // Deep links get the same revalidation as index.html itself, or a stale shell outlives a release.
+            app.MapFallbackToFile("index.html", new StaticFileOptions
+            {
+                OnPrepareResponse = context => context.Context.Response.Headers.CacheControl = "no-cache",
+            });
         return app;
     }
 

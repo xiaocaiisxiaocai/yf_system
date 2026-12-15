@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Dapper;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
+using Yf.Api.Modules.Outsource;
 using Yf.Api.Tests.Oem;
 
 namespace Yf.Api.Tests;
@@ -51,10 +52,16 @@ public sealed class OutsourceVendorContactSheetTests
         var companyA = await host.CompanyIdOfAsync("vs_va", ct);
         var companyB = await host.CompanyIdOfAsync("vs_vb", ct);
 
-        await host.CreateInternalUserAsync("vs_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vs_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
         await host.CreateInternalUserAsync("vs_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
         var reader = await host.LoginInternalAsync("vs_reader", "Reader#2026", ct);
         var manager = admin;
+
+        // Without the outsourcing list or sheet maintenance nothing of a sheet can be read.
+        await host.CreateInternalUserAsync("vs_outsider", "Outsider#2026", ["dashboard"], null, ct);
+        var outsider = await host.LoginInternalAsync("vs_outsider", "Outsider#2026", ct);
+        foreach (var path in new[] { $"{Base}/vendors/{companyA}/sheet", $"{Base}/vendors/{companyA}/export", $"{Base}/vendors", $"{Base}/org-departments" })
+            await outsider.GetAsync(path, ct).Status(HttpStatusCode.Forbidden);
 
         // Fresh vendors start with an empty sheet; a missing vendor is 404.
         var empty = await reader.GetAsync($"{Base}/vendors/{companyA}/sheet", ct).Ok();
@@ -145,7 +152,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "导入厂商", "vi_v", ct);
         var company = await host.CompanyIdOfAsync("vi_v", ct);
-        await host.CreateInternalUserAsync("vi_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vi_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
         await host.CreateInternalUserAsync("vi_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
         var reader = await host.LoginInternalAsync("vi_reader", "Reader#2026", ct);
         var manager = admin;
@@ -201,7 +208,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         var vendor = await host.CreateVendorAsync(admin, "表格厂商", "vc_v", ct);
         var company = await host.CompanyIdOfAsync("vc_v", ct);
-        await host.CreateInternalUserAsync("vc_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vc_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
         await host.CreateInternalUserAsync("vc_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
         var reader = await host.LoginInternalAsync("vc_reader", "Reader#2026", ct);
         var manager = admin;
@@ -361,7 +368,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "空表厂商", "vs_empty", ct);
         var company = await host.CompanyIdOfAsync("vs_empty", ct);
-        await host.CreateInternalUserAsync("vs_empty_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vs_empty_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
         var reader = await host.LoginInternalAsync("vs_empty_reader", "Reader#2026", ct);
 
         var first = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
@@ -833,6 +840,17 @@ public sealed class OutsourceVendorContactSheetTests
         }, ct).Status(HttpStatusCode.BadRequest);
 
         var projectColumn = department["vendorColumns"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "vendorProject")!;
+        await host.CreateVendorAsync(admin, "另一门户厂商", "vs_portal_other", ct);
+        var otherSheet = await EnsureDepartmentAsync(host, manager, await host.CompanyIdOfAsync("vs_portal_other", ct), "电控", ct);
+        var foreignColumn = otherSheet["departments"]![0]!["vendorColumns"]!.AsArray()
+            .Single(c => c!["kind"]!.GetValue<string>() == "vendorProject")!;
+        var ownRow = portalDepartment["rows"]![0]!;
+        await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects", new
+        {
+            columnId = foreignColumn["id"]!.GetValue<ulong>(),
+            rows = new[] { new { rowId = ownRow["id"]!.GetValue<ulong>(), expectedVersion = ownRow["version"]!.GetValue<uint>() } },
+            vendorProject = "不属于本表的列",
+        }, ct).Status(HttpStatusCode.BadRequest);
         await manager.SendAsync(HttpMethod.Delete, $"{Base}/vendors/{company}/columns/{projectColumn["id"]!.GetValue<ulong>()}",
             new { expectedVersion = noted["departments"]![0]!["version"]!.GetValue<uint>(), confirm = true }, ct).Ok();
         var fresh = await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok();
@@ -864,7 +882,7 @@ public sealed class OutsourceVendorContactSheetTests
         await host.CreateInternalUserAsync("vs_scope_sec", "Manager#2026", codes, section, ct);
         await host.CreateInternalUserAsync("vs_scope_buy", "Manager#2026", codes, purchase, ct);
         await host.CreateInternalUserAsync("vs_scope_none", "Manager#2026", codes, null, ct);
-        await host.CreateInternalUserAsync("vs_scope_read", "Manager#2026", ["outsource"], control, ct);
+        await host.CreateInternalUserAsync("vs_scope_read", "Manager#2026", ["outsource", "outsource:view"], control, ct);
         var ctrl = await host.LoginInternalAsync("vs_scope_ctrl", "Manager#2026", ct);
         var sec = await host.LoginInternalAsync("vs_scope_sec", "Manager#2026", ct);
         var buy = await host.LoginInternalAsync("vs_scope_buy", "Manager#2026", ct);
@@ -1107,5 +1125,49 @@ public sealed class OutsourceVendorContactSheetTests
         Assert.Equal(["新项目一", "新项目二"], Projects("电控"));
         Assert.Empty(Projects("采购"));
         Assert.Equal("说明", after["departments"]!.AsArray().Single(x => x!["name"]!.GetValue<string>() == "电控")!["headerNote"]!.GetValue<string>());
+    }
+    [Fact(Timeout = 240_000)]
+    public async Task DepartmentImportKeepsAnExistingDepartmentWhenACellIsInvalidAuditsAndRefusesDuplicateSheets()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "导入校验厂商", "vs_import_guard", ct);
+        var company = await host.CompanyIdOfAsync("vs_import_guard", ct);
+        await OrgDepartmentAsync(host, "电控", ct);
+        var sheet = await EnsureDepartmentAsync(host, admin, company, "电控", ct);
+        var department = sheet["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        await admin.PostAsync($"{Base}/vendors/{company}/departments/{department["id"]!.GetValue<ulong>()}/rows", new { project = "保留项目" }, ct).Ok();
+
+        using var export = await admin.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
+        var exported = await FirstSheetRowsAsync(export, ct);
+        var headers = Enumerable.Range(0, exported[1].Keys.Max() + 1).Select(i => exported[1].GetValueOrDefault(i, "")).ToArray();
+        string[] Row(string project, string handoff = "") => headers.Select((_, i) => i == 0 ? project : i == 4 ? handoff : "").ToArray();
+        object Sheet(string name, params string[][] rows) => new { name, headers, headerNote = "", vendorHeaderNote = "", rows };
+
+        // One oversized cell rejects its whole department; the rows already there stay.
+        var tooLong = new string('长', OutsourceContactService.MaximumHandoffLength + 1);
+        var rejected = await admin.PostAsync($"{Base}/vendors/{company}/import",
+            new { sheets = new[] { Sheet("电控", Row("新项目"), Row("另一个", tooLong)) } }, ct).Ok();
+        Assert.Equal((0, 1), (rejected["created"]!.GetValue<int>(), rejected["failed"]!.GetValue<int>()));
+        var kept = await admin.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        var keptDepartment = kept["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
+        var projectColumn = keptDepartment["internalColumns"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "project")!["id"]!.GetValue<ulong>();
+        Assert.Equal("保留项目", keptDepartment["rows"]![0]!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == projectColumn)!["text"]!.GetValue<string>());
+
+        // The same department twice in one file is ambiguous, and too many rows are refused up front.
+        await admin.PostAsync($"{Base}/vendors/{company}/import/preview",
+            new { sheets = new[] { Sheet("电控", Row("甲")), Sheet("电控", Row("乙")) } }, ct).Status(HttpStatusCode.BadRequest);
+        var many = Enumerable.Range(0, OutsourceContactService.MaximumImportRows + 1).Select(i => Row($"项目{i}")).ToArray();
+        await admin.PostAsync($"{Base}/vendors/{company}/import", new { sheets = new[] { Sheet("电控", many) } }, ct).Status(HttpStatusCode.BadRequest);
+
+        // A good import is audited with its outcome.
+        var ok = await admin.PostAsync($"{Base}/vendors/{company}/import", new { sheets = new[] { Sheet("电控", Row("新项目")) } }, ct).Ok();
+        Assert.Equal(1, ok["created"]!.GetValue<int>());
+        await using var conn = await host.OpenAsync(ct);
+        var detail = await conn.ExecuteScalarAsync<string>(
+            "SELECT detail FROM audit_logs WHERE action = 'OUTSOURCE_CONTACT_SHEET' AND target_id = @company ORDER BY id DESC LIMIT 1", new { company });
+        Assert.Contains("IMPORT", detail, StringComparison.Ordinal);
+        Assert.Contains("电控", detail, StringComparison.Ordinal);
     }
 }

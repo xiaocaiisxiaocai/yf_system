@@ -186,6 +186,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
     private static void ValidateScopeEntries(IReadOnlyList<DataScopeEntry>? entries)
     {
         if (entries is null || entries.Count == 0) throw ApiException.BadRequest("请提供数据范围");
+        if (entries.Any(entry => entry is null)) throw ApiException.BadRequest("数据范围不能包含空项");
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {
@@ -366,7 +367,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         // Giving a scoped action can activate a wider pre-existing range even without editing the range
         // setting. Capture the grantor before any changes (a role can include the grantor themselves).
         DataScopeResolution? announcementCeiling = null;
-        if (valid.Any(p => !oldIds.Contains(p.Id) && p.Code is "announcement:publish" or "announcement:pin" or "announcement:reads")
+        if (valid.Any(p => !oldIds.Contains(p.Id) && DataScopeService.AnnouncementPermissions.Contains(p.Code, StringComparer.Ordinal))
             && !await AccessService.IsSystemAdminAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct))
             announcementCeiling = await DataScopeService.ResolveAsync(context, actor.Id, DataScopeDomains.Announcement, ct);
         var newIds = ids.ToHashSet();

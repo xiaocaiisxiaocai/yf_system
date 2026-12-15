@@ -74,6 +74,7 @@ public sealed class StorageMigrationWorker(
         try
         {
             var migration = new Migration(row.Kind, row.PreviousPath!, row.Path);
+            StoragePathPolicy.RequireSource(migration.Source);
             if (row.Kind == StorageKinds.Log) await MoveLogsAsync(migration, run.Token);
             else await MigrateStorageAsync(migration, row.Phase ?? StoragePhases.Copying, run.Token);
         }
@@ -147,33 +148,30 @@ public sealed class StorageMigrationWorker(
         Directory.CreateDirectory(migration.Target);
         var progress = await LoadProgressAsync(migration, ct);
         var remaining = new List<string>();
-        if (Directory.Exists(migration.Source))
+        foreach (var file in new DirectoryInfo(migration.Source).EnumerateFiles("*", SearchOption.TopDirectoryOnly))
         {
-            foreach (var file in new DirectoryInfo(migration.Source).EnumerateFiles("*", SearchOption.TopDirectoryOnly))
+            ct.ThrowIfCancellationRequested();
+            if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+            progress.TotalFiles++;
+            progress.TotalBytes += file.Length;
+            var destination = Path.Combine(migration.Target, file.Name);
+            for (var attempt = 1; File.Exists(destination); attempt++)
+                destination = Path.Combine(migration.Target,
+                    $"{Path.GetFileNameWithoutExtension(file.Name)}-moved-{attempt}{file.Extension}");
+            try
             {
-                ct.ThrowIfCancellationRequested();
-                if ((file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                progress.TotalFiles++;
-                progress.TotalBytes += file.Length;
-                var destination = Path.Combine(migration.Target, file.Name);
-                for (var attempt = 1; File.Exists(destination); attempt++)
-                    destination = Path.Combine(migration.Target,
-                        $"{Path.GetFileNameWithoutExtension(file.Name)}-moved-{attempt}{file.Extension}");
-                try
-                {
-                    var length = file.Length;
-                    await CopyVerifiedAsync(file.FullName, destination, migration.Target, ct);
-                    File.Delete(file.FullName);
-                    progress.CopiedFiles++;
-                    progress.CopiedBytes += length;
-                    progress.DeletedFiles++;
-                }
-                catch (IOException)
-                {
-                    remaining.Add(file.Name);
-                }
-                await MaybeSaveAsync(migration, progress, StoragePhases.Copying, ct);
+                var length = file.Length;
+                await CopyVerifiedAsync(file.FullName, destination, migration.Target, ct);
+                File.Delete(file.FullName);
+                progress.CopiedFiles++;
+                progress.CopiedBytes += length;
+                progress.DeletedFiles++;
             }
+            catch (IOException)
+            {
+                remaining.Add(file.Name);
+            }
+            await MaybeSaveAsync(migration, progress, StoragePhases.Copying, ct);
         }
         await CompleteAsync(migration, progress, remaining, ct);
     }
@@ -380,6 +378,7 @@ public sealed class StorageMigrationWorker(
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         var note = kept.Count == 0 ? null
             : $"旧目录保留 {kept.Count} 个未删除的文件（内容与新目录不一致或无法删除），例如：{string.Join("、", kept.Take(5))}";
+        StoragePathPolicy.RequireSource(migration.Source);
         var changed = await Current(context, migration).ExecuteUpdateAsync(setters => setters
             .SetProperty(item => item.PreviousPath, (string?)null)
             .SetProperty(item => item.Status, StorageStatuses.Idle)
@@ -419,6 +418,7 @@ public sealed class StorageMigrationWorker(
             var now = await DbClock.UtcNowAsync(context, ct, 3);
             var message = error switch
             {
+                ApiException { Status: 409 } conflict => conflict.Message,
                 UnauthorizedAccessException => "无权限读写存储目录，请检查 IIS 应用池账号的目录权限",
                 IOException io when io.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) => "目标磁盘空间不足",
                 _ => $"迁移出错（{error.GetType().Name}），请检查磁盘与权限后重试",

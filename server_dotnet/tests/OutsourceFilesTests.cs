@@ -226,8 +226,12 @@ public sealed class OutsourceFilesTests
         var path = $"{Items}/{item}/files";
         var listed = await reader.GetAsync(path, ct).Ok();
         Assert.False(listed["canOpen"]!.GetValue<bool>());
-        Assert.Equal("reference.pdf", Assert.Single(listed["files"]!.AsArray())!["name"]!.GetValue<string>());
-        Assert.True((await opener.GetAsync(path, ct).Ok())["canOpen"]!.GetValue<bool>());
+        var file = Assert.Single(listed["files"]!.AsArray())!.AsObject();
+        Assert.Equal("name", Assert.Single(file).Key);
+        Assert.Equal("reference.pdf", file["name"]!.GetValue<string>());
+        var opened = await opener.GetAsync(path, ct).Ok();
+        Assert.True(opened["canOpen"]!.GetValue<bool>());
+        Assert.Equal(transfer, Assert.Single(opened["files"]!.AsArray())!.Id("transferId"));
         await admin.GetAsync($"{Items}/999999/files", ct).Status(HttpStatusCode.NotFound);
     }
 

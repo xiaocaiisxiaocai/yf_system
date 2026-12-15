@@ -76,6 +76,33 @@ public sealed class FilesStorageSafetyTests
     }
 
     [Fact]
+    public void RecursiveDeleteRejectsAnAliasToAnotherTreeInsideTheSameRoot()
+    {
+        var root = Directory.CreateTempSubdirectory("yf_delete_alias_").FullName;
+        var real = Directory.CreateDirectory(Path.Combine(root, "kept")).FullName;
+        var child = Directory.CreateDirectory(Path.Combine(real, "child")).FullName;
+        var payload = Path.Combine(child, "keep.part");
+        var link = Path.Combine(root, "disposable");
+        try
+        {
+            File.WriteAllText(payload, "keep");
+            Directory.CreateSymbolicLink(link, real);
+            var ct = TestContext.Current.CancellationToken;
+            Assert.Throws<InvalidOperationException>(() => FileStorage.DeleteDirectoryTree(root, link, ct));
+            Assert.Throws<InvalidOperationException>(() => FileStorage.DeleteDirectoryTree(root, Path.Combine(link, "child"), ct));
+            Assert.Equal("keep", File.ReadAllText(payload));
+            Directory.Delete(link, recursive: false);
+            Assert.True(FileStorage.DeleteDirectoryTree(root, real, ct));
+            Assert.False(FileStorage.DeleteDirectoryTree(root, real, ct));
+        }
+        finally
+        {
+            if (new DirectoryInfo(link).LinkTarget is not null) Directory.Delete(link, recursive: false);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void DirectoryCreationRejectsEscapingLinkBeforeCreatingOutsideStorageRoot()
     {
         var sandbox = Path.Combine(Path.GetTempPath(), "yf_file_create_" + Guid.NewGuid().ToString("N"));

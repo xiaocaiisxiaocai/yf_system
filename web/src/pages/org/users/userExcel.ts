@@ -81,8 +81,8 @@ export async function prepareUserImport(
       return { rowNumber: row.rowNumber, key, detail, status: 'INVALID', message: ACCOUNT_NAME_MESSAGE }
     if (row.numericCells.has('账号'))
       return { rowNumber: row.rowNumber, key, detail, status: 'INVALID', message: '账号列请设置为文本格式，以保留前导零' }
-    if (!realName || Array.from(realName).length > 64)
-      return { rowNumber: row.rowNumber, key, detail, status: 'INVALID', message: '姓名不能为空且不能超过 64 个字符' }
+    if (!realName || Array.from(realName).length > 32)
+      return { rowNumber: row.rowNumber, key, detail, status: 'INVALID', message: '姓名不能为空且不能超过 32 个字符' }
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       return { rowNumber: row.rowNumber, key, detail, status: 'INVALID', message: '邮箱格式不正确' }
     const organizations = organizationsByName.get(departmentName.toLowerCase()) ?? []

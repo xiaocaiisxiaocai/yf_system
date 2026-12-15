@@ -71,7 +71,13 @@ public sealed partial class MesMirrorSyncService(
         {
             error = await SanitizeAsync(unavailable.Message);
         }
-        catch (Exception unexpected) when (unexpected is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            // A pass that stopped half way must not be recorded as a success.
+            error = "抓取被中断";
+            throw;
+        }
+        catch (Exception unexpected)
         {
             error = Generic;
             logger.LogWarning(unexpected, "MES mirror sync failed.");

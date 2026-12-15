@@ -49,7 +49,11 @@ if (app is not null)
         }
         app.Use(async (context, next) =>
         {
-            if (context.Request.Path == "/api/v1/admin/system/mail-settings/test")
+            // Routing ignores case and a trailing slash, so the guard must too.
+            var path = (context.Request.Path.Value ?? "").TrimEnd('/');
+            if (path.Equals("/api/v1/admin/system/mail-settings/diagnose", StringComparison.OrdinalIgnoreCase))
+                await CheckCaptureAsync(context.RequestAborted);
+            if (path.Equals("/api/v1/admin/system/mail-settings/test", StringComparison.OrdinalIgnoreCase))
             {
                 await CheckCaptureAsync(context.RequestAborted);
                 context.Request.EnableBuffering();

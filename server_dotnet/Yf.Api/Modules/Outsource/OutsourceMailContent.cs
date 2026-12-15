@@ -81,8 +81,12 @@ internal static class OutsourceMailContent
         _ => "#e6f4ea",
     };
 
+    /// <summary>
+    /// The vendor is copied on this mail, so a column the vendor may not see (设定 → 栏位设定) stays out of it;
+    /// <paramref name="vendorVisible"/> holds the keys of the vendor-visible columns.
+    /// </summary>
     internal static (string Subject, string Html, string Text) ElectricalHandoff(
-        OutsourceItemResponse item, string signer, DateTime occurredAt)
+        OutsourceItemResponse item, string signer, DateTime occurredAt, IReadOnlySet<string> vendorVisible)
     {
         var action = item.ElectricalHandoff ? "转迅得电控" : "撤回转迅得电控";
         var subject = $"【{action}】{item.VendorName} 工令 {item.WorkOrderNo}";
@@ -91,16 +95,19 @@ internal static class OutsourceMailContent
             ? "以下 1 笔工令已由厂商签名转交迅得电控。"
             : "厂商已签名撤回以下 1 笔工令的电控转交。";
         var time = occurredAt.AddHours(8).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
-        (string Label, string? Value)[] details =
+        (string? Key, string Label, string? Value)[] candidates =
         [
-            ("工令", item.WorkOrderNo),
-            ("客户", item.Customer),
-            ("机型", item.MachineModel),
-            ("外发类型", item.TypeLabel ?? item.TypeCode),
-            ("外发厂商", item.VendorName),
-            ("签名人", signer),
-            ("操作时间", $"{time} (UTC+8)"),
+            (null, "工令", item.WorkOrderNo),
+            ("customer", "客户", item.Customer),
+            ("machineModel", "机型", item.MachineModel),
+            ("type", "外发类型", item.TypeLabel ?? item.TypeCode),
+            // The vendor's own name; it is in the subject as well.
+            (null, "外发厂商", item.VendorName),
+            (null, "签名人", signer),
+            (null, "操作时间", $"{time} (UTC+8)"),
         ];
+        var details = candidates.Where(field => field.Key is null || vendorVisible.Contains(field.Key))
+            .Select(field => (field.Label, field.Value)).ToArray();
         var headers = details.Select(field => field.Label);
         var color = StatusColor(item.Status);
         return (subject,

@@ -268,10 +268,17 @@ internal static class StoragePathPolicy
     private static bool Within(string path, string root) =>
         path.Equals(root, PathComparison) || path.StartsWith(root + Path.DirectorySeparatorChar, PathComparison);
 
+    // An unconfigured first location never enters the migration path. A configured root
+    // must still be present even if it currently contains no files.
+    internal static void RequireSource(string root)
+    {
+        if (!Directory.Exists(root))
+            throw ApiException.Conflict("迁移源目录不存在或不可访问，请恢复目录后重试");
+    }
+
     /// <summary>Total bytes of the regular files under <paramref name="root"/>, skipping links.</summary>
     internal static (long Files, long Bytes) Measure(string root, CancellationToken ct)
     {
-        if (!Directory.Exists(root)) return (0, 0);
         long files = 0, bytes = 0;
         foreach (var file in StorageTree.Files(root, ct))
         {
@@ -288,14 +295,17 @@ internal static class StorageTree
     internal static IEnumerable<FileInfo> Files(string root, CancellationToken ct)
     {
         var pending = new Stack<DirectoryInfo>();
-        pending.Push(new DirectoryInfo(root));
+        var source = new DirectoryInfo(root);
+        pending.Push(source);
         while (pending.Count > 0)
         {
             ct.ThrowIfCancellationRequested();
             var directory = pending.Pop();
             FileSystemInfo[] entries;
             try { entries = directory.GetFileSystemInfos(); }
-            catch (DirectoryNotFoundException) { continue; }
+            // Concurrent cleanup may remove a child, but losing the root is never
+            // equivalent to a successful empty pass.
+            catch (DirectoryNotFoundException) when (directory != source) { continue; }
             foreach (var entry in entries.OrderBy(item => item.Name, StringComparer.Ordinal))
             {
                 if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) continue;

@@ -41,6 +41,16 @@ public sealed class DatabaseBackupTests
             await File.WriteAllTextAsync(truncated, "CREATE TABLE t(a int);\nINSERT INTO t VALUES (1)");
             Assert.True(await DatabaseBackupService.HasCompletionMarkerAsync(complete, default));
             Assert.False(await DatabaseBackupService.HasCompletionMarkerAsync(truncated, default));
+            // Only the final line counts: a marker quoted inside the data, a made-up date or trailing content is not a finished dump.
+            var forged = Path.Combine(sandbox, "forged.sql");
+            await File.WriteAllTextAsync(forged, "INSERT INTO t VALUES ('-- Dump completed on 2026-12-09  2:00:00');\nINSERT INTO t VALUES (2)");
+            Assert.False(await DatabaseBackupService.HasCompletionMarkerAsync(forged, default));
+            var made = Path.Combine(sandbox, "made.sql");
+            await File.WriteAllTextAsync(made, "-- Dump completed on now\n");
+            Assert.False(await DatabaseBackupService.HasCompletionMarkerAsync(made, default));
+            var undated = Path.Combine(sandbox, "undated.sql");
+            await File.WriteAllTextAsync(undated, "CREATE TABLE t(a int);\n-- Dump completed\n");
+            Assert.True(await DatabaseBackupService.HasCompletionMarkerAsync(undated, default));
         }
         finally { Directory.Delete(sandbox, true); }
     }
@@ -93,6 +103,76 @@ public sealed class DatabaseBackupTests
             Assert.Contains("--triggers", request.Flags);
             Assert.Contains("--events", request.Flags);
             Assert.DoesNotContain(request.Password, string.Join(' ', request.Flags));
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task RotationDeletesAnOldBackupInTheDirectoryItWasWrittenToAndNeverTouchesUnattributedRuns()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_dirs", ct);
+        var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var first = Path.Combine(sandbox, "first");
+            var second = Path.Combine(sandbox, "second");
+            var runner = new FakeRunner();
+            var (service, admin) = await ServiceAsync(database, app, runner, ct);
+
+            await service.SaveSettingsAsync(admin, new(false, "02:30", first, 5, null), null, ct);
+            await service.StartManualAsync(admin, null, ct);
+            await service.WaitForIdleAsync();
+            await service.StartManualAsync(admin, null, ct);
+            await service.WaitForIdleAsync();
+            var runs = (await service.StatusAsync(ct)).Runs;
+            Assert.Equal(2, Directory.GetFiles(first, "yf-backup-*.sql.gz").Length);
+            var oldest = runs[1].FileName!;
+            // The second run is recorded as an unattributed (pre-upgrade) one: it must never be rotated by path.
+            await using (var conn = await database.Database.OpenAsync(ct))
+                await conn.ExecuteAsync(new CommandDefinition(
+                    "UPDATE database_backup_runs SET backup_directory=NULL WHERE id=@id", new { id = runs[0].Id }, cancellationToken: ct));
+
+            // The directory changes; a file with the same name in the new directory is not the old run's file.
+            Directory.CreateDirectory(second);
+            await File.WriteAllTextAsync(Path.Combine(second, oldest), "someone else's file", ct);
+            await service.SaveSettingsAsync(admin, new(false, "02:30", second, 1, null), null, ct);
+            await service.StartManualAsync(admin, null, ct);
+            await service.WaitForIdleAsync();
+
+            Assert.False(File.Exists(Path.Combine(first, oldest)));
+            Assert.Equal("someone else's file", await File.ReadAllTextAsync(Path.Combine(second, oldest), ct));
+            Assert.True(File.Exists(Path.Combine(first, runs[0].FileName!)));
+            Assert.Equal(2, (await service.StatusAsync(ct)).Runs.Count(run => !run.FileRemoved));
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact]
+    public async Task PublishingAnArchiveNeverLeavesAnArchiveWithoutItsChecksumOrOverwritesExistingFiles()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sandbox = Sandbox();
+        try
+        {
+            var part = Path.Combine(sandbox, ".yf-zip-x.part");
+            var final = Path.Combine(sandbox, "yf-backup-x.sql.gz");
+            await File.WriteAllTextAsync(part, "archive", ct);
+            await DatabaseBackupService.PublishArchiveAsync(part, final, new string('a', 64), ct);
+            Assert.False(File.Exists(part));
+            Assert.Equal("archive", await File.ReadAllTextAsync(final, ct));
+            Assert.Equal($"{new string('a', 64)} *yf-backup-x.sql.gz\n", await File.ReadAllTextAsync(final + ".sha256", ct));
+
+            // An existing checksum is never overwritten; the new archive stays a temporary file for the caller to remove.
+            var other = Path.Combine(sandbox, "yf-backup-y.sql.gz");
+            await File.WriteAllTextAsync(other + ".sha256", "stale", ct);
+            var second = Path.Combine(sandbox, ".yf-zip-y.part");
+            await File.WriteAllTextAsync(second, "archive-2", ct);
+            await Assert.ThrowsAnyAsync<IOException>(() => DatabaseBackupService.PublishArchiveAsync(second, other, new string('b', 64), ct));
+            Assert.False(File.Exists(other));
+            Assert.Equal("stale", await File.ReadAllTextAsync(other + ".sha256", ct));
+            Assert.Empty(Directory.GetFiles(sandbox, "*.part.sha256"));
         }
         finally { Directory.Delete(sandbox, true); }
     }
@@ -152,7 +232,7 @@ public sealed class DatabaseBackupTests
                 attempt++;
                 if (attempt == 1) return new(2, "mysqldump: Error: 'Access denied; you need (at least one of) the PROCESS privilege(s)'");
                 if (attempt == 2) return new(2, "mysqldump: Couldn't execute: Unknown table 'COLUMN_STATISTICS' in information_schema");
-                File.WriteAllText(request.OutputFile, "-- Dump completed on now\n");
+                File.WriteAllText(request.OutputFile, "-- Dump completed on 2026-12-09 2:00:00\n");
                 return new(0, "");
             };
             await service.StartManualAsync(admin, null, ct);

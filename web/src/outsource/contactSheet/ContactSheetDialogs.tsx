@@ -36,7 +36,8 @@ export function CopyDialog({ vendorId, vendors, onClose, onSaved }: {
 }
 
 /** 把当前厂商的部门、列和迅得侧内容复制到选中的其他厂商。 */
-export function CopyToDialog({ vendorId, vendors, onClose, onSaved }: {
+export function CopyToDialog({ vendorId, vendors, canReplace, onClose, onSaved }: {
+  canReplace: boolean
   vendorId: number
   vendors: { id: number; name: string }[]
   onClose: () => void
@@ -50,7 +51,7 @@ export function CopyToDialog({ vendorId, vendors, onClose, onSaved }: {
     if (targets.length === 0) { Message.warning('请选择要复制到的厂商'); return }
     setSaving(true)
     try {
-      await sheetApi.copyTo(vendorId, targets, mode)
+      await sheetApi.copyTo(vendorId, targets, canReplace ? mode : 'fillMissing')
       Message.success('已复制到所选厂商')
       await onSaved()
     } catch { /* 请求层已提示 */ } finally { setSaving(false) }
@@ -64,7 +65,7 @@ export function CopyToDialog({ vendorId, vendors, onClose, onSaved }: {
         </Select>
         <Radio.Group value={mode} onChange={setMode}>
           <Radio value="fillMissing">只补没有的同名部门</Radio>
-          <Radio value="replace">整份替换</Radio>
+          {canReplace && <Radio value="replace">整份替换</Radio>}
         </Radio.Group>
       </Space>
     </Modal>

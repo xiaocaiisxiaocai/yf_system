@@ -8,12 +8,21 @@ public sealed class DatabaseBackupWorker(
 {
     private static readonly TimeSpan ScanInterval = TimeSpan.FromMinutes(1);
 
+    // Manual backups remain available with the scheduler disabled. Resolve a previous
+    // process's lease before the host starts accepting manual requests.
+    public override async Task StartAsync(CancellationToken cancellationToken)
+    {
+        try { await service.RecoverAsync(cancellationToken); }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            logger.LogWarning(error, "Database backup recovery failed.");
+        }
+        await base.StartAsync(cancellationToken);
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.WorkerEnabled) return;
-        try { await service.RecoverAsync(stoppingToken); }
-        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
-        catch (Exception error) { logger.LogWarning(error, "Database backup recovery failed."); }
         using var timer = new PeriodicTimer(ScanInterval);
         do
         {

@@ -471,6 +471,11 @@ namespace Yf.Api.Infrastructure.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
 
+                    b.Property<string>("BackupDirectory")
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("backup_directory");
+
                     b.Property<string>("Error")
                         .HasMaxLength(1000)
                         .HasColumnType("varchar(1000)")

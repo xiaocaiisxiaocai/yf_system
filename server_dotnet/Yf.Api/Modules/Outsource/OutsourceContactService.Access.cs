@@ -48,7 +48,7 @@ public sealed partial class OutsourceContactService
     public async Task<OutsourceContactOrgOption[]> ListOrgDepartmentsAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
+        await AuthorizeSheetReadAsync(context, actor, ct);
         var scope = await ScopeAsync(context, actor, ct);
         var departments = context.Departments.AsNoTracking().Where(d => d.Kind == "DEPARTMENT" && d.Status == AccountStatuses.Active);
         if (!scope.IsAdministrator) departments = departments.Where(d => d.Id == scope.OrgId);

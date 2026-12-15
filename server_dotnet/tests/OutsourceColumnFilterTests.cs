@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Dapper;
+using Yf.Api.Modules.Outsource;
 using Yf.Api.Tests.Oem;
 
 namespace Yf.Api.Tests;
@@ -108,7 +109,8 @@ public sealed class OutsourceColumnFilterTests
             using var sheet = workbook.GetEntry("xl/worksheets/sheet1.xml")!.Open();
             var worksheet = await XDocument.LoadAsync(sheet, LoadOptions.None, ct);
             var ns = worksheet.Root!.Name.Namespace;
-            Assert.Equal(matches, worksheet.Descendants(ns + "t").Select(t => t.Value)
+            // Open work orders IPMS has no data for yet carry a marker; the filter is about which rows appear.
+            Assert.Equal(matches, worksheet.Descendants(ns + "t").Select(t => t.Value.Replace(OutsourceWorkbook.UnsyncedSuffix, ""))
                 .Where(text => text.StartsWith("COL-", StringComparison.Ordinal)));
         }
 

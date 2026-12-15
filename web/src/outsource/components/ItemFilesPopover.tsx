@@ -57,32 +57,34 @@ export default function ItemFilesPopover({ fileCount, purgedFileCount, loadFiles
         {load.status === 'error' && <LoadError message={load.message} onRetry={() => void fetchFiles()} />}
         {load.status === 'ready' && (load.response.files.length === 0 ? <Empty description="暂无档案" />
           : <ul className="outsource-files-list">
-            {load.response.files.map((file) => {
-              const state = states[file.state]
+            {load.response.files.map((file, index) => {
+              // Without the file-view permission the server sends the name only.
+              const detailed = file.fileId !== undefined && file.sizeBytes !== undefined
+              const state = file.state ? states[file.state] : undefined
               const ext = extensionOf(file.name)
               const previewDisabledReason = !oemPreviewKind(ext)
                 ? '暂不支持在线预览该格式，请下载查看'
-                : file.sizeBytes > OEM_PREVIEW_MAX_BYTES
+                : (file.sizeBytes ?? 0) > OEM_PREVIEW_MAX_BYTES
                   ? `文件超过 ${fmtSize(OEM_PREVIEW_MAX_BYTES)}，请下载查看`
                   : undefined
-              return <li key={file.fileId} className="outsource-files-row">
+              return <li key={file.fileId ?? `name-${index}`} className="outsource-files-row">
                 <div className="outsource-files-summary">
                   <span className={file.state === 'PURGED' ? 'outsource-files-name--purged' : undefined}>{file.name}</span>
-                  <Tag size="small">{directions[file.direction] ?? file.direction}</Tag>
-                  <Tag size="small" color={state?.color}>{state?.label ?? file.state}</Tag>
+                  {file.direction && <Tag size="small">{directions[file.direction] ?? file.direction}</Tag>}
+                  {file.state && <Tag size="small" color={state?.color}>{state?.label ?? file.state}</Tag>}
                 </div>
-                <div className="outsource-files-details">
-                  <span>{fmtSize(file.sizeBytes)}</span><span>{file.vendorName}</span><span>{fmtTime(file.sentAt)}</span>
+                {detailed && <div className="outsource-files-details">
+                  <span>{fmtSize(file.sizeBytes!)}</span><span>{file.vendorName}</span><span>{file.sentAt ? fmtTime(file.sentAt) : ''}</span>
                   {load.response.canOpen === true && file.state === 'AVAILABLE' && <Space size={4} className="outsource-files-actions">
                     <Tooltip content={previewDisabledReason} disabled={!previewDisabledReason} trigger={['hover', 'click']}>
                       <Button type="text" size="mini" aria-label={`预览 ${file.name}`}
                         disabled={Boolean(previewDisabledReason)}
-                        onClick={() => setPreview({ id: file.fileId, originalName: file.name, ext })}>预览</Button>
+                        onClick={() => setPreview({ id: file.fileId!, originalName: file.name, ext })}>预览</Button>
                     </Tooltip>
                     <Button type="text" size="mini" aria-label={`下载 ${file.name}`}
-                      onClick={() => void downloadOemFile(api, file.fileId).catch(() => undefined)}>下载</Button>
+                      onClick={() => void downloadOemFile(api, file.fileId!).catch(() => undefined)}>下载</Button>
                   </Space>}
-                </div>
+                </div>}
               </li>
             })}
           </ul>)}
