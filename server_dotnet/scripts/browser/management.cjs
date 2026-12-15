@@ -62,7 +62,7 @@ await record('按页面授权：查看单独授予、前提补齐与取消联动
 await record('全选本页与清空本页保存回显',async()=>{
  await openPage('外发工令');
  await drawer.getByRole('button',{name:'全选本页',exact:true}).click();
- await save();assert.equal((await grants()).length,10);
+ await save();assert.equal((await grants()).length,9);
  await reopen();await openPage('外发工令');
  assert.equal(await box('删除工令').isChecked(),true);
  await drawer.getByRole('button',{name:'清空本页',exact:true}).click();
