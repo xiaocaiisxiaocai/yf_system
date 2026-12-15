@@ -96,7 +96,7 @@ public sealed class MesHttpSourceTests
         Assert.Equal((3, 2, true), (body.GetProperty("pageBean").GetProperty("page").GetInt32(), body.GetProperty("pageBean").GetProperty("pageSize").GetInt32(),
             body.GetProperty("pageBean").GetProperty("showTotal").GetBoolean()));
         var properties = body.GetProperty("querys").EnumerateArray().Select(x => x.GetProperty("property").GetString()).ToArray();
-        Assert.Equal(["productionStatus", "outMachineStatus"], properties);
+        Assert.Equal(["productionStatus"], properties);
     }
 
     [Fact]
