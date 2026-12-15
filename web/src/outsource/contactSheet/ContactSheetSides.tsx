@@ -1,5 +1,5 @@
 import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { Button, Dropdown, Menu, Modal, Select, Space } from '@arco-design/web-react'
+import { Button, Dropdown, Menu, Message, Modal, Select, Space } from '@arco-design/web-react'
 import { columnGroup, columnMergeEdits, columnSplitEdits, parseClipboardText, parsePeople, stripExcelQuotes, toClipboardText } from './sheetMerge'
 import { growToContent } from './growTextarea'
 import {
@@ -11,6 +11,8 @@ type SideName = 'INTERNAL' | 'VENDOR'
 type ViewName = 'both' | 'internal' | 'vendor'
 type CellPos = { side: SideName; r: number; c: number }
 type CellRange = { side: SideName; r0: number; r1: number; c0: number; c1: number }
+type TextTarget = { rowIndex: number; column: ContactColumn; text: string }
+export type DepartmentCellEdit = { rowId: number; expectedVersion: number; columnId: number; text: string; merge?: boolean }
 
 const selectionRange = (anchor: CellPos | null, focus: CellPos | null): CellRange | null => {
   if (!anchor || !focus || anchor.side !== focus.side) return null
@@ -79,11 +81,7 @@ function AddDepartment({ existing, onAdd }: { existing: ContactDepartment[]; onA
   )
 }
 
-/** 一家厂商当前部门的联络表：上面是部门，下面是总表 / 迅得 / 外包，总表左右各一张表。 */
-export default function ContactSheetSides({
-  vendorId, vendorName, departments, sheetVersion, canManage = false, vendorMode = false, onReload,
-  onSaveVendorNote, onEditVendorProject,
-}: {
+interface SheetProps {
   vendorId?: number
   vendorName: string
   departments: ContactDepartment[]
@@ -93,21 +91,38 @@ export default function ContactSheetSides({
   vendorMode?: boolean
   onReload?: () => Promise<void>
   onSaveVendorNote?: (departmentId: number, expectedVersion: number, text: string) => Promise<void>
-  onEditVendorProject?: (row: ContactDepartmentRow, columnId: number, text: string) => Promise<void>
-}) {
-  const [departmentId, setDepartmentId] = useState(departments[0]?.id)
+  onEditVendorProjects?: (edits: DepartmentCellEdit[]) => Promise<void>
+}
+
+/** 刷新时保留当前页签；选区、编辑框和右键菜单只属于原来的行列顺序。 */
+export default function ContactSheetSides(props: SheetProps) {
+  const [departmentId, setDepartmentId] = useState(props.departments[0]?.id)
   const [view, setView] = useState<ViewName>('both')
+  const department = props.departments.find((item) => item.id === departmentId) ?? props.departments[0]
+  const gridKey = JSON.stringify([props.vendorId, department?.id, view, department?.rows.map(row => row.id),
+    department?.internalColumns.map(col => col.id), department?.vendorColumns.map(col => col.id)])
+  return <DepartmentGrid key={gridKey} {...props} department={department} view={view} setView={setView} setDepartmentId={setDepartmentId} />
+}
+
+function DepartmentGrid({
+  vendorId, vendorName, departments, sheetVersion, canManage = false, vendorMode = false, onReload,
+  onSaveVendorNote, onEditVendorProjects, department, view, setView, setDepartmentId,
+}: SheetProps & {
+  department: ContactDepartment | undefined
+  view: ViewName
+  setView: (view: ViewName) => void
+  setDepartmentId: (id: number) => void
+}) {
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null)
   const [anchor, setAnchor] = useState<CellPos | null>(null)
   const [focus, setFocus] = useState<CellPos | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; side: SideName } | null>(null)
   const [project, setProject] = useState('')
-  const department = departments.find((item) => item.id === departmentId) ?? departments[0]
   const sheetManage = canManage && !vendorMode && vendorId !== undefined
   /** 只有自己部门的那一页可编辑；别的部门只读。 */
   const manage = sheetManage && department?.canManage === true
   const reload = async (task: () => Promise<unknown>) => {
-    try { await task() } finally { await onReload?.() }
+    try { await task() } catch { /* 请求层已提示，重读服务端的版本与内容。 */ } finally { await onReload?.() }
   }
   if (!department) {
     return (
@@ -122,17 +137,6 @@ export default function ContactSheetSides({
   const editable = (column: ContactColumn) => {
     if (vendorMode) return column.kind === 'vendorProject'
     return manage
-  }
-
-  const saveCell = async (row: ContactDepartmentRow, column: ContactColumn, value: string) => {
-    const text = stripExcelQuotes(value).trim()
-    if (text === textOf(row, column.id)) return
-    if (vendorMode && column.kind === 'vendorProject') {
-      await onEditVendorProject?.(row, column.id, text)
-      return
-    }
-    if (vendorId === undefined) return
-    await reload(() => sheetApi.saveColumnCells(vendorId, [{ rowId: row.id, columnId: column.id, expectedVersion: row.version, text }]))
   }
 
   const range = selectionRange(anchor, focus)
@@ -153,33 +157,54 @@ export default function ContactSheetSides({
     }
     return toClipboardText(matrix)
   }
-  const writeEdits = (edits: { rowId: number; columnId: number; expectedVersion: number; text?: string; merge?: boolean }[]) => {
+  const writeEdits = (edits: DepartmentCellEdit[]) => {
     if (edits.length === 0) return
     if (vendorMode) {
-      const first = edits.find((edit) => edit.text !== undefined)
-      const row = department.rows.find((item) => item.id === first?.rowId)
-      if (first && row) void onEditVendorProject?.(row, first.columnId, first.text ?? '')
+      void onEditVendorProjects?.(edits)
       return
     }
-    if (vendorId === undefined) return
+    if (vendorId === undefined || !manage) return
     void reload(() => sheetApi.saveColumnCells(vendorId, edits))
   }
-  const editsInRange = (side: SideName, textFor: (row: ContactDepartmentRow, column: ContactColumn) => string | undefined) => {
-    if (!range || range.side !== side) return []
+  // 合并只影响显示。导出逐行取值，编辑、粘贴和清空都要写整个合并组，包含隐藏行的版本。
+  const writeText = (targets: TextTarget[]) => {
+    const columns = new Map<number, ReturnType<typeof columnRows>>()
+    const groups = new Map<string, { columnId: number; start: number; end: number; text: string }>()
+    for (const { rowIndex, column, text: raw } of targets) {
+      if (!editable(column)) continue
+      const rows = columns.get(column.id) ?? columnRows(column.id)
+      columns.set(column.id, rows)
+      const { start, end } = columnGroup(rows, rowIndex)
+      const key = `${column.id}:${start}`
+      const text = stripExcelQuotes(raw).trim()
+      const previous = groups.get(key)
+      if (previous && text === '') continue // Excel 合并格的后续行可能为空。
+      if (previous?.text && previous.text !== text) {
+        Message.warning('合并单元格中有多个不同的值，请拆分后再粘贴')
+        return
+      }
+      groups.set(key, { columnId: column.id, start, end, text })
+    }
+    const edits: DepartmentCellEdit[] = []
+    for (const { columnId, start, end, text } of groups.values()) {
+      const rows = department.rows.slice(start, end + 1)
+      if (rows.every(row => textOf(row, columnId) === text)) continue
+      rows.forEach((row, index) => edits.push({
+        rowId: row.id, columnId, expectedVersion: row.version, text, ...(start === end ? {} : { merge: index > 0 }),
+      }))
+    }
+    writeEdits(edits)
+  }
+  const clearRange = (side: SideName) => {
+    if (!range || range.side !== side) return
     const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
-    const edits: { rowId: number; columnId: number; expectedVersion: number; text?: string; merge?: boolean }[] = []
+    const targets: TextTarget[] = []
     for (let rowIndex = range.r0; rowIndex <= range.r1; rowIndex += 1) {
-      const row = department.rows[rowIndex]
-      if (!row) continue
       for (let columnIndex = range.c0; columnIndex <= range.c1; columnIndex += 1) {
-        const column = columns[columnIndex]
-        if (!column || !editable(column)) continue
-        const text = textFor(row, column)
-        if (text === undefined || text === textOf(row, column.id)) continue
-        edits.push({ rowId: row.id, columnId: column.id, expectedVersion: row.version, text })
+        targets.push({ rowIndex, column: columns[columnIndex], text: '' })
       }
     }
-    return edits
+    writeText(targets)
   }
   const textSelected = () => {
     const selection = window.getSelection()
@@ -198,17 +223,21 @@ export default function ContactSheetSides({
     if (!range || range.side !== side) return
     event.preventDefault()
     const matrix = parseClipboardText(event.clipboardData.getData('text/plain'))
-    const edits: { rowId: number; columnId: number; expectedVersion: number; text: string }[] = []
+    if (matrix.length + range.r0 > department.rows.length || matrix.some(line => line.length + range.c0 > columns.length)) {
+      Message.warning('粘贴内容超出当前表格，请缩小范围后重试')
+      return
+    }
+    const targets: TextTarget[] = []
     matrix.forEach((line, rowOffset) => {
       const row = department.rows[range.r0 + rowOffset]
       if (!row) return
       line.forEach((value, columnOffset) => {
         const column = columns[range.c0 + columnOffset]
         if (!column || !editable(column)) return
-        edits.push({ rowId: row.id, columnId: column.id, expectedVersion: row.version, text: stripExcelQuotes(value).trim() })
+        targets.push({ rowIndex: range.r0 + rowOffset, column, text: value })
       })
     })
-    writeEdits(edits)
+    writeText(targets)
   }
 
   const selectCell = (pos: CellPos, extend: boolean) => {
@@ -231,7 +260,7 @@ export default function ContactSheetSides({
     const column = columns[focus.c]
     const beginEdit = (seed?: string) => {
       if (!column || !editable(column)) return
-      const row = department.rows[focus.r]
+      const row = department.rows[columnGroup(columnRows(column.id), focus.r).start]
       if (!row) return
       setDraft({ key: `edit:${row.id}:${column.id}`, value: seed ?? textOf(row, column.id) })
     }
@@ -242,7 +271,7 @@ export default function ContactSheetSides({
       case 'ArrowRight': event.preventDefault(); move(0, 1, event.shiftKey); return
       case 'Tab': event.preventDefault(); move(0, event.shiftKey ? -1 : 1, false); return
       case 'Enter': case 'F2': event.preventDefault(); beginEdit(); return
-      case 'Delete': case 'Backspace': event.preventDefault(); writeEdits(editsInRange(side, () => '')); return
+      case 'Delete': case 'Backspace': event.preventDefault(); clearRange(side); return
       case 'Escape': setMenu(null); return
       default: if (event.key.length === 1) { event.preventDefault(); beginEdit(event.key) }
     }
@@ -274,7 +303,7 @@ export default function ContactSheetSides({
       <div key={side} className="contact-sheet-scroll" tabIndex={0}
         onKeyDown={(event) => onGridKeyDown(event, side, columns)}
         onCopy={(event) => copySelection(event, side)}
-        onCut={(event) => { copySelection(event, side); if (event.defaultPrevented) writeEdits(editsInRange(side, () => '')) }}
+        onCut={(event) => { copySelection(event, side); if (event.defaultPrevented) clearRange(side) }}
         onPaste={(event) => pasteInto(event, side, columns)}>
         <table className="contact-sheet is-side" aria-label={side === 'INTERNAL' ? '迅得联络表' : '外包联络表'}>
           <thead>
@@ -366,7 +395,7 @@ export default function ContactSheetSides({
                         <textarea className="contact-sheet-editor" ref={growToContent} aria-label={column.name} value={draft.value} autoFocus
                           onChange={(event) => { growToContent(event.target); setDraft({ key: draft.key, value: event.target.value }) }}
                           onKeyDown={(event) => event.stopPropagation()}
-                          onBlur={() => { const value = draft.value; setDraft(null); void saveCell(row, column, value) }} />
+                          onBlur={() => { setDraft(null); writeText([{ rowIndex: index, column, text: draft.value }]) }} />
                       ) : column.kind === 'people' ? <People text={text} /> : text}
                     </td>
                   )
@@ -449,7 +478,7 @@ export default function ContactSheetSides({
   )
 
   function menuEntries(side: SideName) {
-    if (!range || range.side !== side) return []
+    if (!department || !manage || !range || range.side !== side) return []
     const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
     const items: { key: string; label: string; run: () => void }[] = []
     if (range.c0 === range.c1) {
@@ -466,7 +495,7 @@ export default function ContactSheetSides({
         if (split.length > 0) items.push({ key: 'split', label: '拆分单元格', run: () => writeEdits(split.map((edit) => ({ ...edit, columnId: column.id }))) })
       }
     }
-    items.push({ key: 'clear', label: '清空内容', run: () => writeEdits(editsInRange(side, () => '')) })
+    items.push({ key: 'clear', label: '清空内容', run: () => clearRange(side) })
     return items
   }
 }

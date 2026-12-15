@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import { Alert, Button, Message, Modal, Space, Typography } from '@arco-design/web-react'
 import { requestErrorMessage } from '../../api/requestError'
+import { useAuth } from '../../store/auth'
 import { useLoadEffect } from '../../oem/useLoadEffect'
 import ContactSheetTable, { type SheetEditor } from './ContactSheetTable'
 import ContactSheetSides from './ContactSheetSides'
@@ -13,6 +14,7 @@ type DialogKind = 'copy' | 'copyTo' | 'import'
 /** 厂商与账号页里的「对接联络表」：每家厂商一张，格式统一，有权限的人可增删改行。 */
 /** embedded：外层已有「对接联络表」页签时，不再重复写一遍标题。 */
 export default function ContactSheetPanel({ vendorId, vendorName, canManage, embedded = false }: { vendorId: number; vendorName: string; canManage: boolean; embedded?: boolean }) {
+  const administrator = useAuth(s => s.user?.isSystemAdmin === true)
   const [sheet, setSheet] = useState<VendorSheet | null>(null)
   const [vendors, setVendors] = useState<{ id: number; name: string }[]>([])
   const [error, setError] = useState('')
@@ -49,6 +51,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
     try { await task(); if (done) Message.success(done); await load() } catch { await load() } finally { setBusy(false) }
   }
   const departments = departmentsOf(sheet)
+  const canCopyTo = canManage && departments?.some(item => item.canManage) === true
   const rows = sheet?.rows ?? []
   const projectCount = departments ? departments.reduce((count, item) => count + item.rows.length, 0) : rows.length
   const move = (index: number, delta: number) => {
@@ -94,7 +97,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
       { key: 'up', label: '上移', disabled: busy || index === 0, run: () => move(index, -1) },
       { key: 'down', label: '下移', disabled: busy || index === rows.length - 1, run: () => move(index, 1) },
       { key: 'delete', label: '删除此行', danger: true, disabled: busy, run: () => confirmDelete(row) },
-      { key: 'copy', label: '从其他厂商复制…', run: () => setDialog('copy') },
+      ...(administrator ? [{ key: 'copy', label: '从其他厂商复制…', run: () => setDialog('copy') }] : []),
     ],
   } : undefined
 
@@ -106,7 +109,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
           <Typography.Text type="secondary">共 {projectCount} 个项目</Typography.Text>
         </div>
         <Space size={8} wrap>
-          {canManage && departments && departments.length > 0 && <Button size="small" onClick={() => setDialog('copyTo')}>复制到其他厂商</Button>}
+          {canCopyTo && <Button size="small" onClick={() => setDialog('copyTo')}>复制到其他厂商</Button>}
           {canManage && <Button size="small" onClick={() => setDialog('import')}>导入联络表</Button>}
           <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出联络表</Button>
         </Space>
@@ -123,8 +126,8 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
         )}
       </div>
       {dialog === 'import' && <ContactSheetImportDialog vendorId={vendorId} onClose={() => setDialog(null)} onImported={() => { void load() }} />}
-      {dialog === 'copy' && <CopyDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
-      {dialog === 'copyTo' && <CopyToDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
+      {dialog === 'copy' && canManage && administrator && <CopyDialog vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
+      {dialog === 'copyTo' && canCopyTo && <CopyToDialog key={String(administrator)} canReplace={administrator} vendorId={vendorId} vendors={vendors} onClose={() => setDialog(null)} onSaved={afterChange} />}
     </section>
   )
 }

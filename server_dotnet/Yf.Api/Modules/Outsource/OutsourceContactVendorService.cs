@@ -100,9 +100,12 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
             OutsourceContactColumn? requested = null;
             if (request.ColumnId is ulong columnId)
             {
-                requested = await uow.Db.OutsourceContactColumns.SingleOrDefaultAsync(c => c.Id == columnId, ct)
+                requested = await uow.Db.OutsourceContactColumns.SingleOrDefaultAsync(c => c.Id == columnId
+                    && uow.Db.OutsourceContactDepartments.Any(d => d.Id == c.DepartmentId && d.VendorId == account.CompanyId), ct)
                     ?? throw ApiException.BadRequest("该列已不在");
-                if (requested.Kind != "vendorProject") throw ApiException.BadRequest("厂商只能修改自己的项目名");
+                if (requested.Kind != "vendorProject" || requested.Side != "VENDOR"
+                    || rows.Any(row => row.DepartmentId != requested.DepartmentId))
+                    throw ApiException.BadRequest("厂商只能修改同一部门的厂商项目名");
             }
             foreach (var row in rows)
             {
@@ -117,7 +120,8 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
                     continue;
                 }
                 var column = requested ?? await uow.Db.OutsourceContactColumns.FirstOrDefaultAsync(
-                    c => c.DepartmentId == row.DepartmentId && c.Kind == "vendorProject", ct)
+                    c => c.DepartmentId == row.DepartmentId && c.Side == "VENDOR" && c.Kind == "vendorProject"
+                        && uow.Db.OutsourceContactDepartments.Any(d => d.Id == c.DepartmentId && d.VendorId == account.CompanyId), ct)
                     ?? throw ApiException.BadRequest("该列已不在");
                 if (column.Kind != "vendorProject") throw ApiException.BadRequest("厂商只能修改自己的项目名");
                 var cell = await uow.Db.OutsourceContactCells.SingleOrDefaultAsync(c => c.RowId == row.Id && c.ColumnId == column.Id, ct)

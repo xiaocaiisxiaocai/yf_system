@@ -839,6 +839,17 @@ public sealed class OutsourceVendorContactSheetTests
         }, ct).Status(HttpStatusCode.BadRequest);
 
         var projectColumn = department["vendorColumns"]!.AsArray().Single(c => c!["kind"]!.GetValue<string>() == "vendorProject")!;
+        await host.CreateVendorAsync(admin, "另一门户厂商", "vs_portal_other", ct);
+        var otherSheet = await EnsureDepartmentAsync(host, manager, await host.CompanyIdOfAsync("vs_portal_other", ct), "电控", ct);
+        var foreignColumn = otherSheet["departments"]![0]!["vendorColumns"]!.AsArray()
+            .Single(c => c!["kind"]!.GetValue<string>() == "vendorProject")!;
+        var ownRow = portalDepartment["rows"]![0]!;
+        await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects", new
+        {
+            columnId = foreignColumn["id"]!.GetValue<ulong>(),
+            rows = new[] { new { rowId = ownRow["id"]!.GetValue<ulong>(), expectedVersion = ownRow["version"]!.GetValue<uint>() } },
+            vendorProject = "不属于本表的列",
+        }, ct).Status(HttpStatusCode.BadRequest);
         await manager.SendAsync(HttpMethod.Delete, $"{Base}/vendors/{company}/columns/{projectColumn["id"]!.GetValue<ulong>()}",
             new { expectedVersion = noted["departments"]![0]!["version"]!.GetValue<uint>(), confirm = true }, ct).Ok();
         var fresh = await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok();

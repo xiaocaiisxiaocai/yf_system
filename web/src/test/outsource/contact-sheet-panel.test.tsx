@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import http from '../../api/client'
 import ContactSheetPanel from '../../outsource/contactSheet/ContactSheetPanel'
+import ContactSheetSides from '../../outsource/contactSheet/ContactSheetSides'
+import { useAuth } from '../../store/auth'
 
 const row = (id: number, project: string) => ({
   id, sortNo: id * 10, project, internalNote: '内部', groupChat: '', remark: '', version: 1, mergeUp: 0,
@@ -33,7 +35,87 @@ function mockGet(rows = [row(1, '电控'), row(2, '机构')]) {
 }
 
 describe('ContactSheetPanel', () => {
-  afterEach(() => { vi.restoreAllMocks() })
+  afterEach(() => { vi.restoreAllMocks(); useAuth.setState({ user: null }) })
+
+  it.each(['编辑', '粘贴', '清空'])('合并格%s时把所有成员的版本和相同内容放入一次请求', async (action) => {
+    const { departments } = sideSheet()
+    departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true }
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    vi.spyOn(http, 'get').mockResolvedValue({ data: [] })
+    render(<ContactSheetSides vendorId={7} vendorName="甲厂商" departments={departments} canManage />)
+    const cell = screen.getByText('甲群')
+    const grid = cell.closest('.contact-sheet-scroll')!
+    const text = action === '清空' ? '' : '新群'
+    fireEvent.mouseDown(cell, { button: 0 })
+    if (action === '编辑') {
+      fireEvent.doubleClick(cell)
+      const input = screen.getByRole('textbox', { name: '群聊名' })
+      fireEvent.change(input, { target: { value: text } })
+      fireEvent.blur(input)
+    } else if (action === '粘贴') {
+      fireEvent.paste(grid, { clipboardData: { getData: () => '新群\n' } })
+    } else {
+      fireEvent.keyDown(grid, { key: 'Delete' })
+    }
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', { edits: [
+      { rowId: 11, expectedVersion: 3, columnId: 2, text, merge: false },
+      { rowId: 12, expectedVersion: 4, columnId: 2, text, merge: true },
+    ] })
+  })
+
+  it('拒绝把不同值静默写入同一合并格，重复值只发送一次', () => {
+    const { departments } = sideSheet()
+    departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true }
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    vi.spyOn(http, 'get').mockResolvedValue({ data: [] })
+    render(<ContactSheetSides vendorId={7} vendorName="甲厂商" departments={departments} canManage />)
+    const cell = screen.getByText('甲群')
+    const grid = cell.closest('.contact-sheet-scroll')!
+    fireEvent.mouseDown(cell, { button: 0 })
+    fireEvent.paste(grid, { clipboardData: { getData: () => '新群\n不同群' } })
+    expect(post).not.toHaveBeenCalled()
+    fireEvent.paste(grid, { clipboardData: { getData: () => '新群\n新群' } })
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post.mock.calls[0][1]).toEqual({ edits: [
+      { rowId: 11, expectedVersion: 3, columnId: 2, text: '新群', merge: false },
+      { rowId: 12, expectedVersion: 4, columnId: 2, text: '新群', merge: true },
+    ] })
+  })
+
+  it('切部门和删行后，原选区不能用于复制、粘贴或清除', () => {
+    const [first] = sideSheet().departments
+    const second = { ...first, id: 5, name: '设计', rows: first.rows.slice(0, 1) }
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    vi.spyOn(http, 'get').mockResolvedValue({ data: [] })
+    const show = (dept: typeof first) => <ContactSheetSides vendorId={7} vendorName="甲厂商" departments={[dept, second]} canManage />
+    const { rerender } = render(show(first))
+    const checkEmpty = () => {
+      const grid = screen.getByText('BOM').closest('.contact-sheet-scroll')!
+      const setData = vi.fn()
+      fireEvent.copy(grid, { clipboardData: { setData } })
+      fireEvent.paste(grid, { clipboardData: { getData: () => '误改' } })
+      fireEvent.keyDown(grid, { key: 'Delete' })
+      expect(setData).not.toHaveBeenCalled()
+      expect(post).not.toHaveBeenCalled()
+    }
+    fireEvent.mouseDown(screen.getByText('乙群'), { button: 0 })
+    fireEvent.click(screen.getByRole('tab', { name: '设计' }))
+    checkEmpty()
+    fireEvent.click(screen.getByRole('tab', { name: '电控' }))
+    fireEvent.mouseDown(screen.getByText('甲群'), { button: 0 })
+    rerender(show({ ...first, rows: first.rows.slice(0, 1) }))
+    checkEmpty()
+  })
+
+  it.each([true, false])('只有管理员可整份替换，身份为管理员 %s', async (isSystemAdmin) => {
+    useAuth.setState({ user: { id: 9, employeeNo: 'E09', realName: '维护员', email: '', userType: 'INTERNAL', supplierId: null, isSystemAdmin } })
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({ data: url.endsWith('/sheet') ? sideSheet() : [] }))
+    render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
+    fireEvent.click(await screen.findByRole('button', { name: '复制到其他厂商' }))
+    expect(await screen.findByText('只补没有的同名部门')).toBeVisible()
+    expect(Boolean(screen.queryByText('整份替换'))).toBe(isSystemAdmin)
+  })
 
   it('read-only users see the sheet without edit actions', async () => {
     mockGet()

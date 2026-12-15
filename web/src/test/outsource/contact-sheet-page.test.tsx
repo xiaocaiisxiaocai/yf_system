@@ -28,6 +28,8 @@ describe('对接联络表只读入口', () => {
   it('只有查看权限时也能按厂商打开联络表，且不出现修改入口', async () => {
     render(<MemoryRouter initialEntries={['/outsource/contacts?vendor=3']}><ContactSheetPage /></MemoryRouter>)
     expect(await screen.findByText('厂商丙')).toBeVisible()
+    // 厂商名称在父页面先显示，部门栏要等子面板完成第二次请求才出现。
+    expect(await screen.findByRole('tablist', { name: '部门' })).toBeVisible()
     expect(http.get).toHaveBeenCalledWith('/outsource/contacts/vendors/3/sheet', expect.anything())
     expect(screen.queryByRole('button', { name: '导入联络表' })).toBeNull()
     expect(screen.queryByText('停用厂商')).toBeNull()
@@ -36,6 +38,7 @@ describe('对接联络表只读入口', () => {
   it('网址没有指定厂商时打开第一家启用的厂商', async () => {
     render(<MemoryRouter initialEntries={['/outsource/contacts']}><ContactSheetPage /></MemoryRouter>)
     expect(await screen.findByText('厂商乙')).toBeVisible()
+    expect(await screen.findByRole('tablist', { name: '部门' })).toBeVisible()
     expect(http.get).toHaveBeenCalledWith('/outsource/contacts/vendors/2/sheet', expect.anything())
   })
 })

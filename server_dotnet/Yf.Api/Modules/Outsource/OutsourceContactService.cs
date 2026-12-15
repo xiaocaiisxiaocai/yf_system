@@ -94,6 +94,9 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     private static async Task<OutsourceVendorSheetResponse> LoadSheetAsync(
         YfDbContext context, CurrentUser actor, ulong vendorId, bool canManage, CancellationToken ct)
     {
+        // Load the header, rows, columns and cells from the same revision, including on export.
+        await using var snapshot = context.Database.CurrentTransaction is null
+            ? await context.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct) : null;
         var scope = canManage ? await ScopeAsync(context, actor, ct) : null;
         var vendorName = await context.OemCompanies.AsNoTracking()
             .Where(v => v.Id == vendorId).Select(v => v.Name).SingleOrDefaultAsync(ct)
@@ -126,6 +129,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
                         .Select(c => new OutsourceContactCellResponse(c.ColumnId, c.Text, c.MergeUp != 0)).ToArray())).ToArray(),
                 d.OrgId, scope?.Covers(d.OrgId) ?? false);
         }).ToArray();
+        if (snapshot is not null) await snapshot.CommitAsync(ct);
         return new(vendorId, vendorName, sheet?.HeaderNote ?? "", sheet?.VendorHeaderNote ?? "", sheet?.Version ?? 0, rows.Select(ToResponse).ToArray(), canManage, departmentResponses);
     }
 
