@@ -91,7 +91,7 @@ internal sealed partial class ProjectService(
         var deletionScope = await ProjectDeletionAuthorization.LoadScopeAsync(conn, tx, current, ct);
         await tx.CommitAsync(ct);
         return ProjectJson.Page(rows.Select(row => ProjectJson.Project(
-            row, current.IsInternal, current.Id, deletionScope.CanDelete(row.SectionId))).ToArray(),
+            row, current.IsInternal, current.Id, deletionScope.CanDelete(row.SectionId), deletionScope.CanSupervise(row.SectionId))).ToArray(),
             total, actualPage, size);
     }
 
@@ -124,7 +124,7 @@ internal sealed partial class ProjectService(
             }
         }
         var deletionScope = await ProjectDeletionAuthorization.LoadScopeAsync(conn, tx, current, ct);
-        var result = ProjectJson.Project(project, current.IsInternal, current.Id, deletionScope.CanDelete(project.SectionId)) with
+        var result = ProjectJson.Project(project, current.IsInternal, current.Id, deletionScope.CanDelete(project.SectionId), deletionScope.CanSupervise(project.SectionId)) with
         {
             CopySource = copySource,
         };
@@ -589,7 +589,7 @@ internal sealed partial class ProjectService(
 
     private static void RequireTransferAuthority(CurrentUser current, ProjectDeletionScope scope, ProjectAccess access)
     {
-        if (access.ResponsibleUserId != current.Id && !scope.CanDelete(access.SectionId))
+        if (access.ResponsibleUserId != current.Id && !scope.CanSupervise(access.SectionId))
             throw ApiException.Forbidden("仅项目负责人、所属组织主管或系统管理员可以变更负责人");
     }
 
@@ -616,7 +616,7 @@ internal sealed partial class ProjectService(
         var row = await LoadProjectAsync(conn, tx, projectId, false, ct);
         await LoadExtrasAsync(db, [row], current, ct, loadUnread: false);
         var deletionScope = await ProjectDeletionAuthorization.LoadScopeAsync(conn, tx, current, ct);
-        return ProjectJson.Project(row, current.IsInternal, current.Id, deletionScope.CanDelete(row.SectionId));
+        return ProjectJson.Project(row, current.IsInternal, current.Id, deletionScope.CanDelete(row.SectionId), deletionScope.CanSupervise(row.SectionId));
     }
 
     /// <summary>Robot owners and, for projects the caller follows, unread messages within the unread window.</summary>

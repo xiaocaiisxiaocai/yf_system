@@ -308,10 +308,11 @@ internal static class ProjectJson
     /// number is internal data: supplier-side readers pass <paramref name="includeEmployeeNo"/> false and keep the name.
     /// <paramref name="viewerId"/> sets <c>canManage</c> for the internal responsible user;
     /// <paramref name="canSupervise"/> is the caller's administrator or organization-leader authority over the
-    /// project's section (see <see cref="ProjectDeletionAuthorization"/>), which allows deleting and transferring.
+    /// project's section (see <see cref="ProjectDeletionAuthorization"/>), which allows transferring;
+    /// <paramref name="canDelete"/> adds an explicit <c>project:delete</c> grant, which only ever allows deleting.
     /// </summary>
     internal static ProjectResponse Project(ProjectRow row, bool includeEmployeeNo = true, ulong? viewerId = null,
-        bool canSupervise = false) => new()
+        bool canDelete = false, bool canSupervise = false) => new()
     {
         Id = row.Id,
         Name = row.Name,
@@ -350,7 +351,7 @@ internal static class ProjectJson
         RequirementStartedAt = EarliestOf(row.FirstInternalFileAt, row.FirstInternalMessageAt) is { } startedAt ? Utc(startedAt) : null,
         CompletedAt = row.CompletedAt is { } completedAt ? Utc(completedAt) : null,
         CanManage = includeEmployeeNo && viewerId is { } viewer && row.ResponsibleUserId == viewer,
-        CanDelete = includeEmployeeNo && canSupervise && row.Status == ProjectStatuses.Terminated,
+        CanDelete = includeEmployeeNo && canDelete && row.Status == ProjectStatuses.Terminated,
         CanTransfer = includeEmployeeNo && (canSupervise || viewerId is { } transferViewer && row.ResponsibleUserId == transferViewer),
         CreatedAt = Utc(row.CreatedAt),
         UpdatedAt = Utc(row.UpdatedAt),
