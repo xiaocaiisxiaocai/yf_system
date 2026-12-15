@@ -119,7 +119,8 @@ internal static class FileStorage
     public static string ResolveExistingFile(string root, string candidate, CancellationToken ct) =>
         ResolveExisting(root, candidate, requireFile: true, ct);
 
-    public static string ResolveExisting(string root, string candidate, bool requireFile, CancellationToken ct)
+    public static string ResolveExisting(string root, string candidate, bool requireFile, CancellationToken ct,
+        bool rejectLinks = false)
     {
         ct.ThrowIfCancellationRequested();
         var resolvedRoot = Root(root);
@@ -138,7 +139,10 @@ internal static class FileStorage
             current = Path.Combine(current, component);
             FileSystemInfo info = Directory.Exists(current) ? new DirectoryInfo(current) : new FileInfo(current);
             if (!info.Exists) throw new FileNotFoundException();
-            current = ResolveFinalTarget(info);
+            // For deletion, reject every component before resolving away a link,
+            // including an alias to a different directory inside the same root.
+            if (rejectLinks) RejectReparsePoint(info, resolvedRoot);
+            else current = ResolveFinalTarget(info);
             if (!IsWithin(resolvedRoot, current) || PathsEqual(resolvedRoot, current))
                 throw new InvalidOperationException("非法存储路径");
         }
@@ -155,7 +159,7 @@ internal static class FileStorage
 
         var resolvedRoot = Root(root);
         var lexical = EnsureLexicallyWithin(root, candidate, allowRoot: false);
-        var resolved = ResolveExisting(root, lexical, requireFile: false, ct);
+        var resolved = ResolveExisting(root, lexical, requireFile: false, ct, rejectLinks: true);
         if (!IsWithin(resolvedRoot, resolved) || PathsEqual(resolvedRoot, resolved))
             throw new InvalidOperationException("递归删除目录位于存储根目录之外");
 

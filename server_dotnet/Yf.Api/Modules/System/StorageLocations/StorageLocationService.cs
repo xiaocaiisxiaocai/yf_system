@@ -146,6 +146,7 @@ public sealed class StorageLocationService(
         }
         else
         {
+            StoragePathPolicy.RequireSource(row.Path);
             row.PreviousPath = row.Path;
             row.Path = target;
             row.Status = StorageStatuses.Migrating;
@@ -188,6 +189,8 @@ public sealed class StorageLocationService(
         if (row.Phase == StoragePhases.Deleting)
             throw ApiException.Conflict("旧目录的文件已开始删除，迁移无法取消，请等待完成");
         // Cancelling is a migration back: content written to the new root meanwhile is copied home and verified.
+        StoragePathPolicy.RequireSource(row.Path);
+        StoragePathPolicy.RequireSource(row.PreviousPath);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         (row.Path, row.PreviousPath) = (row.PreviousPath, row.Path);
         row.Status = StorageStatuses.Migrating;
@@ -245,7 +248,15 @@ public sealed class StorageLocationService(
         var row = rows.SingleOrDefault(item => item.Kind == kind) ?? throw ApiException.NotFound("存储位置不存在");
         var others = rows.SelectMany(item => new[] { item.Path, item.PreviousPath, item.PendingPath })
             .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!).ToArray();
-        var required = row.Path.Length == 0 ? 0 : await Task.Run(() => StoragePathPolicy.Measure(row.Path, ct).Bytes, ct);
+        long required = 0;
+        if (row.Path.Length > 0)
+        {
+            try { required = await Task.Run(() => StoragePathPolicy.Measure(row.Path, ct).Bytes, ct); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                throw ApiException.Conflict("无法读取迁移源目录，请检查目录与权限后重试");
+            }
+        }
         var target = StoragePathPolicy.ValidateTarget(
             request.Path, environment.ContentRootPath, environment.WebRootPath, others, required, out var createdDirectories);
         return (target, Fingerprint(rows), createdDirectories);

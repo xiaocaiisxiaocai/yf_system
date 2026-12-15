@@ -46,6 +46,34 @@ public sealed class FilesRecoveryTests
     }
 
     [Fact(Timeout = 90_000)]
+    public async Task MergeChecksSpaceOnTheOldSessionRootBeforeClaimingTheLease()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = await FilesDatabaseScope.CreateOrSkipAsync(ct);
+        var content = new byte[] { 3, 5, 8 };
+        var sessionId = await CreateReadySessionAsync(scope, "space.bin", content, ct);
+        var next = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(scope.StorageRoot)!, "next")).FullName;
+        scope.Options.SetStorageRoots(new StorageRootPair(next, scope.StorageRoot));
+        scope.Upload.CheckMergeSpace = (root, size) =>
+        {
+            Assert.Equal(scope.StorageRoot, root);
+            Assert.Equal((ulong)content.Length, size);
+            throw ApiException.Conflict("old volume full");
+        };
+
+        var error = await Assert.ThrowsAsync<ApiException>(() =>
+            scope.Upload.MergeAsync(FilesDatabaseScope.Context(), sessionId, ct));
+        Assert.Equal("old volume full", error.Message);
+        Assert.Equal("UPLOADING", await scope.StatusAsync(sessionId));
+        Assert.True(File.Exists(FileStorage.ChunkPath(scope.StorageRoot, sessionId, 0)));
+        scope.Upload.CheckMergeSpace = FileStorage.EnsureFreeSpace;
+        var file = await scope.Upload.MergeAsync(FilesDatabaseScope.Context(), sessionId, ct);
+        Assert.Equal(Sha256Hex(content), file.Sha256);
+        Assert.True(File.Exists(FileBlobStore.AbsolutePath(scope.StorageRoot, Sha256Hex(content))));
+        Assert.False(File.Exists(FileBlobStore.AbsolutePath(next, Sha256Hex(content))));
+    }
+
+    [Fact(Timeout = 90_000)]
     public async Task MergeHashReleasesSinglePoolConnectionAndRenewsItsLease()
     {
         var ct = TestContext.Current.CancellationToken;
