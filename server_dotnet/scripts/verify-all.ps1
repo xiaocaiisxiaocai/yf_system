@@ -479,10 +479,10 @@ function Update-DotnetTestSummary {
             $_.GetAttribute('outcome') -in @('Skipped', 'NotExecuted')
         })
         $optionalSkipped = @($skippedResults | Where-Object {
-            ([string]$_.GetAttribute('testName')) -match 'PerformanceBenchmarks\.HotReadEndpointsOverLargeHistory'
+            ([string]$_.GetAttribute('testName')) -match 'PerformanceBenchmarks\.(HotReadEndpointsOverLargeHistory|AuthorizationSavesAndPreviews)'
         })
         $databaseSkipped = @($skippedResults | Where-Object {
-            ([string]$_.GetAttribute('testName')) -notmatch 'PerformanceBenchmarks\.HotReadEndpointsOverLargeHistory'
+            ([string]$_.GetAttribute('testName')) -notmatch 'PerformanceBenchmarks\.(HotReadEndpointsOverLargeHistory|AuthorizationSavesAndPreviews)'
         })
         $unexpectedSkipped = @()
         if ($DatabaseConfigured) {
