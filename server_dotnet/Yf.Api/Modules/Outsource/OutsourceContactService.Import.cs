@@ -32,8 +32,11 @@ public sealed partial class OutsourceContactService
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactManage);
         (await ScopeAsync(context, actor, ct)).RequireAdministrator();
         await RequireVendorAsync(context, vendorId, ct);
-        var existingRows = request.ReplaceRows ? 0 : await context.OutsourceVendorContactRows.AsNoTracking().CountAsync(r => r.VendorId == vendorId, ct);
-        var plan = PlanImport(rows, request, existingRows);
+        var existingRows = await context.OutsourceVendorContactRows.AsNoTracking().Where(r => r.VendorId == vendorId)
+            .Select(r => r.DepartmentId).ToArrayAsync(ct);
+        if (request.ReplaceRows && existingRows.Any(id => id is not null))
+            throw ApiException.BadRequest("不能用旧版行导入替换已有部门的联络行，请按部门导入");
+        var plan = PlanImport(rows, request, request.ReplaceRows ? 0 : existingRows.Length);
         var preview = plan.Rows.Select(r => new OutsourceSheetImportPreviewRow(
             r.Source.RowNumber, r.Project, r.Error is not null ? "INVALID" : "READY", r.Error, "")).ToArray();
         return new(preview.Count(p => p.Status == "READY"), 0, preview.Count(p => p.Status == "INVALID"), preview);
@@ -54,6 +57,8 @@ public sealed partial class OutsourceContactService
         var current = await context.OutsourceVendorContactRows
             .FromSqlInterpolated($"SELECT * FROM outsource_vendor_contact_rows WHERE vendor_id={vendorId} FOR UPDATE")
             .ToListAsync(ct);
+        if (request.ReplaceRows && current.Any(r => r.DepartmentId is not null))
+            throw ApiException.BadRequest("不能用旧版行导入替换已有部门的联络行，请按部门导入");
         var keep = request.ReplaceRows ? 0 : current.Count;
         var plan = PlanImport(rows, request, keep);
         var valid = plan.Rows.Where(r => r.Error is null).ToArray();
@@ -118,6 +123,7 @@ public sealed partial class OutsourceContactService
         var rows = request.Rows ?? [];
         if (rows.Length == 0) throw ApiException.BadRequest("没有可导入的联络行");
         if (rows.Length > MaximumImportRows) throw ApiException.BadRequest($"一次最多导入 {MaximumImportRows} 行");
+        if (rows.Any(row => row is null)) throw ApiException.BadRequest("联络行不能为空");
         return rows;
     }
 
@@ -214,11 +220,11 @@ public sealed partial class OutsourceContactService
                 };
                 context.OutsourceContactDepartments.Add(department);
                 await context.SaveChangesAsync(ct);
-                foreach (var column in StandardColumns)
-                    context.OutsourceContactColumns.Add(new OutsourceContactColumn
-                    {
-                        DepartmentId = department.Id, Side = column.Side, Name = column.Name, Kind = column.Kind, SortNo = column.SortNo,
-                    });
+                foreach (var column in item.Columns)
+                {
+                    column.DepartmentId = department.Id;
+                    context.OutsourceContactColumns.Add(column);
+                }
                 await context.SaveChangesAsync(ct);
             }
             else
@@ -231,13 +237,12 @@ public sealed partial class OutsourceContactService
                     await context.OutsourceContactCells.Where(c => columnIds.Contains(c.ColumnId)).ExecuteDeleteAsync(ct);
                 await context.OutsourceVendorContactRows.Where(r => r.DepartmentId == department.Id).ExecuteDeleteAsync(ct);
             }
-            var columns = await context.OutsourceContactColumns.Where(c => c.DepartmentId == department.Id).OrderBy(c => c.Side).ThenBy(c => c.SortNo).ToListAsync(ct);
-            var ordered = columns.Where(c => c.Side == "INTERNAL").OrderBy(c => c.SortNo).Concat(columns.Where(c => c.Side == "VENDOR").OrderBy(c => c.SortNo)).ToList();
+            var projectIndex = Array.FindIndex(item.Columns, c => c.Kind == "project");
             var sort = 0;
             foreach (var values in item.Rows)
             {
                 sort += 10;
-                var project = values.ElementAtOrDefault(0) ?? "";
+                var project = values[projectIndex];
                 var row = new OutsourceVendorContactRow
                 {
                     VendorId = vendorId, DepartmentId = department.Id, SortNo = sort, Project = project,
@@ -247,29 +252,49 @@ public sealed partial class OutsourceContactService
                 };
                 context.OutsourceVendorContactRows.Add(row);
                 await context.SaveChangesAsync(ct);
-                for (var i = 0; i < ordered.Count; i++)
+                for (var i = 0; i < item.Columns.Length; i++)
                 {
-                    var sourceIndex = i < columns.Count(c => c.Side == "INTERNAL") ? i : i + 1;
                     context.OutsourceContactCells.Add(new OutsourceContactCell
                     {
-                        RowId = row.Id, ColumnId = ordered[i].Id, Text = values.ElementAtOrDefault(sourceIndex) ?? "",
+                        RowId = row.Id, ColumnId = item.Columns[i].Id, Text = values[i],
                     });
                 }
                 created++;
             }
         }
-        await context.SaveChangesAsync(ct);
-        await tx.CommitAsync(ct);
         var invalid = judged.Count(item => item.Error is not null);
-        return new AdminImportResponse(created, 0, invalid, Array.Empty<AdminImportRowResult>());
+        if (judged.Any(item => item.Error is null && item.Department is null))
+            TouchSheet(context, vendorId, await LockSheetAsync(context, vendorId, ct), actor.Id, now);
+        await context.SaveChangesAsync(ct);
+        await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_SHEET", "oem_company", vendorId,
+            new
+            {
+                targetName = "Excel 按部门导入联络表", operation = "IMPORT", imported = created, rejected = invalid,
+                departments = judged.Where(x => x.Error is null).Select(x => new { x.Name, rows = x.Rows.Length }).ToArray(),
+            }, ct);
+        await tx.CommitAsync(ct);
+        var results = judged.Select((item, index) => new AdminImportRowResult(
+            index + 1, item.Name, item.Error is null ? "CREATED" : "FAILED", item.Error)).ToArray();
+        return new AdminImportResponse(created, 0, invalid, results);
     }
 
-    private sealed record JudgedSheet(string Name, string? Error, OutsourceContactDepartment? Department, string HeaderNote, string VendorHeaderNote, string[][] Rows, ulong? OrgId = null);
+    private sealed record JudgedSheet(string Name, string? Error, OutsourceContactDepartment? Department,
+        string HeaderNote, string VendorHeaderNote, string[][] Rows, OutsourceContactColumn[] Columns, ulong? OrgId = null);
 
     private static async Task<List<JudgedSheet>> JudgeSheetsAsync(
         YfDbContext context, ContactScope scope, ulong vendorId, OutsourceContactImportSheet[] sheets, CancellationToken ct)
     {
+        if (sheets.Length == 0 || sheets.Any(sheet => sheet is null)) throw ApiException.BadRequest("请提供部门工作表");
+        if (sheets.Length > MaximumDepartmentsPerVendor) throw ApiException.BadRequest($"每家厂商最多 {MaximumDepartmentsPerVendor} 个部门");
+        if (sheets.Sum(sheet => (long)(sheet.Rows?.Length ?? 0)) > MaximumImportRows)
+            throw ApiException.BadRequest($"一次最多导入 {MaximumImportRows} 行");
+        if (sheets.Select(s => s.Name?.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != sheets.Length)
+            throw ApiException.BadRequest("同一部门不能重复导入");
         var departments = await context.OutsourceContactDepartments.Where(d => d.VendorId == vendorId).ToListAsync(ct);
+        var ids = departments.Select(d => d.Id).ToArray();
+        var columns = (await context.OutsourceContactColumns.AsNoTracking()
+            .Where(c => ids.Contains(c.DepartmentId)).OrderBy(c => c.Side).ThenBy(c => c.SortNo).ThenBy(c => c.Id)
+            .ToArrayAsync(ct)).ToLookup(c => c.DepartmentId);
         var organisations = await context.Departments.AsNoTracking()
             .Where(d => d.Kind == "DEPARTMENT" && d.Status == AccountStatuses.Active).ToListAsync(ct);
         var result = new List<JudgedSheet>();
@@ -278,7 +303,7 @@ public sealed partial class OutsourceContactService
             var name = (sheet.Name ?? "").Trim();
             if (name.Length is < 1 or > 64)
             {
-                result.Add(new JudgedSheet(name, "部门名称需为 1 到 64 个字", null, "", "", []));
+                result.Add(new JudgedSheet(name, "部门名称需为 1 到 64 个字", null, "", "", [], []));
                 continue;
             }
             var department = departments.SingleOrDefault(d => d.Name.Trim() == name);
@@ -288,34 +313,65 @@ public sealed partial class OutsourceContactService
                 var matches = organisations.Where(o => o.Name.Trim() == name).ToList();
                 if (matches.Count != 1)
                 {
-                    result.Add(new JudgedSheet(name, matches.Count == 0 ? "组织架构里没有这个部门" : "组织架构里有多个同名部门", null, "", "", []));
+                    result.Add(new JudgedSheet(name, matches.Count == 0 ? "组织架构里没有这个部门" : "组织架构里有多个同名部门", null, "", "", [], []));
                     continue;
                 }
                 orgId = matches[0].Id;
+                if (departments.Any(d => d.OrgId == orgId || string.Equals(d.Name.Trim(), name, StringComparison.OrdinalIgnoreCase)))
+                {
+                    result.Add(new JudgedSheet(name, "该部门已有联络表，请使用导出的部门名称", null, "", "", [], []));
+                    continue;
+                }
             }
             if (!scope.Covers(orgId))
             {
-                result.Add(new JudgedSheet(name, "没有这个部门的修改权限", department, "", "", [], orgId));
+                result.Add(new JudgedSheet(name, "没有这个部门的修改权限", department, "", "", [], [], orgId));
                 continue;
             }
-            var headers = (sheet.Headers ?? []).Select(header => (header ?? "").Trim()).ToArray();
-            var expected = department is null
-                ? StandardColumns.Where(c => c.Side == "INTERNAL").Select(c => c.Name).Append("").Concat(StandardColumns.Where(c => c.Side == "VENDOR").Select(c => c.Name)).ToArray()
-                : await ExpectedHeadersAsync(context, department.Id, ct);
-            // Spreadsheets drop empty trailing cells, so the blank gap column of a sheet without vendor columns may be missing.
-            static IEnumerable<string> Trimmed(string[] names) => names.Reverse().SkipWhile(name => name.Length == 0).Reverse();
-            var error = Trimmed(headers).SequenceEqual(Trimmed(expected)) ? null : "表头与部门的列不一致";
-            var note = NormalizeText(sheet.HeaderNote, MaximumHeaderNoteLength, "表头说明");
-            var vendorNote = NormalizeText(sheet.VendorHeaderNote, MaximumHeaderNoteLength, "厂商表头说明");
-            result.Add(new JudgedSheet(name, error, department, note, vendorNote, sheet.Rows ?? [], orgId));
+            var ordered = department is null
+                ? StandardColumns.Select(c => new OutsourceContactColumn
+                    { Side = c.Side, Name = c.Name, Kind = c.Kind, SortNo = c.SortNo }).ToArray()
+                : columns[department.Id].ToArray();
+            try
+            {
+                var rows = NormalizeSheetRows(sheet, ordered);
+                var note = NormalizeText(sheet.HeaderNote, MaximumHeaderNoteLength, "表头说明");
+                var vendorNote = NormalizeText(sheet.VendorHeaderNote, MaximumHeaderNoteLength, "厂商表头说明");
+                result.Add(new JudgedSheet(name, null, department, note, vendorNote, rows, ordered, orgId));
+            }
+            catch (ApiException error) when (error.Status == 400)
+            {
+                // Never clear an existing department if even one cell of its replacement is invalid.
+                result.Add(new JudgedSheet(name, error.Message, department, "", "", [], [], orgId));
+            }
         }
+        var valid = result.Where(x => x.Error is null).ToList();
+        if (departments.Count + valid.Count(x => x.Department is null) > MaximumDepartmentsPerVendor)
+            throw ApiException.BadRequest($"导入后将超过每家厂商 {MaximumDepartmentsPerVendor} 个部门的上限");
+        var replaced = valid.Where(x => x.Department is not null).Select(x => x.Department!.Id).ToArray();
+        var retained = await context.OutsourceVendorContactRows.CountAsync(r => r.VendorId == vendorId
+            && (r.DepartmentId == null || !replaced.Contains(r.DepartmentId.Value)), ct);
+        if (retained + valid.Sum(x => x.Rows.Length) > MaximumRowsPerSheet)
+            throw ApiException.BadRequest($"导入后将超过每家厂商 {MaximumRowsPerSheet} 行的上限");
         return result;
     }
 
-    private static async Task<string[]> ExpectedHeadersAsync(YfDbContext context, ulong departmentId, CancellationToken ct)
+    private static string[][] NormalizeSheetRows(OutsourceContactImportSheet sheet, OutsourceContactColumn[] columns)
     {
-        var columns = await context.OutsourceContactColumns.AsNoTracking().Where(c => c.DepartmentId == departmentId).ToListAsync(ct);
-        return columns.Where(c => c.Side == "INTERNAL").OrderBy(c => c.SortNo).Select(c => c.Name).Append("")
-            .Concat(columns.Where(c => c.Side == "VENDOR").OrderBy(c => c.SortNo).Select(c => c.Name)).ToArray();
+        var gap = columns.Count(c => c.Side == "INTERNAL");
+        var expected = columns.Take(gap).Select(c => c.Name).Append("").Concat(columns.Skip(gap).Select(c => c.Name));
+        // Excel may omit the trailing spacer if a sheet has no vendor columns.
+        static IEnumerable<string> Trimmed(IEnumerable<string> names) => names.Reverse().SkipWhile(name => name.Length == 0);
+        if (!columns.Any(c => c.Kind == "project")
+            || !Trimmed((sheet.Headers ?? []).Select(header => header?.Trim() ?? "")).SequenceEqual(Trimmed(expected)))
+            throw ApiException.BadRequest("表头与部门的列不一致");
+        var rows = sheet.Rows ?? throw ApiException.BadRequest("缺少部门行数据");
+        return rows.Select((row, index) =>
+        {
+            if (row is null) throw ApiException.BadRequest($"第 {index + 1} 条联络行不能为空");
+            if (!string.IsNullOrWhiteSpace(row.ElementAtOrDefault(gap)) || row.Skip(columns.Length + 1).Any(v => !string.IsNullOrWhiteSpace(v)))
+                throw ApiException.BadRequest($"第 {index + 1} 条联络行的内容与表头不一致");
+            return columns.Select((column, i) => NormalizeCell(column, row.ElementAtOrDefault(i < gap ? i : i + 1) ?? "")).ToArray();
+        }).ToArray();
     }
 }
