@@ -292,6 +292,87 @@ public sealed class MigrationRoundTripTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task SplitManagementActionsCopiesRoleGrantsAndPersonalOverridesFromTheOriginalAction()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("split_management_backfill", ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        const string before = "20261214070503_SplitIpmsViewPermission";
+        await migrator.MigrateAsync(before, ct);
+        // The catalog is seeded by the application, not by migrations: stand in for the rows an existing site already has.
+        await database.ExecuteAsync("""
+            INSERT INTO permissions(code,name,type,parent_id,sort_no)
+            SELECT c.code,c.code,'ACTION',NULL,0 FROM (
+              SELECT 'user:manage' code UNION SELECT 'role:manage' UNION SELECT 'supplier:account' UNION SELECT 'supplier:manage'
+              UNION SELECT 'dict:manage' UNION SELECT 'dict:delete' UNION SELECT 'outsource:send' UNION SELECT 'oem:file_download'
+              UNION SELECT 'announcement:withdraw' UNION SELECT 'user:view') c
+            WHERE NOT EXISTS (SELECT 1 FROM (SELECT code FROM permissions) e WHERE e.code=c.code)
+            """, ct);
+        await database.ExecuteAsync("""
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
+              (9101,'旧账号角色',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (9102,'旧仅查看角色',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 9101,id FROM permissions
+              WHERE code IN ('user:manage','role:manage','supplier:account','dict:manage','outsource:send','oem:file_download');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 9102,id FROM permissions WHERE code IN ('user:view','dict:delete');
+            INSERT INTO departments(id,name,parent_id,kind,sort_no,status,created_at,updated_at)
+              VALUES(9190,'课',NULL,'SECTION',0,'ACTIVE',UTC_TIMESTAMP(6),UTC_TIMESTAMP(6));
+            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,department_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
+              (9111,'split_grant','unused','个人授予','g@example.invalid','INTERNAL',NULL,9190,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              (9112,'split_deny','unused','个人扣减','d@example.invalid','INTERNAL',NULL,9190,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO user_roles(user_id,role_id) VALUES(9112,9101);
+            INSERT INTO user_permission_overrides(user_id,permission_id,effect)
+              SELECT 9111,id,'GRANT' FROM permissions WHERE code IN ('user:manage','announcement:withdraw');
+            INSERT INTO user_permission_overrides(user_id,permission_id,effect)
+              SELECT 9112,id,'DENY' FROM permissions WHERE code IN ('user:manage','oem:file_download');
+            """, ct);
+
+        static string[] Sorted(IEnumerable<string> values) => values.Order(StringComparer.Ordinal).ToArray();
+        async Task<(string[] Roles, string[] Overrides)> ReadAsync()
+        {
+            await using var conn = await database.Database.OpenAsync(ct);
+            var roles = (await conn.QueryAsync<string>(new CommandDefinition("""
+                SELECT CONCAT(rp.role_id,'|',p.code) FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+                WHERE rp.role_id IN (9101,9102) ORDER BY 1
+                """, cancellationToken: ct))).ToArray();
+            var overrides = (await conn.QueryAsync<string>(new CommandDefinition("""
+                SELECT CONCAT(o.user_id,'|',o.effect,'|',p.code) FROM user_permission_overrides o JOIN permissions p ON p.id=o.permission_id
+                WHERE o.user_id IN (9111,9112) ORDER BY 1
+                """, cancellationToken: ct))).ToArray();
+            return (roles, overrides);
+        }
+
+        await migrator.MigrateAsync(Latest, ct);
+        var upgraded = await ReadAsync();
+        Assert.Equal(Sorted(
+        [
+            "9101|dict:create", "9101|dict:manage", "9101|dict:view", "9101|oem:file_download", "9101|oem:file_preview",
+            "9101|outsource:mail_retry", "9101|outsource:mail_view", "9101|outsource:send", "9101|role:grant", "9101|role:manage",
+            "9101|supplier:account", "9101|supplier:account_export", "9101|supplier:reset_password",
+            "9101|user:create", "9101|user:export", "9101|user:manage", "9101|user:reset_password", "9101|user:status",
+            "9102|dict:delete", "9102|user:view",
+        ]), Sorted(upgraded.Roles));
+        Assert.Equal(Sorted(
+        [
+            "9111|GRANT|announcement:delete", "9111|GRANT|announcement:withdraw", "9111|GRANT|user:create", "9111|GRANT|user:export", "9111|GRANT|user:manage",
+            "9111|GRANT|user:reset_password", "9111|GRANT|user:status",
+            "9112|DENY|oem:file_download", "9112|DENY|oem:file_preview", "9112|DENY|user:create", "9112|DENY|user:export",
+            "9112|DENY|user:manage", "9112|DENY|user:reset_password", "9112|DENY|user:status",
+        ]), Sorted(upgraded.Overrides));
+
+        // Down keeps the copies on purpose; going up again neither duplicates a permission row nor changes anything.
+        await migrator.MigrateAsync(before, ct);
+        await migrator.MigrateAsync(Latest, ct);
+        var again = await ReadAsync();
+        Assert.Equal(Sorted(upgraded.Roles), Sorted(again.Roles));
+        Assert.Equal(Sorted(upgraded.Overrides), Sorted(again.Overrides));
+        await using var conn = await database.Database.OpenAsync(ct);
+        Assert.Equal(0, await conn.ExecuteScalarAsync<int>(new CommandDefinition(
+            "SELECT COUNT(*) FROM (SELECT code FROM permissions GROUP BY code HAVING COUNT(*)>1) d", cancellationToken: ct)));
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task AccountNetworkScopeDefaultsExistingUsersAndPreservesSettingsOnRollback()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -260,7 +260,7 @@ jobs:
           if-no-files-found: ignore
 
   browser-e2e:
-    # The browser end-to-end suite (server_dotnet/scripts/test-browser.py, all 25 steps) against real build
+    # The browser end-to-end suite (server_dotnet/scripts/test-browser.py, all 26 steps) against real build
     # artifacts: the built web app plus the TestHost, one isolated schema in the MySQL service, the runner
     # image's installed Chrome, and a harness-owned loopback SMTP capture (nothing is ever relayed). The steps
     # are split into five parallel shards; each one first runs the mandatory auth, fixtures and users steps and
@@ -284,7 +284,7 @@ jobs:
           - shard: 4
             steps: business-controls collaboration file-edges
           - shard: 5
-            steps: management project-edges file-controls message-edges
+            steps: management project-edges file-controls message-edges permission-flows
     env:
       YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
       DOTNET_NOLOGO: "1"

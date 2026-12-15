@@ -1,5 +1,23 @@
 # 项目踩坑记录
 
+## 带版本指纹保存角色授权返回 500：同一主键先追踪读取再删除重插（2026-12-14）
+
+- 现象：`PUT /admin/roles/{id}/authorization` 带 `expectedAuthorizationVersion` 保存时返回 500（`RolePermission … cannot be tracked`）；后端单测、HTTP 合约都过，浏览器 `management` 步骤的“分配权限保存”才暴露。
+- 根因：版本比对先用被追踪的查询读出该角色的 `role_permissions`，随后 `ExecuteDelete` 加 `AddRange` 写回同一批主键，EF 判定为同一实体被两次追踪。账号侧读 `user_roles` 同理。
+- 规避：只为比对而读的行一律 `AsNoTracking()`（`RoleService.SetAuthorizationAsync`、`UserService.UpdateAsync`）；回归用例 `AuthorizationAtomicityTests.RoleSaveWithTheCurrentVersionRewritesTheSamePermissionRows` 用当前版本保存同一批权限。新增“读后整体重写”的授权路径时，用带当前版本的成功保存走一遍，只测冲突分支发现不了。
+
+## 迁移回填测试要自己补“旧站已有的权限行”（2026-12-14）
+
+- 现象：在迁移前一版本造角色并升到最新，新权限的回填结果为空，断言看起来像迁移没复制。
+- 根因：权限目录由应用启动时种子写入，不是迁移写入；停在迁移前一版本的空库里没有来源权限行，回填的 `INSERT … SELECT` 自然什么也不选。
+- 规避：测升级回填时先按旧站真实状态插入来源权限行，再造角色与个人覆写（见 `MigrationRoundTripTests.SplitManagementActionsCopiesRoleGrantsAndPersonalOverridesFromTheOriginalAction`）。迁移里的回填 SQL 对空库“通过”不代表对有数据的库正确。
+
+## 本地跑浏览器 `oem` 步骤会停在“处理中”，在未改动的 main 上同样失败（2026-12-14）
+
+- 现象：`test-browser.py --steps … oem` 在 `sendInbound` 一步等 90 秒仍看不到“已发送”（传递单停在“处理中”，文件显示可用），API 日志没有服务端错误。本机（Edge + 云端 MySQL 5.7）在未改动的 `main` 上同样失败，CI 的 Chrome + MySQL 8.4 通过。
+- 根因：未查清；与本次改动无关。
+- 规避：本机该步骤失败时先在未改动的 `main` 工作树上复现；一致则以 CI 的 `browser-e2e` 为准，不要为它改业务代码。
+
 ## 本地 npm 改过的 lockfile 会在 CI 的 `npm ci` 报缺项（2026-12-07）
 
 - 现象：本地升级依赖后 `npm ci --dry-run`、构建和全部测试都通过，PR 的 CI 却在 `npm-ci` 一步失败：`Missing: @floating-ui/dom@1.8.0 from lock file`，web-check、web-tests、browser-e2e 全部连带失败。
@@ -13,10 +31,11 @@
 - 现状：`TestSchemaTemplate` 让每个测试进程只迁移一次模板库 `yf_tpl_*`，各用例从模板复制表、数据和 trigger；`TestSchemaTemplateTests` 保证复制结果与真实迁移一致。只有测初始化／迁移本身的用例（`SchemaDatabaseScope.InitializeWithMigrationsAsync`、迁移测试）仍重放迁移。新增需要已初始化库的 helper 时调用 `TestSchemaTemplate.InitializeEmptyAsync`，不要直接调 `SchemaBootstrap.InitializeEmptyAsync`。
 - 规避：本地只用 `--filter` 跑相关用例，先编译再 `--no-build`，不要整批反复重跑；完整回归交给 PR 的 CI。包装脚本调用 `dotnet test` 时不要设 `$ErrorActionPreference='Stop'`，否则第一条 stderr 就中断整轮、留下临时库。测试结束后清理残留：无活动连接且超过 1 小时未写入的 `yf_t_<32位hex>`、`yf_test_dotnet_files_<32位hex>` 直接 `DROP` 并回报数量；`yf_tpl_*` 由下一次测试进程按锁自动清理。
 
-## 在云测试服务器上跑全量测试会有 2 个启动并发用例超时（2026-11-19）
+## 在云测试服务器上跑全量测试会有 2 个启动并发用例超时（2026-11-19，2026-12-14 复验）
 
 - 现象：`YF_TEST_DATABASE_URL` 指向云服务器 MySQL（经 SSH 隧道 `127.0.0.1:13306`，2 核 2G）时，全量 1066 个用例只有 `SchemaShapeTests.FirstStartupInitializesMissingOrEmptyDatabaseOnce`（`createDatabase` 为 true／false 各一）失败，约 32 秒报 `Command Timeout expired`，单独重跑稳定复现；其余通过，全量约 43 分钟。
 - 根因：两个并发启动争同一个 `GET_LOCK`，后到者等锁 60 秒，但 MySqlConnector 默认命令超时 30 秒；云端整套迁移耗时远超 30 秒（模板库首次迁移约 2 分 13 秒），先到者没跑完就被打断。是环境耗时差异，不是业务缺陷。
+- 2026-12-14 复验：仍是这两个用例超时，未改动的 `main` 上同样失败。整套单进程跑会超过 60 分钟，按 CI 的 10 个分片（`python scripts/test-shards.py filter --shard i --shards 10`）分别跑、各出一份 TRX 更稳。
 - 规避：云端验证时把这两个用例视为已知环境失败，其余结果有效；要让它们在云端通过，需在用例里把命令超时调到大于迁移耗时，或把测试放到服务器本机跑。在 `server_dotnet/` 目录执行 `dotnet test`，否则 `global.json` 不生效，会换成 .NET 10 SDK 并报 VSTest 不再支持。
 
 ## 授权保存必须一次请求、一个事务（2026-11-18）
