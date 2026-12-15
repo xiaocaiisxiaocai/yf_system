@@ -12,11 +12,11 @@
 - 根因：权限目录由应用启动时种子写入，不是迁移写入；停在迁移前一版本的空库里没有来源权限行，回填的 `INSERT … SELECT` 自然什么也不选。
 - 规避：测升级回填时先按旧站真实状态插入来源权限行，再造角色与个人覆写（见 `MigrationRoundTripTests.SplitManagementActionsCopiesRoleGrantsAndPersonalOverridesFromTheOriginalAction`）。迁移里的回填 SQL 对空库“通过”不代表对有数据的库正确。
 
-## 本地跑浏览器 `oem` 步骤会停在“处理中”，在未改动的 main 上同样失败（2026-12-14）
+## 本地浏览器 `oem` 步骤偶发停在“处理中”，未复现出根因（2026-12-14）
 
-- 现象：`test-browser.py --steps … oem` 在 `sendInbound` 一步等 90 秒仍看不到“已发送”（传递单停在“处理中”，文件显示可用），API 日志没有服务端错误。本机（Edge + 云端 MySQL 5.7）在未改动的 `main` 上同样失败，CI 的 Chrome + MySQL 8.4 通过。
-- 根因：未查清；与本次改动无关。
-- 规避：本机该步骤失败时先在未改动的 `main` 工作树上复现；一致则以 CI 的 `browser-e2e` 为准，不要为它改业务代码。
+- 现象：`test-browser.py --steps … oem` 在 `sendInbound` 一步等 90 秒仍看不到“已发送”（传递单停在“处理中”，文件显示可用），API 日志没有服务端错误。同一台机器（Edge + 云端 MySQL 5.7）上午在改动分支和未改动的 `main` 上各失败一次，傍晚用同一组步骤（含 `users management business`）在 `main` 上连续两次通过；CI 通过，曾偶发一次。
+- 根因：未查清。已排除代码改动；SEALED 转 RELEASED 由 3 秒的校验作业和 5 秒的晋升作业推进，条件含数据库时钟与租约，嫌疑在本机负载或云端延迟，没有证据。
+- 规避：再失败时看步骤报错末尾的 `server state`（传递单生命周期、文件校验与载荷状态，`oem.cjs` 超时时自动附带），据此区分“校验没跑”和“晋升没跑”；不要为它改业务代码。
 
 ## 本地 npm 改过的 lockfile 会在 CI 的 `npm ci` 报缺项（2026-12-07）
 

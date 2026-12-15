@@ -619,7 +619,19 @@ async function openReleasedFile(page, url, fileName) {
       assertWorkOrder(sent.summary);
       await page.waitForURL('**/oem-portal/transfers/' + sent.summary.id);
       // The release event enqueues mail under the rule in effect at release time.
-      await page.locator('.oem-transfer-detail').getByText('已发送', { exact: true }).waitFor({ timeout: 90000 });
+      try {
+        await page.locator('.oem-transfer-detail').getByText('已发送', { exact: true }).waitFor({ timeout: 90000 });
+      } catch (error) {
+        // A stall here has been seen on a developer machine without a server error: record what the server holds.
+        const state = await api(admin.context, 'GET', '/oem/transfers/' + sent.summary.id, undefined, adminToken)
+          .then(response => response.json())
+          .then(detail => JSON.stringify({
+            lifecycle: detail.summary?.lifecycleStatus, approval: detail.summary?.approvalStatus,
+            files: (detail.files ?? []).map(file => ({ validation: file.validationStatus, payload: file.payloadStatus, attempts: file.validationAttempts, message: file.validationMessage })),
+          }))
+          .catch(() => 'unavailable');
+        throw new Error(error.message.split('\n')[0] + ' | server state: ' + state);
+      }
       return sent.summary.id;
     };
 
