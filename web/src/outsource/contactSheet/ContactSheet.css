@@ -9,6 +9,8 @@
 .contact-sheet thead th.contact-sheet-group-internal { background: rgb(var(--arcoblue-1, 232 243 255)); color: rgb(var(--arcoblue-6, 22 93 255)); }
 .contact-sheet thead th.contact-sheet-group-vendor { background: rgb(var(--green-1, 232 255 234)); color: rgb(var(--green-6, 0 180 42)); }
 .contact-sheet tbody tr:hover td { background: var(--color-fill-1, #f7f8fa); }
+/* 内外两侧是并排的两张表：空单元格没有文字行，行会塌成十来像素，两侧对不齐也点不中，所以数据行给一个最小高度（与有一行文字时相同）。 */
+.contact-sheet tbody tr:not(.contact-sheet-note-row) > td { height: 31px; }
 .contact-sheet-project { font-weight: 600; min-width: 90px; }
 .contact-sheet-text, .contact-sheet-handoff { white-space: pre-wrap; overflow-wrap: anywhere; }
 .contact-sheet td.contact-sheet-handoff { min-width: 280px; max-width: 460px; text-align: left; background: var(--color-fill-1, #f7f8fa); }
