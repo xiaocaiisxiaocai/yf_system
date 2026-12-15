@@ -288,7 +288,7 @@ public sealed class OutsourceIpmsSyncService(
         var originalDue = item.OriginalDueDate ?? order.DueDate;
         var latestDue = OutsourceItemService.LatestDueAfterIpms(item, originalDue, order.DueDate);
         var ipmsDue = order.DueDate ?? item.IpmsDueDate;
-        var changes = AuditChange.OnlyChanged(
+        var fieldChanges = AuditChange.OnlyChanged(
             new AuditChange("customer", "", item.Customer, next.Customer),
             new AuditChange("machineModel", "", item.MachineModel, next.MachineModel),
             new AuditChange("mechanicalOwner", "", item.MechanicalOwner, next.MechanicalOwner),
@@ -298,6 +298,10 @@ public sealed class OutsourceIpmsSyncService(
             new AuditChange("originalDueDate", "", item.OriginalDueDate, originalDue),
             new AuditChange("latestDueDate", "", item.LatestDueDate, latestDue),
             new AuditChange("ipmsDueDate", "", item.IpmsDueDate, ipmsDue));
+        // A shipped work order (出机状态 已出机) closes the item; the history says so like a manual completion did.
+        AuditChange[] changes = order.Closed
+            ? [.. fieldChanges, new AuditChange("completed", "完成状态", OutsourceItemService.CompletionLabel(false), OutsourceItemService.CompletionLabel(true))]
+            : fieldChanges;
         var changed = supervisor.NeedsNotice || changes.Length > 0;
         DateTime? closedAt = order.Closed ? now : null;
 
@@ -312,7 +316,8 @@ public sealed class OutsourceIpmsSyncService(
         if (changed)
         {
             // A sent item with new IPMS data the vendor sees waits for purchasing to notify the vendor; nothing is mailed here.
-            var noticeNeeded = supervisor.NeedsNotice || changes.Any(x => vendorKeys.Contains(x.Field));
+            // A closing item is never mailed again, so it does not wait for a notice either.
+            var noticeNeeded = !order.Closed && (supervisor.NeedsNotice || changes.Any(x => vendorKeys.Contains(x.Field)));
             var sendStatus = noticeNeeded && item.SendStatus == OutsourceSendStatuses.Sent ? OutsourceSendStatuses.PendingNotice : item.SendStatus;
             updated = await row.ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.Customer, next.Customer).SetProperty(x => x.MachineModel, next.MachineModel)

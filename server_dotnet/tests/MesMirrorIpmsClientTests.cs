@@ -38,6 +38,17 @@ public sealed class MesMirrorIpmsClientTests
         Assert.False(order.Closed);
     }
 
+    [Theory]
+    [InlineData("""{"outMachineStatus":"1"}""", true)]
+    [InlineData("""{"outMachineStatus":1}""", true)]
+    [InlineData("""{"outMachineStatus":" 1 "}""", true)]
+    [InlineData("""{"outMachineStatus":"0"}""", false)]
+    [InlineData("""{"outMachineStatus":0}""", false)]
+    [InlineData("""{"outMachineStatus":null}""", false)]
+    [InlineData("""{}""", false)]
+    public void AShippedWorkOrderIsClosed(string json, bool closed) =>
+        Assert.Equal(closed, MesMirrorIpmsClient.Map("W1", json).Closed);
+
     [Fact]
     public void FactoryKeepsTheFakeMode()
     {

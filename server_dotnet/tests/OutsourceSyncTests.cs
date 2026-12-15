@@ -83,7 +83,7 @@ public sealed class OutsourceSyncTests
         Assert.Equal(("CREATED", "IPMS 暂无资料，可先导入，后续同步补齐"), (pendingImport.Status, pendingImport.Message));
         var repeated = await items.ImportAsync(buyer, new([new(2, "2026-11-04", "F1", "鼎亚", "OEMA")]), ct);
         Assert.Equal((0, 1, 0), (repeated.Created, repeated.Skipped, repeated.Failed));
-        await database.ExecuteAsync("UPDATE outsource_items SET send_status='SENT' WHERE work_order_no IN ('A1','E1')", ct);
+        await database.ExecuteAsync("UPDATE outsource_items SET send_status='SENT' WHERE work_order_no IN ('A1','C1','E1')", ct);
         OutsourceItemResponse Row(IEnumerable<OutsourceItemResponse> rows, string no) => rows.Single(x => x.WorkOrderNo == no);
         var before = (await items.ListAsync(buyer, Query(true), 1, 20, 0, ct)).List;
         var pending = Row(before, "F1");
@@ -102,13 +102,14 @@ public sealed class OutsourceSyncTests
         // IPMS moves its due date and the owner: the owner is synced, 最新交期 follows the new IPMS date and 原始交期 stays.
         ipms.Orders["A1"] = ipms.Orders["A1"] with { DueDate = new DateOnly(2027, 1, 15), MechanicalOwner = "新执行人" };
         ipms.Orders["B1"] = ipms.Orders["B1"] with { Quantity = 2 };
-        ipms.Orders["C1"] = ipms.Orders["C1"] with { Closed = true };
+        // A sent item that IPMS reports shipped (出机状态 已出机) closes, even with a vendor-visible change in the same pass.
+        ipms.Orders["C1"] = ipms.Orders["C1"] with { Closed = true, Quantity = 5 };
         ipms.Orders.Remove("D1");
         ipms.Add("F1");
 
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(viewer, new(null), ct))).Status);
         var status = await sync.SyncNowAsync(buyer, new(null), ct);
-        Assert.Equal((6, 3, 1, 1, (string?)null, "MANUAL"),
+        Assert.Equal((6, 4, 1, 1, (string?)null, "MANUAL"),
             (status.LastProcessed, status.LastChanged, status.LastClosed, status.LastMissing, status.LastError, status.LastTrigger));
         Assert.NotNull(status.LastSuccessAt);
         Assert.False(status.Running);
@@ -133,7 +134,11 @@ public sealed class OutsourceSyncTests
         Assert.Contains(aHistory, change => change.Field == "ipmsDueDate" && change.OldValue is null && change.NewValue == "2026-12-31" && change.Source == "IMPORT");
         var b = Row(after, "B1");
         Assert.Equal((2, "UNSENT"), (b.Quantity, b.SendStatus));
-        Assert.True(Row(after, "C1").Closed);
+        var c = Row(after, "C1");
+        // A closing item is never mailed again, so it does not wait for a notice; the history records the completion.
+        Assert.Equal((true, 5, "SENT"), (c.Closed, c.Quantity, c.SendStatus));
+        var completion = Assert.Single((await items.ChangesAsync(viewer, c.Id, ct)).Where(x => x.Field == "completed"));
+        Assert.Equal(("完成状态", "未完成", "已完成", "IPMS_MANUAL", "采购"), (completion.Label, completion.OldValue, completion.NewValue, completion.Source, completion.ActorName));
         Assert.Equal(Row(before, "D1").UpdatedAt, Row(after, "D1").UpdatedAt);
         // An unchanged item records the sync time but keeps its edit version and send status.
         var e = Row(after, "E1");

@@ -3,7 +3,7 @@ import {
   Button, Card, Checkbox, Empty, Input, Message, Modal, Popconfirm, Space, Tabs, Tag, Tooltip,
 } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
-import { IconCheckCircle, IconDownload, IconEdit, IconEmail, IconFilter, IconHistory, IconSync, IconUpload } from '@arco-design/web-react/icon'
+import { IconDownload, IconEdit, IconEmail, IconFilter, IconHistory, IconSync, IconUpload } from '@arco-design/web-react/icon'
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
 import http from '../../api/client'
 import { fmtTime, type ApiResponses } from '../../api/types'
@@ -43,6 +43,11 @@ const SEND_STATUS_OPTIONS = [
   { label: '有变更待通知', value: 'PENDING_NOTICE' },
   { label: '无需发送', value: 'NOT_NEEDED' },
 ]
+const MACHINE_STATE_OPTIONS = [
+  { label: '未出机', value: 'OPEN' },
+  { label: '已出机', value: 'SHIPPED' },
+  { label: '全部', value: 'ALL' },
+]
 const STATUS_TAG: Record<string, { label: string; color: string }> = {
   NORMAL: { label: '正常', color: 'green' },
   PAUSED: { label: '暂停', color: 'orange' },
@@ -77,6 +82,13 @@ const DATE_IMPORT_WORKBOOK: ExcelWorkbookSheet[] = [
 
 type Filters = OutsourceFilters
 
+/** 出机状态列紧跟在档案列后面；档案列被隐藏时放在这些栏位的最后。 */
+function withMachineStateAfterFiles(columns: TableColumnProps<Item>[], machineState: TableColumnProps<Item>) {
+  const files = columns.findIndex((column) => column.key === 'files')
+  const at = files < 0 ? columns.length : files + 1
+  return [...columns.slice(0, at), machineState, ...columns.slice(at)]
+}
+
 function itemHeaderFilter(props: HeaderFilterProps): Pick<TableColumnProps<Item>, 'filteredValue' | 'filterIcon' | 'filterDropdown' | 'filterDropdownProps'> {
   return {
     filteredValue: props.values.filter(Boolean),
@@ -102,7 +114,6 @@ export default function OutsourceListPage() {
 }
 
 function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
-  const canComplete = permissions.has(OUTSOURCE_PERMISSIONS.complete)
   const canSync = permissions.has(OUTSOURCE_PERMISSIONS.sync)
   const canSend = permissions.has(OUTSOURCE_PERMISSIONS.send)
   const canImport = permissions.has(OUTSOURCE_PERMISSIONS.import)
@@ -165,7 +176,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     columnFilters: filters.columnFilters && Object.keys(filters.columnFilters).length ? JSON.stringify(filters.columnFilters) : undefined,
     columnFilterTimeZone: filters.columnFilters?.importedAt || filters.columnFilters?.modifiedAt
       ? Intl.DateTimeFormat().resolvedOptions().timeZone : undefined,
-    includeClosed: filters.includeClosed ? 'true' : undefined,
+    machineState: filters.machineState === 'OPEN' ? undefined : filters.machineState.toLowerCase(),
     sendQueue: filters.sendQueue ? 'true' : undefined,
   }), [filters, severalVendors, singleVendorId])
 
@@ -234,11 +245,11 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   }
   const hasActiveFilters = Boolean(
     filters.workOrders || filters.vendorIds?.length || filters.typeIds?.length
-    || Object.keys(filters.columnFilters ?? {}).length || filters.statuses?.length || filters.sendStatuses?.length || filters.dateRange || filters.includeClosed || filters.sendQueue,
+    || Object.keys(filters.columnFilters ?? {}).length || filters.statuses?.length || filters.sendStatuses?.length || filters.dateRange || filters.machineState !== 'OPEN' || filters.sendQueue,
   )
   const resetFilters = () => {
     setSearchDraft(null)
-    setFilters((current) => ({ includeClosed: false, sendQueue: false, sortField: current.sortField, sortOrder: current.sortOrder }))
+    setFilters((current) => ({ machineState: 'OPEN', sendQueue: false, sortField: current.sortField, sortOrder: current.sortOrder }))
     setSelected([])
     setPage(1)
   }
@@ -288,6 +299,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   }
   if (filters.statuses?.length) filterTags.push({ key: 'status', text: `状态：${filters.statuses.map(status => STATUS_TAG[status]?.label ?? status).join('、')}`, clear: () => changeFilters({ statuses: undefined }) })
   if (filters.sendStatuses?.length) filterTags.push({ key: 'sendStatus', text: `发送状态：${filters.sendStatuses.map(status => SEND_TAG[status]?.label ?? status).join('、')}`, clear: () => changeFilters({ sendStatuses: undefined }) })
+  if (filters.machineState !== 'OPEN') filterTags.push({ key: 'machineState', text: `出机状态：${MACHINE_STATE_OPTIONS.find(option => option.value === filters.machineState)?.label}`, clear: () => changeFilters({ machineState: 'OPEN' }) })
   if (filters.dateRange) filterTags.push({ key: 'dateRange', text: `外发日期：${filters.dateRange[0]} ~ ${filters.dateRange[1]}`, clear: () => changeFilters({ dateRange: undefined }) })
   for (const [key, value] of Object.entries(filters.columnFilters ?? {})) {
     filterTags.push({ key: `col:${key}`, text: `${labelOf(key)}：${valueText(key, value)}`, clear: () => changeFilters({ columnFilters: updatedColumnFilters(key) }) })
@@ -346,16 +358,6 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     } catch { /* 统一请求层提示 */ }
   }
 
-  const setCompletion = async (completed: boolean) => {
-    const targets = selectedItems.filter((item) => item.closed !== completed)
-    try {
-      await http.put<ApiResponses['PUT /outsource/items/completion']>('/outsource/items/completion', {
-        items: targets.map((item) => ({ id: item.id, expectedUpdatedAt: item.updatedAt })), completed,
-      })
-      Message.success(completed ? `已将 ${targets.length} 条标记为已完成` : `已重新开启 ${targets.length} 条记录`)
-      setSelected([]); await load()
-    } catch { /* 统一请求层提示 */ }
-  }
   const editable = useMemo(() => layout.filter((field) => field.canEdit), [layout])
   const skipTargets = selectedItems.filter(awaitsSender)
   const skipNotice = async () => {
@@ -482,6 +484,14 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       else changeFilters({ [key]: values.length ? values : undefined })
     },
   })
+  /** 出机状态是单选的三态筛选；不选即「未出机」，重置回到默认。 */
+  const byMachineState = () => ({
+    ...itemHeaderFilter({
+      label: '出机状态', control: 'choice', options: MACHINE_STATE_OPTIONS, values: [filters.machineState],
+      onApply: ([value]) => changeFilters({ machineState: value === 'SHIPPED' || value === 'ALL' ? value : 'OPEN' }),
+    }),
+    filteredValue: filters.machineState === 'OPEN' ? [] : [filters.machineState],
+  })
   const setSort = (key?: string, order?: Filters['sortOrder']) => {
     setFilters(current => ({ ...current, sortField: key, sortOrder: order }))
     setPage(1)
@@ -562,8 +572,8 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       width: 150, align: 'center',
       // A vendor without the 转迅得电控 switch shows "-" (stored value untouched; 是 still shows a real handoff).
       render: (_, item) => item.electricalHandoff
-        ? <Tooltip content={`签名：${item.electricalHandoffSigner ?? '-'}　时间：${fmtTime(item.electricalHandoffAt)}`}><span tabIndex={0}>是</span></Tooltip>
-        : item.handoffNotOpened ? '-' : '否',
+        ? <Tooltip content={`签名：${item.electricalHandoffSigner ?? '-'}　时间：${fmtTime(item.electricalHandoffAt)}`}><span tabIndex={0}><Tag color="arcoblue">是</Tag></span></Tooltip>
+        : item.handoffNotOpened ? '-' : <Tag color="gray">否</Tag>,
     },
     workOrderNo: {
       dataIndex: 'workOrderNo', width: 110,
@@ -623,16 +633,18 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       },
     }
   })
+  const machineStateColumn: TableColumnProps<Item> = {
+    ...byMachineState(), key: 'machineState', title: '出机状态', width: 110, align: 'center',
+    render: (_, item) => item.closed ? <Tag color="green">已出机</Tag> : <Tag>未出机</Tag>,
+  }
   const columns: TableColumnProps<Item>[] = [
     { title: '序号', key: 'serialNo', width: 70, fixed: 'left', align: 'center',
       render: (_, __, index) => (page - 1) * pageSize + index + 1 },
-    ...fieldColumns.filter((column) => column.fixed),
-    ...fieldColumns.filter((column) => !column.fixed),
+    ...withMachineStateAfterFiles([...fieldColumns.filter((column) => column.fixed), ...fieldColumns.filter((column) => !column.fixed)], machineStateColumn),
     {
       ...byOptions('sendStatuses', '发送状态', SEND_STATUS_OPTIONS), title: '发送状态', width: 120, align: 'center',
       render: (_, item) => <Space size={4}>
         <Tag color={SEND_TAG[item.sendStatus]?.color}>{SEND_TAG[item.sendStatus]?.label ?? item.sendStatus}</Tag>
-        {item.closed && <Tag color="green">已完成</Tag>}
       </Space>,
     },
     { ...byColumn('importedBy', '导入人', 'text'), title: '导入人', dataIndex: 'importedBy', width: 100, ellipsis: true, render: (value: string | null) => value || '-' },
@@ -646,7 +658,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
           <Button type="text" size="mini" icon={<IconHistory />} aria-label={`工令 ${item.workOrderNo} 变更履历`} onClick={() => setHistory(item)} />
         </Tooltip>
         {/* Who fills which column in is set per column (栏位设定); no column of yours, no edit action. */}
-        {editable.length > 0 && <Tooltip content={item.closed ? '已完成记录不可编辑' : '编辑'}>
+        {editable.length > 0 && <Tooltip content={item.closed ? '已出机记录不可编辑' : '编辑'}>
           <Button type="text" size="mini" disabled={item.closed} icon={<IconEdit />}
             aria-label={`编辑工令 ${item.workOrderNo}`} onClick={() => setEditing(item)} />
         </Tooltip>}
@@ -667,7 +679,6 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         <Input.Search allowClear placeholder="搜索工令，可粘贴多个" style={{ width: 240 }} value={searchText}
           onChange={(value) => { setSearchDraft(value); if (!value && filters.workOrders) applySearch('') }}
           onSearch={applySearch} onClear={() => applySearch('')} />
-        <Checkbox checked={filters.includeClosed} onChange={(value) => changeFilters({ includeClosed: value })}>显示已完成</Checkbox>
         {canSend && <Checkbox checked={filters.sendQueue} onChange={(value) => changeFilters({ sendQueue: value })}>待发送</Checkbox>}
         {hasActiveFilters && <Button type="text" onClick={resetFilters}>重置筛选</Button>}
         {filters.sortField && <Button type="text" onClick={() => setSort()}>重置排序</Button>}
@@ -689,9 +700,6 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     {selected.length > 0 && <div className="outsource-selection-bar" role="region" aria-label="已选记录" style={{ marginBottom: 8 }}>
       <Space wrap size={8}>
         <span>已选 {selected.length} 条（翻页后清空）</span>
-        {canComplete && closedSelected > 0 && <Popconfirm title={`重新开启所选 ${closedSelected} 条已完成记录？之后会恢复同步、编辑和发送。`} onOk={() => setCompletion(false)}>
-          <Button>重新开启 ({closedSelected})</Button>
-        </Popconfirm>}
         {canSend && openSelected.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
           <Button type="primary" icon={<IconEmail />} disabled={!!sendBlockedReason} onClick={() => setMailing(openSelected)}>发送邮件 ({openSelected.length})</Button>
         </Tooltip>}
@@ -703,14 +711,10 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         </Tooltip>}
         {editable.length > 0 && openSelected.length > 0
           && <Button icon={<IconEdit />} onClick={() => setBatchOpen(true)}>批量修改 ({openSelected.length})</Button>}
-        {canComplete && openSelected.length > 0 && <Popconfirm
-          title={`将所选 ${openSelected.length} 条标记为已完成？之后不再同步、修改或发送。`} onOk={() => setCompletion(true)}>
-          <Button icon={<IconCheckCircle />}>标记完成</Button>
-        </Popconfirm>}
         {canDelete && selected.length > 0 && (
           <DangerPopconfirm title={[
             sentSelected > 0 ? `所选含 ${sentSelected} 条已发送给厂商的记录，删除后不会通知厂商` : '',
-            closedSelected > 0 ? `所选含 ${closedSelected} 条已完成记录` : '',
+            closedSelected > 0 ? `所选含 ${closedSelected} 条已出机记录` : '',
             `确定删除所选 ${selected.length} 条？删除后无法恢复。`,
           ].filter(Boolean).join('；')} onOk={removeSelected}>
             <Button status="danger">删除</Button>
@@ -729,7 +733,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
           const key = one?.direction && typeof one.field === 'string' ? one.field : undefined
           setSort(key, key ? (one.direction === 'ascend' ? 'asc' : 'desc') : undefined)
         }}
-        rowSelection={canSync || canComplete || canDelete || canSend || editable.length > 0 ? {
+        rowSelection={canSync || canDelete || canSend || editable.length > 0 ? {
           type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
         } : undefined}
         noDataElement={loading ? <span /> : <Empty description={hasActiveFilters
@@ -755,7 +759,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       onImported={() => { void load() }} onClose={() => setImportOpen(false)} />
     <ExcelImportDialog<DateImportRow> visible={dateImportOpen} title="导入BOM时间与发图" templateName="BOM时间与发图导入模板.xlsx"
       requiredHeaders={DATE_IMPORT_HEADERS} templateSheets={DATE_IMPORT_WORKBOOK} maxRows={500} keyTitle="工令"
-      notice={<>按工令更新外发工令中的 BOM时间 和发图，空白单元格保留原值。清单中没有的工令和已完成的记录会跳过。最多 500 行。</>}
+      notice={<>按工令更新外发工令中的 BOM时间 和发图，空白单元格保留原值。清单中没有的工令和已出机的记录会跳过。最多 500 行。</>}
       prepare={prepareDateImport} commit={commitDateImport}
       onImported={() => { void load() }} onClose={() => setDateImportOpen(false)} />
   </Card>
