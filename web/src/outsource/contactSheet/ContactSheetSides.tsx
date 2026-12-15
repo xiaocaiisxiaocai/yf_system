@@ -13,6 +13,15 @@ import {
 type SideName = 'INTERNAL' | 'VENDOR'
 type LayoutName = 'row' | 'column'
 const LAYOUT_KEY = 'yf:contact-sheet-layout'
+const WIDTHS_KEY = 'yf:contact-sheet-column-widths'
+const MIN_COLUMN_WIDTH = 60
+const MAX_COLUMN_WIDTH = 900
+const readWidths = (): Record<number, number> => {
+  try {
+    const parsed: unknown = JSON.parse(window.localStorage.getItem(WIDTHS_KEY) ?? '{}')
+    return parsed !== null && typeof parsed === 'object' ? parsed as Record<number, number> : {}
+  } catch { return {} }
+}
 const readLayout = (): LayoutName => {
   try { return window.localStorage.getItem(LAYOUT_KEY) === 'column' ? 'column' : 'row' } catch { return 'row' }
 }
@@ -115,6 +124,32 @@ function DepartmentGrid({
   setDepartmentId: (id: number) => void
 }) {
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null)
+  // 列宽按列保存在本浏览器里（拖表头右边缘调整，双击恢复默认）。
+  const [widths, setWidths] = useState<Record<number, number>>(readWidths)
+  const saveWidths = (next: Record<number, number>) => {
+    setWidths(next)
+    try { window.localStorage.setItem(WIDTHS_KEY, JSON.stringify(next)) } catch { /* 存不下就只在本次有效 */ }
+  }
+  const startResize = (event: MouseEvent<HTMLElement>, columnId: number) => {
+    event.preventDefault()
+    event.stopPropagation()
+    const cell = event.currentTarget.closest('th')
+    if (!cell) return
+    const startX = event.clientX
+    const startWidth = cell.getBoundingClientRect().width
+    let latest = startWidth
+    const move = (moved: globalThis.MouseEvent) => {
+      latest = Math.min(MAX_COLUMN_WIDTH, Math.max(MIN_COLUMN_WIDTH, Math.round(startWidth + moved.clientX - startX)))
+      setWidths((current) => ({ ...current, [columnId]: latest }))
+    }
+    const stop = () => {
+      window.removeEventListener('mousemove', move)
+      window.removeEventListener('mouseup', stop)
+      saveWidths({ ...widths, [columnId]: latest })
+    }
+    window.addEventListener('mousemove', move)
+    window.addEventListener('mouseup', stop)
+  }
   const [peopleEdit, setPeopleEdit] = useState<{ rowIndex: number; column: ContactColumn; text: string; seed?: string } | null>(null)
   const [anchor, setAnchor] = useState<CellPos | null>(null)
   const [focus, setFocus] = useState<CellPos | null>(null)
@@ -332,9 +367,29 @@ function DepartmentGrid({
                 ) : (title || (side === 'INTERNAL' ? `迅得${department.name}窗口` : `${vendorName}窗口`))}
               </th>
             </tr>
-            <tr>
+            <tr className="contact-sheet-note-row">
+              <td colSpan={columns.length + (showAdd ? 1 : 0)}
+                onDoubleClick={() => {
+                  if (side === 'VENDOR' && (vendorMode || manage)) setDraft({ key: noteKey, value: note })
+                  if (side === 'INTERNAL' && manage) setDraft({ key: noteKey, value: note })
+                }}>
+                {draft?.key === noteKey ? (
+                  <textarea className="contact-sheet-editor" ref={growToContent} aria-label="表头说明" value={draft.value} autoFocus rows={3}
+                    onChange={(event) => { growToContent(event.target); setDraft({ key: noteKey, value: event.target.value }) }}
+                    onBlur={() => {
+                      const value = stripExcelQuotes(draft.value).trim()
+                      setDraft(null)
+                      if (value === note.trim()) return
+                      if (vendorMode) { void onSaveVendorNote?.(department.id, department.version, value); return }
+                      void reload(() => sheetApi.updateDepartment(vendorId!, department, side === 'INTERNAL' ? { headerNote: value } : { vendorHeaderNote: value }))
+                    }} />
+                ) : (note || <span className="contact-sheet-muted-inline">双击填写（如网址、部门主管）</span>)}
+              </td>
+            </tr>
+            <tr className="contact-sheet-head-row">
               {columns.map((column, columnIndex) => (
                 <th key={column.id} className={column.kind === 'people' ? 'is-people' : undefined}
+                  style={widths[column.id] ? { width: widths[column.id], minWidth: widths[column.id], maxWidth: widths[column.id] } : undefined}
                   onDoubleClick={() => { if (manage) setDraft({ key: `column:${column.id}`, value: column.name }) }}>
                   {draft?.key === `column:${column.id}` ? (
                     <input className="contact-sheet-new-input" aria-label="列名" value={draft.value} autoFocus
@@ -356,6 +411,13 @@ function DepartmentGrid({
                       <button type="button" className="contact-sheet-icon-button" aria-label={`${column.name}列操作`}>···</button>
                     </Dropdown>
                   )}
+                  <span className="contact-sheet-resizer" role="separator" aria-orientation="vertical" aria-label={`调整${column.name}列宽`} title="拖动调整列宽，双击恢复默认"
+                    onMouseDown={(event) => startResize(event, column.id)}
+                    onDoubleClick={(event) => {
+                      event.stopPropagation()
+                      const { [column.id]: _removed, ...rest } = widths
+                      saveWidths(rest)
+                    }} />
                 </th>
               ))}
               {showAdd && (
@@ -366,25 +428,6 @@ function DepartmentGrid({
             </tr>
           </thead>
           <tbody>
-            <tr className="contact-sheet-note-row">
-              <td colSpan={columns.length + (showAdd ? 1 : 0)}
-                onDoubleClick={() => {
-                  if (side === 'VENDOR' && (vendorMode || manage)) setDraft({ key: noteKey, value: note })
-                  if (side === 'INTERNAL' && manage) setDraft({ key: noteKey, value: note })
-                }}>
-                {draft?.key === noteKey ? (
-                  <textarea className="contact-sheet-editor" ref={growToContent} aria-label="表头说明" value={draft.value} autoFocus rows={3}
-                    onChange={(event) => { growToContent(event.target); setDraft({ key: noteKey, value: event.target.value }) }}
-                    onBlur={() => {
-                      const value = stripExcelQuotes(draft.value).trim()
-                      setDraft(null)
-                      if (value === note.trim()) return
-                      if (vendorMode) { void onSaveVendorNote?.(department.id, department.version, value); return }
-                      void reload(() => sheetApi.updateDepartment(vendorId!, department, side === 'INTERNAL' ? { headerNote: value } : { vendorHeaderNote: value }))
-                    }} />
-                ) : (note || <span className="contact-sheet-muted-inline">双击填写（如网址、部门主管）</span>)}
-              </td>
-            </tr>
             {department.rows.map((row, index) => (
               <tr key={row.id}>
                 {columns.map((column, columnIndex) => {
