@@ -49,7 +49,8 @@ public sealed class MesMirrorIpmsClient(IDbContextFactory<YfDbContext> dbFactory
     /// 客户 ← customerName, 机型 ← deviceModels, 机构执行人 ← bomChargeUser (the 2D and rack-drawing owners are always the same person),
     /// 工令下发 ← applyEndTime (签收日期), 数量 ← deviceNum,
     /// 原始交期 ← customerEndDate (客户交期, 2026-11-24; not deliveryDate 原交期). MES has no
-    /// 电控执行人. The outsourcing type, BOM时间 and 发图 are entered by staff (2026-11-17). MES only lists open work orders, so none is closed here.
+    /// 电控执行人. The outsourcing type, BOM时间 and 发图 are entered by staff (2026-11-17). A shipped work order (出机状态 已出机,
+    /// <c>outMachineStatus</c> = 1) counts as finished and closes the item at the next sync (2026-12-15).
     /// </summary>
     internal static IpmsWorkOrder Map(string workOrderNo, string rawJson)
     {
@@ -57,8 +58,18 @@ public sealed class MesMirrorIpmsClient(IDbContextFactory<YfDbContext> dbFactory
         var root = json.RootElement;
         return new(workOrderNo, Text(root, "customerName"), Text(root, "deviceModels"), Text(root, "bomChargeUser"), null,
             Date(root, "applyEndTime"),
-            Quantity(root, "deviceNum"), Date(root, "customerEndDate"), false);
+            Quantity(root, "deviceNum"), Date(root, "customerEndDate"), Shipped(root));
     }
+
+    /// <summary>MES codes the shipping state as 0 未出机 / 1 已出机, as a string or a number.</summary>
+    private static bool Shipped(JsonElement root) =>
+        root.ValueKind == JsonValueKind.Object && root.TryGetProperty("outMachineStatus", out var value)
+        && value.ValueKind switch
+        {
+            JsonValueKind.String => value.GetString()?.Trim() == "1",
+            JsonValueKind.Number => value.TryGetInt32(out var code) && code == 1,
+            _ => false,
+        };
 
     private static string? Text(JsonElement root, string name) =>
         root.ValueKind == JsonValueKind.Object && root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String

@@ -53,7 +53,7 @@ public sealed record OutsourceItemQuery(
     string? Keyword, bool IncludeClosed, bool SendQueue = false, IReadOnlyList<string>? WorkOrders = null,
     IReadOnlyDictionary<string, string>? ColumnFilters = null, string? ColumnFilterTimeZone = null,
     string? SortField = null, bool SortDescending = false, IReadOnlyList<ulong>? VendorIds = null,
-    IReadOnlyList<string>? Statuses = null, IReadOnlyList<string>? SendStatuses = null)
+    IReadOnlyList<string>? Statuses = null, IReadOnlyList<string>? SendStatuses = null, bool ShippedOnly = false)
 {
     /// <summary>Columns the list can be ordered by; anything else is rejected.</summary>
     internal static readonly string[] SortableFields =
@@ -92,6 +92,10 @@ public sealed record OutsourceItemQuery(
             "true" => true,
             _ => throw ApiException.BadRequest("请求参数错误: includeClosed"),
         };
+        // 出机状态: 未出机 (default), 已出机 or 全部. An item is shipped once it is closed (IPMS 出机状态 closes it at sync).
+        var machineState = query["machineState"].ToString();
+        if (machineState is not ("" or "open" or "shipped" or "all")) throw ApiException.BadRequest("请求参数错误: machineState");
+        if (machineState.Length > 0) includeClosed = machineState != "open";
         var sendQueue = query["sendQueue"].ToString() switch
         {
             "" or "false" => false,
@@ -119,7 +123,7 @@ public sealed record OutsourceItemQuery(
             includeClosed, sendQueue, workOrders, OutsourceColumnFilters.Parse(query["columnFilters"].ToString()),
             query["columnFilterTimeZone"].ToString(), sortField.Length == 0 ? null : sortField, sortDescending,
             vendorIds.Length > 1 ? vendorIds : null, statuses.Length > 1 ? statuses : null,
-            sendStatuses.Length > 1 ? sendStatuses : null);
+            sendStatuses.Length > 1 ? sendStatuses : null, machineState == "shipped");
     }
 }
 
@@ -435,6 +439,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     {
         var items = context.OutsourceItems.AsNoTracking();
         if (!query.IncludeClosed) items = items.Where(x => x.ClosedAt == null);
+        else if (query.ShippedOnly) items = items.Where(x => x.ClosedAt != null);
         if (query.VendorId is { } vendorId) items = items.Where(x => x.VendorId == vendorId);
         if (query.VendorIds is { Count: > 0 } vendorIds) items = items.Where(x => vendorIds.Contains(x.VendorId));
         if (query.TypeIds is { Count: > 0 } typeIds)

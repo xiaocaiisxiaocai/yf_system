@@ -1,4 +1,6 @@
 /** 外发工令列表的筛选条件与网址 `?f=` 之间的转换：刷新或从详情返回后保持原来的筛选。 */
+export type MachineState = 'OPEN' | 'SHIPPED' | 'ALL'
+
 export interface OutsourceFilters {
   workOrders?: string
   columnFilters?: Record<string, string>
@@ -11,7 +13,8 @@ export interface OutsourceFilters {
   /** 单列服务端排序。 */
   sortField?: string
   sortOrder?: 'asc' | 'desc'
-  includeClosed: boolean
+  /** 出机状态：未出机（默认）、已出机或全部；已出机即已完成，由 IPMS 同步结案。 */
+  machineState: MachineState
   /** Only what waits for a sender (opened from the count on the outsourcing entry). */
   sendQueue: boolean
 }
@@ -29,7 +32,7 @@ function readValues<T>(many: unknown, legacy: unknown, valid: (value: unknown) =
 
 /** 网址里的值不可信：只取已知字段，类型不对的丢弃。 */
 export function parseOutsourceFilters(raw: string | null, sendQueue = false): OutsourceFilters {
-  const filters: OutsourceFilters = { includeClosed: false, sendQueue }
+  const filters: OutsourceFilters = { machineState: 'OPEN', sendQueue }
   if (!raw) return filters
   let value: unknown
   try { value = JSON.parse(raw) } catch { return filters }
@@ -43,7 +46,8 @@ export function parseOutsourceFilters(raw: string | null, sendQueue = false): Ou
   }
   filters.statuses = readValues(source.statuses, source.status, isText, 3)
   filters.sendStatuses = readValues(source.sendStatuses, source.sendStatus, isText, 4)
-  if (source.includeClosed === true) filters.includeClosed = true
+  if (source.machineState === 'SHIPPED' || source.machineState === 'ALL') filters.machineState = source.machineState
+  else if (source.includeClosed === true) filters.machineState = 'ALL' // 旧网址里的「显示已完成」
   if (source.sendQueue === true) filters.sendQueue = true
   if (Array.isArray(source.dateRange) && source.dateRange.length === 2 && source.dateRange.every(isText))
     filters.dateRange = [source.dateRange[0], source.dateRange[1]]
@@ -63,7 +67,7 @@ export function serializeOutsourceFilters(filters: OutsourceFilters): string {
   if (filters.sortField && filters.sortOrder) { compact.sortField = filters.sortField; compact.sortOrder = filters.sortOrder }
   if (filters.statuses?.length) compact.statuses = filters.statuses
   if (filters.sendStatuses?.length) compact.sendStatuses = filters.sendStatuses
-  if (filters.includeClosed) compact.includeClosed = true
+  if (filters.machineState !== 'OPEN') compact.machineState = filters.machineState
   if (filters.sendQueue) compact.sendQueue = true
   if (filters.dateRange) compact.dateRange = filters.dateRange
   if (filters.columnFilters && Object.keys(filters.columnFilters).length) compact.columnFilters = filters.columnFilters

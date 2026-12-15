@@ -186,7 +186,7 @@ describe('外发工令页面', () => {
     }))
   })
 
-  it('只有查看权限且被指定填写某栏的人可以编辑，不能导入、删除、导出、标记完成或同步', async () => {
+  it('只有查看权限且被指定填写某栏的人可以编辑，不能导入、删除、导出或同步', async () => {
     const user = userEvent.setup()
     setSession([])
     mockApi({ fields: readOnlyLayout.fields.map((field) => field.key === 'remark' ? { ...field, canEdit: true } : field) })
@@ -195,7 +195,7 @@ describe('外发工令页面', () => {
     expect(await screen.findByRole('button', { name: '编辑工令 21089901' })).toBeEnabled()
     await user.click(within(screen.getByText('21089901').closest('tr')!).getByRole('checkbox'))
     expect(screen.getByRole('button', { name: /批量修改 \(1\)/ })).toBeInTheDocument()
-    for (const name of ['导入', '删除', '导出', '导入BOM/发图', '标记完成', /立即同步|同步所选/, /发送邮件/]) {
+    for (const name of ['导入', '删除', '导出', '导入BOM/发图', /立即同步|同步所选/, /发送邮件/]) {
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
     }
   })
@@ -468,7 +468,7 @@ describe('外发工令页面', () => {
     await user.click(within(row).getByRole('checkbox'))
     const bar = await screen.findByRole('region', { name: '已选记录' })
     expect(within(bar).getByText(/已选 1 条/)).toBeInTheDocument()
-    expect(within(bar).getByRole('button', { name: /标记完成/ })).toBeInTheDocument()
+    expect(within(bar).queryByRole('button', { name: /标记完成|重新开启/ })).toBeNull()
     await user.click(within(bar).getByRole('button', { name: '取消选择' }))
     expect(screen.queryByRole('region', { name: '已选记录' })).not.toBeInTheDocument()
   })
@@ -589,39 +589,33 @@ describe('外发工令页面', () => {
     }))
   })
 
-  it('勾选后可标记已完成；已完成的记录只能重新开启', async () => {
+  it('出机状态列显示已出机/未出机，表头筛选默认未出机并可选已出机或全部，没有手动完成按钮', async () => {
     const user = userEvent.setup()
     setSession(['outsource:fill', 'outsource:complete', 'outsource:sync'])
-    mockApi()
-    const put = vi.spyOn(http, 'put').mockResolvedValue({ data: { items } } as never)
-    const { unmount } = render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
-
-    const row = (await screen.findByText('21089901')).closest('tr')!
-    await user.click(within(row).getByRole('checkbox'))
-    await user.click(screen.getByRole('button', { name: '标记完成' }))
-    fireEvent.click(await screen.findByRole('button', { name: '确定' }))
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/completion', {
-      items: [{ id: 1, expectedUpdatedAt: '2026-11-10T01:02:03.456Z' }], completed: true,
-    }))
-    unmount()
-
-    vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
-      data: url === '/outsource/items' ? { list: [{ ...items[1], closed: true }], total: 1, page: 1, pageSize: 20 }
+    const get = vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
+      data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
           : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
-    put.mockClear()
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
-    const closedRow = (await screen.findByText('21089961')).closest('tr')!
-    expect(within(closedRow).getByText('已完成')).toBeInTheDocument()
+
+    const openRow = (await screen.findByText('21089901')).closest('tr')!
+    const closedRow = screen.getByText('21089961').closest('tr')!
+    expect(within(openRow).getByText('未出机')).toBeInTheDocument()
+    expect(within(closedRow).getByText('已出机')).toBeInTheDocument()
+    expect(screen.queryByText('显示已完成')).toBeNull()
+    await user.click(within(openRow).getByRole('checkbox'))
     await user.click(within(closedRow).getByRole('checkbox'))
-    expect(screen.queryByRole('button', { name: /发送邮件/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: '标记完成' })).toBeNull()
-    await user.click(screen.getByRole('button', { name: '重新开启 (1)' }))
-    fireEvent.click(await screen.findByRole('button', { name: '确定' }))
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/completion', {
-      items: [{ id: 2, expectedUpdatedAt: '2026-11-10T01:02:03.456Z' }], completed: false,
-    }))
+    for (const name of ['标记完成', /重新开启/]) expect(screen.queryByRole('button', { name })).toBeNull()
+    await user.click(screen.getByRole('button', { name: '取消选择' }))
+
+    expect(get.mock.calls.filter(([url]) => url === '/outsource/items').every(([, config]) => (config as { params: Record<string, unknown> }).params.machineState === undefined)).toBe(true)
+    await user.click(screen.getByRole('button', { name: '出机状态列筛选' }))
+    expect(await screen.findByRole('radio', { name: '未出机' })).toBeChecked()
+    await user.click(await readyForPointer(screen.getByRole('radio', { name: '已出机' })))
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
+      params: expect.objectContaining({ machineState: 'shipped' }),
+    })))
   })
 
   it('旧四列表可跳过范例；IPMS 暂无资料的工令可预览并确认导入', async () => {
@@ -655,6 +649,20 @@ describe('外发工令页面', () => {
     expect(confirm).toBeEnabled()
     await user.click(confirm)
     expect(post).toHaveBeenCalledWith('/outsource/items/import', post.mock.calls[0][1])
+  })
+
+  it('出机状态列紧跟在档案列后面；转迅得电控设计的是/否带颜色', async () => {
+    setSession([])
+    const layout = { fields: [...fieldLayout.fields, { ...fieldLayout.fields[0], key: 'files', label: '档案', category: 'FIXED', canEdit: false, pinned: false }] }
+    mockApi(layout)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    const machine = await screen.findByRole('columnheader', { name: /出机状态/ })
+    expect(machine.previousElementSibling).toHaveTextContent('档案')
+    const first = within(screen.getByText('21089901').closest('tr')!)
+    const second = within(screen.getByText('21089961').closest('tr')!)
+    expect(first.getByText('否').closest('.arco-tag')).toHaveClass('arco-tag-gray')
+    expect(second.getByText('是').closest('.arco-tag')).toHaveClass('arco-tag-arcoblue')
   })
 
   it('下载的全列模板可填自定义和选填资料，按服务端最终值预览，确认后才提交', async () => {
@@ -882,7 +890,7 @@ describe('外发工令页面', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/items/sync', { itemIds: [1] }))
   })
 
-  it('同时勾选未完成与已完成记录时，两类批量操作分别按各自集合生效，批量修改按类型过滤厂商', async () => {
+  it('同时勾选未出机与已出机记录时，批量操作只对未出机记录生效，批量修改按类型过滤厂商', async () => {
     const user = userEvent.setup()
     setSession(['outsource:fill', 'outsource:complete', 'outsource:sync', 'outsource:send'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
@@ -898,7 +906,6 @@ describe('外发工令页面', () => {
     await user.click(within(openRow).getByRole('checkbox'))
     await user.click(within(closedRow).getByRole('checkbox'))
 
-    expect(screen.getByRole('button', { name: '重新开启 (1)' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '发送邮件 (1)' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '批量修改 (1)' })).toBeInTheDocument()
 

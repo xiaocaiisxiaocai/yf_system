@@ -31,8 +31,30 @@ public sealed class OutsourceItemTransportTests
     }
 
     [Theory]
+    [InlineData("", false, false)]
+    [InlineData("open", false, false)]
+    [InlineData("shipped", true, true)]
+    [InlineData("all", true, false)]
+    public void MachineStateChoosesWhichClosedRowsTheListShows(string state, bool includeClosed, bool shippedOnly)
+    {
+        var request = new DefaultHttpContext().Request;
+        request.QueryString = QueryString.Create("machineState", state);
+        var query = OutsourceItemQuery.From(request);
+        Assert.Equal((includeClosed, shippedOnly), (query.IncludeClosed, query.ShippedOnly));
+    }
+
+    [Fact]
+    public void MachineStateWinsOverTheLegacyIncludeClosedParameter()
+    {
+        var request = new DefaultHttpContext().Request;
+        request.QueryString = QueryString.Create([KeyValuePair.Create<string, string?>("includeClosed", "true"), KeyValuePair.Create<string, string?>("machineState", "open")]);
+        Assert.False(OutsourceItemQuery.From(request).IncludeClosed);
+    }
+
+    [Theory]
     [InlineData("vendorId", "-1")]
     [InlineData("includeClosed", "yes")]
+    [InlineData("machineState", "done")]
     [InlineData("columnFilters", "{")]
     public void JsonBodyUsesTheSameValidationErrorsAsTheQueryString(string key, string value)
     {
