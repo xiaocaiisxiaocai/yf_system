@@ -10,10 +10,10 @@ import { OEM_PREVIEW_MAX_BYTES } from '../../oem/components/oemPreview'
 import OutsourceListPage from '../../outsource/pages/OutsourceListPage'
 import { useAuth } from '../../store/auth'
 
-const available: OutsourceItemFileResponse = {
+const available = {
   fileId: 81, transferId: 19, name: '装配图.PNG', sizeBytes: 2048, direction: 'INTERNAL_TO_OEM',
   vendorName: '原外发厂商', sentAt: '2026-11-24T01:30:00Z', state: 'AVAILABLE',
-}
+} satisfies OutsourceItemFileResponse
 
 function item(id: number, fileCount: number, purgedFileCount = 0): OutsourceItemResponse {
   return {
