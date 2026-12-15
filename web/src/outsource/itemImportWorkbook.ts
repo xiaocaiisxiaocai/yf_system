@@ -23,7 +23,8 @@ export function itemImportTemplate(layout: Field[], canImportDates: boolean) {
     const required = requiredByKey.get(field.key)
     if (required) return { ...required, rule: '必填。' }
     if (field.key === 'supervisor' || field.category === 'FIXED') return { ...field, rule: referenceRule }
-    const rule = field.category === 'IPMS' ? '选填。优先采用 IPMS，缺值时采用 Excel。'
+    const rule = field.key === 'originalDueDate' ? '首次取得后固定。尚无原始交期时优先采用 IPMS，缺值时采用 Excel。'
+      : field.category === 'IPMS' ? '选填。优先采用 IPMS，缺值时采用 Excel，两者均空则保留原值。'
       : field.category === 'IMPORTED' && !canImportDates ? '请留空。填写需要导入 BOM/发图权限。'
       : field.category !== 'IMPORTED' && !field.canEdit ? '请留空。当前账号没有此栏位的填写权限。'
       : field.options.length ? `选填：${field.options.join('、')}。`

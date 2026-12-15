@@ -47,18 +47,32 @@ public sealed partial class OutsourceItemService
         next.Id = before.Id;
         next.WorkOrderNo = before.WorkOrderNo;
         if (!TypeChanged(before, next.TypeCode)) next.TypeCode = before.TypeCode;
-        if (!Filled("customer")) next.Customer = before.Customer;
-        if (!Filled("machineModel")) next.MachineModel = before.MachineModel;
-        if (!Filled("mechanicalOwner")) next.MechanicalOwner = before.MechanicalOwner;
-        if (!Filled("electricalOwner")) next.ElectricalOwner = before.ElectricalOwner;
-        if (!Filled("workOrderIssuedOn")) next.WorkOrderIssuedOn = before.WorkOrderIssuedOn;
-        if (!Filled("quantity")) next.Quantity = before.Quantity;
-        next.OriginalDueDate = before.OriginalDueDate ?? (Filled("originalDueDate") ? next.OriginalDueDate : null);
+        // ApplyIpms and FillMissingIpmsValue already resolved IPMS first, then Excel.
+        // A blank spreadsheet cell must not undo a value supplied by IPMS (including zero).
+        next.Customer ??= before.Customer;
+        next.MachineModel ??= before.MachineModel;
+        next.MechanicalOwner ??= before.MechanicalOwner;
+        next.ElectricalOwner ??= before.ElectricalOwner;
+        next.WorkOrderIssuedOn ??= before.WorkOrderIssuedOn;
+        next.Quantity ??= before.Quantity;
+        next.OriginalDueDate = before.OriginalDueDate ?? next.OriginalDueDate;
+        if (!Filled("latestDueDate"))
+            next.LatestDueDate = LatestDueAfterIpms(before, next.OriginalDueDate, next.IpmsDueDate);
+        next.IpmsDueDate ??= before.IpmsDueDate;
+        next.IpmsSyncedAt ??= before.IpmsSyncedAt;
         if (!Filled("bomOn")) next.BomOn = before.BomOn;
         if (!Filled("drawingReleasedOn")) next.DrawingReleasedOn = before.DrawingReleasedOn;
-        if (!Filled("latestDueDate")) next.LatestDueDate = before.LatestDueDate;
         if (!Filled("status")) next.Status = before.Status;
         if (!Filled("remark")) next.Remark = before.Remark;
+    }
+
+    // The first due date stays frozen. Keep purchasing's manual adjustment until IPMS reports
+    // a different date. The import preview and the scheduled sync must make the same decision.
+    internal static DateOnly? LatestDueAfterIpms(OutsourceItem item, DateOnly? original, DateOnly? reported)
+    {
+        var latest = item.LatestDueDate ?? original;
+        return reported.HasValue && reported != item.IpmsDueDate && (item.IpmsDueDate.HasValue || latest == original)
+            ? reported : latest;
     }
 
     private const string FallbackPrefix = "fallback:";
@@ -107,6 +121,7 @@ public sealed partial class OutsourceItemService
         Add("workOrderIssuedOn", before.WorkOrderIssuedOn, next.WorkOrderIssuedOn);
         Add("originalDueDate", before.OriginalDueDate, next.OriginalDueDate);
         Add("latestDueDate", before.LatestDueDate, next.LatestDueDate);
+        Add("ipmsDueDate", before.IpmsDueDate, next.IpmsDueDate);
         Add("bomOn", before.BomOn, next.BomOn);
         Add("drawingReleasedOn", before.DrawingReleasedOn, next.DrawingReleasedOn);
 
@@ -141,6 +156,7 @@ public sealed partial class OutsourceItemService
             .SetProperty(x => x.MechanicalOwner, next.MechanicalOwner).SetProperty(x => x.ElectricalOwner, next.ElectricalOwner)
             .SetProperty(x => x.Quantity, next.Quantity).SetProperty(x => x.WorkOrderIssuedOn, next.WorkOrderIssuedOn)
             .SetProperty(x => x.OriginalDueDate, next.OriginalDueDate).SetProperty(x => x.LatestDueDate, next.LatestDueDate)
+            .SetProperty(x => x.IpmsDueDate, next.IpmsDueDate).SetProperty(x => x.IpmsSyncedAt, next.IpmsSyncedAt)
             .SetProperty(x => x.BomOn, next.BomOn).SetProperty(x => x.DrawingReleasedOn, next.DrawingReleasedOn)
             .SetProperty(x => x.SendStatus, sendStatus).SetProperty(x => x.ModifiedBy, actor.Id)
             .SetProperty(x => x.ModifiedAt, now).SetProperty(x => x.UpdatedAt, version), ct);

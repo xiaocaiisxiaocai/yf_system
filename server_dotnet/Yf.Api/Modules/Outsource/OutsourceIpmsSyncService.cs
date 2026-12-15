@@ -280,13 +280,8 @@ public sealed class OutsourceIpmsSyncService(
     {
         // A work order imported before IPMS data exists gets its first due date here.
         var originalDue = item.OriginalDueDate ?? order.DueDate;
-        var latestDue = item.LatestDueDate ?? originalDue;
-        // IPMS moving the due date moves 最新交期 (原始交期 stays). With no earlier IPMS value on record, only a 最新交期 nobody has
-        // edited (still equal to 原始交期) follows, so a date purchasing set by hand is not overwritten by the first run.
+        var latestDue = OutsourceItemService.LatestDueAfterIpms(item, originalDue, order.DueDate);
         var ipmsDue = order.DueDate ?? item.IpmsDueDate;
-        if (order.DueDate is { } reported && reported != item.IpmsDueDate
-            && (item.IpmsDueDate is not null || latestDue == originalDue))
-            latestDue = reported;
         var changes = AuditChange.OnlyChanged(
             new AuditChange("customer", "", item.Customer, next.Customer),
             new AuditChange("machineModel", "", item.MachineModel, next.MachineModel),

@@ -750,7 +750,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       requiredHeaders={ITEM_IMPORT_HEADERS} optionalHeaders={importTemplate.optionalHeaders} matchHeadersByName
       templateSheets={importTemplate.sheets} previewFields={importTemplate.columns.filter(column => column.key !== 'workOrderNo')}
       maxRows={500} keyTitle="工令" updateExisting
-      notice={<>外发日期、工令、外发类型和外发厂商必填。相同工令按预览更新，空白可选栏位保留原值；文件内重复工令会跳过。客户、机型等资料优先取 IPMS，缺值时采用 Excel。填写权限见模板「说明」。最多 500 行。</>}
+      notice={<>外发日期、工令、外发类型和外发厂商必填。相同工令按预览更新，文件内重复工令会跳过。客户、机型等优先取 IPMS，缺值时采用 Excel，两者都空才保留原值。其他可选栏位留空保留原值。填写权限见模板「说明」。最多 500 行。</>}
       prepare={prepareImport} commit={commitImport}
       onImported={() => { void load() }} onClose={() => setImportOpen(false)} />
     <ExcelImportDialog<DateImportRow> visible={dateImportOpen} title="导入BOM时间与发图" templateName="BOM时间与发图导入模板.xlsx"
