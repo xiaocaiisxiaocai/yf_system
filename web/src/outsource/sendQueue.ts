@@ -32,8 +32,11 @@ export const useSendQueue = create<SendQueueState>((set) => ({
   blockedTypeCodes: [],
   refresh: async () => {
     if (!canViewSendQueue(useAuth.getState().permissions)) { set({ count: 0, blockedTypeCodes: [] }); return }
+    const requestedFor = useAuth.getState().user?.id
     try {
       const response = await http.get<ApiResponses['GET /outsource/send-queue']>('/outsource/send-queue', { quietNetworkError: true } as never)
+      // The account may have changed while the request was in flight; its answer belongs to someone else.
+      if (useAuth.getState().user?.id !== requestedFor) return
       set({
         count: Number(response.data?.count) || 0,
         blockedTypeCodes: (response.data?.blockedTypeCodes ?? []).map(normalizeTypeCode),
@@ -41,6 +44,14 @@ export const useSendQueue = create<SendQueueState>((set) => ({
     } catch { /* Keep the last count; the next poll tries again. */ }
   },
 }))
+
+// A different (or no) signed-in account must never see the previous account's badge before its own first poll.
+// (Unit tests that replace the auth store with a plain object have nothing to subscribe to.)
+if (typeof useAuth.subscribe === 'function') {
+  useAuth.subscribe((state, previous) => {
+    if (state.user?.id !== previous.user?.id) useSendQueue.setState({ count: 0, blockedTypeCodes: [] })
+  })
+}
 
 let subscribers = 0
 let timer: ReturnType<typeof setInterval> | undefined

@@ -269,6 +269,8 @@ export async function getRealtimeAccessToken(forceRefresh = false): Promise<stri
   if (!before.token) return ''
   if (forceRefresh || tokenExpiresSoon(before.token)) {
     const refreshed = await tryRefresh(before.generation)
+    // 服务端明确拒绝即会话已结束：与普通请求一致地退出，而不是让实时通道无限重试。
+    if (refreshed === 'rejected' && useAuth.getState().generation === before.generation) useAuth.getState().logout()
     if (refreshed !== 'ok') throw new Error(typeof refreshed === 'string' ? '实时协作登录状态刷新失败' : refreshed.message)
   }
   const after = useAuth.getState()

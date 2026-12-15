@@ -441,6 +441,21 @@ describe('auth client migration', () => {
     else Reflect.deleteProperty(navigator, 'locks')
   })
 
+  it('a rejected realtime token refresh ends the session instead of leaving the channel retrying', async () => {
+    const loaded = await loadClient()
+    const descriptor = Object.getOwnPropertyDescriptor(navigator, 'locks')
+    Object.defineProperty(navigator, 'locks', {
+      configurable: true,
+      value: { request: (_name: string, operation: () => Promise<unknown>) => operation() },
+    })
+    seedSession(loaded.auth, jwt(Math.floor(Date.now() / 1000) + 30), 7, 4)
+    loaded.harness.axios.post.mockRejectedValue({ isAxiosError: true, response: { status: 401 } })
+    await expect(loaded.client.getRealtimeAccessToken()).rejects.toThrow('实时协作登录状态刷新失败')
+    expect(loaded.auth.useAuth.getState()).toMatchObject({ token: null, user: null })
+    if (descriptor) Object.defineProperty(navigator, 'locks', descriptor)
+    else Reflect.deleteProperty(navigator, 'locks')
+  })
+
   it('two tabs can restore a shared rotating refresh cookie', async () => {
     const loaded = await loadClient()
     const descriptor = Object.getOwnPropertyDescriptor(navigator, 'locks')
