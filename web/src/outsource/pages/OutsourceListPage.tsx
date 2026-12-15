@@ -573,7 +573,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       width: 150, align: 'center',
       // A vendor without the 转迅得电控 switch shows "-" (stored value untouched; 是 still shows a real handoff).
       render: (_, item) => item.electricalHandoff
-        ? <Tooltip content={`签名：${item.electricalHandoffSigner ?? '-'}　时间：${fmtTime(item.electricalHandoffAt)}`}><span tabIndex={0}><Tag color="arcoblue">是</Tag></span></Tooltip>
+        ? <Tooltip content={`签名：${item.electricalHandoffSigner ?? '-'}　时间：${fmtTime(item.electricalHandoffAt)}`}><span tabIndex={0}><Tag color="green">是</Tag></span></Tooltip>
         : item.handoffNotOpened ? '-' : <Tag color="gray">否</Tag>,
     },
     workOrderNo: {
