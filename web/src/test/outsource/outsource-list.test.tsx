@@ -678,7 +678,7 @@ describe('外发工令页面', () => {
     const first = within(screen.getByText('21089901').closest('tr')!)
     const second = within(screen.getByText('21089961').closest('tr')!)
     expect(first.getByText('否').closest('.arco-tag')).toHaveClass('arco-tag-gray')
-    expect(second.getByText('是').closest('.arco-tag')).toHaveClass('arco-tag-arcoblue')
+    expect(second.getByText('是').closest('.arco-tag')).toHaveClass('arco-tag-green')
   })
 
   it('下载的全列模板可填自定义和选填资料，按服务端最终值预览，确认后才提交', async () => {
