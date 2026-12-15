@@ -4,7 +4,7 @@
 .contact-sheet th, .contact-sheet td { border-right: 1px solid var(--color-border-2, #e5e6eb); border-bottom: 1px solid var(--color-border-2, #e5e6eb); padding: 5px 10px; vertical-align: middle; text-align: center; }
 .contact-sheet th:last-child, .contact-sheet td:last-child { border-right: 0; }
 .contact-sheet tbody tr:last-child td { border-bottom: 0; }
-.contact-sheet thead th { background: var(--color-fill-2, #f2f3f5); font-weight: 600; white-space: nowrap; }
+.contact-sheet thead th { background: var(--color-fill-2, #f2f3f5); font-weight: 600; white-space: normal; overflow-wrap: anywhere; }
 .contact-sheet thead tr:first-child th { font-size: 14px; }
 .contact-sheet thead th.contact-sheet-group-internal { background: rgb(var(--arcoblue-1, 232 243 255)); color: rgb(var(--arcoblue-6, 22 93 255)); }
 .contact-sheet thead th.contact-sheet-group-vendor { background: rgb(var(--green-1, 232 255 234)); color: rgb(var(--green-6, 0 180 42)); }
@@ -40,7 +40,7 @@
 .contact-sheet td.is-editable::selection, .contact-sheet td.is-editable *::selection { background: rgba(22, 93, 255, 0.25); }
 .contact-sheet tbody tr:hover td.is-in-range, .contact-sheet td.is-in-range { background: rgba(22, 93, 255, 0.08); }
 .contact-sheet td.is-active { outline: 2px solid rgb(var(--arcoblue-6, 22 93 255)); outline-offset: -2px; }
-.contact-sheet-note-row td { background: #fff9e6; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 12px; line-height: 20px; color: var(--color-text-1, #1d2129); }
+.contact-sheet-note-row td { max-width: 0; background: #fff9e6; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; padding: 4px 12px; line-height: 20px; color: var(--color-text-1, #1d2129); }
 .contact-sheet-note-row:hover td { background: #fff9e6; }
 .contact-sheet-muted-inline { color: var(--color-text-3, #86909c); }
 .contact-sheet td:has(> .contact-sheet-editor) { padding: 0; background: var(--color-bg-2, #fff); }
@@ -66,6 +66,12 @@
 .contact-sheet-tab-actions button { border: 0; background: transparent; color: inherit; cursor: pointer; padding: 0 2px; }
 .contact-sheet-pair { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; }
 .contact-sheet-pair > .contact-sheet-scroll { flex: 1 1 520px; min-width: 0; }
+.contact-sheet-pair.is-stacked { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+.contact-sheet-pair.is-stacked > .contact-sheet-scroll { flex: none; }
+.contact-sheet-layout-switch { margin-left: auto; display: inline-flex; border: 1px solid var(--color-border-2, #e5e6eb); border-radius: 4px; overflow: hidden; }
+.contact-sheet-layout-switch button { border: 0; background: var(--color-fill-1, #f7f8fa); padding: 2px 8px; font: inherit; font-size: 12px; color: var(--color-text-2, #4e5969); cursor: pointer; }
+.contact-sheet-layout-switch button + button { border-left: 1px solid var(--color-border-2, #e5e6eb); }
+.contact-sheet-layout-switch button[aria-pressed="true"] { background: #fff; color: rgb(var(--arcoblue-6, 22 93 255)); font-weight: 600; }
 .contact-sheet.is-side { min-width: 520px; }
 .contact-sheet-add-col { width: 40px; }
 .contact-sheet-add-col button, .contact-sheet-icon-button { border: 0; background: transparent; color: rgb(var(--arcoblue-6, 22 93 255)); cursor: pointer; font: inherit; }

@@ -11,7 +11,11 @@ import {
 } from './sheetApi'
 
 type SideName = 'INTERNAL' | 'VENDOR'
-type ViewName = 'both' | 'internal' | 'vendor'
+type LayoutName = 'row' | 'column'
+const LAYOUT_KEY = 'yf:contact-sheet-layout'
+const readLayout = (): LayoutName => {
+  try { return window.localStorage.getItem(LAYOUT_KEY) === 'column' ? 'column' : 'row' } catch { return 'row' }
+}
 type CellPos = { side: SideName; r: number; c: number }
 type CellRange = { side: SideName; r0: number; r1: number; c0: number; c1: number }
 type TextTarget = { rowIndex: number; column: ContactColumn; text: string }
@@ -90,20 +94,24 @@ interface SheetProps {
 /** 刷新时保留当前页签；选区、编辑框和右键菜单只属于原来的行列顺序。 */
 export default function ContactSheetSides(props: SheetProps) {
   const [departmentId, setDepartmentId] = useState(props.departments[0]?.id)
-  const [view, setView] = useState<ViewName>('both')
+  const [layout, setLayoutState] = useState<LayoutName>(readLayout)
+  const setLayout = (next: LayoutName) => {
+    setLayoutState(next)
+    try { window.localStorage.setItem(LAYOUT_KEY, next) } catch { /* 存不下就只在本次有效 */ }
+  }
   const department = props.departments.find((item) => item.id === departmentId) ?? props.departments[0]
-  const gridKey = JSON.stringify([props.vendorId, department?.id, view, department?.rows.map(row => row.id),
+  const gridKey = JSON.stringify([props.vendorId, department?.id, department?.rows.map(row => row.id),
     department?.internalColumns.map(col => col.id), department?.vendorColumns.map(col => col.id)])
-  return <DepartmentGrid key={gridKey} {...props} department={department} view={view} setView={setView} setDepartmentId={setDepartmentId} />
+  return <DepartmentGrid key={gridKey} {...props} department={department} layout={layout} setLayout={setLayout} setDepartmentId={setDepartmentId} />
 }
 
 function DepartmentGrid({
   vendorId, vendorName, departments, sheetVersion, canManage = false, vendorMode = false, onReload,
-  onSaveVendorNote, onEditVendorProjects, department, view, setView, setDepartmentId,
+  onSaveVendorNote, onEditVendorProjects, department, layout, setLayout, setDepartmentId,
 }: SheetProps & {
   department: ContactDepartment | undefined
-  view: ViewName
-  setView: (view: ViewName) => void
+  layout: LayoutName
+  setLayout: (layout: LayoutName) => void
   setDepartmentId: (id: number) => void
 }) {
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null)
@@ -470,6 +478,10 @@ function DepartmentGrid({
           </span>
         ))}
         {sheetManage && <AddDepartment existing={departments} onAdd={(orgId) => void reload(() => sheetApi.createDepartment(vendorId!, orgId, sheetVersion ?? 0))} />}
+        <span className="contact-sheet-layout-switch" role="group" aria-label="迅得与外包的排列">
+          <button type="button" aria-pressed={layout === 'row'} title="左右排列" onClick={() => setLayout('row')}>左右</button>
+          <button type="button" aria-pressed={layout === 'column'} title="上下排列" onClick={() => setLayout('column')}>上下</button>
+        </span>
         {manage && (
           <Button size="mini" type="text" status="danger" onClick={() => Modal.confirm({
             title: `删除部门「${department.name}」`,
@@ -479,14 +491,9 @@ function DepartmentGrid({
           })}>删除部门</Button>
         )}
       </div>
-      <div className="contact-sheet-tabs" role="tablist" aria-label="分侧">
-        {([['both', '总表'], ['internal', '迅得'], ['vendor', '外包']] as const).map(([key, label]) => (
-          <button key={key} type="button" role="tab" aria-selected={view === key} onClick={() => setView(key)}>{label}</button>
-        ))}
-      </div>
-      <div className={view === 'both' ? 'contact-sheet-pair' : undefined}>
-        {view !== 'vendor' && sideTable('INTERNAL')}
-        {view !== 'internal' && sideTable('VENDOR')}
+      <div className={`contact-sheet-pair${layout === 'column' ? ' is-stacked' : ''}`}>
+        {sideTable('INTERNAL')}
+        {sideTable('VENDOR')}
       </div>
       {menu && range?.side === menu.side && (
         <div className="contact-sheet-menu" role="menu" style={{ left: menu.x, top: menu.y }}>

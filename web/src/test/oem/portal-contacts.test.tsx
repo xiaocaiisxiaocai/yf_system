@@ -141,8 +141,7 @@ describe('PortalContactsPage', () => {
         </OemProvider>
       </MemoryRouter>,
     )
-    expect(await screen.findByRole('tab', { name: '总表' })).toBeInTheDocument()
-    expect(screen.getAllByRole('table')).toHaveLength(2)
+    expect(await screen.findAllByRole('table')).toHaveLength(2)
     await user.dblClick(screen.getByText('窗口甲'))
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })

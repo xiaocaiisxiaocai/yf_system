@@ -133,11 +133,10 @@ export interface ParsedPerson { name: string; notes: string[]; phone: string; em
 
 const FIELD_LINE = /^(电话|邮箱|微信)\s*[:：]\s*(.*)$/
 const OTHER_LINE = /^[^\s:：]{1,10}\s*[:：]\s*\S/
-/** 一段的第一行带冒号时（「运营总监：万庆」），除非冒号前是这些联系方式，否则它就是姓名，不能当成一行联系方式。 */
-const CONTACT_LABEL = /^(QQ|qq|座机|手机|传真|分机|地址|电话号码)\s*[:：]/
 
 /**
  * 人员格的文字拆成一个个人：姓名一行，其后 电话：/邮箱：/微信：，多人之间空一行。
+ * 一段里第一行只要不是 电话：/邮箱：/微信：，就是姓名（冒号不特殊处理，「运营总监：万庆」整行是姓名）。
  * 宽松解析：Excel 粘贴来的「姓名<制表符>电话：…」同行、多人之间没有空行、空的「电话：」行都能识别；
  * 已有电话/邮箱/微信的人后面再出现的无标签行视为下一个人的姓名。
  */
@@ -151,8 +150,7 @@ export function parsePeople(text: string): ParsedPerson[] {
     hasDetail = false
     for (const line of block.split('\n').flatMap((part) => part.split('\t')).map((part) => part.trim()).filter((part) => part !== '')) {
       const match = FIELD_LINE.exec(line)
-      if (!match && OTHER_LINE.test(line) && (current || CONTACT_LABEL.test(line))) {
-        if (!current) { current = { name: '', notes: [], phone: '', email: '', wechat: '', others: [] }; people.push(current) }
+      if (!match && current && OTHER_LINE.test(line)) {
         hasDetail = true
         current.others.push(line)
         continue

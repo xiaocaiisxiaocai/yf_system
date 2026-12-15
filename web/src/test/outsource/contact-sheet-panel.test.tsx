@@ -251,7 +251,7 @@ describe('ContactSheetPanel', () => {
     expect(screen.getByText('共 0 个项目')).toBeInTheDocument()
   })
 
-  it('shows a department and splits 总表 into two tables', async () => {
+  it('shows a department as two side tables and switches their layout', async () => {
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
       if (url.endsWith('/sheet')) return { data: {
         vendorId: 7, vendorName: '甲厂商', version: 1, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [],
@@ -267,17 +267,18 @@ describe('ContactSheetPanel', () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
     expect(await screen.findByRole('tab', { name: '电控' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '总表' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '迅得' })).toBeInTheDocument()
-    expect(screen.getByRole('tab', { name: '外包' })).toBeInTheDocument()
-    const sideRow = screen.getByRole('tablist', { name: '分侧' })
-    expect(sideRow.textContent).not.toMatch(/新增/)
+    expect(screen.queryByRole('tab', { name: '总表' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tablist', { name: '分侧' })).not.toBeInTheDocument()
     expect(screen.getAllByRole('table')).toHaveLength(2)
     expect(screen.getByText('厂商项目名')).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: '迅得' }))
-    expect(screen.queryByText('厂商项目名')).not.toBeInTheDocument()
-    const table = screen.getByRole('table')
-    const headers = table.querySelectorAll('th')
+    const pair = screen.getAllByRole('table')[0].closest('.contact-sheet-pair')!
+    expect(pair).not.toHaveClass('is-stacked')
+    await user.click(screen.getByRole('button', { name: '上下' }))
+    expect(pair).toHaveClass('is-stacked')
+    expect(window.localStorage.getItem('yf:contact-sheet-layout')).toBe('column')
+    await user.click(screen.getByRole('button', { name: '左右' }))
+    expect(pair).not.toHaveClass('is-stacked')
+    const headers = screen.getByRole('table', { name: '迅得联络表' }).querySelectorAll('th')
     expect(headers[headers.length - 1].querySelector('button')).toHaveAccessibleName('新增列')
   })
 
@@ -297,7 +298,7 @@ describe('ContactSheetPanel', () => {
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: {} })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
-    await user.click(await screen.findByRole('tab', { name: '迅得' }))
+    await screen.findByRole('table', { name: '迅得联络表' })
     await user.click(screen.getByRole('button', { name: '窗口列操作' }))
     await user.click(await screen.findByRole('menuitem', { name: '左移' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/contacts/vendors/7/departments/3/columns/order', {
@@ -339,7 +340,7 @@ describe('ContactSheetPanel', () => {
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: {} })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
-    await user.click(await screen.findByRole('tab', { name: '迅得' }))
+    await screen.findByRole('table', { name: '迅得联络表' })
     await user.click(screen.getByRole('button', { name: '群聊名列操作' }))
     await user.click(await screen.findByRole('menuitem', { name: '改名' }))
     const name = screen.getByRole('textbox', { name: '列名' })
@@ -366,7 +367,7 @@ describe('ContactSheetPanel', () => {
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
-    await user.click(await screen.findByRole('tab', { name: '迅得' }))
+    await screen.findByRole('table', { name: '迅得联络表' })
     await user.click(screen.getByText('甲群'))
     const scroll = screen.getByText('甲群').closest('.contact-sheet-scroll')!
     const copied = new Map<string, string>()
@@ -405,7 +406,7 @@ describe('ContactSheetPanel', () => {
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
-    await user.click(await screen.findByRole('tab', { name: '迅得' }))
+    await screen.findByRole('table', { name: '迅得联络表' })
     await user.click(screen.getByText('甲一'))
     await user.keyboard('{Shift>}')
     await user.click(screen.getByText('乙二'))
@@ -431,7 +432,7 @@ describe('ContactSheetPanel', () => {
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
-    await user.click(await screen.findByRole('tab', { name: '迅得' }))
+    await screen.findByRole('table', { name: '迅得联络表' })
     fireEvent.contextMenu(screen.getByText('甲群'))
     await user.click(await screen.findByRole('menuitem', { name: '拆分单元格' }))
     await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', {

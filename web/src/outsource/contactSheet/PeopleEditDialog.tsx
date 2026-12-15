@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useState, type ClipboardEvent } from 'react'
 import { Button, Input, Modal, Select } from '@arco-design/web-react'
 import { IconDelete, IconPlus } from '@arco-design/web-react/icon'
+import { stripExcelQuotes } from './sheetMerge'
 import { LABEL_OPTIONS, draftToText, newDraftPerson, peopleToDraft, type DraftLine, type DraftPerson } from './peopleDraft'
 
 /** 人员格的编辑框：每个人一张卡，左边姓名，右边按行添加电话 / 邮箱 / 微信等；保存时仍写回原来的文字格式。 */
@@ -26,6 +27,15 @@ export default function PeopleEditDialog({ title, value, seed, onSave, onCancel 
   const patch = (index: number, change: Partial<KeyedPerson>) => setPeople((list) => list.map((person, at) => at === index ? { ...person, ...change } : person))
   const patchLine = (index: number, lineIndex: number, change: Partial<DraftLine>) =>
     setPeople((list) => list.map((person, at) => at === index ? { ...person, lines: person.lines.map((line, i) => i === lineIndex ? { ...line, ...change } : line) } : person))
+  // 在姓名或内容框里粘贴多行文字（如从 Excel 复制的整个格子）：整段按格式拆成这张卡的内容，不再挤成一行。
+  const pasteInto = (event: ClipboardEvent<HTMLDivElement>, index: number) => {
+    const text = event.clipboardData.getData('text/plain')
+    if (!/[\n\t]/.test(text.trim())) return
+    const parsed = peopleToDraft(stripExcelQuotes(text)).map(keyed)
+    if (parsed.length === 0) return
+    event.preventDefault()
+    setPeople((list) => [...list.slice(0, index), ...parsed, ...list.slice(index + 1)])
+  }
 
   return (
     <Modal visible title={title} className="people-edit" unmountOnExit maskClosable={false} onCancel={onCancel} onOk={() => onSave(draftToText(people))} okText="保存" cancelText="取消"
@@ -36,7 +46,7 @@ export default function PeopleEditDialog({ title, value, seed, onSave, onCancel 
         </div>
       )}>
       {people.map((person, index) => (
-        <div key={person.key} className="people-edit-person">
+        <div key={person.key} className="people-edit-person" onPaste={(event) => pasteInto(event, index)}>
           <div className="people-edit-name">
             <Input aria-label="姓名" placeholder="姓名" value={person.name} autoFocus={index === 0} onChange={(name) => patch(index, { name })} />
             {people.length > 1 && <Button size="mini" status="danger" type="text" onClick={() => setPeople((list) => list.filter((_, at) => at !== index))}>删除此人</Button>}

@@ -24,10 +24,19 @@ describe('人员编辑框的数据转换', () => {
     expect(peopleToDraft('')).toEqual([{ name: '', lines: [{ label: '电话', value: '' }, { label: '邮箱', value: '' }] }])
   })
 
-  it('姓名里带冒号（职务：姓名）时仍是姓名，保存后不被挪到右侧', () => {
+  it('第一行带冒号时一律是姓名，保存后不被挪到右侧', () => {
     const text = draftToText([{ name: '运营总监：万庆', lines: [{ label: '邮箱', value: 'qing.wan@jsszyk.com' }] }])
     expect(text).toBe('运营总监：万庆\n邮箱：qing.wan@jsszyk.com')
     expect(peopleToDraft(text)).toEqual([{ name: '运营总监：万庆', lines: [{ label: '邮箱', value: 'qing.wan@jsszyk.com' }] }])
-    expect(peopleToDraft('QQ：123')[0].lines).toEqual([{ label: 'QQ', value: '123' }])
+    expect(peopleToDraft('QQ：123')[0].name).toBe('QQ：123')
+  })
+})
+
+describe('pasted Excel cell text', () => {
+  it('keeps a first line with a colon as the name and fills the rows from the following lines', () => {
+    expect(peopleToDraft('运营总监：万庆\n邮箱：qing.wan@jsszyk.com\n电话：123\n\n研发经理：杨杰\n邮箱：yangjie@jsszyk.com')).toEqual([
+      { name: '运营总监：万庆', lines: [{ label: '电话', value: '123' }, { label: '邮箱', value: 'qing.wan@jsszyk.com' }] },
+      { name: '研发经理：杨杰', lines: [{ label: '邮箱', value: 'yangjie@jsszyk.com' }] },
+    ])
   })
 })
