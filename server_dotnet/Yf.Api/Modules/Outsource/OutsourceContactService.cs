@@ -126,7 +126,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
                 rows.Where(r => r.DepartmentId == d.Id).Select(r => new OutsourceContactDepartmentRowResponse(
                     r.Id, r.Version,
                     cells.Where(c => c.RowId == r.Id && ownColumnIds.Contains(c.ColumnId))
-                        .Select(c => new OutsourceContactCellResponse(c.ColumnId, c.Text, c.MergeUp != 0)).ToArray())).ToArray(),
+                        .Select(c => new OutsourceContactCellResponse(c.ColumnId, c.Text, c.MergeUp != 0, c.MergeLeft != 0)).ToArray())).ToArray(),
                 d.OrgId, scope?.Covers(d.OrgId) ?? false);
         }).ToArray();
         if (snapshot is not null) await snapshot.CommitAsync(ct);

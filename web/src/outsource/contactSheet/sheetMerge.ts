@@ -136,6 +136,7 @@ const OTHER_LINE = /^[^\s:：]{1,10}\s*[:：]\s*\S/
 
 /**
  * 人员格的文字拆成一个个人：姓名一行，其后 电话：/邮箱：/微信：，多人之间空一行。
+ * 一段里第一行只要不是 电话：/邮箱：/微信：，就是姓名（冒号不特殊处理，「运营总监：万庆」整行是姓名）。
  * 宽松解析：Excel 粘贴来的「姓名<制表符>电话：…」同行、多人之间没有空行、空的「电话：」行都能识别；
  * 已有电话/邮箱/微信的人后面再出现的无标签行视为下一个人的姓名。
  */
@@ -149,8 +150,7 @@ export function parsePeople(text: string): ParsedPerson[] {
     hasDetail = false
     for (const line of block.split('\n').flatMap((part) => part.split('\t')).map((part) => part.trim()).filter((part) => part !== '')) {
       const match = FIELD_LINE.exec(line)
-      if (!match && OTHER_LINE.test(line)) {
-        if (!current) { current = { name: '', notes: [], phone: '', email: '', wechat: '', others: [] }; people.push(current) }
+      if (!match && current && OTHER_LINE.test(line)) {
         hasDetail = true
         current.others.push(line)
         continue
@@ -165,9 +165,10 @@ export function parsePeople(text: string): ParsedPerson[] {
       if (!current) { current = { name: '', notes: [], phone: '', email: '', wechat: '', others: [] }; people.push(current) }
       hasDetail = true
       const value = match[2].trim()
-      if (match[1] === '电话') current.phone = value
-      else if (match[1] === '邮箱') current.email = value
-      else current.wechat = value
+      const slot = match[1] === '电话' ? 'phone' : match[1] === '邮箱' ? 'email' : 'wechat'
+      // 同一种联系方式写了多行（两个电话）：第一行进固定位置，其余原样保留在 others 里，不互相覆盖
+      if (current[slot] === '') current[slot] = value
+      else if (value !== '') current.others.push(`${match[1]}：${value}`)
     }
   }
   return people

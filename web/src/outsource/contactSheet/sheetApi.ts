@@ -17,7 +17,7 @@ export interface RowDraft {
 }
 
 export interface ContactColumn { id: number; name: string; kind: string; sortNo: number }
-export interface ContactCell { columnId: number; text: string; mergeUp: boolean }
+export interface ContactCell { columnId: number; text: string; mergeUp: boolean; mergeLeft: boolean }
 export interface ContactDepartmentRow { id: number; version: number; cells: ContactCell[] }
 export interface ContactDepartment {
   id: number

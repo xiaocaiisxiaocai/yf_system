@@ -166,13 +166,19 @@ public sealed class OutsourceContactColumnConfig : IEntityTypeConfiguration<Outs
     }
 }
 
-/// <summary>The text of one row under one column. <see cref="MergeUp"/> is 1 when the cell is merged with the cell above.</summary>
+/// <summary>
+/// The text of one row under one column. <see cref="MergeUp"/> is 1 when the cell is merged with the cell above and
+/// <see cref="MergeLeft"/> is 1 when it is merged with the cell to its left (same side); a merged rectangle has an anchor cell
+/// (top-left, no mark) and every other cell marked by its position: the first column of lower rows is MergeUp only, the first row of
+/// the other columns is MergeLeft only, and the interior has both.
+/// </summary>
 public sealed class OutsourceContactCell
 {
     public ulong RowId { get; set; }
     public ulong ColumnId { get; set; }
     public string Text { get; set; } = "";
     public int MergeUp { get; set; }
+    public int MergeLeft { get; set; }
 }
 
 public sealed class OutsourceContactCellConfig : IEntityTypeConfiguration<OutsourceContactCell>
@@ -186,6 +192,7 @@ public sealed class OutsourceContactCellConfig : IEntityTypeConfiguration<Outsou
         b.Property(x => x.ColumnId).HasColumnName("column_id");
         b.Property(x => x.Text).HasColumnName("text").HasColumnType("text").IsRequired();
         b.Property(x => x.MergeUp).HasColumnName("merge_up").HasDefaultValue(0);
+        b.Property(x => x.MergeLeft).HasColumnName("merge_left").HasDefaultValue(0);
         b.HasOne<OutsourceVendorContactRow>().WithMany().HasForeignKey(x => x.RowId)
             .HasConstraintName("fk_ocell_row").OnDelete(DeleteBehavior.Restrict);
         b.HasOne<OutsourceContactColumn>().WithMany().HasForeignKey(x => x.ColumnId)

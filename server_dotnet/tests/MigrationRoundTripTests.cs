@@ -31,7 +31,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261215080000_RetireOutsourceCompletePermission";
+    private const string Latest = "20261215115344_AddContactCellMergeLeft";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -512,9 +512,11 @@ public sealed class MigrationRoundTripTests
         // + AddOemCompanySortNo (Down drops oem_companies.sort_no).
         // + TrackDatabaseBackupDirectory (Down drops database_backup_runs.backup_directory).
         // + RetireOutsourceCompletePermission (data only; Down does not bring back outsource:complete or its grants).
+        // + AddContactCellMergeLeft (Down drops outsource_contact_cells.merge_left).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);
+        Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_contact_cells|merge_left|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|oem_flow_tasks|activated_at|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|project_groups|robot_type_id|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|projects|robot_type_id|", StringComparison.Ordinal));
@@ -559,6 +561,7 @@ public sealed class MigrationRoundTripTests
         }
         Assert.Contains(latestSchema, line => line.StartsWith("column|outsource_vendor_contact_sheets|header_note|", StringComparison.Ordinal));
         Assert.Contains(latestSchema, line => line.StartsWith("column|outsource_vendor_contact_rows|merge_up|", StringComparison.Ordinal));
+        Assert.Contains(latestSchema, line => line.StartsWith("column|outsource_contact_cells|merge_left|", StringComparison.Ordinal));
         // Rolling back restores the retired contact_settings permission (AddVendorContactSheets.Down).
         Assert.Equal(latestData.Where(line => !line.Contains("|outsource:file_view", StringComparison.Ordinal)),
             (await ReferenceDataAsync(database, ct)).Where(line => !line.Contains("outsource:contact_settings", StringComparison.Ordinal)));

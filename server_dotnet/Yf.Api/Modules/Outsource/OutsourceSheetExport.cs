@@ -152,6 +152,30 @@ internal static class OutsourceSheetExport
         var merges = new List<XlsxMerge>();
         if (internalColumns.Length > 1) merges.Add(new XlsxMerge(1, 0, 1, internalColumns.Length - 1));
         if (vendorColumns.Length > 1) merges.Add(new XlsxMerge(1, internalColumns.Length + 1, 1, width - 1));
+        AddCellMerges(merges, department.Rows, internalColumns, 0);
+        AddCellMerges(merges, department.Rows, vendorColumns, internalColumns.Length + 1);
         return new SimpleXlsx.XlsxSheet(name, titles, rows, null, merges);
+    }
+
+    /// <summary>
+    /// Merged rectangles of one side. A cell marked merged-up/merged-left belongs to the anchor above/left of it; the anchor's span is
+    /// the run of such marks below it (merged-up only) and to its right (merged-left only). Data rows start at sheet row 4
+    /// (header, column names and the note line come first).
+    /// </summary>
+    private static void AddCellMerges(List<XlsxMerge> merges, OutsourceContactDepartmentRowResponse[] rows, OutsourceContactColumnResponse[] columns, int firstColumn)
+    {
+        OutsourceContactCellResponse? CellAt(int row, int column) =>
+            row < rows.Length && column < columns.Length ? rows[row].Cells.SingleOrDefault(c => c.ColumnId == columns[column].Id) : null;
+        for (var r = 0; r < rows.Length; r++)
+            for (var c = 0; c < columns.Length; c++)
+            {
+                var anchor = CellAt(r, c);
+                if (anchor is null || anchor.MergeUp || anchor.MergeLeft) continue;
+                var rowSpan = 1;
+                while (CellAt(r + rowSpan, c) is { MergeUp: true, MergeLeft: false }) rowSpan++;
+                var columnSpan = 1;
+                while (CellAt(r, c + columnSpan) is { MergeLeft: true, MergeUp: false }) columnSpan++;
+                if (rowSpan > 1 || columnSpan > 1) merges.Add(new XlsxMerge(4 + r, firstColumn + c, 4 + r + rowSpan - 1, firstColumn + c + columnSpan - 1));
+            }
     }
 }

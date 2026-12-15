@@ -143,6 +143,7 @@ public sealed partial class OutsourceContactService
                     ColumnId = targetColumnId,
                     Text = copyText,
                     MergeUp = sourceColumn.Side == "INTERNAL" ? sourceCell?.MergeUp ?? 0 : 0,
+                    MergeLeft = sourceColumn.Side == "INTERNAL" ? sourceCell?.MergeLeft ?? 0 : 0,
                 });
             }
         }

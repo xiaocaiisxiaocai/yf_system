@@ -19254,6 +19254,7 @@
           "expectedVersion",
           "field",
           "merge",
+          "mergeLeft",
           "rowId",
           "text"
         ],
@@ -19282,6 +19283,10 @@
           "columnId": {
             "type": "integer",
             "format": "int64",
+            "nullable": true
+          },
+          "mergeLeft": {
+            "type": "boolean",
             "nullable": true
           }
         },
@@ -19390,6 +19395,7 @@
       "OutsourceContactCellResponse": {
         "required": [
           "columnId",
+          "mergeLeft",
           "mergeUp",
           "text"
         ],
@@ -19403,6 +19409,9 @@
             "type": "string"
           },
           "mergeUp": {
+            "type": "boolean"
+          },
+          "mergeLeft": {
             "type": "boolean"
           }
         },

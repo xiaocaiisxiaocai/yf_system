@@ -37,7 +37,7 @@ public sealed record OutsourceSheetRowResponse(
 
 public sealed record OutsourceContactColumnResponse(ulong Id, string Name, string Kind, int SortNo);
 
-public sealed record OutsourceContactCellResponse(ulong ColumnId, string Text, bool MergeUp);
+public sealed record OutsourceContactCellResponse(ulong ColumnId, string Text, bool MergeUp, bool MergeLeft = false);
 
 public sealed record OutsourceContactDepartmentRowResponse(ulong Id, uint Version, OutsourceContactCellResponse[] Cells);
 
@@ -115,7 +115,8 @@ public sealed record OutsourceCellEdit(
     string? Field,
     string? Text = null,
     bool? Merge = null,
-    ulong? ColumnId = null);
+    ulong? ColumnId = null,
+    bool? MergeLeft = null);
 
 public sealed record OutsourceDepartmentRowCreate(string? Project);
 

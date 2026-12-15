@@ -58,6 +58,7 @@ public sealed partial class OutsourceContactService
             ? new Dictionary<ulong, ulong>()
             : await context.OutsourceContactDepartments.Where(d => departmentIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.VendorId, ct);
 
+        var sideColumns = new Dictionary<(ulong DepartmentId, string Side), List<OutsourceContactColumn>>();
         foreach (var edit in edits.Where(e => e.ColumnId is null))
             if (edit.Text is not null) SetText(byId[edit.RowId], edit.Field!, edit.Text);
         foreach (var edit in columnEdits)
@@ -67,6 +68,11 @@ public sealed partial class OutsourceContactService
             var row = byId[edit.RowId];
             if (row.DepartmentId != column.DepartmentId) throw ApiException.VersionConflict(VersionConflictMessage);
             var cell = await EnsureColumnCellAsync(context, row.Id, column.Id, ct);
+            if (edit.MergeLeft is { } mergeLeft)
+            {
+                if (mergeLeft) await RequireMergeableLeftAsync(context, column, sideColumns, ct);
+                cell.MergeLeft = mergeLeft ? 1 : 0;
+            }
             if (edit.Text is null) continue;
             cell.Text = NormalizeCell(column, edit.Text);
             if (column.Kind == "project") row.Project = cell.Text;
@@ -98,6 +104,8 @@ public sealed partial class OutsourceContactService
             if (edit.Merge is { } explicitMerge) merged = explicitMerge && index > 0;
             else if (edit.Text is not null && column.Kind is "text" or "project" or "vendorProject")
             {
+                // A cell that is part of a left/right merge keeps the shape its marks describe; only the explicit merge flags change it.
+                if (cell.MergeLeft != 0 || await RightNeighborMergedLeftAsync(context, row.Id, column, sideColumns, ct)) continue;
                 var above = index > 0 ? sameDepartment[index - 1] : null;
                 var aboveText = above is null ? "" : context.OutsourceContactCells.Local.SingleOrDefault(c => c.RowId == above.Id && c.ColumnId == column.Id)?.Text
                     ?? await context.OutsourceContactCells.Where(c => c.RowId == above.Id && c.ColumnId == column.Id).Select(c => c.Text).SingleOrDefaultAsync(ct)
@@ -161,6 +169,39 @@ public sealed partial class OutsourceContactService
         return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
+    private static async Task<List<OutsourceContactColumn>> SideColumnsAsync(
+        YfDbContext context, OutsourceContactColumn column, Dictionary<(ulong DepartmentId, string Side), List<OutsourceContactColumn>> cache, CancellationToken ct)
+    {
+        if (cache.TryGetValue((column.DepartmentId, column.Side), out var cached)) return cached;
+        var list = await context.OutsourceContactColumns.AsNoTracking()
+            .Where(c => c.DepartmentId == column.DepartmentId && c.Side == column.Side)
+            .OrderBy(c => c.SortNo).ThenBy(c => c.Id).ToListAsync(ct);
+        cache[(column.DepartmentId, column.Side)] = list;
+        return list;
+    }
+
+    /// <summary>Merging left needs a neighbour on the same side; the project columns (one row = one project) never merge sideways.</summary>
+    private static async Task RequireMergeableLeftAsync(
+        YfDbContext context, OutsourceContactColumn column, Dictionary<(ulong DepartmentId, string Side), List<OutsourceContactColumn>> cache, CancellationToken ct)
+    {
+        var list = await SideColumnsAsync(context, column, cache, ct);
+        var index = list.FindIndex(c => c.Id == column.Id);
+        if (index <= 0 || column.Kind is "project" or "vendorProject" || list[index - 1].Kind is "project" or "vendorProject")
+            throw ApiException.BadRequest("这一列不能和左边的列合并");
+    }
+
+    private static async Task<bool> RightNeighborMergedLeftAsync(
+        YfDbContext context, ulong rowId, OutsourceContactColumn column, Dictionary<(ulong DepartmentId, string Side), List<OutsourceContactColumn>> cache, CancellationToken ct)
+    {
+        var list = await SideColumnsAsync(context, column, cache, ct);
+        var index = list.FindIndex(c => c.Id == column.Id);
+        if (index < 0 || index + 1 >= list.Count) return false;
+        var rightId = list[index + 1].Id;
+        var tracked = context.OutsourceContactCells.Local.SingleOrDefault(c => c.RowId == rowId && c.ColumnId == rightId);
+        if (tracked is not null) return tracked.MergeLeft != 0;
+        return await context.OutsourceContactCells.AsNoTracking().AnyAsync(c => c.RowId == rowId && c.ColumnId == rightId && c.MergeLeft != 0, ct);
+    }
+
     /// <summary>A merge-only edit does not rewrite the text, but the cell still has to be tracked before the merge mark is saved.</summary>
     private static async Task<OutsourceContactCell> EnsureColumnCellAsync(YfDbContext context, ulong rowId, ulong columnId, CancellationToken ct)
     {
@@ -173,7 +214,8 @@ public sealed partial class OutsourceContactService
     private static void ValidateCellEdit(OutsourceCellEdit edit)
     {
         if (edit.RowId == 0) throw ApiException.BadRequest("缺少联络行");
-        if (edit.Text is null && edit.Merge is null) throw ApiException.BadRequest("没有要保存的内容");
+        if (edit.Text is null && edit.Merge is null && edit.MergeLeft is null) throw ApiException.BadRequest("没有要保存的内容");
+        if (edit.MergeLeft is not null && edit.ColumnId is null) throw ApiException.BadRequest("只有自定义列可以左右合并");
         if (edit.ColumnId is not null) return;
         var field = edit.Field ?? "";
         if (!ContactCells.IsKnown(field)) throw ApiException.BadRequest("不支持修改该列");
