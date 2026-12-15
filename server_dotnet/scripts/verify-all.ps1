@@ -878,7 +878,7 @@ try {
         'web' { @('python-script-self-tests', 'npm-test') }
         'web-check' { @('python-script-self-tests', 'npm-build') }
         'web-test' { @('npm-test') }
-        default { @('database-configuration', 'http-isolated', 'http-audit-contracts') }
+        default { @('database-configuration', 'http-isolated', 'http-audit-contracts', 'http-signalr-contracts') }
     }
     $coverageSkips = @($skipped | Where-Object { $_.name -in $coverageRequiredSteps })
     $fullCoverage = ($failed.Count -eq 0 -and $coverageSkips.Count -eq 0 -and

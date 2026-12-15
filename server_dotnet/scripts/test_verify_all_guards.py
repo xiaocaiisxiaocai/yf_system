@@ -139,6 +139,10 @@ Write-Output "child=$($child.Id)"
         self.assertIn("if (-not $AllowSkips -and -not $fullCoverage)", source)
         self.assertIn("scripts/test_audit_contracts.py", source)
         self.assertIn("scripts/test_signalr_contracts.py", source)
+        coverage = source.split("$coverageRequiredSteps = switch ($Part)", 1)[1].split("$coverageSkips =", 1)[0]
+        for mode in ("'http'", "default"):
+            decision = next(line for line in coverage.splitlines() if line.strip().startswith(mode))
+            self.assertIn("'http-signalr-contracts'", decision)
         self.assertIn("'YF_TEST_API_DIR'", source)
         # npm ci must be preceded by the preflight that refuses to run while a process
         # (e.g. a Vite dev server) still references web/node_modules.
