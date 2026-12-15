@@ -152,11 +152,13 @@ public sealed class OutsourceColumnFilterTests
         Assert.False(all["HO-ON-NO"]!["handoffNotOpened"]!.GetValue<bool>());
         Assert.Equal(["HO-ON-YES"], WorkOrders(await Listed("true")));
         Assert.Equal(["HO-ON-NO"], WorkOrders(await Listed("false")));
+        Assert.Equal(["HO-OFF"], WorkOrders(await Listed("notOpened")));
 
         // Switching the vendor on shows the row's own stored value (否) instead of "-".
         await admin.PutAsync($"/api/v1/oem/companies/{off}/electrical-handoff", new { allow = true }, ct).Ok();
         Assert.Equal(["HO-ON-YES"], WorkOrders(await Listed("true")));
         Assert.Equal(["HO-OFF", "HO-ON-NO"], WorkOrders(await Listed("false")));
+        Assert.Empty(WorkOrders(await Listed("notOpened")));
     }
 
 }

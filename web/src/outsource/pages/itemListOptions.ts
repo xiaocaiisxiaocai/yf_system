@@ -11,3 +11,5 @@ export const STATUS_OPTIONS = [
   { label: '取消', value: 'CANCELLED' },
 ]
 export const BOOLEAN_OPTIONS = [{ label: '是', value: 'true' }, { label: '否', value: 'false' }]
+/** 转迅得研发电控设计：厂商没有开通该开关时列里显示「-」，筛选里单独列出。 */
+export const HANDOFF_OPTIONS = [...BOOLEAN_OPTIONS, { label: '-（未开通）', value: 'notOpened' }]

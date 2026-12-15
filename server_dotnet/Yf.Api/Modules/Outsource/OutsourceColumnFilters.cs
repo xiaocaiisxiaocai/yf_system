@@ -53,8 +53,14 @@ internal static class OutsourceColumnFilters
                     items = items.Where(x => x.Quantity == quantity);
                     break;
                 case "electricalHandoff":
+                    // A vendor without the switch shows "-" (OutsourceItemResponse.HandoffNotOpened): it matches 是 only through a real
+                    // handoff, never 否, and has its own "notOpened" choice.
+                    if (value == "notOpened")
+                    {
+                        items = items.Where(x => !x.ElectricalHandoff && !reference.HandoffVendorIds.Contains(x.VendorId));
+                        break;
+                    }
                     var handoff = Boolean(value, key);
-                    // A vendor without the switch shows "-" (OutsourceItemResponse.HandoffNotOpened), so it matches 是 only through a real handoff and never 否.
                     items = handoff
                         ? items.Where(x => x.ElectricalHandoff)
                         : items.Where(x => !x.ElectricalHandoff && reference.HandoffVendorIds.Contains(x.VendorId));
