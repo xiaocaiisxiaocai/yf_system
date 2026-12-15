@@ -95,7 +95,9 @@ internal sealed class PublicStaticFileProvider : IFileProvider
             return false;
 
         segments = subpath.TrimStart('/').Split('/', StringSplitOptions.RemoveEmptyEntries);
-        if (segments.Any(segment => segment is "." or ".." || segment.StartsWith(".", StringComparison.Ordinal)))
+        // Windows drops a trailing dot or space when it opens the file, so "client.dll." would reach client.dll.
+        if (segments.Any(segment => segment is "." or ".." || segment.StartsWith(".", StringComparison.Ordinal)
+                || segment.EndsWith('.') || segment.EndsWith(' ')))
             return false;
         if (segments.Length > 0 && (segments[0].Equals("api", StringComparison.OrdinalIgnoreCase)
             || segments[0].Equals("health", StringComparison.OrdinalIgnoreCase)

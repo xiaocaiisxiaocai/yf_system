@@ -228,7 +228,10 @@ public sealed class OutsourceMailWorker(
     /// <summary>Items of a failed notice go back to "有变更待通知" so the list shows the vendor still has to be told.</summary>
     internal static Task<int> ReopenItemsAsync(YfDbContext context, ulong mailId, ulong vendorId, CancellationToken ct) =>
         context.OutsourceItems.Where(item => item.SendStatus == OutsourceSendStatuses.Sent && item.NotifiedVendorId == vendorId
-                && context.OutsourceMailItems.Any(link => link.MailId == mailId && link.ItemId == item.Id))
+                && context.OutsourceMailItems.Any(link => link.MailId == mailId && link.ItemId == item.Id)
+                // A newer notice that is still on its way or already delivered has taken over the item's state.
+                && !context.OutsourceMailItems.Any(link => link.ItemId == item.Id && link.MailId > mailId
+                    && context.OutsourceMails.Any(newer => newer.Id == link.MailId && newer.Status != OutsourceMailStatuses.Failed)))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, OutsourceSendStatuses.PendingNotice), ct);
 
     internal static MimeMessage BuildMessage(SmtpOptions smtp, OutsourceMail mail, IReadOnlyList<OutsourceMailRecipient> recipients)

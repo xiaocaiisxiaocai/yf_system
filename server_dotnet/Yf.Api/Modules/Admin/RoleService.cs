@@ -186,6 +186,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
     private static void ValidateScopeEntries(IReadOnlyList<DataScopeEntry>? entries)
     {
         if (entries is null || entries.Count == 0) throw ApiException.BadRequest("请提供数据范围");
+        if (entries.Any(entry => entry is null)) throw ApiException.BadRequest("数据范围不能包含空项");
         var seen = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in entries)
         {

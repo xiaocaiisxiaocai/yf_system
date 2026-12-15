@@ -153,7 +153,13 @@ public sealed class OutsourceIpmsSyncService(
             error = denied.Message;
             authorizationError = denied;
         }
-        catch (Exception unexpected) when (unexpected is not OperationCanceledException)
+        catch (OperationCanceledException)
+        {
+            // A pass that stopped half way must not be recorded as a success.
+            error = "同步被中断";
+            throw;
+        }
+        catch (Exception unexpected)
         {
             error = "同步失败，请稍后重试";
             logger.LogWarning(unexpected, "Outsourcing IPMS sync failed.");
