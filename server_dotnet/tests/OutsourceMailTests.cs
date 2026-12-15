@@ -231,6 +231,28 @@ public sealed class OutsourceMailTests
     }
 
     [Fact]
+    public void ElectricalHandoffMailLeavesOutColumnsHiddenFromTheVendor()
+    {
+        var item = new OutsourceItemResponse(1, 1, "WO-HIDDEN", new DateOnly(2026, 12, 1), 7, "厂商甲",
+            "隐藏客户", "隐藏机型", null, null, null, null, null, null, "OEMA", 3, "外发类型标签", null, null, null,
+            null, "NORMAL", "SENT", "MATCHED", false, null, DateTime.UtcNow, true, DateTime.UtcNow, "签名人甲");
+        var at = new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc);
+        var hidden = OutsourceMailContent.ElectricalHandoff(item, "签名人甲", at, new HashSet<string>(StringComparer.Ordinal) { "type" });
+        foreach (var secret in new[] { "隐藏客户", "隐藏机型", "客户", "机型" })
+        {
+            Assert.DoesNotContain(secret, hidden.Html, StringComparison.Ordinal);
+            Assert.DoesNotContain(secret, hidden.Text, StringComparison.Ordinal);
+        }
+        foreach (var shown in new[] { "WO-HIDDEN", "外发类型标签", "厂商甲", "签名人甲" })
+            Assert.Contains(shown, hidden.Text, StringComparison.Ordinal);
+
+        var visible = OutsourceMailContent.ElectricalHandoff(item, "签名人甲", at,
+            new HashSet<string>(StringComparer.Ordinal) { "customer", "machineModel", "type" });
+        Assert.Contains("隐藏客户", visible.Text, StringComparison.Ordinal);
+        Assert.Contains("隐藏机型", visible.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void AttachmentNameTruncatesLongVendorNameWithinColumnLimit()
     {
         var day = new DateOnly(2026, 11, 25);

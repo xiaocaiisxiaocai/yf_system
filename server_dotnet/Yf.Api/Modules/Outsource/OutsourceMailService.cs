@@ -169,7 +169,9 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             .OrderBy(x => x.Id).Select(x => x.Email).ToArrayAsync(ct);
         // This prefix is outside the format accepted for a purchasing confirmation requestKey.
         var requestKey = $"electrical:{Guid.NewGuid():N}";
-        var content = OutsourceMailContent.ElectricalHandoff(item, signer, occurredAt);
+        var vendorVisible = (await OutsourceFieldLayout.LoadAsync(context, ct)).VendorColumns.Select(column => column.Key)
+            .ToHashSet(StringComparer.Ordinal);
+        var content = OutsourceMailContent.ElectricalHandoff(item, signer, occurredAt, vendorVisible);
         context.OutsourceMailBatches.Add(new OutsourceMailBatch
         {
             RequestKey = requestKey, CreatedByOemAccountId = oemAccountId, CreatedAt = occurredAt,
