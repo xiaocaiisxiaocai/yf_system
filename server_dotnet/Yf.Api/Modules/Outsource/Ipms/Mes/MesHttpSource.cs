@@ -144,8 +144,8 @@ public sealed class MesHttpSource(HttpClient http, IpmsOptions options, IMesSett
         ["params"] = new JsonObject(),
         ["querys"] = new JsonArray
         {
+            // No outMachineStatus filter: both 未出机 and 已出机 work orders are mirrored.
             Query("productionStatus", "1", "2", "0"),
-            Query("outMachineStatus", "0"),
         },
         ["selfDate"] = new JsonObject(),
         ["sorter"] = new JsonArray(),
