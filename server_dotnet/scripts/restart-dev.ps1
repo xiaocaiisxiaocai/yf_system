@@ -312,6 +312,12 @@ if (!$backendReady) { throw "Backend not healthy; see $runRoot\backend.*.log" }
 $backendPid = (Get-ListenerOwner $BackendPort $isProjectBackend).ProcessId
 Write-Host "Backend ready: pid $backendPid, $healthUrl"
 
+# The backend has its own copy of these. Vite and every tool it spawns must not inherit the database password.
+foreach ($name in 'App__ConnectionString', 'App__StorageRoot', 'App__AutoInitializeDatabase', 'App__WebBaseUrl', 'App__CookieSecure',
+    'App__WorkerEnabled', 'App__CopyWorkerEnabled', 'ASPNETCORE_URLS', 'ASPNETCORE_ENVIRONMENT', 'YF_CONFIG_PATH') {
+    Remove-Item "Env:$name" -ErrorAction SilentlyContinue
+}
+
 # --- Frontend: restart Vite dev server (predev regenerates preview bundles) ---
 $frontendPid = $null
 if (!$SkipFrontend) {

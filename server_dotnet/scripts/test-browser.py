@@ -92,7 +92,7 @@ test_host_artifacts = verify_test_host_artifacts(dll.parent, host)
 def sources():
     files = subprocess.check_output(['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', 'server_dotnet', 'web'], cwd=ROOT).decode().split('\0')
     return {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in files
-            if name and Path(name).suffix in ('.cs', '.csproj', '.json', '.py', '.ts', '.tsx', '.cjs', '.ps1', '.css', '.html', '.svg')}
+            if name and Path(name).suffix in ('.cs', '.csproj', '.json', '.py', '.ts', '.tsx', '.cjs', '.ps1', '.css', '.html', '.svg', '.js', '.mjs', '.vue', '.less', '.zip', '.pdf')}
 
 
 def quoted(value):

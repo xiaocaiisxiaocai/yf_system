@@ -141,7 +141,7 @@ function Add-Result {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
         [Parameter(Mandatory = $true)][ValidateSet('passed', 'failed', 'skipped')][string]$Status,
-        [AllowNull()][int]$ExitCode,
+        [AllowNull()][object]$ExitCode,
         [AllowNull()][string]$LogPath,
         [AllowNull()][string]$Reason,
         [AllowNull()][hashtable]$Details
