@@ -130,6 +130,18 @@ describe('外发工令档案', () => {
     expect(fileActions()).toHaveLength(0)
   })
 
+  it('viewer without file-view gets only names and no size, vendor, time or state', async () => {
+    const user = userEvent.setup()
+    renderList([item(1, 1)], async () => ({ canOpen: false, files: [{ name: available.name }] }), ['outsource:file_view'])
+
+    await user.click(await screen.findByRole('button', { name: '档案：1 个文件' }))
+    const row = within((await screen.findByText(available.name)).closest('li')!)
+    expect(row.queryByText(available.vendorName)).not.toBeInTheDocument()
+    expect(row.queryByText('可用')).not.toBeInTheDocument()
+    expect(row.queryByText('发给厂商')).not.toBeInTheDocument()
+    expect(fileActions()).toHaveLength(0)
+  })
+
   it('viewer with canOpen can preview and download an available file', async () => {
     const user = userEvent.setup()
     const oversized = { ...available, fileId: 82, name: '超大.pdf', sizeBytes: OEM_PREVIEW_MAX_BYTES + 1 }

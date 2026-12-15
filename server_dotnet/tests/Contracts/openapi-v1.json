@@ -20721,44 +20721,44 @@
       },
       "OutsourceItemFileResponse": {
         "required": [
-          "direction",
-          "fileId",
-          "name",
-          "sentAt",
-          "sizeBytes",
-          "state",
-          "transferId",
-          "vendorName"
+          "name"
         ],
         "type": "object",
         "properties": {
-          "fileId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "transferId": {
-            "type": "integer",
-            "format": "int64"
-          },
           "name": {
             "type": "string"
           },
+          "fileId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "transferId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
           "sizeBytes": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "nullable": true
           },
           "direction": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "vendorName": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           },
           "sentAt": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "nullable": true
           },
           "state": {
-            "type": "string"
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false

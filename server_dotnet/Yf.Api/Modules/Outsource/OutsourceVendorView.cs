@@ -48,7 +48,7 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
         var db = uow.Db;
         if (!await db.OutsourceItems.AnyAsync(x => x.Id == id && x.VendorId == account.CompanyId, ct))
             throw ApiException.NotFound("外协记录不存在或已被删除");
-        return new(true, await OutsourceFiles.ListAsync(db, id, account.CompanyId, ct));
+        return new(true, await OutsourceFiles.ListAsync(db, id, account.CompanyId, canOpen: true, ct));
     }
 
     /// <summary>

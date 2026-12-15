@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
 using Yf.Api.Infrastructure.Entities;
@@ -10,7 +11,14 @@ namespace Yf.Api.Modules.Outsource;
 public sealed record OutsourceItemFilesResponse(bool CanOpen, OutsourceItemFileResponse[] Files);
 
 public sealed record OutsourceItemFileResponse(
-    ulong FileId, ulong TransferId, string Name, ulong SizeBytes, string Direction, string VendorName, DateTime SentAt, string State);
+    string Name,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ulong? FileId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ulong? TransferId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ulong? SizeBytes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Direction = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? VendorName = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateTime? SentAt = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? State = null);
 
 internal static class OutsourceFiles
 {
@@ -32,14 +40,20 @@ internal static class OutsourceFiles
     }
 
     internal static async Task<OutsourceItemFileResponse[]> ListAsync(
-        YfDbContext db, ulong itemId, ulong? companyId, CancellationToken ct)
+        YfDbContext db, ulong itemId, ulong? companyId, bool canOpen, CancellationToken ct)
     {
         var now = await DbClock.UtcNowAsync(db, ct, 3);
-        return await (from row in Query(db, [itemId], companyId, now)
+        var files = Query(db, [itemId], companyId, now);
+        if (!canOpen)
+        {
+            var names = await files.OrderBy(row => row.File.OriginalName).Select(row => row.File.OriginalName).ToArrayAsync(ct);
+            return names.Select(name => new OutsourceItemFileResponse(name)).ToArray();
+        }
+        return await (from row in files
          join company in db.OemCompanies.AsNoTracking() on row.Transfer.OemCompanyId equals company.Id
          let sentAt = row.Transfer.SentAt ?? row.Transfer.ReleasedAt ?? row.Transfer.CreatedAt
          orderby sentAt descending, row.File.Id descending
-         select new OutsourceItemFileResponse(row.File.Id, row.Transfer.Id, row.File.OriginalName, row.File.SizeBytes,
+         select new OutsourceItemFileResponse(row.File.OriginalName, row.File.Id, row.Transfer.Id, row.File.SizeBytes,
              row.Transfer.Direction, company.Name, DateTime.SpecifyKind(sentAt, DateTimeKind.Utc), row.State)).ToArrayAsync(ct);
     }
 

@@ -363,7 +363,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         if (!await context.OutsourceItems.AnyAsync(x => x.Id == id, ct))
             throw ApiException.NotFound("外协记录不存在或已被删除");
         var canOpen = await AccessService.HasPermissionAsync(context.Database.Connection(), null, actor.Id, OemPermissions.OutsourceFileView, ct);
-        return new(canOpen, await OutsourceFiles.ListAsync(context, id, null, ct));
+        return new(canOpen, await OutsourceFiles.ListAsync(context, id, null, canOpen, ct));
     }
 
     public async Task<OutsourceExport> ExportAsync(CurrentUser actor, OutsourceItemQuery query, CancellationToken ct)
@@ -1135,6 +1135,9 @@ internal static class OutsourceWorkbook
 {
     internal enum Purpose { InternalExport, VendorExport, MailAttachment }
 
+    /// <summary>Appended to the 工令 cell of an internal export when IPMS has no data for it yet.</summary>
+    internal const string UnsyncedSuffix = "（待同步）";
+
     internal sealed record Field(string Key, string Header, double Width, Func<OutsourceItemResponse, string?> Value);
 
     /// <summary>Columns of the vendor mail body table.</summary>
@@ -1181,9 +1184,21 @@ internal static class OutsourceWorkbook
             var highlighted = keys is null ? null : fields.Select((field, column) => (field, column))
                 .Where(x => keys.Contains(x.field.Key)).Select(x => x.column + 1).ToHashSet();
             var number = purpose == Purpose.MailAttachment ? item.SerialNo : (uint)(index + 1);
-            return new XlsxRow(
-                [number.ToString(CultureInfo.InvariantCulture), .. fields.Select(field => field.Value(item))],
-                RowFill(item.Status), highlighted);
+            // Internal downloads only: an open work order IPMS has no data for yet is gray and says so in its own cell,
+            // as the orange dot in the list does. Vendors never see this internal state.
+            var unsynced = purpose == Purpose.InternalExport && item.IpmsSyncedAt is null && !item.Closed;
+            var cells = fields.Select(field => field.Value(item)).ToArray();
+            Dictionary<int, XlsxFill>? own = null;
+            if (unsynced)
+            {
+                var column = Array.FindIndex(fields, field => field.Key == "workOrderNo");
+                if (column >= 0)
+                {
+                    cells[column] += UnsyncedSuffix;
+                    own = new() { [column + 1] = XlsxFill.Gray };
+                }
+            }
+            return new XlsxRow([number.ToString(CultureInfo.InvariantCulture), .. cells], RowFill(item.Status), highlighted, CellFills: own);
         }).ToArray();
         return SimpleXlsx.Write("外协清单", headers, rows, widths, table: true);
     }
