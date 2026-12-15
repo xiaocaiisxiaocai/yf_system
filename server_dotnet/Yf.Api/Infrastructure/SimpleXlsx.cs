@@ -15,9 +15,10 @@ public enum XlsxFill
     PaleYellow = 7,
 }
 
-/// <summary>One data row: text cells, an optional row fill, and cells that get their own fill on top of it.</summary>
+/// <summary>One data row: text cells, an optional row fill, cells that get the highlight fill, and cells with a fill of their own (a highlight wins).</summary>
 public sealed record XlsxRow(IReadOnlyList<string?> Cells, XlsxFill RowFill = XlsxFill.None,
-    IReadOnlySet<int>? HighlightedCells = null, XlsxFill HighlightFill = XlsxFill.Yellow);
+    IReadOnlySet<int>? HighlightedCells = null, XlsxFill HighlightFill = XlsxFill.Yellow,
+    IReadOnlyDictionary<int, XlsxFill>? CellFills = null);
 
 /// <summary>A rectangular merge range in the worksheet (1-based rows, 0-based columns).</summary>
 public sealed record XlsxMerge(int StartRow, int StartColumn, int EndRow, int EndColumn);
@@ -146,7 +147,8 @@ public static class SimpleXlsx
             var row = rows[index];
             AppendRow(xml, index + 2, row.Cells, column => gridBorders
                 ? (centeredColumns?.Contains(column) == true ? 1 : 0)
-                : (row.HighlightedCells?.Contains(column) == true ? (int)row.HighlightFill : (int)row.RowFill), plainStyle: table ? 8 : 0);
+                : (row.HighlightedCells?.Contains(column) == true ? (int)row.HighlightFill
+                    : row.CellFills?.TryGetValue(column, out var own) == true ? (int)own : (int)row.RowFill), plainStyle: table ? 8 : 0);
         }
         xml.Append("</sheetData>");
         if (table && headers.Count > 0)
