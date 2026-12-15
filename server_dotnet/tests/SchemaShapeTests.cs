@@ -123,6 +123,7 @@ public sealed class SchemaShapeTests
         "20261214070503_SplitIpmsViewPermission",
         "20261214082707_SplitManagementActions",
         "20261215035535_TrackDatabaseBackupDirectory",
+        "20261215080000_RetireOutsourceCompletePermission",
     ];
 
     [Fact]
@@ -395,8 +396,8 @@ public sealed class SchemaShapeTests
             Assert.False(await TableExistsAsync(conn, "seaql_migrations", ct));
             Assert.Equal("admin", await conn.ExecuteScalarAsync<string>("SELECT employee_no FROM users"));
             Assert.Equal("系统管理员", await conn.ExecuteScalarAsync<string>("SELECT name FROM roles"));
-            Assert.Equal(98, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
-            Assert.Equal(88, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
+            Assert.Equal(97, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions"));
+            Assert.Equal(87, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM role_permissions"));
             Assert.Equal(4, await conn.ExecuteScalarAsync<int>("""
                 SELECT COUNT(*) FROM permissions action JOIN permissions parent ON parent.id=action.parent_id
                 JOIN role_permissions rp ON rp.permission_id=action.id JOIN roles r ON r.id=rp.role_id

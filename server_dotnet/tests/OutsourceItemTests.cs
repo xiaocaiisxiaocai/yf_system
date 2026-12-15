@@ -109,7 +109,7 @@ public sealed class OutsourceItemTests
               (71,'采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (72,'主管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource:view','outsource:import');
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource:view','outsource:fill','outsource:complete','outsource:sync','outsource:settings','outsource:field_settings','outsource:ipms_settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource:view','outsource:fill','outsource:sync','outsource:settings','outsource:field_settings','outsource:ipms_settings');
             INSERT INTO role_permissions(role_id,permission_id) SELECT 72,id FROM permissions WHERE code IN ('outsource:view','outsource:export');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9711,'oi_planner','unused','生管甲','planner@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
@@ -322,7 +322,7 @@ public sealed class OutsourceItemTests
         Assert.Equal("主管丙", closed.Supervisor);
         await database.ExecuteAsync("UPDATE departments SET leader_account_id=NULL WHERE id=8701", ct);
         Assert.Null((await service.ListAsync(buyer, Query(includeClosed: true), 1, 20, 0, ct)).List.Single().Supervisor);
-        Assert.Equal("已完成的记录不能修改，请先重新开启", (await Assert.ThrowsAsync<ApiException>(() =>
+        Assert.Equal("已完成的记录不能修改", (await Assert.ThrowsAsync<ApiException>(() =>
             service.UpdateAsync(buyer, closed.Id, new("2026-11-08", dingya.Id, null, null, "NORMAL", closed.UpdatedAt), ct))).Message);
 
         await using var connection = await database.Database.OpenAsync(ct);

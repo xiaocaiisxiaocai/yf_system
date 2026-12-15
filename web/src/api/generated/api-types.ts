@@ -1462,11 +1462,6 @@ export interface OutsourceColumnRename {
   expectedVersion?: number | null
 }
 
-export interface OutsourceCompletionRequest {
-  items?: Array<OutsourceItemVersion> | null
-  completed?: boolean | null
-}
-
 export interface OutsourceContactCellResponse {
   columnId: number
   text: string
@@ -3170,7 +3165,6 @@ export interface ApiResponses {
   "GET /outsource/items": PageResponseOfOutsourceItemResponse
   "PUT /outsource/items/batch": OutsourceBatchResponse
   "POST /outsource/items/batch-delete": EmptyResponse
-  "PUT /outsource/items/completion": OutsourceBatchResponse
   "POST /outsource/items/date-import": AdminImportResponse
   "POST /outsource/items/date-import/preview": OutsourceDateImportPreviewResponse
   "GET /outsource/items/export": Blob

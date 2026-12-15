@@ -282,7 +282,6 @@
   "PUT /api/v1/oem/uploads/{}/chunks/{}",
   "PUT /api/v1/outsource/items/batch",
   "PUT /api/v1/outsource/items/skip-notice",
-  "PUT /api/v1/outsource/items/completion",
   "PUT /api/v1/outsource/items/{}",
   "PUT /api/v1/outsource/settings/customers/{}",
   "PUT /api/v1/outsource/settings/default-cc",

@@ -357,12 +357,11 @@ public sealed class OutsourceSyncTests
     }
 
     [Fact(Timeout = 180_000)]
-    public async Task PurchasingMarksItemsCompletedAndCanReopenThem()
+    public async Task ShippedItemsCloseAtSyncAndThenStayOutOfTheListEditsAndSync()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_done", ct);
         await database.InitializeBusinessFixtureAsync(ct);
-        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
         await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
@@ -389,40 +388,22 @@ public sealed class OutsourceSyncTests
         ipms.Add("A1"); ipms.Add("B1");
         await items.ImportAsync(buyer, new([new(2, "2026-11-04", "A1", "鼎亚", "OEMA"), new(3, "2026-11-04", "B1", "鼎亚", "OEMA")]), ct);
         await database.ExecuteAsync("UPDATE outsource_items SET send_status='SENT' WHERE work_order_no='B1'", ct);
-        var list = (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List;
-        OutsourceItemVersion Version(OutsourceItemResponse item) => new(item.Id, item.UpdatedAt);
-        var a = list.Single(x => x.WorkOrderNo == "A1");
-        var b = list.Single(x => x.WorkOrderNo == "B1");
 
-        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => items.SetCompletionAsync(viewer, new([Version(a)], true), ct))).Status);
-        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => items.SetCompletionAsync(buyer, new([Version(a)], null), ct))).Status);
-        Assert.Equal(40903, (await Assert.ThrowsAsync<ApiException>(() =>
-            items.SetCompletionAsync(buyer, new([new(a.Id, a.UpdatedAt.AddSeconds(-5))], true), ct))).Code);
+        // IPMS reports A1 shipped: the sync closes it (hidden by default, history says so, no vendor is told).
+        ipms.Orders["A1"] = ipms.Orders["A1"] with { Closed = true };
+        var run = await sync.SyncNowAsync(buyer, new(null), ct);
+        Assert.Equal((2, 1), (run.LastProcessed, run.LastClosed));
+        Assert.Equal(["B1"], (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
+        var closed = (await items.ListAsync(buyer, Query(true), 1, 20, 0, ct)).List.Single(x => x.WorkOrderNo == "A1");
+        Assert.True(closed.Closed);
+        Assert.Equal(["已完成"], (await items.ChangesAsync(viewer, closed.Id, ct)).Where(x => x.Field == "completed").Select(x => x.NewValue));
 
-        // Completing keeps the send status, hides the rows by default and records who did it.
-        var done = (await items.SetCompletionAsync(buyer, new([Version(a), Version(b)], true), ct)).Items;
-        Assert.All(done, x => Assert.True(x.Closed));
-        Assert.Equal("SENT", done.Single(x => x.Id == b.Id).SendStatus);
-        Assert.Empty((await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List);
-        var history = Assert.Single((await items.ChangesAsync(viewer, a.Id, ct)).Where(x => x.Source != "IMPORT"));
-        Assert.Equal(("completed", "完成状态", "未完成", "已完成", "EDIT", "采购"),
-            (history.Field, history.Label, history.OldValue, history.NewValue, history.Source, history.ActorName));
-
-        // A completed item can no longer be edited, and the IPMS sync leaves it alone.
-        var completedA = done.Single(x => x.Id == a.Id);
-        var edit = await Assert.ThrowsAsync<ApiException>(() => items.UpdateAsync(buyer, a.Id,
-            new("2026-11-05", vendor.Id, null, "备注", "NORMAL", completedA.UpdatedAt), ct));
-        Assert.Equal((409, "已完成的记录不能修改，请先重新开启"), (edit.Status, edit.Message));
+        // A closed item can no longer be edited, and the IPMS sync leaves it alone.
+        var edit = await Assert.ThrowsAsync<ApiException>(() => items.UpdateAsync(buyer, closed.Id,
+            new("2026-11-05", vendor.Id, null, "备注", "NORMAL", closed.UpdatedAt), ct));
+        Assert.Equal((409, "已完成的记录不能修改"), (edit.Status, edit.Message));
         ipms.Orders["A1"] = ipms.Orders["A1"] with { Quantity = 9 };
-        Assert.Equal(0, (await sync.SyncNowAsync(buyer, new(null), ct)).LastProcessed);
-
-        // Reopening brings it back to the list and to the sync; repeating an unchanged state is a no-op.
-        var reopened = Assert.Single((await items.SetCompletionAsync(buyer, new([Version(completedA)], false), ct)).Items);
-        Assert.False(reopened.Closed);
-        Assert.Equal(reopened.UpdatedAt, Assert.Single((await items.SetCompletionAsync(buyer, new([Version(reopened)], false), ct)).Items).UpdatedAt);
-        Assert.Equal(["A1"], (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
-        Assert.Equal((1, 1), ((await sync.SyncNowAsync(buyer, new(null), ct)) is var run ? (run.LastProcessed, run.LastChanged) : default));
-        Assert.Equal(["未完成", "已完成"], (await items.ChangesAsync(viewer, a.Id, ct)).Where(x => x.Field == "completed").Select(x => x.NewValue));
+        Assert.Equal(1, (await sync.SyncNowAsync(buyer, new(null), ct)).LastProcessed);
     }
 
     private static OutsourceItemQuery Query(bool includeClosed) => new(null, null, null, null, null, null, null, includeClosed);

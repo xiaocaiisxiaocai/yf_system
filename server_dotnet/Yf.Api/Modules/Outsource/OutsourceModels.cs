@@ -110,9 +110,6 @@ public sealed record OutsourceSkipNoticeRequest(OutsourceItemVersion[]? Items);
 /// <summary>Open items that wait for a sender: never mailed, or changed since the last mail.</summary>
 public sealed record OutsourceSendQueueResponse(int Count, IReadOnlyList<string> BlockedTypeCodes);
 
-/// <summary><c>completed=true</c> marks the items 已完成; <c>false</c> reopens them.</summary>
-public sealed record OutsourceCompletionRequest(OutsourceItemVersion[]? Items, bool? Completed);
-
 public sealed record OutsourceBatchResponse(OutsourceItemResponse[] Items);
 
 public sealed record OutsourceSyncTimeRequest(string? SyncTime);
