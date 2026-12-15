@@ -1,7 +1,10 @@
 import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react'
 import { Button, Dropdown, Menu, Message, Modal, Select, Space } from '@arco-design/web-react'
-import { columnGroup, columnMergeEdits, columnSplitEdits, parseClipboardText, parsePeople, stripExcelQuotes, toClipboardText } from './sheetMerge'
+import { parseClipboardText, parsePeople, stripExcelQuotes, toClipboardText } from './sheetMerge'
 import { growToContent } from './growTextarea'
+import { blockAt, blockTextEdits, expandRange, isCovered, isSingleBlock, mergeBlockEdits, splitBlockEdits, type BlockEdit, type BlockGrid } from './sheetBlocks'
+import PeopleEditDialog from './PeopleEditDialog'
+import { lockTextSelectionWhileRangeDragging } from './rangeDrag'
 import {
   sheetApi,
   type ContactColumn, type ContactDepartment, type ContactDepartmentRow,
@@ -12,7 +15,7 @@ type ViewName = 'both' | 'internal' | 'vendor'
 type CellPos = { side: SideName; r: number; c: number }
 type CellRange = { side: SideName; r0: number; r1: number; c0: number; c1: number }
 type TextTarget = { rowIndex: number; column: ContactColumn; text: string }
-export type DepartmentCellEdit = { rowId: number; expectedVersion: number; columnId: number; text: string; merge?: boolean }
+export type DepartmentCellEdit = { rowId: number; expectedVersion: number; columnId: number; text: string; merge?: boolean; mergeLeft?: boolean }
 
 const selectionRange = (anchor: CellPos | null, focus: CellPos | null): CellRange | null => {
   if (!anchor || !focus || anchor.side !== focus.side) return null
@@ -21,16 +24,6 @@ const selectionRange = (anchor: CellPos | null, focus: CellPos | null): CellRang
 
 const cellOf = (row: ContactDepartmentRow, columnId: number) => row.cells.find((cell) => cell.columnId === columnId)
 const textOf = (row: ContactDepartmentRow, columnId: number) => cellOf(row, columnId)?.text ?? ''
-
-function spanOf(rows: ContactDepartmentRow[], columnId: number, index: number) {
-  if (cellOf(rows[index], columnId)?.mergeUp) return 0
-  let span = 1
-  for (let next = index + 1; next < rows.length; next += 1) {
-    if (!cellOf(rows[next], columnId)?.mergeUp) break
-    span += 1
-  }
-  return span
-}
 
 function People({ text }: { text: string }) {
   const seen = new Map<string, number>()
@@ -114,6 +107,7 @@ function DepartmentGrid({
   setDepartmentId: (id: number) => void
 }) {
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null)
+  const [peopleEdit, setPeopleEdit] = useState<{ rowIndex: number; column: ContactColumn; text: string; seed?: string } | null>(null)
   const [anchor, setAnchor] = useState<CellPos | null>(null)
   const [focus, setFocus] = useState<CellPos | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; side: SideName } | null>(null)
@@ -139,10 +133,22 @@ function DepartmentGrid({
     return manage
   }
 
-  const range = selectionRange(anchor, focus)
-  const columnRows = (columnId: number) => department.rows.map((row) => ({
-    id: row.id, version: row.version, text: textOf(row, columnId), mergeUp: cellOf(row, columnId)?.mergeUp ?? false,
+  const gridOf = (columns: ContactColumn[]): BlockGrid => department.rows.map((row) => columns.map((column) => {
+    const cell = cellOf(row, column.id)
+    return cell && { text: cell.text, mergeUp: cell.mergeUp, mergeLeft: cell.mergeLeft }
   }))
+  const grids: Record<SideName, BlockGrid> = { INTERNAL: gridOf(department.internalColumns), VENDOR: gridOf(department.vendorColumns) }
+  const sideColumns = (side: SideName) => side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
+  // 选区碰到合并块就扩成整块（和 Excel 一样）
+  const rawRange = selectionRange(anchor, focus)
+  const range: CellRange | null = rawRange ? { side: rawRange.side, ...expandRange(grids[rawRange.side], rawRange) } : null
+  const toCellEdits = (side: SideName, edits: BlockEdit[]): DepartmentCellEdit[] => edits.map((edit) => {
+    const row = department.rows[edit.r]
+    return {
+      rowId: row.id, columnId: sideColumns(side)[edit.c].id, expectedVersion: row.version, text: edit.text,
+      ...(edit.merge === undefined ? {} : { merge: edit.merge }), ...(edit.mergeLeft === undefined ? {} : { mergeLeft: edit.mergeLeft }),
+    }
+  })
   const selectedText = (side: SideName) => {
     if (!range || range.side !== side) return null
     const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
@@ -168,30 +174,27 @@ function DepartmentGrid({
   }
   // 合并只影响显示。导出逐行取值，编辑、粘贴和清空都要写整个合并组，包含隐藏行的版本。
   const writeText = (targets: TextTarget[]) => {
-    const columns = new Map<number, ReturnType<typeof columnRows>>()
-    const groups = new Map<string, { columnId: number; start: number; end: number; text: string }>()
+    const blocks = new Map<string, { side: SideName; r: number; c: number; text: string }>()
     for (const { rowIndex, column, text: raw } of targets) {
       if (!editable(column)) continue
-      const rows = columns.get(column.id) ?? columnRows(column.id)
-      columns.set(column.id, rows)
-      const { start, end } = columnGroup(rows, rowIndex)
-      const key = `${column.id}:${start}`
+      const side: SideName = department.internalColumns.includes(column) ? 'INTERNAL' : 'VENDOR'
+      const columnIndex = sideColumns(side).indexOf(column)
+      const block = blockAt(grids[side], rowIndex, columnIndex)
+      const key = `${side}:${block.r}:${block.c}`
       const text = stripExcelQuotes(raw).trim()
-      const previous = groups.get(key)
-      if (previous && text === '') continue // Excel 合并格的后续行可能为空。
+      const previous = blocks.get(key)
+      if (previous && text === '') continue // Excel 合并格里被盖住的格子可能是空的。
       if (previous?.text && previous.text !== text) {
         Message.warning('合并单元格中有多个不同的值，请拆分后再粘贴')
         return
       }
-      groups.set(key, { columnId: column.id, start, end, text })
+      blocks.set(key, { side, r: block.r, c: block.c, text })
     }
     const edits: DepartmentCellEdit[] = []
-    for (const { columnId, start, end, text } of groups.values()) {
-      const rows = department.rows.slice(start, end + 1)
-      if (rows.every(row => textOf(row, columnId) === text)) continue
-      rows.forEach((row, index) => edits.push({
-        rowId: row.id, columnId, expectedVersion: row.version, text, ...(start === end ? {} : { merge: index > 0 }),
-      }))
+    for (const { side, r, c, text } of blocks.values()) {
+      const cellEdits = blockTextEdits(grids[side], r, c, text)
+      if (cellEdits.every((edit) => grids[side][edit.r][edit.c]?.text === text)) continue
+      edits.push(...toCellEdits(side, cellEdits))
     }
     writeEdits(edits)
   }
@@ -248,21 +251,25 @@ function DepartmentGrid({
     if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return
     if (!focus || focus.side !== side || event.altKey || event.ctrlKey || event.metaKey) return
     const move = (rowDelta: number, columnDelta: number, extend: boolean) => {
-      const column = columns[focus.c]
-      const grouped = column ? columnRows(column.id) : []
+      const block = blockAt(grids[side], focus.r, focus.c)
       let rowIndex = focus.r
-      const columnIndex = Math.max(0, Math.min(columns.length - 1, focus.c + columnDelta))
-      if (rowDelta > 0) rowIndex = columnGroup(grouped, focus.r).end + 1
-      else if (rowDelta < 0) rowIndex = columnGroup(grouped, focus.r).start - 1
-      if (rowIndex < 0 || rowIndex >= department.rows.length) return
-      selectCell({ side, r: rowIndex, c: columnIndex }, extend)
+      let columnIndex = focus.c
+      if (rowDelta > 0) rowIndex = block.r + block.rows
+      else if (rowDelta < 0) rowIndex = block.r - 1
+      if (columnDelta > 0) columnIndex = block.c + block.cols
+      else if (columnDelta < 0) columnIndex = block.c - 1
+      if (rowIndex < 0 || rowIndex >= department.rows.length || columnIndex < 0 || columnIndex >= columns.length) return
+      const target = blockAt(grids[side], rowIndex, columnIndex)
+      selectCell({ side, r: target.r, c: target.c }, extend)
     }
-    const column = columns[focus.c]
+    const focusBlock = blockAt(grids[side], focus.r, focus.c)
+    const column = columns[focusBlock.c]
     const beginEdit = (seed?: string) => {
       if (!column || !editable(column)) return
-      const row = department.rows[columnGroup(columnRows(column.id), focus.r).start]
+      const row = department.rows[focusBlock.r]
       if (!row) return
-      setDraft({ key: `edit:${row.id}:${column.id}`, value: seed ?? textOf(row, column.id) })
+      if (column.kind === 'people') setPeopleEdit({ rowIndex: focusBlock.r, column, text: textOf(row, column.id), seed })
+      else setDraft({ key: `edit:${row.id}:${column.id}`, value: seed ?? textOf(row, column.id) })
     }
     switch (event.key) {
       case 'ArrowDown': event.preventDefault(); move(1, 0, event.shiftKey); return
@@ -373,13 +380,14 @@ function DepartmentGrid({
             {department.rows.map((row, index) => (
               <tr key={row.id}>
                 {columns.map((column, columnIndex) => {
-                  const span = spanOf(department.rows, column.id, index)
-                  if (span === 0) return null
+                  if (isCovered(grids[side], index, columnIndex)) return null
+                  const { rows: span, cols: columnSpan } = blockAt(grids[side], index, columnIndex)
                   const text = textOf(row, column.id)
-                  const selected = range?.side === side && columnIndex >= range.c0 && columnIndex <= range.c1 && index <= range.r1 && index + span - 1 >= range.r0
-                  const active = focus?.side === side && focus.c === columnIndex && focus.r >= index && focus.r < index + span
+                  const selected = range?.side === side && columnIndex + columnSpan - 1 >= range.c0 && columnIndex <= range.c1 && index <= range.r1 && index + span - 1 >= range.r0
+                  const focusBlock = focus?.side === side ? blockAt(grids[side], focus.r, focus.c) : null
+                  const active = focusBlock !== null && focusBlock.r === index && focusBlock.c === columnIndex
                   return (
-                    <td key={column.id} rowSpan={span} className={`${column.kind === 'people' ? 'contact-sheet-people' : 'contact-sheet-text'}${selected ? ' is-in-range' : ''}${active ? ' is-active' : ''}`}
+                    <td key={column.id} rowSpan={span} colSpan={columnSpan} className={`${column.kind === 'people' ? 'contact-sheet-people' : 'contact-sheet-text'}${selected ? ' is-in-range' : ''}${active ? ' is-active' : ''}`}
                       onMouseDown={(event) => {
                         const target = event.target
                         if (event.button !== 0) return
@@ -388,8 +396,17 @@ function DepartmentGrid({
                         event.currentTarget.closest<HTMLDivElement>('.contact-sheet-scroll')?.focus()
                         selectCell({ side, r: index, c: columnIndex }, event.shiftKey)
                       }}
-                      onMouseEnter={(event) => { if (event.buttons === 1 && anchor?.side === side) setFocus({ side, r: index, c: columnIndex }) }}
-                      onDoubleClick={() => { if (editable(column)) setDraft({ key: `edit:${row.id}:${column.id}`, value: text }) }}
+                      onMouseEnter={(event) => {
+                        if (event.buttons !== 1 || !anchor) return
+                        // 拖进别的格子（含另一侧的表）就是在框选，整块区域都不让浏览器划选文字
+                        if (anchor.side !== side || anchor.r !== index || anchor.c !== columnIndex) lockTextSelectionWhileRangeDragging(event.currentTarget.closest<HTMLElement>('.contact-sheet-departments'))
+                        if (anchor.side === side) setFocus({ side, r: index, c: columnIndex })
+                      }}
+                      onDoubleClick={() => {
+                        if (!editable(column)) return
+                        if (column.kind === 'people') setPeopleEdit({ rowIndex: index, column, text })
+                        else setDraft({ key: `edit:${row.id}:${column.id}`, value: text })
+                      }}
                       onContextMenu={(event) => openMenu(event, side, { side, r: index, c: columnIndex })}>
                       {draft?.key === `edit:${row.id}:${column.id}` ? (
                         <textarea className="contact-sheet-editor" ref={growToContent} aria-label={column.name} value={draft.value} autoFocus
@@ -425,6 +442,10 @@ function DepartmentGrid({
 
   return (
     <div className="contact-sheet-departments">
+      {peopleEdit && (
+        <PeopleEditDialog title={peopleEdit.column.name} value={peopleEdit.text} seed={peopleEdit.seed} onCancel={() => setPeopleEdit(null)}
+          onSave={(text) => { const target = peopleEdit; setPeopleEdit(null); writeText([{ rowIndex: target.rowIndex, column: target.column, text }]) }} />
+      )}
       <div className="contact-sheet-tabs" role="tablist" aria-label="部门">
         {departments.map((item, index) => (
           <span key={item.id} className="contact-sheet-tab">
@@ -481,20 +502,12 @@ function DepartmentGrid({
     if (!department || !manage || !range || range.side !== side) return []
     const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
     const items: { key: string; label: string; run: () => void }[] = []
-    if (range.c0 === range.c1) {
-      const column = columns[range.c0]
-      if (column) {
-        const rows = columnRows(column.id)
-        const expandedStart = columnGroup(rows, range.r0).start
-        const expandedEnd = columnGroup(rows, range.r1).end
-        const head = columnGroup(rows, range.r0)
-        if (expandedEnd > expandedStart && !(head.start === expandedStart && head.end === expandedEnd)) {
-          items.push({ key: 'merge', label: '合并单元格', run: () => writeEdits(columnMergeEdits(rows, range.r0, range.r1).map((edit) => ({ ...edit, columnId: column.id }))) })
-        }
-        const split = columnSplitEdits(rows, range.r0)
-        if (split.length > 0) items.push({ key: 'split', label: '拆分单元格', run: () => writeEdits(split.map((edit) => ({ ...edit, columnId: column.id }))) })
-      }
-    }
+    // 合并/拆分按块进行：选区扩成整块后合成一个格子；跨列合并只在可横向合并的列上提供
+    const grid = grids[side]
+    const mergeable = range.c0 === range.c1 || columns.slice(range.c0, range.c1 + 1).every((column) => column.kind !== 'project' && column.kind !== 'vendorProject')
+    if (mergeable && !isSingleBlock(grid, range)) items.push({ key: 'merge', label: '合并单元格', run: () => writeEdits(toCellEdits(side, mergeBlockEdits(grid, range))) })
+    const splits = splitBlockEdits(grid, range)
+    if (splits.length > 0) items.push({ key: 'split', label: '拆分单元格', run: () => writeEdits(toCellEdits(side, splits)) })
     items.push({ key: 'clear', label: '清空内容', run: () => clearRange(side) })
     return items
   }

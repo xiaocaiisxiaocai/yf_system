@@ -30,7 +30,7 @@ describe('PortalContactsPage', () => {
         vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
         orgId: null, canManage: false,
         rows: ['One', 'One', 'Two', 'Three'].map((text, index) => ({
-          id: 11 + index, version: 3 + index, cells: [{ columnId: 9, text, mergeUp: index === 1 }],
+          id: 11 + index, version: 3 + index, cells: [{ columnId: 9, text, mergeUp: index === 1, mergeLeft: false }],
         })),
       }],
     }
@@ -128,7 +128,7 @@ describe('PortalContactsPage', () => {
         internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
         vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }, { id: 10, name: '窗口', kind: 'people', sortNo: 20 }],
         orgId: null, canManage: false,
-        rows: [{ id: 11, version: 2, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 2, text: '窗口甲\n电话：13800000001', mergeUp: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false }, { columnId: 10, text: '厂商窗口', mergeUp: false }] }],
+        rows: [{ id: 11, version: 2, cells: [{ columnId: 1, text: 'BOM', mergeUp: false, mergeLeft: false }, { columnId: 2, text: '窗口甲\n电话：13800000001', mergeUp: false, mergeLeft: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false, mergeLeft: false }, { columnId: 10, text: '厂商窗口', mergeUp: false, mergeLeft: false }] }],
       }],
     })
     render(

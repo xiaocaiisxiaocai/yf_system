@@ -124,6 +124,7 @@ public sealed class SchemaShapeTests
         "20261214082707_SplitManagementActions",
         "20261215035535_TrackDatabaseBackupDirectory",
         "20261215080000_RetireOutsourceCompletePermission",
+        "20261215115344_AddContactCellMergeLeft",
     ];
 
     [Fact]

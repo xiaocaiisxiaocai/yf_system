@@ -189,7 +189,7 @@ public sealed class OutsourceContactVendorService(IDbContextFactory<YfDbContext>
                 rows.Where(r => r.DepartmentId == d.Id).Select(r => new OutsourceContactDepartmentRowResponse(
                     r.Id, r.Version,
                     cells.Where(c => c.RowId == r.Id && ownIds.Contains(c.ColumnId))
-                        .Select(c => new OutsourceContactCellResponse(c.ColumnId, c.Text, c.MergeUp != 0)).ToArray())).ToArray());
+                        .Select(c => new OutsourceContactCellResponse(c.ColumnId, c.Text, c.MergeUp != 0, c.MergeLeft != 0)).ToArray())).ToArray());
         }).ToArray();
         var flat = rows.Select(r => new OemSheetRowResponse(
             r.Id, r.Project, r.GroupChat, r.Remark, r.MergeUp,

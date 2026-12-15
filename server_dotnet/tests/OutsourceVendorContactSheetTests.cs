@@ -630,6 +630,27 @@ public sealed class OutsourceVendorContactSheetTests
         Assert.False(splitCell["mergeUp"]!.GetValue<bool>());
         Assert.Equal("甲群", splitCell["text"]!.GetValue<string>());
 
+        // Left/right merge: a cell may be merged with its left neighbour on the same side; the project column never merges sideways.
+        var managerId = columns["internalColumns"]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == "主管")!["id"]!.GetValue<ulong>();
+        var firstRow = split["departments"]![0]!["rows"]!.AsArray().Single(r => r!["id"]!.GetValue<ulong>() == row["id"]!.GetValue<ulong>())!;
+        var sideways = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = firstRow["id"]!.GetValue<ulong>(), columnId = managerId, expectedVersion = firstRow["version"]!.GetValue<uint>(), mergeLeft = true } },
+        }, ct).Ok();
+        var sidewaysRow = sideways["departments"]![0]!["rows"]!.AsArray().Single(r => r!["id"]!.GetValue<ulong>() == firstRow["id"]!.GetValue<ulong>())!;
+        var sidewaysCell = sidewaysRow["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == managerId)!;
+        Assert.True(sidewaysCell["mergeLeft"]!.GetValue<bool>());
+        Assert.False(sidewaysCell["mergeUp"]!.GetValue<bool>());
+        await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = firstRow["id"]!.GetValue<ulong>(), columnId = windowId, expectedVersion = sidewaysRow["version"]!.GetValue<uint>(), mergeLeft = true } },
+        }, ct).Status(HttpStatusCode.BadRequest); // 窗口's left neighbour is the project column
+        var unmerged = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
+        {
+            edits = new[] { new { rowId = firstRow["id"]!.GetValue<ulong>(), columnId = managerId, expectedVersion = sidewaysRow["version"]!.GetValue<uint>(), mergeLeft = false } },
+        }, ct).Ok();
+        Assert.False(unmerged["departments"]![0]!["rows"]!.AsArray().Single(r => r!["id"]!.GetValue<ulong>() == firstRow["id"]!.GetValue<ulong>())!["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == managerId)!["mergeLeft"]!.GetValue<bool>());
+
         await using (var conn = await host.OpenAsync(ct))
             await conn.ExecuteAsync("""
                 INSERT INTO outsource_vendor_contact_rows

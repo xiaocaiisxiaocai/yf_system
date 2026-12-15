@@ -20,8 +20,8 @@ function sideSheet() {
       internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '群聊名', kind: 'text', sortNo: 20 }],
       vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
       rows: [
-        { id: 11, version: 3, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 2, text: '甲群', mergeUp: false }, { columnId: 9, text: '', mergeUp: false }] },
-        { id: 12, version: 4, cells: [{ columnId: 1, text: '机构', mergeUp: false }, { columnId: 2, text: '乙群', mergeUp: false }, { columnId: 9, text: '', mergeUp: false }] },
+        { id: 11, version: 3, cells: [{ columnId: 1, text: 'BOM', mergeUp: false, mergeLeft: false }, { columnId: 2, text: '甲群', mergeUp: false, mergeLeft: false }, { columnId: 9, text: '', mergeUp: false, mergeLeft: false }] },
+        { id: 12, version: 4, cells: [{ columnId: 1, text: '机构', mergeUp: false, mergeLeft: false }, { columnId: 2, text: '乙群', mergeUp: false, mergeLeft: false }, { columnId: 9, text: '', mergeUp: false, mergeLeft: false }] },
       ],
     }],
   }
@@ -39,7 +39,7 @@ describe('ContactSheetPanel', () => {
 
   it.each(['编辑', '粘贴', '清空'])('合并格%s时把所有成员的版本和相同内容放入一次请求', async (action) => {
     const { departments } = sideSheet()
-    departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true }
+    departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true, mergeLeft: false }
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
     vi.spyOn(http, 'get').mockResolvedValue({ data: [] })
     render(<ContactSheetSides vendorId={7} vendorName="甲厂商" departments={departments} canManage />)
@@ -66,7 +66,7 @@ describe('ContactSheetPanel', () => {
 
   it('拒绝把不同值静默写入同一合并格，重复值只发送一次', () => {
     const { departments } = sideSheet()
-    departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true }
+    departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true, mergeLeft: false }
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
     vi.spyOn(http, 'get').mockResolvedValue({ data: [] })
     render(<ContactSheetSides vendorId={7} vendorName="甲厂商" departments={departments} canManage />)
@@ -259,7 +259,7 @@ describe('ContactSheetPanel', () => {
           id: 3, orgId: 30, canManage: true, name: '电控', version: 1, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
           internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
           vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }, { id: 10, name: '窗口', kind: 'people', sortNo: 20 }],
-          rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false }] }],
+          rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false, mergeLeft: false }, { columnId: 9, text: 'E-Ctrl', mergeUp: false, mergeLeft: false }] }],
         }],
       } }
       return { data: [] }
@@ -289,7 +289,7 @@ describe('ContactSheetPanel', () => {
           id: 3, orgId: 30, canManage: true, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
           internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
           vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
-          rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }] }],
+          rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false, mergeLeft: false }] }],
         }],
       } }
       return { data: [{ id: 7, name: '甲厂商', status: 'ACTIVE' }] }
@@ -313,7 +313,7 @@ describe('ContactSheetPanel', () => {
           id: 3, orgId: 30, canManage: true, name: '电控', version: 1, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
           internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }],
           vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
-          rows: [{ id: 11, version: 3, cells: [{ columnId: 1, text: 'BOM', mergeUp: false }, { columnId: 9, text: '', mergeUp: false }] }],
+          rows: [{ id: 11, version: 3, cells: [{ columnId: 1, text: 'BOM', mergeUp: false, mergeLeft: false }, { columnId: 9, text: '', mergeUp: false, mergeLeft: false }] }],
         }],
       } }
       return { data: [] }
@@ -389,9 +389,41 @@ describe('ContactSheetPanel', () => {
     }))
   })
 
+  it('merges a selection that spans two columns and two rows into one block', async () => {
+    const data = sideSheet()
+    const department = data.departments[0]
+    department.internalColumns = [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '甲列', kind: 'text', sortNo: 20 }, { id: 3, name: '乙列', kind: 'text', sortNo: 30 }]
+    const plain = (columnId: number, text: string) => ({ columnId, text, mergeUp: false, mergeLeft: false })
+    department.rows = [
+      { id: 11, version: 3, cells: [plain(1, 'BOM'), plain(2, '甲一'), plain(3, '乙一'), plain(9, '')] },
+      { id: 12, version: 4, cells: [plain(1, '机构'), plain(2, '甲二'), plain(3, '乙二'), plain(9, '')] },
+    ]
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/sheet')) return { data }
+      return { data: [] }
+    })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
+    await user.click(await screen.findByRole('tab', { name: '迅得' }))
+    await user.click(screen.getByText('甲一'))
+    await user.keyboard('{Shift>}')
+    await user.click(screen.getByText('乙二'))
+    await user.keyboard('{/Shift}')
+    fireEvent.contextMenu(screen.getByText('乙二'))
+    await user.click(await screen.findByRole('menuitem', { name: '合并单元格' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', {
+      edits: [
+        { rowId: 11, columnId: 3, expectedVersion: 3, text: '甲一', merge: false, mergeLeft: true },
+        { rowId: 12, columnId: 2, expectedVersion: 4, text: '甲一', merge: true, mergeLeft: false },
+        { rowId: 12, columnId: 3, expectedVersion: 4, text: '甲一', merge: true, mergeLeft: true },
+      ],
+    }))
+  })
+
   it('splits a merged department cell from the context menu', async () => {
     const merged = sideSheet()
-    merged.departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true }
+    merged.departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true, mergeLeft: false }
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
       if (url.endsWith('/sheet')) return { data: merged }
       return { data: [] }

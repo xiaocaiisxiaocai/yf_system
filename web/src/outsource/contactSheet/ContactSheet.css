@@ -36,6 +36,7 @@
 .contact-sheet-rowno.is-clickable { cursor: pointer; }
 .contact-sheet-rowno.is-clickable:hover { background: var(--color-fill-3, #e5e6eb); color: var(--color-text-1, #1d2129); }
 .contact-sheet td.is-editable { cursor: cell; user-select: text; }
+.is-range-dragging, .is-range-dragging * { user-select: none !important; }
 .contact-sheet td.is-editable::selection, .contact-sheet td.is-editable *::selection { background: rgba(22, 93, 255, 0.25); }
 .contact-sheet tbody tr:hover td.is-in-range, .contact-sheet td.is-in-range { background: rgba(22, 93, 255, 0.08); }
 .contact-sheet td.is-active { outline: 2px solid rgb(var(--arcoblue-6, 22 93 255)); outline-offset: -2px; }
@@ -97,3 +98,10 @@
 @media (max-width: 767px) {
   .contact-sheet.is-side td.contact-sheet-text:not(:first-child) { min-width: 240px; line-height: 18px; }
 }
+.people-edit .arco-modal-content { max-height: 70vh; overflow-y: auto; }
+.people-edit-footer { display: flex; align-items: center; justify-content: space-between; }
+.people-edit-person { display: grid; grid-template-columns: 150px 1fr; gap: 12px; padding: 12px 0; }
+.people-edit-person + .people-edit-person { border-top: 1px dashed var(--color-border-2, #e5e6eb); }
+.people-edit-name { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.people-edit-lines { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; min-width: 0; }
+.people-edit-line { display: grid; grid-template-columns: 110px 1fr auto; gap: 6px; width: 100%; }

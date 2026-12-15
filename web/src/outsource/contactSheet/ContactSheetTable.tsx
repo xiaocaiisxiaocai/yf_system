@@ -1,3 +1,5 @@
+import { lockTextSelectionWhileRangeDragging } from './rangeDrag'
+import PeopleEditDialog from './PeopleEditDialog'
 import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { Button, Space } from '@arco-design/web-react'
 import './ContactSheet.css'
@@ -190,12 +192,12 @@ export default function ContactSheetTable<R extends SheetRow>({ rows, headerNote
     saving.current = true
     try { await task() } finally { saving.current = false }
   }
-  const commit = async (move?: Pos) => {
+  const commit = async (move?: Pos, override?: string) => {
     if (!editing || !editor || finished.current) return
     finished.current = true
     const { pos } = editing
     const field = pos.r < 0 ? null : fieldAt(pos.c)
-    const cleaned = stripExcelQuotes(editing.value)
+    const cleaned = stripExcelQuotes(override ?? editing.value)
     const value = field !== null && isPeopleField(field) ? normalizePeopleText(cleaned) : cleaned
     setEditing(null)
     box.current?.focus()
@@ -388,7 +390,7 @@ export default function ContactSheetTable<R extends SheetRow>({ rows, headerNote
     if (editable && event.buttons === 1 && !editing && anchor && anchor.r >= 0) {
       const next = normalize({ r, c })
       // 拖到另一个格子就是选格子：丢掉刚才在原格里划的文字选区
-      if (next.r !== anchor.r || next.c !== anchor.c) window.getSelection()?.removeAllRanges()
+      if (next.r !== anchor.r || next.c !== anchor.c) lockTextSelectionWhileRangeDragging(box.current)
       setFocus(next)
     }
   }
@@ -464,14 +466,18 @@ export default function ContactSheetTable<R extends SheetRow>({ rows, headerNote
     const base = field === 'project' || field === 'vendorProject' ? 'contact-sheet-project' : isPeopleField(field) ? 'contact-sheet-people' : 'contact-sheet-text'
     return (
       <td key={field} rowSpan={spans[field][r]} className={cellClass(r, c, base)} {...cellProps(r, c)}>
-        {editingAt(r, c) ? editor_({ r, c })
+        {editingAt(r, c) && !isPeopleField(field) ? editor_({ r, c })
           : isPeopleField(field) ? <People text={row[field as 'internalWindow']} /> : cellText(row, field)}
       </td>
     )
   }
 
+  const peopleEditing = editing !== null && editing.pos.r >= 0 && isPeopleField(fieldAt(editing.pos.c)) ? editing : null
   return (
     <div className="contact-sheet-scroll">
+      {peopleEditing && (
+        <PeopleEditDialog title="编辑联系人" value={peopleEditing.value} onCancel={cancel} onSave={(text) => void commit(undefined, text)} />
+      )}
       {editor && checkedRows.length > 0 && (
         <div className="contact-sheet-toolbar">
           <Space size={8}>

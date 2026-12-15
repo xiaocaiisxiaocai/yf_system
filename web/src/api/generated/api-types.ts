@@ -1435,6 +1435,7 @@ export interface OutsourceCellEdit {
   text?: string | null
   merge?: boolean | null
   columnId?: number | null
+  mergeLeft?: boolean | null
 }
 
 export interface OutsourceCellEditRequest {
@@ -1466,6 +1467,7 @@ export interface OutsourceContactCellResponse {
   columnId: number
   text: string
   mergeUp: boolean
+  mergeLeft: boolean
 }
 
 export interface OutsourceContactColumnResponse {

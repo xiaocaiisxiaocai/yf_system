@@ -1394,6 +1394,12 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("bigint unsigned")
                         .HasColumnName("column_id");
 
+                    b.Property<int>("MergeLeft")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(0)
+                        .HasColumnName("merge_left");
+
                     b.Property<int>("MergeUp")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("int")
