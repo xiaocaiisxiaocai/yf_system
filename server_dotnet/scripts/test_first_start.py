@@ -181,6 +181,8 @@ def verify_first_start(package: Path, temp_root: Path, external_template: bool =
             settings["App"].update({
                 "ConnectionString": f"Server={cs(url.hostname)};Port={url.port or 3306};Database={database};User ID={cs(user)};Password={cs(password)}",
                 "JwtSecret": secrets.token_urlsafe(48), "StorageRoot": str(root / "storage"),
+                # The package ships a real log path (D:\YfData\logs); keep the disposable start away from it.
+                "LogDirectory": str(root / "logs"),
                 "WebBaseUrl": base, "CookieSecure": False, "WorkerEnabled": False,
                 "BootstrapPassword": initial, "Smtp": {"Host": ""},
             })
