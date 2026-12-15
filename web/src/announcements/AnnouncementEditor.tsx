@@ -14,6 +14,7 @@ import { loadAnnouncementAsset } from './announcementAssetContent'
 import { newClientUuid } from '../utils/clientUuid'
 import { documentHasImage, matchesSavedDraft, type DraftPayload } from './announcementDraft'
 import { loadLastAudience, saveLastAudience } from './announcementAudience'
+import { editorDocument } from './richEditorBlocks'
 
 interface Props {
   source?: ManageDetail
@@ -35,7 +36,10 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     // ODM/OEMA company; the last picked companies stay ready in case the operator switches to 指定.
     const last = source ? null : loadLastAudience(userId, options)
     return {
-      title: source?.title ?? '', body: source?.body ?? '', documentJson: source?.documentJson ?? null,
+      title: source?.title ?? '', body: source?.body ?? '',
+      // A copy can be published without a single edit. Use the same normalized
+      // document in its first save, the preview and the rich-text editor.
+      documentJson: source?.documentJson ? JSON.stringify(editorDocument(source.documentJson, source.body)) : null,
       internalScope: source?.internalScope ?? last?.internalScope ?? 'OWN',
       externalScope: source?.externalScope ?? 'ALL',
       departmentIds: source?.departments.map(item => item.id) ?? last?.departmentIds ?? [],
@@ -51,8 +55,6 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     return !open
   })
   const [discarding, setDiscarding] = useState(false)
-  const [initial] = useState(() => JSON.stringify([source?.title ?? '', source?.body ?? '', source?.documentJson ?? null,
-    source?.assets?.filter(a => a.kind === 'IMAGE').length ?? 0, source?.assets?.filter(a => a.kind === 'ATTACHMENT').length ?? 0]))
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const lock = useRef(false)
@@ -65,6 +67,8 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
   const [images, setImages] = useState<AnnouncementAsset[]>(() => source?.assets?.filter(a => a.kind === 'IMAGE') ?? [])
   const [attachments, setAttachments] = useState<AttachmentEntry[]>(() => source?.assets?.filter(a => a.kind === 'ATTACHMENT')
     .map(asset => ({ key: 'asset-' + asset.id, status: 'ready' as const, asset })) ?? [])
+  const draftSignature = JSON.stringify([values, images.map(image => image.id), attachments.map(entry => entry.key)])
+  const [initial] = useState(draftSignature)
   const [unfinishedImages, setUnfinishedImages] = useState(0)
   const readyAttachments = attachments.flatMap(entry => entry.status === 'ready' ? [entry.asset] : [])
   const unfinishedFiles = unfinishedImages + attachments.length - readyAttachments.length
@@ -131,7 +135,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     setError(reason)
     if (!reason) setConfirming(true)
   }
-  const dirty = JSON.stringify([values.title, values.body, values.documentJson, images.length, attachments.length]) !== initial
+  const dirty = draftSignature !== initial
   const audience = `内部：${internalAudience(values.internalScope, issuer, departments.map(item => item.name))}；外部：${values.externalScope === 'ALL' ? '全部' : '指定'} ODM/OEMA 公司（${companies.length} 家）`
   const shown = useDeferredValue(values)
   const publish = async () => {

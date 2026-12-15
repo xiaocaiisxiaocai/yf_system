@@ -53,7 +53,7 @@ function DetailDialog({ panel, onClose, onSaved }: { panel: DetailPanel; onClose
   const editor = panel.mode !== 'preview'
   const options = useQuery({
     queryKey: ['announcement-options', ...scope], queryFn: ({ signal }) => managementApi.options(signal),
-    enabled: editor, gcTime: 0,
+    enabled: editor, gcTime: 0, staleTime: Infinity,
   })
   if ((id !== null && detail.isError) || (editor && options.isError)) {
     return <Modal title="公告" visible footer={null} onCancel={onClose}>
@@ -65,6 +65,12 @@ function DetailDialog({ panel, onClose, onSaved }: { panel: DetailPanel; onClose
   if (panel.mode === 'preview' && detail.data) return <ManagementPreview detail={detail.data} onClose={onClose} />
   const loading = <Modal visible title="公告" footer={null} onCancel={onClose}><Spin /></Modal>
   if (editor && options.data && (id === null || detail.data)) {
+    if (!options.data.departmentId) {
+      return <Modal visible title="未确定发布部门" cancelText="关闭" okText="重新检查"
+        onCancel={onClose} onOk={() => void options.refetch()} confirmLoading={options.isFetching}>
+        请联系管理员将账号分配到启用的部门或其下属课别，再重新检查。仅归属事业部时无法发布公告。
+      </Modal>
+    }
     return <Suspense fallback={loading}>
       <AnnouncementEditor source={detail.data} copy={panel.mode === 'copy'} options={options.data} onClose={onClose} onSaved={onSaved} />
     </Suspense>

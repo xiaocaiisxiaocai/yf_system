@@ -31,6 +31,41 @@ beforeAll(() => {
 })
 
 describe('公告管理端', () => {
+  it.each(['新建公告', '复制'])('%s 缺少发布部门时先提示并支持重新检查，不建立空草稿', async action => {
+    useAuth.setState({ permissions: ['announcement:publish'] })
+    vi.spyOn(managementApi, 'list').mockResolvedValue({ list: [source], total: 1, page: 1, pageSize: 100 })
+    vi.spyOn(managementApi, 'options').mockResolvedValueOnce({ ...options, departmentId: null, departmentName: null })
+      .mockResolvedValue(options)
+    vi.spyOn(managementApi, 'detail').mockResolvedValue(source)
+    const create = vi.spyOn(managementApi, 'create')
+    mountPage()
+    fireEvent.click(await screen.findByRole('button', { name: action }))
+    expect(await screen.findByText(/请联系管理员将账号分配到启用的部门或其下属课别/)).toBeVisible()
+    expect(screen.queryByRole('textbox', { name: '公告标题' })).not.toBeInTheDocument()
+    expect(create).not.toHaveBeenCalled()
+    click('重新检查')
+    expect(await screen.findByRole('textbox', { name: '公告标题' })).toHaveValue(action === '复制' ? source.title : '')
+  })
+
+  it('复制既有公告直接发布时拆开不合规的引用，保留图片、文字和顺序', async () => {
+    const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] })
+    const image = { type: 'image', attrs: { assetId: 33, width: 100, caption: '步骤' } }
+    const quote = (...content: object[]) => ({ type: 'blockquote', content })
+    const documentJson = JSON.stringify({ type: 'doc', content: [
+      quote(paragraph('前言'), image, quote(paragraph('说明')), paragraph('后记')),
+    ] })
+    const create = vi.spyOn(managementApi, 'create').mockResolvedValue({ ...source, id: 21, version: 1, status: 'DRAFT' })
+    vi.spyOn(managementApi, 'publish').mockResolvedValue(undefined)
+    const saved = vi.fn()
+    render(<AnnouncementEditor copy source={{ ...source, documentJson }} options={options} onClose={vi.fn()} onSaved={saved} />)
+    click('发布')
+    click('确认发布')
+    await waitFor(() => expect(saved).toHaveBeenCalledOnce())
+    expect(JSON.parse(create.mock.calls[0][0].documentJson!)).toEqual({ type: 'doc', content: [
+      quote(paragraph('前言')), image, quote(paragraph('说明')), quote(paragraph('后记')),
+    ] })
+  })
+
   it('后台刷新不遮挡复制操作，网络失败保留结果并允许重试', async () => {
     useAuth.setState({ permissions: ['announcement:publish'] })
     const result = { list: [source], total: 1, page: 1, pageSize: 100 }
@@ -351,5 +386,28 @@ describe('公告管理端', () => {
     click('取消')
     await waitFor(() => expect(close).toHaveBeenCalledOnce())
     expect(screen.queryByText('公告尚未发布，关闭后已填写的内容不会保留。')).not.toBeInTheDocument()
+  })
+
+  it('只调整已有附件顺序，关闭也要确认', async () => {
+    const close = vi.fn()
+    const original = { ...source, assets: ['第一份.pdf', '第二份.pdf'].map((fileName, i) => ({
+      id: 61 + i, kind: 'ATTACHMENT', fileName, sizeBytes: 1024, contentType: 'application/pdf',
+    })) }
+    render(<AnnouncementEditor source={original} copy options={options} onClose={close} onSaved={vi.fn()} />)
+    click('上移 第二份.pdf')
+    click('取消')
+    expect(await screen.findByText('公告尚未发布，关闭后已填写的内容不会保留。')).toBeVisible()
+    expect(close).not.toHaveBeenCalled()
+  })
+
+  it('仅改可见范围也要确认放弃，继续编辑保留当前选择', async () => {
+    const close = vi.fn()
+    render(<AnnouncementEditor copy={false} options={options} onClose={close} onSaved={vi.fn()} />)
+    fireEvent.click(radio('全体内部人员'))
+    click('取消')
+    expect(await screen.findByText('公告尚未发布，关闭后已填写的内容不会保留。')).toBeVisible()
+    click('继续编辑')
+    expect(close).not.toHaveBeenCalled()
+    expect(radio('全体内部人员')).toBeChecked()
   })
 })
