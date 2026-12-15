@@ -38,7 +38,7 @@ public sealed partial class OutsourceItemService
             if (plan.Item is not { } item) continue;
             try
             {
-                if (before?.ClosedAt is not null) throw ApiException.BadRequest("已完成的记录不能覆盖，请先重新开启");
+                if (before?.ClosedAt is not null) throw ApiException.BadRequest("已完成的记录不能覆盖");
                 // 外发类型分管: the row's type, and when an existing work order changes type also its current one.
                 if (!importAccess.Allows(item.TypeCode))
                     throw ApiException.BadRequest($"无权导入外发类型「{reference.Label(item.TypeCode)}」");

@@ -58,7 +58,6 @@ export const PERMISSION_AREAS: PermissionArea[] = [
       act('outsource:import', '导入工令', '已有导入分工的类型仅负责人和系统管理员可导入。', ITEMS),
       act('outsource:date_import', '导入 BOM 与发图', '从 Excel 导入两个日期栏位。', ITEMS),
       act('outsource:export', '导出工令', '导出列表为 Excel。', ITEMS),
-      act('outsource:complete', '完成与重开', '手动标记工令已完成。', ITEMS),
       act('outsource:sync', '同步 IPMS', '查看工令后可同步所选工令。有 IPMS 连接设置权限时也可从设定页同步全部未完成工令。'),
       act('outsource:file_view', '打开档案', '预览、下载工令绑定的文件；没有此项只看得到文件名。', ITEMS),
       risk('outsource:send', '发送邮件', '从工令列表发给厂商，遵循发送分工。发出后无法撤回。查看发送记录和重发需另行授权。', ITEMS),

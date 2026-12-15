@@ -589,43 +589,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         return EmptyResponse.Instance;
     }
 
-    /// <summary>
-    /// Purchasing marks items 已完成 (or reopens them). IPMS never reports closure, so this is the only way an item closes:
-    /// completed items are hidden by default, skipped by the IPMS sync, cannot be edited or mailed, and no vendor is told.
-    /// </summary>
-    public async Task<OutsourceBatchResponse> SetCompletionAsync(CurrentUser actor, OutsourceCompletionRequest request, CancellationToken ct)
-    {
-        var versions = ValidateBatch(request.Items);
-        if (request.Completed is not { } completed) throw ApiException.BadRequest("请指定标记为已完成或重新开启");
-        await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Complete);
-        var locked = await LockAsync(context, versions, ct);
-        var now = DateTime.UtcNow;
-        foreach (var before in locked)
-        {
-            if ((before.ClosedAt is not null) == completed) continue;
-            await context.OutsourceItems.Where(x => x.Id == before.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(x => x.ClosedAt, completed ? now : null)
-                    .SetProperty(x => x.ModifiedBy, actor.Id).SetProperty(x => x.ModifiedAt, now), ct);
-            AuditChange[] changes = [new("completed", "完成状态", CompletionLabel(!completed), CompletionLabel(completed))];
-            OutsourceHistory.Add(context, before.Id, changes, OutsourceHistory.Edit, actor.Id);
-            await context.SaveChangesAsync(ct);
-            await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
-                completed ? "OUTSOURCE_ITEM_COMPLETE" : "OUTSOURCE_ITEM_REOPEN", "outsource_item", before.Id, new
-                {
-                    targetName = before.WorkOrderNo, changes,
-                    batch = versions.Length > 1 ? versions.Length : (int?)null,
-                }, null, ct);
-        }
-        var reference = await OutsourceReference.LoadAsync(context, ct);
-        var ids = locked.Select(x => x.Id).ToArray();
-        var updated = await context.OutsourceItems.AsNoTracking().Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
-        await transaction.CommitAsync(ct);
-        var order = versions.Select((x, index) => (x.Id, index)).ToDictionary(x => x.Id, x => x.index);
-        return new(await reference.JsonMarkedAsync(context, updated.OrderBy(x => order[x.Id]).ToArray(), ct));
-    }
-
+    /// <summary>The 完成状态 history labels: an item closes when IPMS reports its work order shipped (出机状态 已出机).</summary>
     internal static string CompletionLabel(bool completed) => completed ? "已完成" : "未完成";
 
     /// <summary>How many open items wait for a sender; shown on the outsourcing entry for accounts that may send.</summary>
@@ -753,7 +717,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         if (!(await OutsourceFieldLayout.LoadAsync(context, ct)).Columns.Any(column => OutsourceFieldLayout.CanEdit(column, editor)))
             throw ApiException.Forbidden();
         var locked = await LockAsync(context, versions, ct);
-        if (locked.Any(x => x.ClosedAt is not null)) throw ApiException.Conflict("已完成的记录不能修改，请先重新开启");
+        if (locked.Any(x => x.ClosedAt is not null)) throw ApiException.Conflict("已完成的记录不能修改");
         var reference = await OutsourceReference.LoadAsync(context, ct);
         if (change.VendorId is { } vendorId && !reference.ActiveVendorIds.Contains(vendorId)) throw ApiException.BadRequest("外发厂商不存在或已停用");
         var newTypeCode = change.TypeId is { } typeId

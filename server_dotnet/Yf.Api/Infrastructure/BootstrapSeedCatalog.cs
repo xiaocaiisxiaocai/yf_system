@@ -100,7 +100,7 @@ internal static class BootstrapSeedCatalog
         (249, "user:import", "导入账号", "ACTION", 4, 90),
         (250, "mail:manage", "邮件服务器与发送管理", "ACTION", 8, 91),
         (251, "oem:contact_manage", "ODM/OEMA 联络人管理", "ACTION", 200, 92),
-        (252, "outsource:complete", "标记外发工令完成", "ACTION", 217, 93),
+        // 252 outsource:complete was retired by RetireOutsourceCompletePermission: IPMS 出机状态 closes work orders now.
         (253, "outsource:sync", "手动同步 IPMS", "ACTION", 217, 94),
         (254, "outsource:field_settings", "外发工令栏位设定", "ACTION", 217, 95),
         (255, "outsource:ipms_settings", "IPMS 连接设置", "ACTION", 217, 96),

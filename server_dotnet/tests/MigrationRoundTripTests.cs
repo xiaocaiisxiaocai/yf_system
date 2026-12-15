@@ -31,7 +31,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261215035535_TrackDatabaseBackupDirectory";
+    private const string Latest = "20261215080000_RetireOutsourceCompletePermission";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -511,6 +511,7 @@ public sealed class MigrationRoundTripTests
         // + AddOutsourceTypeOwners (Down drops the type owner table, keeping the outsource:type_owner_manage permission and its administrator grant).
         // + AddOemCompanySortNo (Down drops oem_companies.sort_no).
         // + TrackDatabaseBackupDirectory (Down drops database_backup_runs.backup_directory).
+        // + RetireOutsourceCompletePermission (data only; Down does not bring back outsource:complete or its grants).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);

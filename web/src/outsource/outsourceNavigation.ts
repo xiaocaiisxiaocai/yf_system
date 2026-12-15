@@ -5,8 +5,6 @@ export const OUTSOURCE_PERMISSIONS = {
   delete: 'outsource:delete',
   /** The columns whose editor setting is "everyone". */
   edit: 'outsource:fill',
-  /** Complete and reopen records. */
-  complete: 'outsource:complete',
   /** Run an IPMS sync by hand. */
   sync: 'outsource:sync',
   /** New vendor mails and the send-queue count. */
