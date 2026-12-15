@@ -874,7 +874,7 @@ try {
     }
     $coverageRequiredSteps = switch ($Part) {
         'dotnet' { @('database-configuration', 'dotnet-test') }
-        'http' { @('database-configuration', 'http-isolated', 'http-audit-contracts') }
+        'http' { @('database-configuration', 'http-isolated', 'http-audit-contracts', 'http-signalr-contracts') }
         'web' { @('python-script-self-tests', 'npm-test') }
         'web-check' { @('python-script-self-tests', 'npm-build') }
         'web-test' { @('npm-test') }
