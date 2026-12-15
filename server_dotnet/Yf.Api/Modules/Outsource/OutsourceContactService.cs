@@ -39,10 +39,14 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     // 1. READ & EXPORT
     // =========================================================================
 
+    /// <summary>Reading a sheet needs the outsourcing list (view) or the right to maintain sheets.</summary>
+    internal static Task AuthorizeSheetReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct) =>
+        OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.ContactManage);
+
     public async Task<OutsourceVendorSheetResponse> GetSheetAsync(CurrentUser actor, ulong vendorId, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
+        await AuthorizeSheetReadAsync(context, actor, ct);
         var codes = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
         var canManage = codes.Contains(OutsourcePermissions.ContactManage, StringComparer.Ordinal);
         return await LoadSheetAsync(context, actor, vendorId, canManage, ct);
@@ -66,7 +70,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     public async Task<OutsourceContactVendorOption[]> ListVendorsAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
+        await AuthorizeSheetReadAsync(context, actor, ct);
         return await context.OemCompanies.AsNoTracking().OrderBy(v => v.SortNo).ThenBy(v => v.Id)
             .Select(v => new OutsourceContactVendorOption(v.Id, v.Name, v.Status)).ToArrayAsync(ct);
     }
@@ -74,7 +78,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     public async Task<OutsourceExport> ExportAsync(CurrentUser actor, ulong vendorId, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
+        await AuthorizeSheetReadAsync(context, actor, ct);
         var sheet = await LoadSheetAsync(context, actor, vendorId, false, ct);
         var bytes = OutsourceSheetExport.BuildDepartments(sheet);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");

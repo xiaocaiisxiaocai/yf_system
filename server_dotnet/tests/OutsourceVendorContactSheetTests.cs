@@ -51,10 +51,16 @@ public sealed class OutsourceVendorContactSheetTests
         var companyA = await host.CompanyIdOfAsync("vs_va", ct);
         var companyB = await host.CompanyIdOfAsync("vs_vb", ct);
 
-        await host.CreateInternalUserAsync("vs_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vs_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
         await host.CreateInternalUserAsync("vs_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
         var reader = await host.LoginInternalAsync("vs_reader", "Reader#2026", ct);
         var manager = admin;
+
+        // Without the outsourcing list or sheet maintenance nothing of a sheet can be read.
+        await host.CreateInternalUserAsync("vs_outsider", "Outsider#2026", ["dashboard"], null, ct);
+        var outsider = await host.LoginInternalAsync("vs_outsider", "Outsider#2026", ct);
+        foreach (var path in new[] { $"{Base}/vendors/{companyA}/sheet", $"{Base}/vendors/{companyA}/export", $"{Base}/vendors", $"{Base}/org-departments" })
+            await outsider.GetAsync(path, ct).Status(HttpStatusCode.Forbidden);
 
         // Fresh vendors start with an empty sheet; a missing vendor is 404.
         var empty = await reader.GetAsync($"{Base}/vendors/{companyA}/sheet", ct).Ok();
@@ -145,7 +151,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "导入厂商", "vi_v", ct);
         var company = await host.CompanyIdOfAsync("vi_v", ct);
-        await host.CreateInternalUserAsync("vi_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vi_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
         await host.CreateInternalUserAsync("vi_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
         var reader = await host.LoginInternalAsync("vi_reader", "Reader#2026", ct);
         var manager = admin;
@@ -201,7 +207,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         var vendor = await host.CreateVendorAsync(admin, "表格厂商", "vc_v", ct);
         var company = await host.CompanyIdOfAsync("vc_v", ct);
-        await host.CreateInternalUserAsync("vc_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vc_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
         await host.CreateInternalUserAsync("vc_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
         var reader = await host.LoginInternalAsync("vc_reader", "Reader#2026", ct);
         var manager = admin;
@@ -361,7 +367,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "空表厂商", "vs_empty", ct);
         var company = await host.CompanyIdOfAsync("vs_empty", ct);
-        await host.CreateInternalUserAsync("vs_empty_reader", "Reader#2026", ["outsource"], null, ct);
+        await host.CreateInternalUserAsync("vs_empty_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
         var reader = await host.LoginInternalAsync("vs_empty_reader", "Reader#2026", ct);
 
         var first = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
@@ -864,7 +870,7 @@ public sealed class OutsourceVendorContactSheetTests
         await host.CreateInternalUserAsync("vs_scope_sec", "Manager#2026", codes, section, ct);
         await host.CreateInternalUserAsync("vs_scope_buy", "Manager#2026", codes, purchase, ct);
         await host.CreateInternalUserAsync("vs_scope_none", "Manager#2026", codes, null, ct);
-        await host.CreateInternalUserAsync("vs_scope_read", "Manager#2026", ["outsource"], control, ct);
+        await host.CreateInternalUserAsync("vs_scope_read", "Manager#2026", ["outsource", "outsource:view"], control, ct);
         var ctrl = await host.LoginInternalAsync("vs_scope_ctrl", "Manager#2026", ct);
         var sec = await host.LoginInternalAsync("vs_scope_sec", "Manager#2026", ct);
         var buy = await host.LoginInternalAsync("vs_scope_buy", "Manager#2026", ct);
