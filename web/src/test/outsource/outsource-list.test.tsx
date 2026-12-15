@@ -651,6 +651,22 @@ describe('外发工令页面', () => {
     expect(post).toHaveBeenCalledWith('/outsource/items/import', post.mock.calls[0][1])
   })
 
+  it('转迅得研发电控设计的表头筛选除了是/否，还能选「-」（厂商未开通）', async () => {
+    const user = userEvent.setup()
+    setSession([])
+    const get = mockApi(readOnlyLayout)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    await screen.findByText('21089901')
+    await user.click(screen.getByRole('button', { name: '转迅得研发电控设计列筛选' }))
+    expect(await screen.findByRole('radio', { name: '是' })).toBeInTheDocument()
+    expect(screen.getByRole('radio', { name: '否' })).toBeInTheDocument()
+    await user.click(await readyForPointer(screen.getByRole('radio', { name: '-（未开通）' })))
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
+      params: expect.objectContaining({ columnFilters: JSON.stringify({ electricalHandoff: 'notOpened' }) }),
+    })))
+  })
+
   it('出机状态列紧跟在档案列后面；转迅得电控设计的是/否带颜色', async () => {
     setSession([])
     const layout = { fields: [...fieldLayout.fields, { ...fieldLayout.fields[0], key: 'files', label: '档案', category: 'FIXED', canEdit: false, pinned: false }] }

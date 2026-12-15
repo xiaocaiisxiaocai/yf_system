@@ -24,7 +24,7 @@ import { ItemHistoryDrawer, LatestDueCell } from './ItemHistory'
 import SendMailDialog from './SendMailDialog'
 import './OutsourceListPage.css'
 import { EditDialog, BatchDialog } from './ItemDialogs'
-import { BOOLEAN_OPTIONS, STATUS_OPTIONS, type FieldColumn, type Item, type OutsourceType, type Vendor } from './itemListOptions'
+import { BOOLEAN_OPTIONS, HANDOFF_OPTIONS, STATUS_OPTIONS, type FieldColumn, type Item, type OutsourceType, type Vendor } from './itemListOptions'
 import ResizableTable from '../../components/ResizableTable'
 import { reportRequestError, requestErrorMessage } from '../../api/requestError'
 import { saveBlob } from '../../utils/saveBlob'
@@ -286,6 +286,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     if (key === 'files') return FILE_OPTIONS.find((option) => option.value === value)?.label ?? value
     if (key === 'ipmsSyncStatus') return value === 'unsynced' ? '尚未同步' : value
     const field = layout.find((item) => item.key === key)
+    if (key === 'electricalHandoff') return HANDOFF_OPTIONS.find((option) => option.value === value)?.label ?? value
     if (field?.dataType === 'BOOLEAN') return BOOLEAN_OPTIONS.find((option) => option.value === value)?.label ?? value
     return value
   }
@@ -542,7 +543,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
           onApply: values => changeFilters({ dateRange: values.length === 2 ? [values[0], values[1]] : undefined }) })
       case 'files': return byColumn(field.key, field.label, 'choice', FILE_OPTIONS)
       case 'customer': return byColumn(field.key, field.label, 'customer', customerOptions)
-      case 'electricalHandoff': return byColumn(field.key, field.label, 'choice', BOOLEAN_OPTIONS)
+      case 'electricalHandoff': return byColumn(field.key, field.label, 'choice', HANDOFF_OPTIONS)
       case 'quantity': return byColumn(field.key, field.label, 'number')
       case 'workOrderIssuedOn':
       case 'bomOn':
