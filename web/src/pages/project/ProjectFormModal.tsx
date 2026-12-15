@@ -138,12 +138,18 @@ export default function ProjectFormModal({ visible, project, onCancel, onSaved, 
       .finally(() => { if (seq === contactSeq.current) setContactsLoading(false) })
   }, [])
 
+  // 父级在弹窗打开期间刷新（实时事件、40903 后重读）会换一个新的 project 对象；那不是重新打开，不能清掉正在编辑的内容。
+  const latestProject = useRef(project)
+  useEffect(() => { latestProject.current = project }, [project])
+  const projectId = project?.id
+
   // 每次打开都按当时的项目重新填表并加载选项；关闭时让迟到的选项响应失效。
   useEffect(() => {
     if (!visible) return
     let active = true
     void Promise.resolve().then(() => {
       if (!active) return
+      const project = latestProject.current
       setEditing(project); setEditConflict(false)
       setRobotParts([]); setContacts([])
       form.resetFields()
@@ -167,7 +173,7 @@ export default function ProjectFormModal({ visible, project, onCancel, onSaved, 
       active = false
       supplierOptionsSeq.current += 1; optionsSeq.current += 1; partSeq.current += 1; contactSeq.current += 1
     }
-  }, [form, loadContacts, loadMetadataOptions, loadRobotParts, loadSupplierOptions, project, visible])
+  }, [form, loadContacts, loadMetadataOptions, loadRobotParts, loadSupplierOptions, projectId, visible])
 
   const retryMetadataOptions = () => {
     if (metadataOptionsError) loadMetadataOptions()

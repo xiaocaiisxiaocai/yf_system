@@ -26,6 +26,7 @@ vi.mock('../../../store/collaboration', () => ({
 }))
 
 import ProjectList from '../../../pages/project/ProjectList'
+import ProjectFormModal from '../../../pages/project/ProjectFormModal'
 
 const suppliers = [{ id: 8, name: '厂商甲' }, { id: 9, name: '厂商乙' }]
 const priorities = [{ id: 14, type: 'PRIORITY', name: '普通', enabled: true, sortNo: 10, parentId: null, parentName: null, inUse: false }]
@@ -312,6 +313,23 @@ describe('ProjectList migrated behavior', () => {
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(2))
     expect(mocks.put.mock.calls[1][1]).toEqual(expect.objectContaining({ name: '我的名称', expectedUpdatedAt: t2 }))
+  })
+
+  it('a parent refresh while the dialog is open keeps the typed draft', async () => {
+    mocks.get.mockImplementation((url: string, config?: GetConfig) => successfulGet(url, config))
+    const first = editableGroup('2026-10-01T00:00:00.000000Z')
+    const props = { visible: true, onCancel: vi.fn(), onSaved: vi.fn() }
+    const view = render(<MemoryRouter><ProjectFormModal {...props} project={first as never} /></MemoryRouter>)
+    const dialog = await screen.findByRole('dialog')
+    const name = within(dialog).getByPlaceholderText('项目名称')
+    await waitFor(() => expect(name).toHaveValue('并发项目'))
+    const user = userEvent.setup()
+    await user.clear(name)
+    await user.type(name, '正在编辑')
+    // The detail page refetches on realtime events and hands down a new object for the same project.
+    view.rerender(<MemoryRouter><ProjectFormModal {...props} project={editableGroup('2026-10-01T00:01:00.000000Z', '他人改名') as never} /></MemoryRouter>)
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(within(dialog).getByPlaceholderText('项目名称')).toHaveValue('正在编辑')
   })
 
   it('a 40901 does not treat a project save as a version conflict', async () => {
