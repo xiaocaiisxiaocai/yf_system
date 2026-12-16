@@ -21,6 +21,24 @@ public sealed class ApiErrorMiddlewareTests
     }
 
     [Fact]
+    public async Task ARowDeletedUnderAWriteIsAConflictNotAServerError()
+    {
+        // A read receipt inserted just after its project was deleted fails the foreign key (1452).
+        // MySqlException has no public constructor; build one the way the driver does.
+        var constructor = typeof(MySqlConnector.MySqlException)
+            .GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+            .Where(c => c.GetParameters().FirstOrDefault()?.ParameterType == typeof(MySqlConnector.MySqlErrorCode))
+            .OrderByDescending(c => c.GetParameters().Length).First();
+        var missing = (MySqlConnector.MySqlException)constructor.Invoke(constructor.GetParameters()
+            .Select((p, index) => index == 0 ? MySqlConnector.MySqlErrorCode.NoReferencedRow2
+                : p.ParameterType == typeof(string) ? (object?)"private detail" : null).ToArray());
+        var (status, body, _) = await InvokeAsync(new ApiErrorMiddleware(_ => throw missing, new RecordingLogger()), "/api/v1/messages/read");
+        Assert.Equal(409, status);
+        Assert.Equal(40901, body.GetProperty("code").GetInt32());
+        Assert.DoesNotContain("private detail", body.ToString());
+    }
+
+    [Fact]
     public async Task UnexpectedErrorsReturnARequestIdAndLogTheFullException()
     {
         var logger = new RecordingLogger();

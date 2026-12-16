@@ -153,7 +153,11 @@ public sealed class OutsourceFunctionSpecTests
 
             // IPMS down: what was fetched stays, the sync reports why.
             ipms.Unavailable = true;
-            await Assert.ThrowsAsync<IpmsUnavailableException>(() => service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+            var down = new OutsourceSyncProgress();
+            down.BeginBatch(["23000079"]);
+            Assert.Equal("生产任务单抓取失败：IPMS 暂时无法连接，请稍后再试",
+                await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct, progress: down));
+            Assert.True(down.HasFailed("23000079"));
             await using (var db = await factory.CreateDbContextAsync(ct))
                 Assert.Equal(2, db.MesProductionTasks.Count(x => x.WorkOrderNo == "23000079"));
 
@@ -250,6 +254,7 @@ public sealed class OutsourceFunctionSpecTests
             ipms.Specs["S9"] = Spec("v2", "协议.doc", "坏图.dwg");
             Assert.Null(await service.SyncAsync(["W-CAD"], () => Task.CompletedTask, ct));
             Assert.True(File.Exists(preview.Path));
+            await service.BackgroundIdle; // pre-converting the model in the background must finish before the folder is removed
         }
         finally
         {

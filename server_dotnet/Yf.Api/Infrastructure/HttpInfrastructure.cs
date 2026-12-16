@@ -43,6 +43,9 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
                     new ApiException(StatusCodes.Status507InsufficientStorage, 50701, "存储空间不足，请联系管理员"),
                 MySqlException sql when sql.Number == 1062 => ApiException.Conflict("数据已存在，请刷新后重试"),
                 DbUpdateException { InnerException: MySqlException { Number: 1062 } } => ApiException.Conflict("数据已存在，请刷新后重试"),
+                // A row this write points at was deleted by a concurrent request (a read receipt against a deleted project).
+                MySqlException { Number: 1452 } or DbUpdateException { InnerException: MySqlException { Number: 1452 } }
+                    => ApiException.Conflict("相关内容已被删除或变更，请刷新后重试"),
                 // InnoDB rolled the statement or transaction back; nothing was committed and a retry is safe.
                 MySqlException { Number: 1205 or 1213 } or DbUpdateException { InnerException: MySqlException { Number: 1205 or 1213 } }
                     or InvalidOperationException { InnerException: MySqlException { Number: 1205 or 1213 } } => ApiException.Busy(),

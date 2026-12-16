@@ -156,3 +156,7 @@ from `ModelConversion/package-lock.json` into the `ModelConversion` folder next 
 The LGPL components are used unmodified and stay separate files (`ModelConversion/node_modules/occt-import-js/dist/occt-import-js.wasm`
 and `.js`), so a user can replace them with another build. Source: <https://github.com/kovacsv/occt-import-js> and
 <https://dev.opencascade.org/>.
+
+## SharpCompress 的 Apache-2.0 衍生代码（2026-12-16）
+
+SharpCompress 0.50.12 以 MIT 授权，其中的 BZip2 等实现衍生自 Apache Commons Compress（Apache-2.0）。随发布包附上 `licenses/SharpCompress-LICENSE.txt`、`licenses/Apache-2.0.txt` 与上游 `licenses/Apache-Commons-Compress-NOTICE.txt`；`scripts/verify-release.py` 缺任何一份都会拒绝该发布包。

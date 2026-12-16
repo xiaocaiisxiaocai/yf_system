@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Empty, Input, Modal, Pagination, Spin, Tag } from '@arco-design/web-react'
+import { Button, Empty, Input, Message, Modal, Pagination, Spin, Tag } from '@arco-design/web-react'
 import { IconDown, IconFile, IconFolder, IconRight, IconSearch } from '@arco-design/web-react/icon'
 import { fmtSize, type ApiResponses } from '../../api/types'
 import { requestErrorMessage } from '../../api/requestError'
@@ -79,7 +79,16 @@ export default function SpecArchive({ itemId, file, canReadDetails, reportEvent,
     void reportEvent(file.id, { action: 'preview', result: 'success', ticket: listing.ticket }).catch(() => {})
   }, [listing, file.id, reportEvent])
   const { previewBlob, report } = useSpecReceipt(
-    (id, signal, progress) => api.specArchiveBlob(realm, itemId, file.id, id, listing!.data.version, signal, progress),
+    (id, signal, progress) => api.specArchiveBlob(realm, itemId, file.id, id, listing!.data.version, signal, progress).catch((reason: unknown) => {
+      // The archive changed after the listing was read: the old version can never succeed, so read the listing again.
+      if ((reason as { response?: { status?: number } })?.response?.status === 409) {
+        setPreview(undefined)
+        setListing(undefined)
+        setRetry(count => count + 1)
+        Message.warning('压缩包已更新，已重新读取目录，请重新预览')
+      }
+      throw reason
+    }),
     (_, event) => reportEvent(file.id, event),
   )
   const rows = useMemo(() => directoryRows(listing?.data.entries ?? []), [listing])
@@ -91,6 +100,8 @@ export default function SpecArchive({ itemId, file, canReadDetails, reportEvent,
     }
     return true
   }), [rows, term, collapsed])
+  // Folding a folder can leave fewer pages than the page being shown.
+  const current = Math.min(page, Math.max(1, Math.ceil(visible.length / pageSize)))
 
   return <>
     <Modal visible title={'压缩包目录 · ' + file.name} onCancel={onClose} footer={null}
@@ -102,10 +113,10 @@ export default function SpecArchive({ itemId, file, canReadDetails, reportEvent,
               onChange={text => { setQuery(text); setPage(1) }} />
             <span>{term ? `匹配 ${visible.length} 个文件` : `共 ${rows.filter(row => row.entry).length} 个文件`}</span>
           </div>
-          <div className="spec-archive-scroll" key={page}>
+          <div className="spec-archive-scroll" key={current}>
             <table>
               <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>操作</th></tr></thead>
-              <tbody>{visible.slice((page - 1) * pageSize, page * pageSize).map(({ entry, path, name }) => {
+              <tbody>{visible.slice((current - 1) * pageSize, current * pageSize).map(({ entry, path, name }) => {
                 const ext = extensionOf(name)
                 const kind = specPreviewKind(ext, true)
                 const reason = entry?.encrypted ? '已加密' : !kind ? '不支持预览'
@@ -137,7 +148,7 @@ export default function SpecArchive({ itemId, file, canReadDetails, reportEvent,
             </table>
             {!visible.length && <Empty description={term ? '未找到匹配的文件' : '压缩包为空'} />}
           </div>
-          {visible.length > pageSize && <Pagination current={page} total={visible.length} pageSize={pageSize} onChange={setPage} />}
+          {visible.length > pageSize && <Pagination current={current} total={visible.length} pageSize={pageSize} onChange={setPage} />}
         </>}
     </Modal>
     {preview && <PreviewOutcomeContext.Provider value={report}>

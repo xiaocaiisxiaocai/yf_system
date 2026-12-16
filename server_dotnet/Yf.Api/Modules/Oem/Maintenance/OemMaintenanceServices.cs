@@ -1003,6 +1003,8 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
                     if (file == 0 || !int.TryParse(request.Query["entryId"], out var entryId) || entryId < 1 ||
                         version.Length != 64 || !version.All(char.IsAsciiHexDigit))
                         throw ApiException.BadRequest("包内阅读明细需要有效的文件编号和压缩包版本");
+                    // Recorded versions are upper-case hex (SHA-256); the JSON comparison is case-sensitive.
+                    version = version.ToUpperInvariant();
                     var entryKey = entryId.ToString(System.Globalization.CultureInfo.InvariantCulture);
                     query = query.Where(log => log.Detail != null &&
                         EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.entryId")) == entryKey &&

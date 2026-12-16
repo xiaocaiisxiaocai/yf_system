@@ -56,9 +56,20 @@ public sealed partial class OutsourceFunctionSpecService(
     {
         if (workOrderNos.Count == 0 || !await ipms.IsConfiguredAsync(ct)) return null;
         var failedSpecs = 0;
+        string? taskFailure = null;
         foreach (var chunk in workOrderNos.Distinct(StringComparer.OrdinalIgnoreCase).Chunk(BatchSize))
         {
-            var tasks = await ipms.FetchProductionTasksAsync(chunk, ct);
+            IReadOnlyList<IpmsProductionTask> tasks;
+            try { tasks = await ipms.FetchProductionTasksAsync(chunk, ct); }
+            catch (IpmsUnavailableException unavailable)
+            {
+                // The contract: the work orders are still updated from what IPMS MES gave; the tasks and specifications of this
+                // batch keep what they had and are read again by the next sync.
+                taskFailure ??= $"生产任务单抓取失败：{unavailable.Message}";
+                foreach (var no in chunk) progress?.Fail(no, "生产任务单", $"生产任务单抓取失败：{unavailable.Message}");
+                logger.LogWarning("Reading the production tasks of {Count} work orders failed: {Reason}", chunk.Length, unavailable.Message);
+                continue;
+            }
             await ReplaceTasksAsync(chunk, tasks, ct);
             if (progress is not null)
             {
@@ -84,7 +95,9 @@ public sealed partial class OutsourceFunctionSpecService(
             }
         }
         await PrepareExportsAsync(workOrderNos, ct);
-        return failedSpecs == 0 ? null : $"有 {failedSpecs} 笔工令的功能规范书抓取失败，下次同步再试";
+        if (failedSpecs == 0) return taskFailure;
+        var specs = $"有 {failedSpecs} 笔工令的功能规范书抓取失败，下次同步再试";
+        return taskFailure is null ? specs : taskFailure + "；" + specs;
     }
 
     private async Task ReplaceTasksAsync(string[] chunk, IReadOnlyList<IpmsProductionTask> tasks, CancellationToken ct)
