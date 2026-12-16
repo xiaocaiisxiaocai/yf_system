@@ -2575,6 +2575,23 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("datetime(3)")
                         .HasColumnName("lease_until");
 
+                    b.Property<string>("LiveJson")
+                        .HasColumnType("text")
+                        .HasColumnName("live_json");
+
+                    b.Property<string>("ManualJobJson")
+                        .HasColumnType("longtext")
+                        .HasColumnName("manual_job_json");
+
+                    b.Property<string>("RetryIdsJson")
+                        .HasColumnType("longtext")
+                        .HasColumnName("retry_ids_json");
+
+                    b.Property<string>("RunId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("run_id");
+
                     b.Property<bool>("ScheduleEnabled")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")

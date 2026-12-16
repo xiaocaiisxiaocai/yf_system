@@ -1,10 +1,16 @@
 import { useState } from 'react'
-import { Alert, Button, Descriptions, Modal, Space, Tag } from '@arco-design/web-react'
+import { Alert, Button, Descriptions, Modal, Progress, Space, Tag } from '@arco-design/web-react'
 import { IconDown } from '@arco-design/web-react/icon'
 import { fmtTime, type ApiResponses } from '../../api/types'
 import ResizableTable from '../../components/ResizableTable'
 
 type SyncStatus = ApiResponses['GET /outsource/sync-status']
+
+interface SyncProps {
+  status: SyncStatus
+  onRetry?: (runId: string) => void
+  submitting: boolean
+}
 
 function syncResult(status: SyncStatus) {
   if (status.running) return { label: '同步中', color: 'arcoblue' }
@@ -17,12 +23,14 @@ function syncResult(status: SyncStatus) {
   return { label: '尚未同步', color: 'gray' }
 }
 
-export function SyncDetailsButton({ status, onRefresh }: { status: SyncStatus; onRefresh: () => Promise<void> }) {
+export function SyncDetailsButton({ status, onRefresh, ...actions }: SyncProps & { onRefresh: () => Promise<void> }) {
   const [open, setOpen] = useState(false)
   const [failedRefresh, setFailedRefresh] = useState(false)
   const result = syncResult(status)
   const time = !status.running && status.lastFinishedAt ? ' ' + fmtTime(status.lastFinishedAt).slice(5, 16) : ''
-  const label = status.ipmsConfigured ? 'IPMS ' + result.label + time : 'IPMS 未设定'
+  const live = status.running && status.live
+  const label = live ? `IPMS ${live.stage}${live.total > 0 ? ' ' + live.processed + '/' + live.total : ''}`
+    : status.ipmsConfigured ? 'IPMS ' + result.label + time : 'IPMS 未设定'
   const show = () => {
     setOpen(true)
     setFailedRefresh(false)
@@ -38,13 +46,15 @@ export function SyncDetailsButton({ status, onRefresh }: { status: SyncStatus; o
       style={{ width: 'min(830px, 96vw)' }} autoFocus={false}>
       <div style={{ maxHeight: '72vh', overflow: 'auto' }}>
         {failedRefresh && <Alert type="warning" content="刷新失败，当前显示上次读取的状态" />}
-        <SyncDetails status={status} />
+        <SyncDetails status={status} {...actions} />
       </div>
     </Modal>}
   </>
 }
 
-export function SyncDetails({ status }: { status: SyncStatus }) {
+export function SyncDetails({ status, onRetry, submitting }: SyncProps) {
+  const live = status.running && status.live
+  const runId = status.runId
   const report = status.running ? null : status.lastReport
   const source = status.lastTrigger === 'SCHEDULED' ? '定时' : status.lastTrigger === 'MANUAL' ? '手动' : status.lastTrigger === 'IMPORT' ? '导入后' : ''
   const result = syncResult(status)
@@ -58,7 +68,19 @@ export function SyncDetails({ status }: { status: SyncStatus }) {
       {current && <span>{source}{status.running ? '开始于' : '完成于'} {fmtTime(current)}</span>}
       {status.pendingImports > 0 && <Tag color="orange">导入待同步 {status.pendingImports} 条</Tag>}
       {status.lastSuccessAt && (status.lastSuccessAt !== current || result.color !== 'green') && <span>最近成功 {fmtTime(status.lastSuccessAt)}</span>}
+      {!status.running && onRetry && runId && status.retryable > 0 &&
+        <Button type="primary" size="small" loading={submitting} disabled={!status.ipmsConfigured || submitting}
+          onClick={() => onRetry(runId)}>重试失败工令 ({status.retryable})</Button>}
     </Space>
+    {live && <div role="status" aria-label="IPMS 同步进度">
+      <Space wrap>
+        <strong>{live.stage}</strong>
+        {live.workOrderNo && <span>当前工令 {live.workOrderNo}</span>}
+        <span>已处理 {live.processed} / {live.total}</span>
+        <span>成功 {live.succeeded}，失败 {live.failed}，IPMS 查无 {live.missing}</span>
+      </Space>
+      {live.total > 0 && <Progress percent={Math.min(100, Math.floor(live.processed * 100 / live.total))} />}
+    </div>}
     {!status.running && status.lastError && <Alert type="error" content={status.lastError} />}
     {!status.running && (current || status.lastProcessed > 0 || report) && <Descriptions column={1} border data={[
       { label: '外发工令', value: report

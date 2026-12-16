@@ -188,7 +188,7 @@ function SyncTab() {
   const canSync = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.sync))
   const { saving: syncing, run: runSync } = useOutsourceSaving()
   const mounted = useRef(true)
-  const refreshInFlight = useRef(false)
+  const refreshSeq = useRef(0)
 
   useEffect(() => {
     mounted.current = true
@@ -196,18 +196,12 @@ function SyncTab() {
   }, [])
 
   const refreshStatus = useCallback(async () => {
-    if (refreshInFlight.current) return
-    refreshInFlight.current = true
-    try {
-      const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
-        '/outsource/sync-status',
-        { quietNetworkError: true } as QuietRequestConfig,
-      )
-      if (!mounted.current) return
-      setStatus(response.data)
-    } finally {
-      refreshInFlight.current = false
-    }
+    const seq = ++refreshSeq.current
+    const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
+      '/outsource/sync-status',
+      { quietNetworkError: true } as QuietRequestConfig,
+    )
+    if (mounted.current && seq === refreshSeq.current) setStatus(response.data)
   }, [])
 
   const load = useCallback(async () => {
@@ -239,11 +233,13 @@ function SyncTab() {
     setStatus(response.data); setTime(response.data.syncTime); Message.success('同步时间已保存')
   })
 
-  const syncNow = () => runSync(async () => {
-    if (!status?.ipmsConfigured) return
+  const syncNow = (retryRunId?: string) => runSync(async () => {
+    if (!canSync || !status?.ipmsConfigured || status.running) return
     try {
-      const response = await http.post<ApiResponses['POST /outsource/items/sync']>('/outsource/items/sync', { itemIds: null })
+      const response = await http.post<ApiResponses['POST /outsource/items/sync']>('/outsource/items/sync',
+        retryRunId ? { itemIds: null, retryRunId } : { itemIds: null })
       if (!mounted.current) return
+      refreshSeq.current += 1
       setStatus(response.data)
       notifySyncResult(response.data)
     } catch (error) {
@@ -274,7 +270,7 @@ function SyncTab() {
         </Tooltip>
       )}
     </Space>
-    <SyncDetails status={status} />
+    <SyncDetails status={status} submitting={syncing} onRetry={canSync ? syncNow : undefined} />
     </section>
   </div>
 }

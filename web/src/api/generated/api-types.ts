@@ -2033,6 +2033,16 @@ export interface OutsourceSyncIssue {
   suggestion: string
 }
 
+export interface OutsourceSyncLive {
+  stage: string
+  workOrderNo: string | null
+  processed: number
+  total: number
+  succeeded: number
+  failed: number
+  missing: number
+}
+
 export interface OutsourceSyncReport {
   total: number
   succeeded: number
@@ -2050,6 +2060,7 @@ export interface OutsourceSyncReport {
 
 export interface OutsourceSyncRequest {
   itemIds?: Array<number> | null
+  retryRunId?: string | null
 }
 
 export interface OutsourceSyncStatusResponse {
@@ -2069,6 +2080,9 @@ export interface OutsourceSyncStatusResponse {
   lastReport: OutsourceSyncReport | null
   pendingImports: number
   workerEnabled: boolean
+  runId: string | null
+  retryable: number
+  live: OutsourceSyncLive | null
 }
 
 export interface OutsourceSyncTimeRequest {

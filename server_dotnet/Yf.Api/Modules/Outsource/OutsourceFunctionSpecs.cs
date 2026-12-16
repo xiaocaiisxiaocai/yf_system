@@ -65,9 +65,10 @@ public sealed partial class OutsourceFunctionSpecService(
                 progress.Stage = "功能规范书";
             }
             await heartbeat();
-            foreach (var (no, index) in chunk.Select((no, index) => (no, index)))
+            foreach (var no in chunk)
             {
-                if (index % 50 == 49) await heartbeat();
+                if (progress != null) progress.CurrentOrder = no;
+                await heartbeat();
                 try
                 {
                     var result = await SyncSpecAsync(no, tasks.Where(x => string.Equals(x.WorkOrderNo, no, StringComparison.OrdinalIgnoreCase)), force, ct);

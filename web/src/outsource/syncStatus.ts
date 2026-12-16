@@ -1,10 +1,14 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { Message } from '@arco-design/web-react'
 import type { ApiResponses } from '../api/types'
 
 type SyncStatus = ApiResponses['GET /outsource/sync-status']
 
 export function notifySyncResult(status: SyncStatus) {
+  if (status.running) {
+    Message.info('同步已提交，可继续操作')
+    return
+  }
   const report = status.lastReport
   if (report?.failed || status.lastMissing || report?.unprocessed) {
     const ok = report?.succeeded ?? Math.max(0, status.lastProcessed - status.lastMissing)
@@ -17,6 +21,17 @@ export function notifySyncResult(status: SyncStatus) {
 }
 
 export function useSyncPolling(status: SyncStatus | null, refreshStatus: () => Promise<void>) {
+  const previousRun = useRef<string | null>(null)
+  useEffect(() => {
+    if (!status) return
+    if (status.running) {
+      previousRun.current = status.runId
+      return
+    }
+    if (previousRun.current && previousRun.current === status.runId) notifySyncResult(status)
+    previousRun.current = null
+  }, [status])
+
   const interval = status?.running ? 3000 : status?.workerEnabled && status.ipmsConfigured && status.pendingImports > 0 ? 15000 : 0
   useEffect(() => {
     if (!interval) return

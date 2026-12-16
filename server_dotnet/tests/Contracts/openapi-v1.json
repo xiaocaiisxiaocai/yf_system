@@ -22104,6 +22104,48 @@
         },
         "additionalProperties": false
       },
+      "OutsourceSyncLive": {
+        "required": [
+          "failed",
+          "missing",
+          "processed",
+          "stage",
+          "succeeded",
+          "total",
+          "workOrderNo"
+        ],
+        "type": "object",
+        "properties": {
+          "stage": {
+            "type": "string"
+          },
+          "workOrderNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "processed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "succeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "OutsourceSyncReport": {
         "required": [
           "failed",
@@ -22176,7 +22218,8 @@
       },
       "OutsourceSyncRequest": {
         "required": [
-          "itemIds"
+          "itemIds",
+          "retryRunId"
         ],
         "type": "object",
         "properties": {
@@ -22186,6 +22229,10 @@
               "type": "integer",
               "format": "int64"
             },
+            "nullable": true
+          },
+          "retryRunId": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -22204,7 +22251,10 @@
           "lastStartedAt",
           "lastSuccessAt",
           "lastTrigger",
+          "live",
           "pendingImports",
+          "retryable",
+          "runId",
           "running",
           "scheduleEnabled",
           "syncTime",
@@ -22277,6 +22327,22 @@
           },
           "workerEnabled": {
             "type": "boolean"
+          },
+          "runId": {
+            "type": "string",
+            "nullable": true
+          },
+          "retryable": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "live": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OutsourceSyncLive"
+              }
+            ],
+            "nullable": true
           }
         },
         "additionalProperties": false

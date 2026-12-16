@@ -214,6 +214,10 @@ public sealed class OutsourceSyncState
     public DateTime? LastSuccessAt { get; set; }
     public string? LastError { get; set; }
     public string? LastTrigger { get; set; }
+    public string? RunId { get; set; }
+    public string? ManualJobJson { get; set; }
+    public string? LiveJson { get; set; }
+    public string? RetryIdsJson { get; set; }
     public string? LastReportJson { get; set; }
     public int LastProcessed { get; set; }
     public int LastChanged { get; set; }
@@ -481,6 +485,10 @@ public sealed class OutsourceSyncStateConfig : IEntityTypeConfiguration<Outsourc
         b.Property(x => x.LastSuccessAt).HasColumnName("last_success_at").HasColumnType("datetime(3)");
         b.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(512);
         b.Property(x => x.LastTrigger).HasColumnName("last_trigger").HasMaxLength(16);
+        b.Property(x => x.RunId).HasColumnName("run_id").HasMaxLength(32);
+        b.Property(x => x.ManualJobJson).HasColumnName("manual_job_json").HasColumnType("longtext");
+        b.Property(x => x.LiveJson).HasColumnName("live_json").HasColumnType("text");
+        b.Property(x => x.RetryIdsJson).HasColumnName("retry_ids_json").HasColumnType("longtext");
         b.Property(x => x.LastReportJson).HasColumnName("last_report_json").HasColumnType("longtext");
         b.Property(x => x.LastProcessed).HasColumnName("last_processed").HasDefaultValue(0);
         b.Property(x => x.LastChanged).HasColumnName("last_changed").HasDefaultValue(0);

@@ -928,19 +928,41 @@ describe('外发工令页面', () => {
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
       data: url === '/outsource/items' ? { list: items, total: 2, page: 1, pageSize: 20 }
         : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status'
-          ? { ...syncStatus, running, lastTrigger: 'IMPORT', lastError: '上次任务单超时' } : [],
+          ? { ...syncStatus, running, retryable: 1, runId: 'prev', lastTrigger: 'IMPORT', lastError: '上次任务单超时' } : [],
     } as never))
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
     const button = await screen.findByTitle('查看 IPMS 同步明细')
     await user.click(button)
     expect(await screen.findByText('上次任务单超时')).toBeVisible()
     expect(screen.getByText(/导入后完成于/)).toBeVisible()
+    expect(screen.queryByText(/重试失败工令/)).toBeNull()
     await user.keyboard('{Escape}')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     running = true
     await user.click(button)
     expect(await screen.findByText(/导入后开始于/)).toBeVisible()
     expect(screen.queryByText('上次任务单超时')).toBeNull()
+  })
+
+  it('列表重试只提交上次批次，不能把勾选的工令带入', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:sync'])
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
+      data: url === '/outsource/items' ? { list: items, total: 2, page: 1, pageSize: 20 }
+        : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status'
+          ? { ...syncStatus, retryable: 2, runId: 'last-failed', lastError: '连接失败' } : [],
+    } as never))
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {
+      ...syncStatus, running: true, runId: 'new', live: { stage: '恢复中', processed: 0, total: 2, succeeded: 0, failed: 0, missing: 0 },
+    } } as never)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    await user.click(within((await screen.findByText('21089901')).closest('tr')!).getByRole('checkbox'))
+    await user.click(screen.getByTitle('查看 IPMS 同步明细'))
+    await user.click(await screen.findByRole('button', { name: '重试失败工令 (2)' }))
+    expect(post).toHaveBeenCalledWith('/outsource/items/sync', { itemIds: null, retryRunId: 'last-failed' })
+    expect(await screen.findByText('恢复中')).toBeVisible()
+    expect(screen.getByText('IPMS 恢复中 0/2')).toBeVisible()
+    expect(screen.queryByText('连接失败')).toBeNull()
   })
 
   it('显示最近一次 IPMS 同步，采购可立即同步所选记录', async () => {

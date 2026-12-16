@@ -164,6 +164,8 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const [exporting, setExporting] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
   const [syncing, setSyncing] = useState(false)
+  const syncRequest = useRef(0)
+  const submitting = useRef(false)
   const sequence = useRef(0)
   const singleVendorId = filters.vendorIds?.length === 1 ? filters.vendorIds[0] : undefined
   const severalVendors = (filters.vendorIds?.length ?? 0) > 1
@@ -206,6 +208,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
 
   const load = useCallback(async () => {
     const seq = ++sequence.current
+    const statusSeq = ++syncRequest.current
     setLoading(true); setError(false)
     try {
       const [listResponse, syncResponse] = await Promise.all([
@@ -213,7 +216,8 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         http.get<ApiResponses['GET /outsource/sync-status']>('/outsource/sync-status'),
       ])
       if (seq !== sequence.current) return
-      setItems(listResponse.data.list); setTotal(Number(listResponse.data.total)); setSyncStatus(syncResponse.data)
+      setItems(listResponse.data.list); setTotal(Number(listResponse.data.total))
+      if (statusSeq === syncRequest.current) setSyncStatus(syncResponse.data)
       if (canSend) void refreshQueue()
       setSelected((current) => current.filter((id) => listResponse.data.list.some((item) => item.id === id)))
     } catch {
@@ -237,10 +241,11 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
 
   const refreshSyncStatus = useCallback(async () => {
     const seq = sequence.current
+    const statusSeq = ++syncRequest.current
     const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
       '/outsource/sync-status', { quietNetworkError: true } as QuietRequestConfig,
     )
-    if (seq !== sequence.current) return
+    if (seq !== sequence.current || statusSeq !== syncRequest.current) return
     setSyncStatus(response.data)
     if (!response.data.running && response.data.lastFinishedAt !== syncStatus?.lastFinishedAt) await load()
   }, [load, syncStatus?.lastFinishedAt])
@@ -323,19 +328,22 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     filterTags.push({ key: `col:${key}`, text: `${labelOf(key)}：${valueText(key, value)}`, clear: () => changeFilters({ columnFilters: updatedColumnFilters(key) }) })
   }
 
-  const syncNow = async () => {
-    if (syncing) return
+  const syncNow = async (retryRunId?: string) => {
+    if (submitting.current || !canSync || !syncStatus?.ipmsConfigured || syncStatus.running) return
+    submitting.current = true
     setSyncing(true)
     try {
-      const response = await http.post<ApiResponses['POST /outsource/items/sync']>('/outsource/items/sync', {
-        itemIds: syncIds.length > 0 ? syncIds : null,
-      })
+      const response = await http.post<ApiResponses['POST /outsource/items/sync']>('/outsource/items/sync',
+        retryRunId ? { itemIds: null, retryRunId } : { itemIds: syncIds.length > 0 ? syncIds : null })
+      syncRequest.current += 1
       setSyncStatus(response.data)
       notifySyncResult(response.data)
+      if (!response.data.running) await load()
     } catch (error) {
       reportRequestError(error, '同步失败，请查看 IPMS 同步明细')
-    } finally {
       await load()
+    } finally {
+      submitting.current = false
       setSyncing(false)
     }
   }
@@ -713,7 +721,8 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         {filters.sortField && <Button type="text" onClick={() => setSort()}>重置排序</Button>}
       </Space>
       <Space wrap className="outsource-list-actions">
-        {syncStatus && <SyncDetailsButton status={syncStatus} onRefresh={refreshSyncStatus} />}
+        {syncStatus && <SyncDetailsButton status={syncStatus} onRefresh={refreshSyncStatus}
+          submitting={syncing} onRetry={canSync ? syncNow : undefined} />}
         {canSync && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && syncIds.length === 0)}
           onClick={() => void syncNow()}>{syncIds.length > 0 ? `同步所选 (${syncIds.length})` : '立即同步'}</Button>}
         {canExport && <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>}

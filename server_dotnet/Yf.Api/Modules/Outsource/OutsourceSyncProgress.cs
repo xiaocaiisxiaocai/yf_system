@@ -15,9 +15,32 @@ internal sealed class OutsourceSyncProgress
     internal int Failed => failures.Count;
     internal string Stage { get; set; } = "生产任务单";
 
+    internal string? CurrentOrder { get; set; }
+    internal OutsourceSyncLive Live() => new(Stage, CurrentOrder, succeeded + failures.Count + missing.Count,
+        Total, succeeded, failures.Count, missing.Count);
+
+    internal void Restore(OutsourceSyncReport saved)
+    {
+        Total = saved.Total;
+        succeeded = saved.Succeeded;
+        TaskCount = saved.TaskCount;
+        specs[SpecRefresh.Added] = saved.SpecsAdded;
+        specs[SpecRefresh.Updated] = saved.SpecsUpdated;
+        specs[SpecRefresh.Unchanged] = saved.SpecsUnchanged;
+        specs[SpecRefresh.Cached] = saved.SpecsCached;
+        specs[SpecRefresh.Absent] = saved.SpecsAbsent;
+        specs[SpecRefresh.Removed] = saved.SpecsRemoved;
+        foreach (var issue in saved.Issues)
+        {
+            if (issue.Stage == "工令匹配") missing.Add(issue);
+            else failures[issue.WorkOrderNo] = issue;
+        }
+    }
+
     internal void BeginBatch(string[] numbers)
     {
         pending.UnionWith(numbers);
+        CurrentOrder = null;
         Stage = "生产任务单";
     }
 
