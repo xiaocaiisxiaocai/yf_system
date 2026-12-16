@@ -127,6 +127,36 @@ function PdfDocument({ fileId, loadContent, onRetry, toolbarContainer }: {
       Math.round(scaleRef.current * (direction > 0 ? 1.25 : 0.8) * 100) / 100))
     changeZoom(String(next))
   }
+  // Ctrl + wheel (also a trackpad pinch) zooms like a PDF viewer; a plain wheel keeps scrolling the pages. Wheel ticks arriving
+  // within one frame are summed, so the pages are laid out once per frame, not once per tick.
+  const zoomByWheel = useRef<(deltaY: number) => void>(() => {})
+  zoomByWheel.current = (deltaY) => {
+    const next = Math.min(4, Math.max(0.1, Math.round(scaleRef.current * Math.exp(-deltaY * 0.002) * 100) / 100))
+    if (next !== scaleRef.current) changeZoom(String(next))
+  }
+  useEffect(() => {
+    const element = viewportRef.current
+    if (!element || !ready || error) return
+    let pending = 0
+    let frame = 0
+    const onWheel = (event: WheelEvent) => {
+      if (!event.ctrlKey && !event.metaKey) return
+      event.preventDefault()
+      pending += event.deltaY
+      if (frame) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const delta = pending
+        pending = 0
+        zoomByWheel.current(delta)
+      })
+    }
+    element.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      element.removeEventListener('wheel', onWheel)
+      if (frame) cancelAnimationFrame(frame)
+    }
+  }, [ready, error])
   const handleViewportKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const target = event.target as HTMLElement | null
     if (target && (
