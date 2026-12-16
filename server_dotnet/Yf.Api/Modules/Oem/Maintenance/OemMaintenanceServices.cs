@@ -926,6 +926,8 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
             var utc = at.UtcDateTime;
             query = name == "start" ? query.Where(log => log.CreatedAt >= utc) : query.Where(log => log.CreatedAt <= utc);
         }
+        if (request.Query["action"].ToString().Trim() == "OEM_SPEC")
+            return await SpecificationReadsAsync(query, page, size, offset, ct);
         var total = (ulong)await query.LongCountAsync(ct);
         var rows = await query.OrderByDescending(log => log.Id).Page(offset, size)
             .Select(log => new
@@ -940,11 +942,60 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
             total, page, size);
     }
 
+    // One reader per file, like announcement read details. Aggregate before pagination.
+    internal static async Task<OemPageResponse<OemAuditLogResponse>> SpecificationReadsAsync(
+        IQueryable<Yf.Api.Infrastructure.Entities.AuditLog> query, ulong page, uint size, ulong offset, CancellationToken ct)
+    {
+        var reads = query.Where(log => log.Action == "OEM_SPEC_PREVIEW" && log.Detail != null &&
+            EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.result")) == "success")
+            .GroupBy(log => new
+            {
+                log.ActorRealm, log.UserId, log.ActorAccountId,
+                Item = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.itemId")),
+                File = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.fileId")),
+            })
+            .Select(group => new { Id = group.Max(x => x.Id), First = group.Min(x => x.CreatedAt), Last = group.Max(x => x.CreatedAt) });
+        var total = (ulong)await reads.LongCountAsync(ct);
+        var groups = await reads.OrderByDescending(x => x.Last).ThenByDescending(x => x.Id).Page(offset, size).ToArrayAsync(ct);
+        var ids = groups.Select(x => x.Id).ToArray();
+        var latest = await query.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        return new(groups.Select(group =>
+        {
+            var row = latest[group.Id];
+            var detail = ParseDetail(row.Detail)!.Value;
+            var summary = System.Text.Json.JsonSerializer.SerializeToElement(new
+            {
+                actorName = detail.TryGetProperty("actorName", out var name) ? name.GetString() : null,
+                vendorName = detail.TryGetProperty("vendorName", out var vendor) ? vendor.GetString() : null,
+                workOrderNo = detail.TryGetProperty("workOrderNo", out var order) ? order.GetString() : null,
+                fileName = detail.TryGetProperty("fileName", out var file) ? file.GetString() : null,
+                firstReadAt = group.First, lastReadAt = group.Last,
+            });
+            return new OemAuditLogResponse(row.Id, row.Action, row.ActorRealm ?? OemRealms.Internal,
+                row.ActorAccountId ?? row.UserId, row.EmployeeNo, null, null, null, group.Last, summary);
+        }).ToArray(), total, page, size);
+    }
+
     internal static IQueryable<Yf.Api.Infrastructure.Entities.AuditLog> FilterAuditFields(
         IQueryable<Yf.Api.Infrastructure.Entities.AuditLog> query, HttpRequest request)
     {
         var action = request.Query["action"].ToString().Trim();
-        if (action == "OEM_SPEC") query = query.Where(log => log.Action.StartsWith("OEM_SPEC_"));
+        if (action.Length == 0) query = query.Where(log => !log.Action.StartsWith("OEM_SPEC_"));
+        else if (action == "OEM_SPEC")
+        {
+            query = query.Where(log => log.Action == "OEM_SPEC_PREVIEW");
+            if (request.Query.ContainsKey("itemId") || request.Query.ContainsKey("fileId"))
+            {
+                if (!ulong.TryParse(request.Query["itemId"], out var item) || item == 0 ||
+                    !ulong.TryParse(request.Query["fileId"], out var file))
+                    throw ApiException.BadRequest("阅读明细需要有效的工令及文件编号");
+                var itemKey = item.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var fileKey = file.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                query = query.Where(log => log.Detail != null &&
+                    EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.itemId")) == itemKey &&
+                    EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.fileId")) == fileKey);
+            }
+        }
         else if (action.Length > 0) query = query.Where(log => log.Action == action);
         foreach (var field in new[] { "workOrderNo", "vendorName", "actorName" })
         {

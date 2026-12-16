@@ -27,8 +27,11 @@ public sealed partial class AnnouncementAcceptanceTests
         internalScope = "OWN", externalScope = "SELECTED", companyIds = new[] { w.Company }
     };
 
-    private async Task<JsonNode> StartRichDraft(string title) =>
-        await w.Author.PostAsync(Manage, RichDraft(title, null, []), Ct).Ok();
+    private async Task<JsonNode> StartRichDraft(string title)
+    {
+        await w.EnsureAsync(Ct);
+        return await w.Author.PostAsync(Manage, RichDraft(title, null, []), Ct).Ok();
+    }
 
     private static async Task<ApiResponse> PushFile(ApiClient actor, ulong announcement, string kind,
         string name, byte[] bytes, string? key = null)

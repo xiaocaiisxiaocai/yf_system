@@ -261,7 +261,7 @@ export class OemApi {
     : this.put<'PUT /oem/notify-policies', SettingItem[]>('/oem/notify-policies', { items } satisfies Api.OemSettingsUpdate)
 
   auditLogs = (params: { page: number; pageSize: number; keyword?: string; action?: string; start?: string; end?: string;
-    workOrderNo?: string; vendorName?: string; actorName?: string }) =>
+    itemId?: number; fileId?: number; workOrderNo?: string; vendorName?: string; actorName?: string }) =>
     this.get<'GET /oem/audit-logs', Page<AuditRow>>('/oem/audit-logs', params)
 
   // Shared organisation data used by approval-template scopes.

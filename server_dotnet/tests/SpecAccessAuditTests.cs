@@ -65,6 +65,24 @@ public sealed class SpecAccessAuditTests
             Assert.Equal("W1", detail.RootElement.GetProperty("workOrderNo").GetString());
             Assert.Equal("sample.pdf", detail.RootElement.GetProperty("fileName").GetString());
             Assert.DoesNotContain(ticket, logs[0].Detail!);
+            foreach (var outcome in new[] { "success", "failure" })
+            {
+                var opened = await audit.OpenAsync(http, actor, 99, 10, () => Task.FromResult(content), ct);
+                await Assert.IsType<FileStreamHttpResult>(opened).FileStream.DisposeAsync();
+                await audit.ReportAsync(actor, 99, 10, new("preview", outcome, http.Response.Headers["X-Spec-Ticket"].ToString()), ct);
+            }
+            filter.QueryString = new("?action=OEM_SPEC&itemId=99&fileId=0");
+            Assert.Empty(await Yf.Api.Modules.Oem.Maintenance.OemAuditQueryService.FilterAuditFields(db.AuditLogs, filter).ToArrayAsync(ct));
+            filter.QueryString = new("?action=OEM_SPEC&itemId=99&fileId=10");
+            var scoped = Yf.Api.Modules.Oem.Maintenance.OemAuditQueryService.FilterAuditFields(db.AuditLogs, filter);
+            var reads = await Yf.Api.Modules.Oem.Maintenance.OemAuditQueryService.SpecificationReadsAsync(scoped, 1, 1, 0, ct);
+            Assert.Equal(1UL, reads.Total);
+            var reader = Assert.Single(reads.List);
+            Assert.Equal(actor.Id, reader.ActorId);
+            var summary = reader.Detail!.Value;
+            Assert.Equal(logs[1].CreatedAt, summary.GetProperty("firstReadAt").GetDateTime());
+            Assert.True(summary.GetProperty("lastReadAt").GetDateTime() >= logs[1].CreatedAt);
+            Assert.False(summary.TryGetProperty("version", out _));
             using var failure = JsonDocument.Parse(logs[3].Detail!);
             Assert.Equal("failure", failure.RootElement.GetProperty("result").GetString());
         }
