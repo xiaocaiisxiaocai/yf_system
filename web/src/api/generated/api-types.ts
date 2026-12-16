@@ -2026,8 +2026,41 @@ export interface OutsourceSkipNoticeRequest {
   items?: Array<OutsourceItemVersion> | null
 }
 
+export interface OutsourceSyncIssue {
+  workOrderNo: string
+  stage: string
+  reason: string
+  suggestion: string
+}
+
+export interface OutsourceSyncLive {
+  stage: string
+  workOrderNo: string | null
+  processed: number
+  total: number
+  succeeded: number
+  failed: number
+  missing: number
+}
+
+export interface OutsourceSyncReport {
+  total: number
+  succeeded: number
+  failed: number
+  unprocessed: number
+  taskCount: number
+  specsAdded: number
+  specsUpdated: number
+  specsUnchanged: number
+  specsCached: number
+  specsAbsent: number
+  specsRemoved: number
+  issues: Array<OutsourceSyncIssue>
+}
+
 export interface OutsourceSyncRequest {
   itemIds?: Array<number> | null
+  retryRunId?: string | null
 }
 
 export interface OutsourceSyncStatusResponse {
@@ -2044,6 +2077,12 @@ export interface OutsourceSyncStatusResponse {
   lastChanged: number
   lastClosed: number
   lastMissing: number
+  lastReport: OutsourceSyncReport | null
+  pendingImports: number
+  workerEnabled: boolean
+  runId: string | null
+  retryable: number
+  live: OutsourceSyncLive | null
 }
 
 export interface OutsourceSyncTimeRequest {

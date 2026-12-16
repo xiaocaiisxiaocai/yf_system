@@ -2554,6 +2554,10 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("last_processed");
 
+                    b.Property<string>("LastReportJson")
+                        .HasColumnType("longtext")
+                        .HasColumnName("last_report_json");
+
                     b.Property<DateTime?>("LastStartedAt")
                         .HasColumnType("datetime(3)")
                         .HasColumnName("last_started_at");
@@ -2570,6 +2574,23 @@ namespace Yf.Api.Infrastructure.Migrations
                     b.Property<DateTime?>("LeaseUntil")
                         .HasColumnType("datetime(3)")
                         .HasColumnName("lease_until");
+
+                    b.Property<string>("LiveJson")
+                        .HasColumnType("text")
+                        .HasColumnName("live_json");
+
+                    b.Property<string>("ManualJobJson")
+                        .HasColumnType("longtext")
+                        .HasColumnName("manual_job_json");
+
+                    b.Property<string>("RetryIdsJson")
+                        .HasColumnType("longtext")
+                        .HasColumnName("retry_ids_json");
+
+                    b.Property<string>("RunId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("run_id");
 
                     b.Property<bool>("ScheduleEnabled")
                         .ValueGeneratedOnAdd()

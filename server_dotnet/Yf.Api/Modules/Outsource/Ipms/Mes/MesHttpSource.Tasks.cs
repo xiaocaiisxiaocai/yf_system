@@ -30,6 +30,7 @@ public sealed partial class MesHttpSource
     /// <summary>Attachments come from a plain file server and may be large; they get far more time than a query.</summary>
     private static readonly TimeSpan AttachmentTimeout = TimeSpan.FromMinutes(10);
     private const string Malformed = "IPMS 返回了无法识别的数据";
+    private const string IncompleteTasks = "IPMS 返回的任务单不完整";
 
     async Task<bool> IIpmsTaskSource.IsConfiguredAsync(CancellationToken ct) => (await settings.ConnectionAsync(ct)).Complete;
 
@@ -54,9 +55,11 @@ public sealed partial class MesHttpSource
             };
             var (total, rows) = await QueryAsync(TasksPath, body, ParseTasks, ct);
             result.AddRange(rows);
-            if (rows.Count == 0 || result.Count >= total) return result;
+            if (result.Count == total) return result;
+            // A truncated page must not replace previously fetched tasks with an empty listing.
+            if (rows.Count == 0 || result.Count > total) throw new IpmsUnavailableException(IncompleteTasks);
         }
-        throw new IpmsUnavailableException(Malformed);
+        throw new IpmsUnavailableException(IncompleteTasks);
     }
 
     private static (int Total, IReadOnlyList<IpmsProductionTask> Rows) ParseTasks(HttpStatusCode status, string body)
@@ -99,7 +102,8 @@ public sealed partial class MesHttpSource
         };
         var (rows, rawRows) = await QueryAsync(SpecItemsPath, body, (status, text) =>
         {
-            var (_, parsed) = Rows(status, text);
+            var (total, parsed) = Rows(status, text);
+            if (parsed.Count != total) throw new IpmsUnavailableException("IPMS 返回的规范书详情不完整");
             return (parsed, JsonSerializer.Serialize(parsed));
         }, ct);
         var attachments = new List<IpmsSpecAttachment>();
@@ -280,20 +284,25 @@ public sealed partial class MesHttpSource
         return string.IsNullOrWhiteSpace(name) ? null : name;
     }
 
-    private static string ParseData(HttpStatusCode status, string body)
+    private static JsonElement ResponseData(HttpStatusCode status, string body)
     {
-        if (status != HttpStatusCode.OK || !TryParse(body, out var root) || Code(root) != 200
-            || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
+        if (status != HttpStatusCode.OK || !TryParse(body, out var root)) throw new IpmsUnavailableException(Malformed);
+        var code = Code(root);
+        // Some IPMS business errors arrive with HTTP 200. Keep only the numeric code.
+        if (code == -1) throw new IpmsUnavailableException(Malformed);
+        if (code != 200) throw new IpmsUnavailableException($"IPMS 请求失败（业务代码 {code}）");
+        if (!root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object)
             throw new IpmsUnavailableException(Malformed);
-        return data.GetRawText();
+        return data;
     }
+
+    private static string ParseData(HttpStatusCode status, string body) => ResponseData(status, body).GetRawText();
 
     private static (int Total, IReadOnlyList<JsonElement> Rows) Rows(HttpStatusCode status, string body)
     {
-        if (status != HttpStatusCode.OK || !TryParse(body, out var root) || Code(root) != 200
-            || !root.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Object
-            || !data.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array
-            || !data.TryGetProperty("total", out var totalValue) || !TryInt(totalValue, out var total))
+        var data = ResponseData(status, body);
+        if (!data.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array
+            || !data.TryGetProperty("total", out var totalValue) || !TryInt(totalValue, out var total) || total < 0)
             throw new IpmsUnavailableException(Malformed);
         return (total, rows.EnumerateArray().ToArray());
     }

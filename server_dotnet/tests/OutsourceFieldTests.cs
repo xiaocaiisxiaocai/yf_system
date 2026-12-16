@@ -159,15 +159,15 @@ public sealed class OutsourceFieldTests
         Assert.Equal("提前备料", (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.Single(x => x.Id == mixed.Id).Remark);
 
         using var sync = new OutsourceIpmsSyncService(EfTestSupport.DbContextFactory(scope.Options), new AuditService([]),
-            f.Ipms, scope.Options, NullLogger<OutsourceIpmsSyncService>.Instance);
-        await sync.SyncNowAsync(f.Buyer, new([mixed.Id]), ct);
+            f.Ipms, new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance);
+        await sync.RunManualToCompletionAsync(f.Buyer, new([mixed.Id]), ct);
         var sparse = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.Single(x => x.Id == mixed.Id);
         Assert.Equal(("EX-305", 4), (sparse.MachineModel, sparse.Quantity));
         f.Ipms.Orders["MIXED-01"] = f.Ipms.Orders["MIXED-01"] with
         {
             MachineModel = "IPMS-501", Quantity = 6, DueDate = new DateOnly(2027, 2, 1),
         };
-        await sync.SyncNowAsync(f.Buyer, new([mixed.Id]), ct);
+        await sync.RunManualToCompletionAsync(f.Buyer, new([mixed.Id]), ct);
         var refreshed = (await f.Items.ListAsync(f.Buyer, All(), 1, 50, 0, ct)).List.Single(x => x.Id == mixed.Id);
         Assert.Equal(("IPMS-501", 6), (refreshed.MachineModel, refreshed.Quantity));
         Assert.Equal((mixed.OriginalDueDate, new DateOnly(2027, 2, 1)), (refreshed.OriginalDueDate, refreshed.LatestDueDate));

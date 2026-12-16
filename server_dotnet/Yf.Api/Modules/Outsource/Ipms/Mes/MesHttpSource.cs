@@ -39,7 +39,9 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
         WithSessionAsync<T>(async (baseUrl, sessionToken, token) =>
         {
             var (status, text) = await PostAsync(baseUrl, path, body, sessionToken, token);
-            return IsAuthFailure(status, text) ? (true, default!) : (false, parse(status, text));
+            if (IsAuthFailure(status, text)) return (true, default!);
+            if (status != HttpStatusCode.OK) throw new IpmsUnavailableException($"IPMS 请求失败（HTTP {(int)status}）");
+            return (false, parse(status, text));
         }, ct);
 
     /// <summary>
@@ -65,11 +67,11 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
                     if (!authFailed) return value;
                     token = null; // expired or kicked: log in again once
                 }
-                throw new IpmsUnavailableException(Unavailable);
+                throw new IpmsUnavailableException("IPMS 登录后仍被拒绝，请检查账号权限");
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                throw new IpmsUnavailableException(Unavailable); // the per-page timeout, not the caller
+                throw new IpmsUnavailableException("IPMS 请求超时");
             }
             catch (HttpRequestException)
             {
@@ -98,7 +100,7 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
         timeout.CancelAfter(pageTimeoutOverride ?? TimeSpan.FromSeconds(options.MesPageTimeoutSeconds));
         try
         {
-            var testToken = await LoginAsync(connection with { BaseUrl = url }, timeout.Token);
+            var testToken = await LoginAsync(connection with { BaseUrl = url }, timeout.Token, testingSettings: true);
             var (status, body) = await PostAsync(url, DataPath, DataBody(1, 1), testToken, timeout.Token);
             if (IsAuthFailure(status, body)) return Failed("IPMS 登录后仍被拒绝，请检查账号的 MES 模块权限");
             var page = Parse(status, body);
@@ -109,7 +111,7 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
         catch (HttpRequestException) { return Failed(Unavailable); }
     }
 
-    private async Task<string> LoginAsync(MesConnection connection, CancellationToken ct)
+    private async Task<string> LoginAsync(MesConnection connection, CancellationToken ct, bool testingSettings = false)
     {
         var body = new JsonObject
         {
@@ -117,8 +119,13 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
             ["usertype"] = 0, ["yzmState"] = 0, ["suffix"] = "",
         };
         var (status, text) = await PostAsync(connection.BaseUrl!, LoginPath, body, null, ct);
+        if (!testingSettings && status != HttpStatusCode.OK)
+            throw new IpmsUnavailableException($"IPMS 登录失败（HTTP {(int)status}）");
         if (!TryParse(text, out var root))
+        {
+            if (!testingSettings) throw new IpmsUnavailableException("IPMS 登录接口返回了无法识别的数据");
             throw new IpmsUnavailableException($"IPMS 登录接口没有回应（HTTP {(int)status}），请确认地址是接口地址（如 http://主机:6001）");
+        }
         // The IPMS web client reads data.token.token; a plain data.token string is accepted as well.
         if (status == HttpStatusCode.OK && Code(root) == 200 && root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Object
             && data.TryGetProperty("token", out var token))
@@ -126,7 +133,9 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
             var value = token.ValueKind == JsonValueKind.Object && token.TryGetProperty("token", out var inner) ? inner : token;
             if (value.ValueKind == JsonValueKind.String && !string.IsNullOrEmpty(value.GetString())) return value.GetString()!;
         }
-        // IPMS's own reason (such as 账号或密码错误) helps the person fix the settings; it never echoes the password.
+        // A sync failure is visible to list readers. Never persist upstream login text there.
+        if (!testingSettings) throw new IpmsUnavailableException("IPMS 登录失败，请检查账号和密码");
+        // Only the interactive connection test shows a redacted diagnostic.
         var reason = root.TryGetProperty("msg", out var msg) && msg.ValueKind == JsonValueKind.String ? msg.GetString()?.Trim() : null;
         if (!string.IsNullOrEmpty(reason) && !string.IsNullOrEmpty(connection.Password)) reason = reason.Replace(connection.Password, "***", StringComparison.Ordinal);
         throw new IpmsUnavailableException(string.IsNullOrEmpty(reason) ? "IPMS 登录失败，请检查账号和密码"

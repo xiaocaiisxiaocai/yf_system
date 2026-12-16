@@ -47,24 +47,7 @@ public sealed class OutsourceSyncTests
     {
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_sync", ct);
-        // A separate connection commits the permission change while the IPMS request is in flight.
-        database.Options.ConnectionString = new MySqlConnectionStringBuilder(database.Options.ConnectionString) { MaximumPoolSize = 2 }.ConnectionString;
-        await database.InitializeBusinessFixtureAsync(ct);
-        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
-        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
-        await database.ExecuteAsync("""
-            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
-              (80,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
-              (81,'外协查看',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 80,id FROM permissions WHERE code LIKE 'outsource%';
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource:view';
-            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
-              (9811,'os_sync_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9812,'os_sync_viewer','unused','主管','viewer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
-            INSERT INTO user_roles(user_id,role_id) VALUES(9811,80),(9812,81);
-            """, ct);
-        var buyer = new CurrentUser(9811, "os_sync_buyer", "INTERNAL", null);
-        var viewer = new CurrentUser(9812, "os_sync_viewer", "INTERNAL", null);
+        var (buyer, viewer) = await SetupActorsAsync(database, ct);
         var factory = EfTestSupport.DbContextFactory(database.Options);
         var audit = new AuditService([]);
         var settings = new OutsourceSettingsService(factory, audit);
@@ -108,9 +91,58 @@ public sealed class OutsourceSyncTests
         ipms.Add("F1");
 
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(viewer, new(null), ct))).Status);
-        var status = await sync.SyncNowAsync(buyer, new(null), ct);
+        // The HTTP request only persists the work. A second request cannot replace it.
+        var queued = await sync.SyncNowAsync(buyer, new(null), ct);
+        Assert.True(queued.Running);
+        Assert.False(string.IsNullOrWhiteSpace(queued.RunId));
+        Assert.NotNull(queued.Live);
+        Assert.Equal(0, queued.Live.Processed);
+        Assert.Null(queued.LastReport);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new([pending.Id]), ct))).Status);
+        Assert.Equal(queued.RunId, (await sync.StatusAsync(viewer, ct)).RunId);
+
+        // Simulate a worker disappearing mid-lookup. Its job survives and a fresh worker
+        // resumes the same run. A contending worker cannot consume a job already in progress.
+        using var stopped = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        ipms.DuringLookup = token =>
+        {
+            stopped.Cancel();
+            return Task.FromCanceled(token);
+        };
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => sync.DrainManualAsync(stopped.Token));
+        var interruptedJob = await sync.StatusAsync(viewer, ct);
+        Assert.True(interruptedJob.Running);
+        Assert.Equal(queued.RunId, interruptedJob.RunId);
+        using var replacement = new OutsourceIpmsSyncService(factory, audit, ipms, new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance);
+        OutsourceSyncStatusResponse? live = null;
+        OutsourceIpmsSyncService.Outcome? competingRun = null;
+        ipms.DuringLookup = async token =>
+        {
+            ipms.DuringLookup = null;
+            live = await sync.StatusAsync(viewer, token);
+            competingRun = await sync.DrainManualAsync(token);
+        };
+        var resumed = await replacement.DrainManualAsync(ct);
+        ipms.DuringLookup = null;
+        Assert.Null(competingRun);
+        Assert.NotNull(resumed);
+        Assert.Null(resumed.Error);
+        Assert.NotNull(live);
+        Assert.True(live.Running);
+        Assert.Equal(queued.RunId, live.RunId);
+        Assert.NotNull(live.Live);
+        Assert.False(string.IsNullOrWhiteSpace(live.Live.Stage));
+        Assert.NotEqual(queued.Live.Stage, live.Live.Stage);
+        Assert.Equal((6, 0, 0, 0, 0), (live.Live.Total, live.Live.Processed, live.Live.Succeeded, live.Live.Failed, live.Live.Missing));
+        Assert.Null(await sync.DrainManualAsync(ct));
+        var status = await sync.StatusAsync(buyer, ct);
+        Assert.Equal(queued.RunId, status.RunId);
+        Assert.Null(status.Live);
         Assert.Equal((6, 4, 1, 1, (string?)null, "MANUAL"),
             (status.LastProcessed, status.LastChanged, status.LastClosed, status.LastMissing, status.LastError, status.LastTrigger));
+        Assert.NotNull(status.LastReport);
+        Assert.Equal((6, 5, 0, 0), (status.LastReport.Total, status.LastReport.Succeeded, status.LastReport.Failed, status.LastReport.Unprocessed));
+        Assert.Equal("D1", Assert.Single(status.LastReport.Issues).WorkOrderNo);
         Assert.NotNull(status.LastSuccessAt);
         Assert.False(status.Running);
 
@@ -156,25 +188,100 @@ public sealed class OutsourceSyncTests
         Assert.Empty((await items.ChangesAsync(viewer, e.Id, ct)).Where(x => x.Source != "IMPORT"));
 
         // Closed items are no longer synchronized; a second run changes nothing.
-        var again = await sync.SyncNowAsync(buyer, new(null), ct);
+        var again = await sync.RunManualToCompletionAsync(buyer, new(null), ct);
         Assert.Equal((5, 0, 0, 1), (again.LastProcessed, again.LastChanged, again.LastClosed, again.LastMissing));
-        var selected = await sync.SyncNowAsync(buyer, new([a.Id]), ct);
+        var selected = await sync.RunManualToCompletionAsync(buyer, new([a.Id]), ct);
         Assert.Equal(1, selected.LastProcessed);
 
         // An outage keeps the data and records the error; the last success time stays.
         ipms.Unavailable = true;
-        var outage = await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new(null), ct));
-        Assert.Equal(503, outage.Status);
+        var outage = await sync.SyncNowAsync(buyer, new(null), ct);
+        Assert.True(outage.Running);
+        var failure = await sync.DrainManualAsync(ct);
+        Assert.NotNull(failure);
+        Assert.Equal("IPMS 暂时无法连接，请稍后再试", failure.Error);
         var failed = await sync.StatusAsync(viewer, ct);
+        Assert.False(failed.Running);
+        Assert.Equal(outage.RunId, failed.RunId);
+        Assert.Equal(5, failed.Retryable);
+        Assert.NotNull(failed.LastReport);
+        Assert.Equal((5, 0, 5), (failed.LastReport.Total, failed.LastReport.Succeeded, failed.LastReport.Failed));
+        Assert.Equal(5, failed.LastReport.Issues.Length);
+        Assert.All(failed.LastReport.Issues, issue => Assert.Equal("工令资料", issue.Stage));
         Assert.Equal(("IPMS 暂时无法连接，请稍后再试", selected.LastSuccessAt), (failed.LastError, failed.LastSuccessAt));
         Assert.Equal("新执行人", Row((await items.ListAsync(buyer, Query(true), 1, 20, 0, ct)).List, "A1").MechanicalOwner);
         ipms.Unavailable = false;
+
+        // A retry targets the failed snapshot only. New work orders must not be swept into the retry.
+        ipms.Add("NEW");
+        var added = await items.ImportAsync(buyer, new([new(2, "2026-11-04", "NEW", "鼎亚", "OEMA")]), ct);
+        Assert.Equal(1, added.Created);
+        var retried = await sync.RunManualToCompletionAsync(buyer, new(null, failed.RunId), ct);
+        Assert.NotEqual(failed.RunId, retried.RunId);
+        Assert.Equal(5, retried.LastProcessed);
+        Assert.Equal(0, retried.Retryable);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new(null, failed.RunId), ct))).Status);
+        Assert.Equal(retried.RunId, (await sync.StatusAsync(viewer, ct)).RunId);
 
         // A run in progress blocks another one.
         await database.ExecuteAsync("UPDATE outsource_sync_state SET lease_until=UTC_TIMESTAMP(3) + INTERVAL 5 MINUTE WHERE id=1", ct);
         Assert.True((await sync.StatusAsync(viewer, ct)).Running);
         Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new(null), ct))).Status);
+        await database.ExecuteAsync("UPDATE outsource_sync_state SET last_started_at=UTC_TIMESTAMP(3), lease_until=UTC_TIMESTAMP(3)-INTERVAL 1 SECOND WHERE id=1", ct);
+        var interrupted = await sync.StatusAsync(viewer, ct);
+        Assert.False(interrupted.Running);
+        Assert.Contains("未收到完成结果", interrupted.LastError);
+        Assert.Null(interrupted.LastReport);
+        Assert.Null(interrupted.LastFinishedAt);
+        Assert.Equal(retried.LastSuccessAt, interrupted.LastSuccessAt);
         await database.ExecuteAsync("UPDATE outsource_sync_state SET lease_until=NULL WHERE id=1", ct);
+
+    }
+
+    private static async Task<(CurrentUser Buyer, CurrentUser Viewer)> SetupActorsAsync(
+        SchemaShapeTests.SchemaDatabaseScope database, CancellationToken ct)
+    {
+        // A separate connection commits the permission change while the IPMS request is in flight.
+        database.Options.ConnectionString = new MySqlConnectionStringBuilder(database.Options.ConnectionString) { MaximumPoolSize = 2 }.ConnectionString;
+        await database.InitializeBusinessFixtureAsync(ct);
+        // These scenarios predate 变更时需通知: every vendor-visible column starts a notice (the migration default marks only 状态 and 外发厂商).
+        await database.ExecuteAsync("UPDATE outsource_fields SET notify_on_change=1", ct);
+        await database.ExecuteAsync("""
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
+              (80,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (81,'外协查看',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 80,id FROM permissions WHERE code LIKE 'outsource%';
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource:view';
+            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
+              (9811,'os_sync_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+              (9812,'os_sync_viewer','unused','主管','viewer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO user_roles(user_id,role_id) VALUES(9811,80),(9812,81);
+            """, ct);
+        var buyer = new CurrentUser(9811, "os_sync_buyer", "INTERNAL", null);
+        var viewer = new CurrentUser(9812, "os_sync_viewer", "INTERNAL", null);
+        return (buyer, viewer);
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task ScheduledSyncAndQueuedWorkRecheckPermissions()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_schedule", ct);
+        var (buyer, viewer) = await SetupActorsAsync(database, ct);
+        var factory = EfTestSupport.DbContextFactory(database.Options);
+        var audit = new AuditService([]);
+        var settings = new OutsourceSettingsService(factory, audit);
+        var ipms = new StubIpms();
+        var items = new OutsourceItemService(factory, audit, ipms);
+        var sync = new OutsourceIpmsSyncService(factory, audit, ipms, new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance);
+
+        var vendor = await OutsourceTestVendors.CreateAsync(factory, "鼎亚", ct);
+        var type = await settings.CreateTypeAsync(buyer, new("OEMA", "进料+制造", 1), ct);
+        await settings.UpdateTypeSettingsAsync(buyer, type, ct, vendorIds: [vendor.Id]);
+        ipms.Add("A1");
+        ipms.Orders["A1"] = ipms.Orders["A1"] with { MechanicalOwner = "新执行人" };
+        await items.ImportAsync(buyer, new([new(2, "2026-11-04", "A1", "鼎亚", "OEMA")]), ct);
+        var a = (await items.ListAsync(viewer, Query(true), 1, 20, 0, ct)).List.Single();
 
         // The scheduled run happens once per business day.
         var day = new DateOnly(2026, 11, 10);
@@ -207,12 +314,13 @@ public sealed class OutsourceSyncTests
             DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
             WHERE rp.role_id=80 AND p.code='outsource:view'
             """, token);
-        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new([a.Id]), ct))).Status);
-        Assert.Equal("新执行人", Row((await items.ListAsync(viewer, Query(true), 1, 20, 0, ct)).List, "A1").MechanicalOwner);
+        Assert.True((await sync.SyncNowAsync(buyer, new([a.Id]), ct)).Running);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.DrainManualAsync(ct))).Status);
+        Assert.Equal("新执行人", (await items.ListAsync(viewer, Query(true), 1, 20, 0, ct)).List.Single().MechanicalOwner);
         ipms.DuringLookup = null;
         // Without list access, a settings operator with manage can still run a full sync.
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new([a.Id]), ct))).Status);
-        Assert.Equal("MANUAL", (await sync.SyncNowAsync(buyer, new(null), ct)).LastTrigger);
+        Assert.Equal("MANUAL", (await sync.RunManualToCompletionAsync(buyer, new(null), ct)).LastTrigger);
     }
 
     [Fact(Timeout = 180_000)]
@@ -244,7 +352,7 @@ public sealed class OutsourceSyncTests
         ipms.Orders["DIFFERENT"] = ipms.Orders["DIFFERENT"] with { Supervisor = "乙主管" };
         ipms.Orders["SAME"] = ipms.Orders["SAME"] with { MechanicalOwner = "机构丙" };
         ipms.Orders["CLEARED"] = ipms.Orders["CLEARED"] with { Supervisor = null };
-        await sync.SyncNowAsync(buyer, new(ids), ct);
+        await sync.RunManualToCompletionAsync(buyer, new(ids), ct);
         var after = (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.ToDictionary(item => item.WorkOrderNo);
         Assert.Equal(("乙主管", "PENDING_NOTICE"), (after["DIFFERENT"].Supervisor, after["DIFFERENT"].SendStatus));
         Assert.Equal(("机构丙", "甲主管", "SENT"), (after["SAME"].MechanicalOwner, after["SAME"].Supervisor, after["SAME"].SendStatus));
@@ -253,7 +361,7 @@ public sealed class OutsourceSyncTests
         // A column vendors cannot see is refreshed without a notice.
         await database.ExecuteAsync("UPDATE outsource_fields SET vendor_visible=0 WHERE field_key='supervisor'", ct);
         ipms.Orders["SAME"] = ipms.Orders["SAME"] with { Supervisor = "丙主管" };
-        await sync.SyncNowAsync(buyer, new(ids), ct);
+        await sync.RunManualToCompletionAsync(buyer, new(ids), ct);
         var hidden = (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Single(item => item.WorkOrderNo == "SAME");
         Assert.Equal(("丙主管", "SENT"), (hidden.Supervisor, hidden.SendStatus));
 
@@ -263,7 +371,7 @@ public sealed class OutsourceSyncTests
             INSERT INTO mes_production_tasks(task_id,work_order_no,process_node,charge_user,detail_person,fetched_at) VALUES
               ('71','SAME','研发-机构','丁主管','机构丁',UTC_TIMESTAMP(3)),('72','SAME','研发-电控','周银平','电控丁',UTC_TIMESTAMP(3));
             """, ct);
-        await sync.SyncNowAsync(buyer, new(ids), ct);
+        await sync.RunManualToCompletionAsync(buyer, new(ids), ct);
         var taskOnly = (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Single(item => item.WorkOrderNo == "SAME");
         Assert.Equal(("丁主管", "机构丁", "电控丁", "ST-201L", 1), (taskOnly.Supervisor, taskOnly.MechanicalOwner, taskOnly.ElectricalOwner,
             taskOnly.MachineModel, taskOnly.Quantity));
@@ -290,14 +398,31 @@ public sealed class OutsourceSyncTests
         await database.ExecuteAsync(Yf.Api.Infrastructure.Migrations.AddOutsourceProductionTasksAndFunctionSpecs.MarkLegacySupervisorSql, ct);
         Assert.DoesNotContain("supervisor", (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Single().ChangedFields ?? []);
         ipms.Orders["LEGACY"] = ipms.Orders["LEGACY"] with { Supervisor = "乙主管" };
-        await sync.SyncNowAsync(buyer, new([id]), ct);
+        await sync.RunManualToCompletionAsync(buyer, new([id]), ct);
         var synced = (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Single();
         Assert.Equal(("乙主管", "SENT"), (synced.Supervisor, synced.SendStatus));
         Assert.DoesNotContain("supervisor", synced.ChangedFields ?? []);
 
         // The baseline now follows IPMS, so a later real change is still noticed.
         ipms.Orders["LEGACY"] = ipms.Orders["LEGACY"] with { Supervisor = "丙主管" };
-        await sync.SyncNowAsync(buyer, new([id]), ct);
+        // A fresh hosted service consumes the durable request without the original browser or a manual drain.
+        var queued = await sync.SyncNowAsync(buyer, new([id]), ct);
+        using var worker = new OutsourceIpmsSyncService(EfTestSupport.DbContextFactory(database.Options), new AuditService([]),
+            ipms, new AppOptions { WorkerEnabled = false }, NullLogger<OutsourceIpmsSyncService>.Instance);
+        await worker.StartAsync(ct);
+        try
+        {
+            OutsourceSyncStatusResponse status;
+            do
+            {
+                await Task.Delay(250, ct);
+                status = await sync.StatusAsync(buyer, ct);
+            } while (status.Running);
+            Assert.Equal(queued.RunId, status.RunId);
+            Assert.Null(status.LastError);
+            Assert.Equal(1, status.LastReport!.Succeeded);
+        }
+        finally { await worker.StopAsync(ct); }
         Assert.Equal("PENDING_NOTICE", (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Single().SendStatus);
     }
 
@@ -362,16 +487,30 @@ public sealed class OutsourceSyncTests
         Assert.NotNull((await sync.DrainImportsAsync(queue, ct))?.Error);
         ipms.Unavailable = false;
         ipms.Orders["A1"] = ipms.Orders["A1"] with { Supervisor = "机构一课" };
-        var restarted = new OutsourceIpmsSyncService(factory, audit, ipms, new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance);
+        // One failed listing leaves just that work order queued. Its successfully fetched fields still apply.
+        var source = new OutsourceFunctionSpecTests.FakeTasks();
+        source.Tasks.Add(new("21", "B1", "研发-机构", "负责人", null, "missing", "规范书", "W2"));
+        var specs = new OutsourceFunctionSpecService(factory, new Yf.Api.Modules.Oem.Storage.OemStorage(database.Options),
+            source, NullLogger<OutsourceFunctionSpecService>.Instance);
+        var restarted = new OutsourceIpmsSyncService(factory, audit, ipms, new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance, specs);
         Assert.Equal(2, (await restarted.DrainImportsAsync(queue, ct))?.Processed);
+        var partial = await restarted.StatusAsync(viewer, ct);
+        Assert.NotNull(partial.LastReport);
+        Assert.Equal((1, 1, 1, 1), (partial.LastReport.TaskCount, partial.LastReport.Succeeded, partial.LastReport.Failed, partial.PendingImports));
+        Assert.Equal("B1", Assert.Single(partial.LastReport.Issues).WorkOrderNo);
         Assert.Null(await restarted.DrainImportsAsync(queue, ct));
+        source.Tasks.Clear();
+        var retry = new OutsourceIpmsSyncService(factory, audit, ipms, new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance, specs);
+        Assert.Equal(1, (await retry.DrainImportsAsync(queue, ct))?.Processed);
+        Assert.Equal(0, (await retry.StatusAsync(viewer, ct)).PendingImports);
+        Assert.Null(await retry.DrainImportsAsync(queue, ct));
         var imported = (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Single(x => x.WorkOrderNo == "A1");
         Assert.Equal("机构一课", imported.Supervisor);
         Assert.Contains(await items.ChangesAsync(viewer, imported.Id, ct), x => x.Source == "IPMS_IMPORT" && x.Field == "supervisor");
 
         // IPMS reports A1 shipped: the sync closes it (hidden by default, history says so, no vendor is told).
         ipms.Orders["A1"] = ipms.Orders["A1"] with { Closed = true };
-        var run = await sync.SyncNowAsync(buyer, new(null), ct);
+        var run = await sync.RunManualToCompletionAsync(buyer, new(null), ct);
         Assert.Equal((2, 1), (run.LastProcessed, run.LastClosed));
         Assert.Equal(["B1"], (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Select(x => x.WorkOrderNo));
         var closed = (await items.ListAsync(buyer, Query(true), 1, 20, 0, ct)).List.Single(x => x.WorkOrderNo == "A1");
@@ -383,14 +522,18 @@ public sealed class OutsourceSyncTests
             new("2026-11-05", vendor.Id, null, "备注", "NORMAL", closed.UpdatedAt), ct));
         Assert.Equal((409, "已完成的记录不能修改"), (edit.Status, edit.Message));
         ipms.Orders["A1"] = ipms.Orders["A1"] with { Quantity = 9 };
-        Assert.Equal(1, (await sync.SyncNowAsync(buyer, new(null), ct)).LastProcessed);
+        Assert.Equal(1, (await sync.RunManualToCompletionAsync(buyer, new(null), ct)).LastProcessed);
 
         // A buyer with every outsource permission is still not a system administrator.
+        var beforeDenied = await sync.StatusAsync(buyer, ct);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new([closed.Id]), ct))).Status);
+        var afterDenied = await sync.StatusAsync(buyer, ct);
+        Assert.Equal(beforeDenied.LastFinishedAt, afterDenied.LastFinishedAt);
+        Assert.Null(afterDenied.LastError);
         await database.ExecuteAsync("UPDATE user_roles SET role_id=(SELECT id FROM roles WHERE is_built_in=1 AND name='系统管理员') WHERE user_id=9822", ct);
         var admin = viewer;
         ipms.Orders["A1"] = ipms.Orders["A1"] with { Closed = false, ElectricalOwner = "新电控" };
-        var refreshed = await sync.SyncNowAsync(admin, new([closed.Id]), ct);
+        var refreshed = await sync.RunManualToCompletionAsync(admin, new([closed.Id]), ct);
         Assert.Equal((1, 1, 0), (refreshed.LastProcessed, refreshed.LastChanged, refreshed.LastClosed));
         var final = (await items.ListAsync(buyer, Query(true), 1, 20, 0, ct)).List.Single(x => x.Id == closed.Id);
         Assert.Equal((true, "新电控", closed.SendStatus), (final.Closed, final.ElectricalOwner, final.SendStatus));
@@ -398,4 +541,22 @@ public sealed class OutsourceSyncTests
     }
 
     private static OutsourceItemQuery Query(bool includeClosed) => new(null, null, null, null, null, null, null, includeClosed);
+}
+
+internal static class OutsourceManualSyncTestExtensions
+{
+    internal static async Task<OutsourceSyncStatusResponse> RunManualToCompletionAsync(this OutsourceIpmsSyncService service,
+        CurrentUser actor, OutsourceSyncRequest request, CancellationToken ct)
+    {
+        var queued = await service.SyncNowAsync(actor, request, ct);
+        Assert.True(queued.Running);
+        Assert.False(string.IsNullOrWhiteSpace(queued.RunId));
+        var outcome = await service.DrainManualAsync(ct);
+        Assert.NotNull(outcome);
+        Assert.Null(outcome.Error);
+        var status = await service.StatusAsync(actor, ct);
+        Assert.False(status.Running);
+        Assert.Equal(queued.RunId, status.RunId);
+        return status;
+    }
 }

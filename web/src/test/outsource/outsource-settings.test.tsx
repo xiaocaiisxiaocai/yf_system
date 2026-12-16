@@ -1,3 +1,4 @@
+import { Message } from '@arco-design/web-react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
@@ -607,6 +608,70 @@ describe('外协设定与入口回归保护', () => {
     await user.click(screen.getByRole('tab', { name: 'IPMS 同步' }))
     expect(screen.queryByText('设定加载失败')).not.toBeInTheDocument()
     expect(await screen.findByRole('switch', { name: '定时同步' })).toBeInTheDocument()
+  })
+
+  it('后台任务入队不提前报成功，轮询进度，完成后可按批次重试失败工令', async () => {
+    const user = userEvent.setup()
+    setInternalSession(['outsource:ipms_settings', 'outsource:sync'])
+    const success = vi.spyOn(Message, 'success')
+    const warning = vi.spyOn(Message, 'warning')
+    const queued = {
+      ...baseSyncStatus, workerEnabled: false, runId: 'queued-1', running: true, lastTrigger: 'MANUAL',
+      live: { stage: '排队中', workOrderNo: null, processed: 0, total: 3, succeeded: 0, failed: 0, missing: 0 },
+    }
+    const progress = { ...queued, live: { ...queued.live, stage: '功能规范书', workOrderNo: 'W003', processed: 2, succeeded: 1, failed: 1 } }
+    const finished = {
+      ...queued, running: false, live: null, retryable: 1, lastFinishedAt: '2026-11-09T18:00:05Z',
+      lastReport: { total: 3, succeeded: 2, failed: 1, unprocessed: 0, taskCount: 5, specsAdded: 0, specsUpdated: 1,
+        specsUnchanged: 0, specsCached: 0, specsAbsent: 1, specsRemoved: 0, issues: [] },
+    }
+    const statuses = [baseSyncStatus, progress, finished]
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
+      data: url.endsWith('/sync-status') ? statuses.shift() : url.endsWith('/mes-mirror/status') ? baseMirrorStatus
+        : url.endsWith('/mes-mirror/settings') ? baseMirrorSettings : [],
+    } as never))
+    const post = vi.spyOn(http, 'post').mockResolvedValueOnce({ data: queued } as never)
+      .mockResolvedValueOnce({ data: { ...queued, runId: 'queued-2' } } as never)
+    render(<MemoryRouter><OutsourceSettingsPage /></MemoryRouter>)
+    await user.click(await screen.findByRole('tab', { name: 'IPMS 同步' }))
+    await user.click(await screen.findByRole('button', { name: '立即同步' }))
+    expect(await screen.findByText('排队中')).toBeVisible()
+    expect(success).not.toHaveBeenCalled()
+    await act(async () => { fireEvent(document, new Event('visibilitychange')) })
+    expect(screen.getByText('当前工令 W003')).toBeVisible()
+    expect(screen.getByText('已处理 2 / 3')).toBeVisible()
+    await act(async () => { fireEvent(document, new Event('visibilitychange')) })
+    expect(warning).toHaveBeenCalledWith('成功 2，失败 1，IPMS 查无 0，未处理 0')
+    await user.click(await screen.findByRole('button', { name: '重试失败工令 (1)' }))
+    expect(post).toHaveBeenLastCalledWith('/outsource/items/sync', { itemIds: null, retryRunId: 'queued-1' })
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(screen.queryByText('重试失败工令 (1)')).toBeNull()
+  })
+
+  it('手动同步部分失败时重新读取最近一次明细，区分工令与任务并展示原因及建议', async () => {
+    const user = userEvent.setup()
+    setInternalSession(['outsource:ipms_settings', 'outsource:sync'])
+    let failed = false
+    const partial = {
+      ...baseSyncStatus, lastTrigger: 'MANUAL', lastFinishedAt: '2026-11-09T18:00:05Z', pendingImports: 1, workerEnabled: false,
+      lastError: '功能规范书抓取失败 1 条', lastProcessed: 2, lastChanged: 1,
+      lastReport: { total: 2, succeeded: 1, failed: 1, unprocessed: 0, taskCount: 5,
+        specsAdded: 0, specsUpdated: 1, specsUnchanged: 0, specsCached: 0, specsAbsent: 0, specsRemoved: 0,
+        issues: [{ workOrderNo: 'WO199', stage: '规范书', reason: 'IPMS 请求超时', suggestion: '网络恢复后同步所选工令' }] },
+    }
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
+      data: url.endsWith('/sync-status') ? (failed ? partial : baseSyncStatus) : url.endsWith('/mes-mirror/status') ? baseMirrorStatus
+        : url.endsWith('/mes-mirror/settings') ? baseMirrorSettings : [],
+    } as never))
+    vi.spyOn(http, 'post').mockImplementation(async () => { failed = true; throw new Error('503') })
+    render(<MemoryRouter><OutsourceSettingsPage /></MemoryRouter>)
+    await user.click(await screen.findByRole('tab', { name: 'IPMS 同步' }))
+    await user.click(await screen.findByRole('button', { name: '立即同步' }))
+    expect(await screen.findByText('部分失败')).toBeVisible()
+    for (const value of [/共 2，成功 1，失败 1/, /手动完成于/, /后台服务未启用/, '导入待同步 1 条', '抓取 5 条',
+      /更新 1，未变 0/, 'WO199', 'IPMS 请求超时', '网络恢复后同步所选工令']) {
+      expect(screen.getByText(value)).toBeVisible()
+    }
   })
 
   it('IPMS 未配置时立即同步按钮不可点击且不发起同步请求', async () => {

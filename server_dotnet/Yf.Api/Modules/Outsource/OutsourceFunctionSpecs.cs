@@ -51,7 +51,7 @@ public sealed partial class OutsourceFunctionSpecService(
     /// Refreshes the tasks and specification listings of <paramref name="workOrderNos"/>. Returns null on success or when
     /// IPMS is not set up (development data); otherwise a message for the sync status. Data already fetched stays in use.
     /// </summary>
-    internal async Task<string?> SyncAsync(IReadOnlyCollection<string> workOrderNos, Func<Task> heartbeat, CancellationToken ct, bool force = false)
+    internal async Task<string?> SyncAsync(IReadOnlyCollection<string> workOrderNos, Func<Task> heartbeat, CancellationToken ct, bool force = false, OutsourceSyncProgress? progress = null)
     {
         if (workOrderNos.Count == 0 || !await ipms.IsConfiguredAsync(ct)) return null;
         var failedSpecs = 0;
@@ -59,14 +59,25 @@ public sealed partial class OutsourceFunctionSpecService(
         {
             var tasks = await ipms.FetchProductionTasksAsync(chunk, ct);
             await ReplaceTasksAsync(chunk, tasks, ct);
-            await heartbeat();
-            foreach (var (no, index) in chunk.Select((no, index) => (no, index)))
+            if (progress is not null)
             {
-                if (index % 50 == 49) await heartbeat();
-                try { await SyncSpecAsync(no, tasks.Where(x => string.Equals(x.WorkOrderNo, no, StringComparison.OrdinalIgnoreCase)), force, ct); }
+                progress.TaskCount += tasks.DistinctBy(x => x.TaskId).Count();
+                progress.Stage = "功能规范书";
+            }
+            await heartbeat();
+            foreach (var no in chunk)
+            {
+                if (progress != null) progress.CurrentOrder = no;
+                await heartbeat();
+                try
+                {
+                    var result = await SyncSpecAsync(no, tasks.Where(x => string.Equals(x.WorkOrderNo, no, StringComparison.OrdinalIgnoreCase)), force, ct);
+                    progress?.RecordSpec(result);
+                }
                 catch (IpmsUnavailableException unavailable)
                 {
                     failedSpecs++;
+                    progress?.Fail(no, "功能规范书", unavailable.Message);
                     logger.LogInformation("Reading the function specification of work order {WorkOrderNo} failed: {Reason}", no, unavailable.Message);
                 }
             }
@@ -94,7 +105,7 @@ public sealed partial class OutsourceFunctionSpecService(
         await transaction.CommitAsync(ct);
     }
 
-    private async Task SyncSpecAsync(string workOrderNo, IEnumerable<IpmsProductionTask> tasks, bool force, CancellationToken ct)
+    private async Task<SpecRefresh> SyncSpecAsync(string workOrderNo, IEnumerable<IpmsProductionTask> tasks, bool force, CancellationToken ct)
     {
         // Every task of a work order carries the same specification; prefer the 研发-机构 one.
         var source = tasks.Where(x => x.SpecificationId is not null && x.WorkId is not null)
@@ -105,12 +116,12 @@ public sealed partial class OutsourceFunctionSpecService(
         if (source is null)
         {
             if (existing is not null) await RemoveSpecAsync(context, existing, ct);
-            return;
+            return existing is null ? SpecRefresh.Absent : SpecRefresh.Removed;
         }
         var specId = source.SpecificationId!;
         var workId = source.WorkId!;
         if (!force && existing is not null && existing.SpecificationId == specId && existing.WorkId == workId
-            && existing.FetchedAt > now - SpecFreshFor) return;
+            && existing.FetchedAt > now - SpecFreshFor) return SpecRefresh.Cached;
 
         var detail = await ipms.FetchSpecAsync(specId, workId, ct);
         var sameExport = existing is not null && existing.SpecificationId == specId && existing.WorkId == workId
@@ -154,6 +165,7 @@ public sealed partial class OutsourceFunctionSpecService(
             await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
+        return existing is null ? SpecRefresh.Added : sameExport ? SpecRefresh.Unchanged : SpecRefresh.Updated;
     }
 
     // Cache files have immutable random names. Retain the old references and bytes in the same

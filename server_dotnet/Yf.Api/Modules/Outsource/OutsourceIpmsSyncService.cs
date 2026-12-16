@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Data;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
@@ -12,7 +13,7 @@ namespace Yf.Api.Modules.Outsource;
 /// Changes never send mail: an item already sent to its vendor only becomes PENDING_NOTICE for purchasing to review.
 /// A failed run keeps the existing data and waits for the next schedule or a manual run. See 外协清单契约 → IPMS 同步.
 /// </summary>
-public sealed class OutsourceIpmsSyncService(
+public sealed partial class OutsourceIpmsSyncService(
     IDbContextFactory<YfDbContext> dbFactory,
     AuditService audit,
     IIpmsClient ipms,
@@ -89,67 +90,93 @@ public sealed class OutsourceIpmsSyncService(
         return await StatusAsync(context, ct);
     }
 
-    /// <summary>Runs a sync now for the selected open items (or all of them) and returns the resulting status.</summary>
-    public async Task<OutsourceSyncStatusResponse> SyncNowAsync(CurrentUser actor, OutsourceSyncRequest request, CancellationToken ct)
-    {
-        var ids = request.ItemIds?.Distinct().ToArray();
-        if (ids is { Length: > MaximumManualItems }) throw ApiException.BadRequest($"一次最多同步 {MaximumManualItems} 条");
-        var outcome = await RunAsync("MANUAL", actor, ids is { Length: > 0 } ? ids : null, null, ct)
-            ?? throw ApiException.Conflict("IPMS 同步正在进行，请稍后再试");
-        if (outcome.Error is not null) throw ApiException.Unavailable(outcome.Error);
-        return await StatusAsync(actor, ct);
-    }
-
-    // ---- run ----
-
-    /// <summary>
-    /// One synchronization pass. Returns null when another run holds the lease (or, for a scheduled run, today's run
-    /// already started). Item updates are compare-and-set on <c>updated_at</c>, so a concurrent purchasing edit wins and
-    /// the item is refreshed on the next run.
-    /// </summary>
-    internal async Task<Outcome?> RunAsync(string trigger, CurrentUser? actor, ulong[]? itemIds, DateOnly? scheduledFor, CancellationToken ct)
+    // The database row serializes scheduled, import and manual work across all hosts.
+    internal async Task<Outcome?> RunAsync(string trigger, CurrentUser? actor, ulong[]? itemIds, DateOnly? scheduledFor, CancellationToken ct,
+        ManualJob? job = null, MySqlConnector.MySqlConnection? owner = null)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await context.Database.OpenConnectionAsync(ct);
-        if (!await TryClaimAsync(context, trigger, actor, itemIds is not null, scheduledFor, ct)) return null;
+        var runId = job?.RunId ?? Guid.NewGuid().ToString("N");
+        if (job == null && !await TryClaimAsync(context, trigger, runId, scheduledFor, ct)) return null;
 
-        int processed = 0, changed = 0, closed = 0, missing = 0;
+        int processed = job?.Processed ?? 0, changed = job?.Changed ?? 0, closed = job?.Closed ?? 0, missing = job?.Missing ?? 0;
         string? error = null;
         ApiException? authorizationError = null;
-        string? taskError = null;
+        var progress = new OutsourceSyncProgress();
+        if (job?.Checkpoint is { } saved) progress.Restore(saved);
+        var retryIds = new HashSet<ulong>(job?.FailedIds ?? []);
+        OutsourceItem[] batch = [];
+        bool interrupted = false;
+        long nextPublish = 0;
+
+        async Task PublishAsync(bool force = false)
+        {
+            if (!force && Environment.TickCount64 < nextPublish) return;
+            nextPublish = Environment.TickCount64 + 1000;
+            var live = JsonSerializer.Serialize(progress.Live());
+            if (owner != null)
+            {
+                // The named lock and progress write use the same connection. Loss of ownership stops this worker.
+                await using var update = owner.CreateCommand();
+                update.CommandText = "UPDATE outsource_sync_state SET live_json=@live WHERE id=1 AND run_id=@run AND manual_job_json IS NOT NULL";
+                update.Parameters.AddWithValue("@live", live);
+                update.Parameters.AddWithValue("@run", runId);
+                await update.ExecuteNonQueryAsync(ct);
+            }
+            else
+                await context.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE outsource_sync_state SET live_json={live}, lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE
+                    WHERE id=1 AND run_id={runId}
+                    """, ct);
+        }
+
         try
         {
-            var includeClosed = actor is not null && itemIds is not null &&
-                (await OutsourceEditor.LoadAsync(context, actor.Id, ct)).IsSystemAdmin;
-            if (actor is not null && itemIds is not null && !includeClosed &&
-                await context.OutsourceItems.AnyAsync(x => itemIds.Contains(x.Id) && x.ClosedAt != null, ct))
-                throw ApiException.Forbidden("仅系统管理员可以刷新已完成的工令");
-
+            var includeClosed = job?.IncludeClosed == true;
+            if (job != null && actor != null)
+            {
+                await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+                await AuthorizeManualSyncAsync(context, actor, job.Selected, ct);
+                if (includeClosed && !await AccessService.IsSystemAdminAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct))
+                    throw ApiException.Forbidden("仅系统管理员可以刷新已完成的工令");
+                await tx.CommitAsync(ct);
+            }
             var vendorKeys = (await OutsourceFieldLayout.LoadAsync(context, ct)).NoticeKeys;
-            ulong afterId = 0;
+            var scope = context.OutsourceItems.AsNoTracking().Where(x => (includeClosed || x.ClosedAt == null)
+                && (itemIds == null || itemIds.Contains(x.Id)) && (trigger != "IMPORT" || x.IpmsRefreshToken != null));
+            progress.Total = job?.Ids.Length ?? await scope.CountAsync(ct);
+            ulong afterId = job?.AfterId ?? 0;
             while (true)
             {
-                var batch = await context.OutsourceItems.AsNoTracking()
-                    .Where(x => x.Id > afterId && (includeClosed || x.ClosedAt == null)
-                        && (itemIds == null || itemIds.Contains(x.Id)) && (trigger != "IMPORT" || x.IpmsRefreshToken != null))
+                batch = await scope.Where(x => x.Id > afterId)
                     .OrderBy(x => x.Id).Take(BatchSize).ToArrayAsync(ct);
                 if (batch.Length == 0) break;
                 afterId = batch[^1].Id;
                 var numbers = batch.Select(x => x.WorkOrderNo).ToArray();
-                var batchError = functionSpecs is null ? null :
-                    await functionSpecs.SyncAsync(numbers, () => RenewLeaseAsync(context, ct), ct, force: trigger != "SCHEDULED");
-                taskError ??= batchError;
+                progress.BeginBatch(numbers);
+                await PublishAsync(true);
+                if (functionSpecs is not null)
+                    await functionSpecs.SyncAsync(numbers, () => PublishAsync(), ct, force: trigger != "SCHEDULED", progress: progress);
+                progress.Stage = "工令资料";
+                progress.CurrentOrder = null;
+                await PublishAsync(true);
                 var found = trigger == "IMPORT" ? await ipms.LookupForImportAsync(numbers, ct) : await ipms.LookupAsync(numbers, ct);
                 var byNo = found.Values.ToDictionary(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
                 foreach (var order in await TaskOnlyOrdersAsync(context, batch.Where(x => !byNo.ContainsKey(x.WorkOrderNo)).ToArray(), ct))
                     byNo[order.WorkOrderNo] = order;
                 var now = await DbClock.UtcNowAsync(context, ct, 3);
                 var snapshots = await EffectiveSnapshotsAsync(context, batch, byNo, now, ct);
-                var skipped = new HashSet<ulong>();
+                progress.Stage = "工令写入";
                 foreach (var item in batch)
                 {
+                    progress.CurrentOrder = item.WorkOrderNo;
+                    await PublishAsync();
                     processed++;
-                    if (!byNo.TryGetValue(item.WorkOrderNo, out var order)) { missing++; continue; }
+                    if (!byNo.TryGetValue(item.WorkOrderNo, out var order))
+                    {
+                        if (!progress.HasFailed(item.WorkOrderNo)) missing++;
+                        progress.Complete(item.WorkOrderNo, false);
+                        continue;
+                    }
                     var result = await ApplyAsync(context, item, order, snapshots[item.Id], now,
                         trigger switch
                         {
@@ -157,32 +184,43 @@ public sealed class OutsourceIpmsSyncService(
                             "IMPORT" => OutsourceHistory.IpmsImport,
                             _ => OutsourceHistory.IpmsManual,
                         },
-                        actor, itemIds is not null, vendorKeys, ct);
-                    if (!result.Applied) skipped.Add(item.Id);
+                        actor, job?.Selected ?? (itemIds is not null), vendorKeys, ct);
+                    if (!result.Applied) progress.Fail(item.WorkOrderNo, progress.Stage, "同步期间工令已被修改或删除");
+                    progress.Complete(item.WorkOrderNo, true);
                     if (result.Changed) changed++;
                     if (result.Closed) closed++;
                 }
-                if (batchError is null)
+                foreach (var group in batch.Where(x => x.IpmsRefreshToken != null && !progress.HasFailed(x.WorkOrderNo))
+                    .GroupBy(x => x.IpmsRefreshToken))
                 {
-                    foreach (var group in batch.Where(x => x.IpmsRefreshToken != null && !skipped.Contains(x.Id))
-                        .GroupBy(x => x.IpmsRefreshToken))
-                    {
-                        var completed = group.Select(x => x.Id).ToArray();
-                        var token = group.Key;
-                        await context.OutsourceItems.Where(x => completed.Contains(x.Id) && x.IpmsRefreshToken == token)
-                            .ExecuteUpdateAsync(s => s.SetProperty(x => x.IpmsRefreshToken, (string?)null)
-                                .SetProperty(x => x.UpdatedAt, x => x.UpdatedAt), ct);
-                    }
+                    var completed = group.Select(x => x.Id).ToArray();
+                    var token = group.Key;
+                    await context.OutsourceItems.Where(x => completed.Contains(x.Id) && x.IpmsRefreshToken == token)
+                        .ExecuteUpdateAsync(s => s.SetProperty(x => x.IpmsRefreshToken, (string?)null)
+                            .SetProperty(x => x.UpdatedAt, x => x.UpdatedAt), ct);
                 }
-                await RenewLeaseAsync(context, ct);
+                foreach (var item in batch.Where(x => progress.HasFailed(x.WorkOrderNo))) retryIds.Add(item.Id);
+                await PublishAsync(true);
+                if (job != null)
+                {
+                    var checkpoint = JsonSerializer.Serialize(job with
+                    {
+                        AfterId = afterId, Processed = processed, Changed = changed, Closed = closed, Missing = missing,
+                        Checkpoint = progress.Report(), FailedIds = retryIds.ToArray(),
+                    });
+                    await context.Database.ExecuteSqlInterpolatedAsync($"""
+                        UPDATE outsource_sync_state SET manual_job_json={checkpoint} WHERE id=1 AND run_id={runId}
+                        """, ct);
+                }
                 if (batch.Length < BatchSize) break;
             }
             // A specification failure still permits the successful task data to be applied.
-            error ??= taskError;
+            if (progress.Failed > 0) error = $"有 {progress.Failed} 笔工令同步失败，请查看同步明细";
         }
         catch (IpmsUnavailableException unavailable)
         {
             error = unavailable.Message;
+            progress.FailBatch(error);
         }
         catch (ApiException denied) when (denied.Status == 403)
         {
@@ -192,7 +230,13 @@ public sealed class OutsourceIpmsSyncService(
         catch (OperationCanceledException)
         {
             // A pass that stopped half way must not be recorded as a success.
+            interrupted = job != null;
             error = "同步被中断";
+            throw;
+        }
+        catch (Exception) when (owner != null && owner.State != ConnectionState.Open)
+        {
+            interrupted = true;
             throw;
         }
         catch (Exception unexpected)
@@ -202,46 +246,45 @@ public sealed class OutsourceIpmsSyncService(
         }
         finally
         {
-            // Release even when cancelled so the next run is not blocked for the lease period.
-            var errorText = error;
-            await context.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE outsource_sync_state
-                SET lease_until=NULL, last_finished_at=UTC_TIMESTAMP(3),
-                    last_success_at=CASE WHEN {errorText} IS NULL THEN UTC_TIMESTAMP(3) ELSE last_success_at END,
-                    last_error={errorText}, last_processed={processed}, last_changed={changed},
-                    last_closed={closed}, last_missing={missing}
-                WHERE id=1
-                """, CancellationToken.None);
+            // Cancellation or loss of the worker connection leaves the durable checkpoint for the next owner.
+            if (!interrupted)
+            {
+                foreach (var item in batch.Where(x => progress.HasFailed(x.WorkOrderNo))) retryIds.Add(item.Id);
+                var retryJson = retryIds.Count == 0 ? null : JsonSerializer.Serialize(retryIds);
+                var errorText = error;
+                var reportJson = JsonSerializer.Serialize(progress.Report());
+                await context.Database.ExecuteSqlInterpolatedAsync($"""
+                    UPDATE outsource_sync_state
+                    SET lease_until=NULL, last_finished_at=UTC_TIMESTAMP(3), manual_job_json=NULL, live_json=NULL, retry_ids_json={retryJson},
+                        last_success_at=CASE WHEN {errorText} IS NULL THEN UTC_TIMESTAMP(3) ELSE last_success_at END,
+                        last_error={errorText}, last_processed={processed}, last_changed={changed},
+                        last_closed={closed}, last_missing={missing}, last_report_json={reportJson}
+                    WHERE id=1 AND run_id={runId}
+                    """, CancellationToken.None);
+            }
         }
+        await context.Database.OpenConnectionAsync(ct);
         await audit.WriteAsync(context.Database.Connection(), null, actor?.Id, "OUTSOURCE_IPMS_SYNC", "outsource_item", null, new
         {
             targetName = "IPMS 同步", trigger, processed, changed, closed, missing, error,
-            selected = itemIds?.Length,
+            selected = job is { Selected: false } ? null : itemIds?.Length, runId,
         }, null, ct);
         if (authorizationError is not null) throw authorizationError;
         return new(processed, changed, closed, missing, error);
     }
 
-    private static async Task<bool> TryClaimAsync(YfDbContext context, string trigger, CurrentUser? actor, bool selected,
+    private static async Task<bool> TryClaimAsync(YfDbContext context, string trigger, string runId,
         DateOnly? scheduledFor, CancellationToken ct)
     {
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        if (actor is not null) await AuthorizeManualSyncAsync(context, actor, selected, ct);
         await EnsureRowAsync(context, ct);
-        var claimed = scheduledFor is { } day
-            ? await context.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE outsource_sync_state
-                SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE, last_started_at=UTC_TIMESTAMP(3),
-                    last_trigger={trigger}, scheduled_for={day}
-                WHERE id=1 AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
-                  AND (scheduled_for IS NULL OR scheduled_for < {day})
-                """, ct)
-            : await context.Database.ExecuteSqlInterpolatedAsync($"""
-                UPDATE outsource_sync_state
-                SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE, last_started_at=UTC_TIMESTAMP(3), last_trigger={trigger}
-                WHERE id=1 AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
-                """, ct);
-        await transaction.CommitAsync(ct);
+        var claimed = await context.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE outsource_sync_state
+            SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE, last_started_at=UTC_TIMESTAMP(3),
+                last_trigger={trigger}, run_id={runId}, live_json=NULL, retry_ids_json=NULL,
+                scheduled_for=COALESCE({scheduledFor},scheduled_for)
+            WHERE id=1 AND manual_job_json IS NULL AND (lease_until IS NULL OR lease_until < UTC_TIMESTAMP(3))
+              AND ({scheduledFor} IS NULL OR scheduled_for IS NULL OR scheduled_for < {scheduledFor})
+            """, ct);
         return claimed != 0;
     }
 
@@ -338,7 +381,7 @@ public sealed class OutsourceIpmsSyncService(
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         if (actor is null) await AccessService.LockBusinessAsync(context.Database.Connection(), context.Database.RequireTransaction(), ct);
         else await AuthorizeManualSyncAsync(context, actor, selected, ct);
-        if (item.ClosedAt is not null && (actor is null || !selected || !(await OutsourceEditor.LoadAsync(context, actor.Id, ct)).IsSystemAdmin))
+        if (item.ClosedAt is not null && (actor is null || !selected || !await AccessService.IsSystemAdminAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct)))
             throw ApiException.Forbidden("仅系统管理员可以刷新已完成的工令");
         if (rebased is not null)
             await context.OutsourceItems.Where(x => x.Id == item.Id && x.LastSentSnapshot == item.LastSentSnapshot)
@@ -411,7 +454,10 @@ public sealed class OutsourceIpmsSyncService(
         return outcome;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override Task ExecuteAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(ManualLoopAsync(stoppingToken), ScheduledLoopAsync(stoppingToken));
+
+    private async Task ScheduledLoopAsync(CancellationToken stoppingToken)
     {
         if (!options.WorkerEnabled) return;
         using var timer = new PeriodicTimer(ScanInterval);
@@ -438,9 +484,6 @@ public sealed class OutsourceIpmsSyncService(
 
     // ---- helpers ----
 
-    private static Task RenewLeaseAsync(YfDbContext context, CancellationToken ct) => context.Database.ExecuteSqlInterpolatedAsync(
-        $"UPDATE outsource_sync_state SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE WHERE id=1", ct);
-
     private static Task EnsureRowAsync(YfDbContext context, CancellationToken ct) =>
         context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO outsource_sync_state(id,sync_time) VALUES(1,{DefaultSyncTime}) ON DUPLICATE KEY UPDATE id=1", ct);
 
@@ -449,9 +492,19 @@ public sealed class OutsourceIpmsSyncService(
         await EnsureRowAsync(context, ct);
         var state = await context.OutsourceSyncState.AsNoTracking().SingleAsync(x => x.Id == 1, ct);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
-        return new(state.SyncTime, state.ScheduleEnabled, await ipms.IsConfiguredAsync(ct), state.LeaseUntil is { } lease && lease > now,
-            Utc(state.LastStartedAt), Utc(state.LastFinishedAt), Utc(state.LastSuccessAt), state.LastError, state.LastTrigger,
-            state.LastProcessed, state.LastChanged, state.LastClosed, state.LastMissing);
+        var running = state.ManualJobJson != null || (state.LeaseUntil is { } lease && lease > now);
+        // A process crash cannot run the finally block. Do not attribute the previous result to the expired run.
+        var interrupted = !running && state.LeaseUntil != null && state.LastStartedAt is { } start
+            && (state.LastFinishedAt == null || start > state.LastFinishedAt);
+        return new(state.SyncTime, state.ScheduleEnabled, await ipms.IsConfiguredAsync(ct), running,
+            Utc(state.LastStartedAt), interrupted ? null : Utc(state.LastFinishedAt), Utc(state.LastSuccessAt),
+            interrupted ? "同步任务已过期，未收到完成结果，请检查后台服务并重新同步" : state.LastError, state.LastTrigger,
+            interrupted ? 0 : state.LastProcessed, interrupted ? 0 : state.LastChanged,
+            interrupted ? 0 : state.LastClosed, interrupted ? 0 : state.LastMissing,
+            running || interrupted || state.LastReportJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<OutsourceSyncReport>(state.LastReportJson),
+            await context.OutsourceItems.CountAsync(x => x.IpmsRefreshToken != null && x.ClosedAt == null, ct), options.WorkerEnabled,
+            state.RunId, running || state.RetryIdsJson == null ? 0 : JsonSerializer.Deserialize<ulong[]>(state.RetryIdsJson)!.Length,
+            running && state.LiveJson != null ? JsonSerializer.Deserialize<OutsourceSyncLive>(state.LiveJson) : null);
     }
 
     private static DateTime? Utc(DateTime? value) => value is { } v ? DateTime.SpecifyKind(v, DateTimeKind.Utc) : null;

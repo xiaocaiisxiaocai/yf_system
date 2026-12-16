@@ -283,7 +283,7 @@ public sealed class OutsourceItemTypeTests
         // IPMS reports a new quantity: the type entered by staff stays as it is.
         f.Ipms.Orders["W1"] = f.Ipms.Orders["W1"] with { Quantity = 9 };
 
-        await f.Sync.SyncNowAsync(f.Buyer, new(null), ct);
+        await f.Sync.RunManualToCompletionAsync(f.Buyer, new(null), ct);
 
         var item = Assert.Single((await f.Items.ListAsync(f.Buyer, new OutsourceItemQuery(null, null, null, null, null, null, null, false), 1, 20, 0, ct)).List);
         Assert.Equal(("OEMA", 9), (item.TypeCode, item.Quantity));
@@ -322,7 +322,7 @@ public sealed class OutsourceItemTypeTests
 
         // IPMS reports another due date: 最新交期 follows it (even over the purchaser's edit) and 原始交期 stays.
         f.Ipms.Orders["W1"] = f.Ipms.Orders["W1"] with { DueDate = new DateOnly(2030, 1, 1) };
-        await f.Sync.SyncNowAsync(f.Buyer, new(null), ct);
+        await f.Sync.RunManualToCompletionAsync(f.Buyer, new(null), ct);
         var after = (await f.Items.ListAsync(f.Buyer, All(), 1, 20, 0, ct)).List.Single(x => x.WorkOrderNo == "W1");
         Assert.Equal((new DateOnly(2030, 1, 1), w1.OriginalDueDate), (after.LatestDueDate, after.OriginalDueDate));
     }

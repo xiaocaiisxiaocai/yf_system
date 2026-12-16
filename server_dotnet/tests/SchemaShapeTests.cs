@@ -127,6 +127,8 @@ public sealed class SchemaShapeTests
         "20261215115344_AddContactCellMergeLeft",
         "20261215160031_AddOutsourceProductionTasksAndFunctionSpecs",
         "20261216020254_ArchiveFunctionSpecsAndQueueImports",
+        "20261216024909_StoreOutsourceSyncReport",
+        "20261216030317_QueueManualOutsourceSync",
     ];
 
     [Fact]
