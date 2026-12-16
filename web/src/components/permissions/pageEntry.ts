@@ -25,6 +25,8 @@ const entries: Record<string, readonly string[]> = {
 
 export function pageEntry(page: string, selected: ReadonlySet<string>) {
   const has = (code: string) => selected.has(code)
+  if (page === 'outsource' && !has('outsource:view') && has('outsource:sync_view'))
+    return has('outsource:ipms_settings') ? '从工令设定查看同步明细' : '仅同步明细'
   if (page === 'contact-sheet') {
     if (OEM_DIRECTORY_PERMISSIONS.some(has) && has('outsource:contact_view')) return '从厂商与账号进入'
     return has('outsource:contact_view') ? '可进入' : '无入口'

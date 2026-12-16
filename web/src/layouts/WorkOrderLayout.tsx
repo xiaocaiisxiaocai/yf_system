@@ -1,6 +1,6 @@
 import { ANNOUNCEMENT_CENTER_PERMISSIONS } from '../announcements/announcementPermissions'
 import { Button, Result } from '@arco-design/web-react'
-import { IconBook, IconCheckCircle, IconEmail, IconFile, IconList, IconNotification, IconSettings, IconStorage, IconUserGroup } from '@arco-design/web-react/icon'
+import { IconSync, IconBook, IconCheckCircle, IconEmail, IconFile, IconList, IconNotification, IconSettings, IconStorage, IconUserGroup } from '@arco-design/web-react/icon'
 import { useNavigate } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import AccountMenu from '../components/AccountMenu'
@@ -39,6 +39,8 @@ export default function WorkOrderLayout() {
     { path: CONTACT_SHEET_PATH, label: '对接联络表', icon: <IconBook />, visible: has(OUTSOURCE_PERMISSIONS.contactView) && !(oem && OEM_DIRECTORY_PERMISSIONS.some(has)) },
     { path: '/oem/announcements', label: '公告中心', icon: <IconNotification />, visible: oem && ANNOUNCEMENT_CENTER_PERMISSIONS.some(has) },
     { path: '/oem/records', label: '记录', icon: <IconEmail />, visible: canViewMail || (oem && has('oem:audit_view')) },
+    { path: '/outsource/sync-details', label: 'IPMS 同步明细', icon: <IconSync />,
+      visible: has(OUTSOURCE_PERMISSIONS.syncView) && !has(OUTSOURCE_PERMISSIONS.view) && !has(OUTSOURCE_PERMISSIONS.ipmsSettings) },
     { path: '/outsource/ipms-data', label: 'IPMS 资料', icon: <IconStorage />, visible: has(OUTSOURCE_PERMISSIONS.ipmsView), admin: true },
     { path: OUTSOURCE_MANAGEMENT_PATH, label: '外协管理设定', icon: <IconUserGroup />, visible: oem && OUTSOURCE_MANAGEMENT_PERMISSIONS.some(has), admin: true },
     { path: '/outsource/settings', label: '外发工令设定', icon: <IconSettings />, visible: OUTSOURCE_SETTINGS_PAGE_PERMISSIONS.some(has), admin: true },

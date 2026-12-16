@@ -16,6 +16,7 @@ internal static class OutsourcePermissions
     internal const string SpecView = "outsource:spec_view";
     internal const string FileView = "outsource:file_view";
     internal const string FileDownload = "outsource:file_download";
+    internal const string SyncView = "outsource:sync_view";
     internal const string SyncAll = "outsource:sync_all";
     internal const string SkipNotice = "outsource:skip_notice";
     internal const string ImportUpdate = "outsource:import_update";

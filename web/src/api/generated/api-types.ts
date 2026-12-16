@@ -3365,6 +3365,7 @@ export interface ApiResponses {
   "DELETE /outsource/settings/vendor-emails/{id}": EmptyResponse
   "PUT /outsource/settings/vendor-emails/{id}": OutsourceVendorEmailResponse
   "GET /outsource/settings/vendors": Array<OutsourceVendorResponse>
+  "GET /outsource/sync-control": OutsourceSyncStatusResponse
   "GET /outsource/sync-status": OutsourceSyncStatusResponse
   "GET /permissions": Array<PermissionResponse>
   "GET /project-copies/{copyId}/files": PageResponseOfFileCopyHistoryItem

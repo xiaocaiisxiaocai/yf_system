@@ -36,6 +36,7 @@ public sealed partial class OutsourceIpmsSyncService
                 throw ApiException.Conflict("IPMS 同步正在进行，请稍后再试");
             if (request.RetryRunId != null)
             {
+                await AccessService.RequirePermissionAsync(db.Database.Connection(), db.Database.RequireTransaction(), actor, OutsourcePermissions.SyncView, ct);
                 if (request.RetryRunId != state.RunId || state.RetryIdsJson == null)
                     throw ApiException.Conflict("同步结果已更新，请刷新后重试");
                 ids = JsonSerializer.Deserialize<ulong[]>(state.RetryIdsJson)!;
@@ -65,7 +66,7 @@ public sealed partial class OutsourceIpmsSyncService
             await tx.CommitAsync(ct);
         }
         // Once committed the task must run even if the browser disconnects before receiving its response.
-        try { return await StatusAsync(actor, ct); }
+        try { return await OperatorStatusAsync(actor, true, ct); }
         finally
         {
             try { manualWake.Release(); } catch (SemaphoreFullException) { /* already signalled */ }

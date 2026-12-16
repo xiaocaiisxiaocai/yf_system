@@ -6,9 +6,9 @@ import {
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconDownload, IconEdit, IconEmail, IconFilter, IconHistory, IconSync, IconUpload } from '@arco-design/web-react/icon'
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
-import http, { type QuietRequestConfig } from '../../api/client'
+import http from '../../api/client'
 import { SyncDetailsButton } from '../components/SyncDetails'
-import { notifySyncResult, useSyncPolling } from '../syncStatus'
+import { notifySyncResult, readSyncStatus, useSyncPolling } from '../syncStatus'
 import { fmtTime, type ApiResponses } from '../../api/types'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import ExcelImportDialog, { type ImportBatchOutcome, type ImportPreviewRow, type ImportRowOutcome } from '../../components/ExcelImportDialog'
@@ -120,7 +120,7 @@ export default function OutsourceListPage() {
 function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const administrator = useAuth(s => s.user?.isSystemAdmin === true)
   const canSync = permissions.has(OUTSOURCE_PERMISSIONS.sync)
-  const showSync = canSync || permissions.has(OUTSOURCE_PERMISSIONS.ipmsSettings)
+  const showSync = permissions.has(OUTSOURCE_PERMISSIONS.syncView)
   const showHistory = permissions.has(OUTSOURCE_PERMISSIONS.history)
   const showFiles = permissions.has(OUTSOURCE_PERMISSIONS.fileView)
   const showSpec = permissions.has(OUTSOURCE_PERMISSIONS.specView)
@@ -222,7 +222,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     try {
       const [listResponse, syncResponse] = await Promise.all([
         listOutsourceItems({ ...params, page, pageSize }),
-        showSync ? http.get<ApiResponses['GET /outsource/sync-status']>('/outsource/sync-status') : null,
+        showSync || canSync ? readSyncStatus(showSync) : null,
       ])
       if (seq !== sequence.current) return
       setItems(listResponse.data.list); setTotal(Number(listResponse.data.total))
@@ -234,7 +234,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     } finally {
       if (seq === sequence.current) setLoading(false)
     }
-  }, [params, page, pageSize, canSend, refreshQueue, showSync])
+  }, [params, page, pageSize, canSend, refreshQueue, showSync, canSync])
 
   useEffect(() => {
     let active = true
@@ -251,14 +251,12 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const refreshSyncStatus = useCallback(async () => {
     const seq = sequence.current
     const statusSeq = ++syncRequest.current
-    const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
-      '/outsource/sync-status', { quietNetworkError: true } as QuietRequestConfig,
-    )
+    const response = await readSyncStatus(showSync, true)
     if (seq !== sequence.current || statusSeq !== syncRequest.current) return
     setSyncStatus(response.data)
-    if (!response.data.running && response.data.lastFinishedAt !== syncStatus?.lastFinishedAt) await load()
-  }, [load, syncStatus?.lastFinishedAt])
-  useSyncPolling(syncStatus, refreshSyncStatus)
+    if (!response.data.running && (syncStatus?.running || response.data.lastFinishedAt !== syncStatus?.lastFinishedAt)) await load()
+  }, [load, syncStatus?.lastFinishedAt, syncStatus?.running, showSync])
+  useSyncPolling(showSync || canSync ? syncStatus : null, refreshSyncStatus, showSync)
 
   // 搜索框里还没提交的文字；提交或筛选条件变化后以 filters 为准。
   const [searchDraft, setSearchDraft] = useState<string | null>(null)
@@ -347,10 +345,10 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         retryRunId ? { itemIds: null, retryRunId } : { itemIds: syncIds.length > 0 ? syncIds : null })
       syncRequest.current += 1
       setSyncStatus(response.data)
-      notifySyncResult(response.data)
+      notifySyncResult(response.data, showSync)
       if (!response.data.running) await load()
     } catch (error) {
-      reportRequestError(error, '同步失败，请查看 IPMS 同步明细')
+      reportRequestError(error, showSync ? '同步失败，请查看 IPMS 同步明细' : '同步请求失败')
       await load()
     } finally {
       submitting.current = false
@@ -732,7 +730,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         {filters.sortField && <Button type="text" onClick={() => setSort()}>重置排序</Button>}
       </Space>
       <Space wrap className="outsource-list-actions">
-        {syncStatus && <SyncDetailsButton status={syncStatus} onRefresh={refreshSyncStatus}
+        {showSync && syncStatus && <SyncDetailsButton status={syncStatus} onRefresh={refreshSyncStatus}
           submitting={syncing} onRetry={canSyncAll ? syncNow : undefined} />}
         {canSync && (selected.length > 0 || !canSyncAll) && <Button icon={<IconSync />} loading={syncing}
           disabled={!syncStatus?.ipmsConfigured || syncStatus.running || !syncIds.length}

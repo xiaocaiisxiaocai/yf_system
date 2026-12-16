@@ -15,6 +15,8 @@ describe('权限按页面登记', () => {
     expect(missingCondition('outsource:sync_all', new Set(['outsource:sync']))).toContain('或')
     expect(missingCondition('outsource:sync_all', new Set(['outsource:sync','outsource:view']))).toBeUndefined()
     expect(missingCondition('outsource:file_download', new Set(['outsource:view']))).toContain('预览工令档案')
+    expect(missingRequirements(new Set(['outsource:sync_view']))).toEqual([])
+    expect(pageEntry('outsource', new Set(['outsource:sync_view']))).toBe('仅同步明细')
     expect(pageEntry('contact-sheet', new Set(['outsource:view']))).toBe('无入口')
     expect(pageEntry('announcement', new Set(['outsource:view']))).toBe('无入口')
   })

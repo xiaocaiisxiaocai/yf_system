@@ -4,6 +4,7 @@ export const OUTSOURCE_PERMISSIONS = {
   specView: 'outsource:spec_view',
   fileView: 'outsource:file_view',
   fileDownload: 'outsource:file_download',
+  syncView: 'outsource:sync_view',
   syncAll: 'outsource:sync_all',
   skipNotice: 'outsource:skip_notice',
   importUpdate: 'outsource:import_update',
@@ -53,5 +54,6 @@ export function outsourceHome(permissions: readonly string[]) {
   if (permissions.includes(OUTSOURCE_PERMISSIONS.mailView)) return OEM_RECORDS_PATH
   if (OUTSOURCE_SETTINGS_PAGE_PERMISSIONS.some((code) => permissions.includes(code))) return '/outsource/settings'
   if (permissions.includes(OUTSOURCE_PERMISSIONS.ipmsView)) return '/outsource/ipms-data'
+  if (permissions.includes(OUTSOURCE_PERMISSIONS.syncView)) return '/outsource/sync-details'
   return null
 }

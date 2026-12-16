@@ -34,15 +34,37 @@ public sealed partial class OutsourceIpmsSyncService(
     public async Task<OutsourceSyncStatusResponse> StatusAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.Sync, OutsourcePermissions.IpmsSettings);
-        var status = await StatusAsync(context, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.SyncView);
+        return await ReadStatusAsync(context, actor, true, ct);
+    }
+
+    // Commands must remain usable without permission to read the last report.
+    public Task<OutsourceSyncStatusResponse> ControlAsync(CurrentUser actor, CancellationToken ct) =>
+        OperatorStatusAsync(actor, false, ct);
+
+    private async Task<OutsourceSyncStatusResponse> OperatorStatusAsync(CurrentUser actor, bool includeReport, CancellationToken ct)
+    {
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
+        var grants = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
+        if (!grants.Contains(OutsourcePermissions.IpmsSettings) &&
+            !(grants.Contains(OutsourcePermissions.View) && grants.Contains(OutsourcePermissions.Sync)))
+            throw ApiException.Forbidden();
+        return await ReadStatusAsync(context, actor, includeReport && grants.Contains(OutsourcePermissions.SyncView), ct);
+    }
+
+    private async Task<OutsourceSyncStatusResponse> ReadStatusAsync(YfDbContext context, CurrentUser actor, bool details, CancellationToken ct)
+    {
         var vendors = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
-        // The global report and live progress can name work orders outside the caller's scope.
-        return vendors.All ? status : status with
-        {
-            VendorRestricted = true, LastReport = null, Live = null, LastError = null, RunId = null,
-            LastProcessed = 0, LastChanged = 0, LastClosed = 0, LastMissing = 0, Retryable = 0, PendingImports = 0,
-        };
+        if (details && vendors.All) return await StatusAsync(context, ct);
+        // Do not load global reports, work order numbers, errors or batch identifiers.
+        await EnsureRowAsync(context, ct);
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var state = await context.OutsourceSyncState.AsNoTracking().Where(x => x.Id == 1)
+            .Select(x => new { x.SyncTime, x.ScheduleEnabled, Running = x.ManualJobJson != null || x.LeaseUntil > now })
+            .SingleAsync(ct);
+        return new(state.SyncTime, state.ScheduleEnabled, await ipms.IsConfiguredAsync(ct), state.Running,
+            null, null, null, null, null, 0, 0, 0, 0, null, 0, options.WorkerEnabled, null, 0, null, !vendors.All);
     }
 
     public async Task<OutsourceSyncStatusResponse> SetSyncTimeAsync(CurrentUser actor, OutsourceSyncTimeRequest request, CancellationToken ct)
@@ -70,7 +92,8 @@ public sealed partial class OutsourceIpmsSyncService(
             }, null, ct);
         }
         await transaction.CommitAsync(ct);
-        return await StatusAsync(context, ct);
+        await context.Database.CloseConnectionAsync();
+        return await OperatorStatusAsync(actor, true, ct);
     }
 
     /// <summary>Starts or stops the daily update; a run already under way finishes, and manual syncs work either way.</summary>
@@ -96,7 +119,8 @@ public sealed partial class OutsourceIpmsSyncService(
             }, null, ct);
         }
         await transaction.CommitAsync(ct);
-        return await StatusAsync(context, ct);
+        await context.Database.CloseConnectionAsync();
+        return await OperatorStatusAsync(actor, true, ct);
     }
 
     // The database row serializes scheduled, import and manual work across all hosts.

@@ -152,6 +152,7 @@ internal static class BootstrapSeedCatalog
         (301, "mail:retry", "全局重试通知邮件", "ACTION", 8, 142),
         (302, "user:access_view", "查看用户授权详情", "ACTION", 4, 143),
         (303, "announcement:view", "阅读公告", "ACTION", 235, 144),
+        (305, "outsource:sync_view", "查看 IPMS 同步明细", "ACTION", 217, 146),
         (304, "announcement:external", "对厂商发布公告", "ACTION", 235, 145),
     ];
 

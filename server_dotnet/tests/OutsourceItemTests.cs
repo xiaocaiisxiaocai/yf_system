@@ -56,6 +56,47 @@ public sealed class OutsourceItemTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task SyncDetailsHttpGrantsAreIndependentAndRevocable()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        const string password = "Detail#2026";
+        const string prefix = "/api/v1/outsource";
+        var userId = await host.CreateInternalUserAsync("sync_reader", password, ["outsource:sync_view"], null, ct);
+        var reader = await host.LoginInternalAsync("sync_reader", password, ct);
+        await reader.GetAsync(prefix + "/sync-status", ct).Status(HttpStatusCode.OK);
+        await reader.GetAsync(prefix + "/sync-control", ct).Status(HttpStatusCode.Forbidden);
+        await reader.GetAsync(prefix + "/items", ct).Status(HttpStatusCode.Forbidden);
+        await reader.PutAsync(prefix + "/settings/sync-schedule", new { enabled = false }, ct).Status(HttpStatusCode.Forbidden);
+        await reader.PostAsync(prefix + "/items/sync", new { itemIds = new[] { 1 } }, ct).Status(HttpStatusCode.Forbidden);
+
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            await conn.ExecuteAsync("""
+                UPDATE outsource_sync_state SET last_error='private batch error',last_processed=37 WHERE id=1;
+                INSERT INTO user_permission_overrides(user_id,permission_id,effect)
+                  SELECT @userId,id,'DENY' FROM permissions WHERE code='outsource:sync_view';
+                """, new { userId });
+        }
+        await reader.GetAsync(prefix + "/sync-status", ct).Status(HttpStatusCode.Forbidden);
+
+        foreach (var (name, permissions) in new (string, string[])[]
+        {
+            ("sync_operator", ["outsource:view", "outsource:sync", "outsource:sync_all"]),
+            ("sync_config", ["outsource:ipms_settings"]),
+        })
+        {
+            await host.CreateInternalUserAsync(name, password, permissions, null, ct);
+            var client = await host.LoginInternalAsync(name, password, ct);
+            await client.GetAsync(prefix + "/sync-status", ct).Status(HttpStatusCode.Forbidden);
+            var control = await client.GetAsync(prefix + "/sync-control", ct).Ok();
+            Assert.Null(control["lastError"]);
+            Assert.Equal(0, control["lastProcessed"]!.GetValue<int>());
+            Assert.DoesNotContain("private batch error", control.ToString(), StringComparison.Ordinal);
+        }
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task ItemEndpointsCheckViewAlongsideEachAction()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -90,7 +131,7 @@ public sealed class OutsourceItemTests
             await reader.PostAsync(prefix + "/items/batch-delete", deletion, ct).Status(HttpStatusCode.Forbidden);
             await reader.PostAsync(prefix + "/items/date-import/preview", dates, ct).Status(HttpStatusCode.Forbidden);
             await reader.PostAsync(prefix + "/items/date-import", dates, ct).Status(HttpStatusCode.Forbidden);
-            foreach (var path in new[] { "/sync-status", "/items/1/changes", "/items/1/files", "/items/1/function-spec", "/contacts/vendors", "/send-queue", "/settings/customers/missing", "/settings/default-cc", "/settings/cc-user-options" })
+            foreach (var path in new[] { "/sync-status", "/sync-control", "/items/1/changes", "/items/1/files", "/items/1/function-spec", "/contacts/vendors", "/send-queue", "/settings/customers/missing", "/settings/default-cc", "/settings/cc-user-options" })
                 await reader.GetAsync(prefix + path, ct).Status(HttpStatusCode.Forbidden);
         }
     }

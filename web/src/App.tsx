@@ -45,6 +45,7 @@ const OutsourceMails = lazy(() => import('./outsource/pages/OutsourceMailsPage')
 const ContactSheetPage = lazy(() => import('./outsource/contactSheet/ContactSheetPage'))
 const OutsourceLayout = lazy(() => import('./outsource/OutsourceLayout'))
 const OutsourceLanding = lazy(() => import('./outsource/OutsourceLayout').then((m) => ({ default: m.OutsourceLanding })))
+const OutsourceSyncDetails = lazy(() => import('./outsource/pages/OutsourceSettingsPage').then(m => ({ default: m.SyncDetailsPage })))
 const OutsourceSettings = lazy(() => import('./outsource/pages/OutsourceSettingsPage'))
 const OutsourceList = lazy(() => import('./outsource/pages/OutsourceListPage'))
 const PortalContacts = lazy(() => import('./oem/pages/PortalContactsPage'))
@@ -197,6 +198,7 @@ export default function App() {
           <Route index element={<OutsourceLanding />} />
           <Route path="items" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><OutsourceList /></Guard>} />
           <Route path="contacts" element={<Guard permission={OUTSOURCE_PERMISSIONS.contactView}><ContactSheetPage /></Guard>} />
+          <Route path="sync-details" element={<Guard permission={OUTSOURCE_PERMISSIONS.syncView}><OutsourceSyncDetails /></Guard>} />
           <Route path="ipms-data" element={<Guard permission={OUTSOURCE_PERMISSIONS.ipmsView}><OutsourceIpmsData /></Guard>} />
           <Route path="settings" element={<Guard anyPermission={OUTSOURCE_SETTINGS_PAGE_PERMISSIONS}><OutsourceSettings /></Guard>} />
         </Route>

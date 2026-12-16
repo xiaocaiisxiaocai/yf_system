@@ -31,7 +31,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261216090100_AddOutsourceVendorScopes";
+    private const string Latest = "20261216090200_AddOutsourceSyncView";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -316,7 +316,7 @@ public sealed class MigrationRoundTripTests
             "SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=9210 ORDER BY p.code",
             cancellationToken: ct))).ToArray();
         Assert.Equal(["backup:manage", "backup:view", "outsource:view", "storage:manage", "storage:view"], await Grants());
-        Assert.Equal(3, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code IN ('outsource:contact_view','outsource:spec_view','backup:run')"));
+        Assert.Equal(4, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code IN ('outsource:contact_view','outsource:spec_view','backup:run','outsource:sync_view')"));
         await conn.ExecuteAsync("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=9210 AND p.code='storage:view'");
         // The isolated database pool has one slot. Release it while the migrator opens its own connection.
         await conn.CloseAsync();

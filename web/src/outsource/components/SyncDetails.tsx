@@ -53,6 +53,7 @@ export function SyncDetailsButton({ status, onRefresh, ...actions }: SyncProps &
 }
 
 export function SyncDetails({ status, onRetry, submitting }: SyncProps) {
+  if (status.vendorRestricted) return <Alert type="info" content="已限定厂商范围，无法显示全局同步明细。" />
   const live = status.running && status.live
   const runId = status.runId
   const report = status.running ? null : status.lastReport

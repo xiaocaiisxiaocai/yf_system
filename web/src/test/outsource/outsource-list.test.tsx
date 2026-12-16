@@ -77,7 +77,7 @@ function mockApi(layout: typeof fieldLayout = fieldLayout, total = items.length,
       return { data: { list: visible, total: vendorId ? visible.length : total, page, pageSize: 100 } } as never
     }
     return { data: url === '/outsource/items/export' ? new Blob()
-      : url === '/outsource/fields' ? layout : url === '/outsource/sync-status' ? syncStatus
+      : url === '/outsource/fields' ? layout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus
       : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
       : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never
@@ -556,7 +556,7 @@ describe('外发工令页面', () => {
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items'
         ? { list: [{ ...items[0], typeId: null, typeLabel: 'XYZ', typeCode: 'XYZ', matchState: 'UNKNOWN_TYPE' }], total: 1, page: 1, pageSize: 20 }
-          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url === '/outsource/fields' ? fieldLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: items[0] } as never)
@@ -594,7 +594,7 @@ describe('外发工令页面', () => {
     setSession(['outsource:fill', 'outsource:sync'])
     const get = vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
-          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url === '/outsource/fields' ? fieldLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -893,7 +893,7 @@ describe('外发工令页面', () => {
   })
 
   it('导入队列完成后重读清单字段，队列为空时停止轮询', async () => {
-    setSession(['outsource:sync'])
+    setSession(['outsource:sync_view'])
     let done = false
     let listReads = 0
     let statusReads = 0
@@ -923,7 +923,7 @@ describe('外发工令页面', () => {
 
   it('列表展开导入后的同步明细；运行中不将上一轮结果归入当前轮次', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:sync'])
+    setSession(['outsource:sync_view'])
     let running = false
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
       data: url === '/outsource/items' ? { list: items, total: 2, page: 1, pageSize: 20 }
@@ -946,7 +946,7 @@ describe('外发工令页面', () => {
 
   it('列表重试只提交上次批次，不能把勾选的工令带入', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:sync', 'outsource:sync_all'])
+    setSession(['outsource:sync_view', 'outsource:sync', 'outsource:sync_all'])
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
       data: url === '/outsource/items' ? { list: items, total: 2, page: 1, pageSize: 20 }
         : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status'
@@ -965,9 +965,35 @@ describe('外发工令页面', () => {
     expect(screen.queryByText('连接失败')).toBeNull()
   })
 
+  it('只有同步操作时仅请求控制状态，可以同步所选但看不到批次明细', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:sync'])
+    const get = mockApi()
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { ...syncStatus, running: true } } as never)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    const row = (await screen.findByText('21089901')).closest('tr')!
+    expect(get.mock.calls.some(([url]) => url === '/outsource/sync-control')).toBe(true)
+    expect(get.mock.calls.some(([url]) => url === '/outsource/sync-status')).toBe(false)
+    await user.click(within(row).getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: '同步所选 (1)' }))
+    expect(post).toHaveBeenCalledWith('/outsource/items/sync', { itemIds: [1] })
+    expect(screen.queryByTitle('查看 IPMS 同步明细')).toBeNull()
+  })
+
+  it('撤销明细权时关闭弹窗，仍持有同步操作权', async () => {
+    setSession(['outsource:sync_view', 'outsource:sync'])
+    mockApi()
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    fireEvent.click(await screen.findByTitle('查看 IPMS 同步明细'))
+    expect(await screen.findByText('外发工令 · IPMS 同步明细')).toBeVisible()
+    act(() => useAuth.setState({ permissions: ['outsource:view', 'outsource:sync'] }))
+    await waitFor(() => expect(screen.queryByText('外发工令 · IPMS 同步明细')).toBeNull())
+    expect(screen.queryByTitle('查看 IPMS 同步明细')).toBeNull()
+  })
+
   it('显示最近一次 IPMS 同步，采购可立即同步所选记录', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:fill', 'outsource:sync'])
+    setSession(['outsource:sync_view', 'outsource:sync'])
     mockApi()
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { ...syncStatus, lastProcessed: 1, lastChanged: 1 } } as never)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -984,7 +1010,7 @@ describe('外发工令页面', () => {
     setSession(['outsource:fill', 'outsource:sync', 'outsource:send'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
-          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url === '/outsource/fields' ? fieldLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
     useAuth.setState({ user: { ...useAuth.getState().user!, isSystemAdmin } })
@@ -1006,7 +1032,7 @@ describe('外发工令页面', () => {
     setSession(['outsource:fill', 'outsource:sync', 'outsource:send'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
-          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url === '/outsource/fields' ? fieldLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: { items } } as never)
@@ -1046,7 +1072,7 @@ describe('外发工令页面', () => {
     const list = [{ ...items[0], remark: '内部备注', customValues: { hasRobotV: 'true' } }, items[1]]
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list, total: 2, page: 1, pageSize: 20 }
-        : url === '/outsource/fields' ? layout : url === '/outsource/sync-status' ? syncStatus
+        : url === '/outsource/fields' ? layout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus
           : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
@@ -1154,7 +1180,7 @@ describe('外发工令页面', () => {
     const changedHandoff = { ...items[1], changedFields: ['electricalHandoff'] }
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [changedHandoff], total: 1, page: 1, pageSize: 20 }
-        : url === '/outsource/fields' ? readOnlyLayout : url === '/outsource/sync-status' ? syncStatus
+        : url === '/outsource/fields' ? readOnlyLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus
           : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))

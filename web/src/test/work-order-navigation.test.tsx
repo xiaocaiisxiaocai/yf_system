@@ -93,6 +93,8 @@ describe('工令协作模块导航', () => {
   it.each([
     ['', []],
     ['outsource:view', ['外发工令']],
+    ['outsource:sync_view', ['IPMS 同步明细']],
+    ['outsource:sync_view,outsource:view', ['外发工令']],
     // 有厂商目录权限的人在「外协管理设定」里看联络表，不再多一个入口。
     ['outsource:view,outsource:contact_view,oem:directory_view', ['外发工令', '外协管理设定']],
     ['outsource:fill', []],
@@ -127,6 +129,7 @@ describe('工令协作模块导航', () => {
     ['outsource:ipms_view', '/outsource/ipms-data'],
     ['outsource:mail_view', '/oem/records'],
     ['outsource:contact_view', '/outsource/contacts'],
+    ['outsource:sync_view', '/outsource/sync-details'],
     ['announcement:view', '/oem/announcements'],
     ['outsource:view', '/outsource/items'],
   ])('切换栏按权限 %s 进入 %s', async (permission, path) => {

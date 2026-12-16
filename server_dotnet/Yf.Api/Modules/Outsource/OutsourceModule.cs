@@ -162,6 +162,8 @@ public static class OutsourceModule
             s.SyncNowAsync(AccessService.GetCurrent(c), r, ct));
         endpoints.MapGet("/api/v1/outsource/send-queue", (HttpContext c, OutsourceItemService s, CancellationToken ct) =>
             s.SendQueueAsync(AccessService.GetCurrent(c), ct));
+        endpoints.MapGet("/api/v1/outsource/sync-control", (HttpContext c, OutsourceIpmsSyncService s, CancellationToken ct) =>
+            s.ControlAsync(AccessService.GetCurrent(c), ct));
         endpoints.MapGet("/api/v1/outsource/sync-status", (HttpContext c, OutsourceIpmsSyncService s, CancellationToken ct) =>
             s.StatusAsync(AccessService.GetCurrent(c), ct));
         var mails = endpoints.MapGroup("/api/v1/outsource/mails");

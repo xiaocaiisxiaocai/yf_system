@@ -105,7 +105,7 @@ describe('按可用功能决定模块导航与首页', () => {
     expect(screen.queryByText('公告页面')).not.toBeInTheDocument()
   })
 
-  it.each(['/outsource/contacts','/oem/announcements','/oem/announcements/1'])('只有查看工令时拒绝独立页面 %s 且不读取资料', async (path) => {
+  it.each(['/outsource/sync-details','/outsource/contacts','/oem/announcements','/oem/announcements/1'])('只有查看工令时拒绝独立页面 %s 且不读取资料', async (path) => {
     useAuth.setState({ permissions: ['outsource:view'] })
     const get = vi.spyOn(http, 'get')
     render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)

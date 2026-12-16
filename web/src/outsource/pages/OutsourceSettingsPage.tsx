@@ -5,13 +5,13 @@ import {
 } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconPlus, IconSync } from '@arco-design/web-react/icon'
-import http, { type QuietRequestConfig } from '../../api/client'
+import http from '../../api/client'
 import type { OutsourceDefaultCcEntry, OutsourceDefaultCcRequest } from '../../api/generated/api-types'
 import { useAuth } from '../../store/auth'
 import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
 import useOutsourceSaving from '../useOutsourceSaving'
 import { SyncDetails } from '../components/SyncDetails'
-import { notifySyncResult, useSyncPolling } from '../syncStatus'
+import { notifySyncResult, readSyncStatus, useSyncPolling } from '../syncStatus'
 import type { ApiResponses } from '../../api/types'
 import { actionSlots } from '../../components/ActionSlots'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
@@ -82,7 +82,7 @@ export default function OutsourceSettingsPage() {
       {visible.map((key) => <Tabs.TabPane key={key} title={TAB_TITLES[key]} />)}
     </Tabs>
     {tab === 'customers' ? <OutsourceCustomersTab />
-      : tab === 'sync' ? <SyncTab />
+      : tab === 'sync' ? <SyncTab key={String(permissions.includes(OUTSOURCE_PERMISSIONS.syncView))} />
       : tab === 'fields' ? <OutsourceFieldsTab />
       : error ? <LoadError message="设定加载失败" onRetry={load} />
       : tab === 'cc' ? <DefaultCcTab cc={cc} loading={loading} onChange={setCc} />
@@ -179,7 +179,12 @@ function DefaultCcTab({ cc, loading, onChange }: { cc: CcUser[]; loading: boolea
   </>
 }
 
-function SyncTab() {
+export function SyncDetailsPage() {
+  return <Card className="page-card"><h1>IPMS 同步明细</h1><SyncTab readOnly /></Card>
+}
+
+function SyncTab({ readOnly = false }: { readOnly?: boolean }) {
+  const details = useAuth(state => state.permissions.includes(OUTSOURCE_PERMISSIONS.syncView))
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [time, setTime] = useState<string>()
   const [error, setError] = useState(false)
@@ -197,28 +202,25 @@ function SyncTab() {
 
   const refreshStatus = useCallback(async () => {
     const seq = ++refreshSeq.current
-    const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
-      '/outsource/sync-status',
-      { quietNetworkError: true } as QuietRequestConfig,
-    )
+    const response = await readSyncStatus(details, true)
     if (mounted.current && seq === refreshSeq.current) setStatus(response.data)
-  }, [])
+  }, [details])
 
   const load = useCallback(async () => {
     setError(false)
     try {
-      const response = await http.get<ApiResponses['GET /outsource/sync-status']>('/outsource/sync-status')
+      const response = await readSyncStatus(details)
       if (!mounted.current) return
       setStatus(response.data); setTime(response.data.syncTime)
     } catch { if (mounted.current) setError(true) }
-  }, [])
+  }, [details])
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void load() })
     return () => { active = false }
   }, [load])
 
-  useSyncPolling(status, refreshStatus)
+  useSyncPolling(status, refreshStatus, details)
 
   const setSchedule = (enabled: boolean) => run(async () => {
     const response = await http.put<ApiResponses['PUT /outsource/settings/sync-schedule']>('/outsource/settings/sync-schedule', { enabled })
@@ -241,10 +243,10 @@ function SyncTab() {
       if (!mounted.current) return
       refreshSeq.current += 1
       setStatus(response.data)
-      notifySyncResult(response.data)
+      notifySyncResult(response.data, details)
     } catch (error) {
       if (!mounted.current) return
-      reportRequestError(error, '同步失败，请查看同步明细')
+      reportRequestError(error, details ? '同步失败，请查看同步明细' : '同步请求失败')
       // A rejected manual sync may have already persisted a partial result.
       try { await refreshStatus() } catch { if (mounted.current) setError(true) }
     }
@@ -252,6 +254,7 @@ function SyncTab() {
 
   if (error) return <LoadError message="同步状态加载失败" onRetry={load} />
   if (!status) return <Spin style={{ display: 'block', padding: '48px 0' }} />
+  if (readOnly) return details ? <SyncDetails status={status} submitting={false} /> : null
   return <div className="outsource-sync-tab">
     <MesMirrorPanel />
     <section className="outsource-sync-section">
@@ -273,7 +276,7 @@ function SyncTab() {
         </Tooltip>
       )}
     </Space>
-    <SyncDetails status={status} submitting={syncing} onRetry={canSync ? syncNow : undefined} />
+    {details && <SyncDetails status={status} submitting={syncing} onRetry={canSync ? syncNow : undefined} />}
     </section>
   </div>
 }

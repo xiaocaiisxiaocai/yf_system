@@ -43,6 +43,61 @@ public sealed class OutsourceSyncTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task SyncReportRequiresExplicitReadEvenForOperatorsAndSettings()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("sync_view", ct);
+        var (buyer, viewer) = await SetupActorsAsync(database, ct);
+        var sync = new OutsourceIpmsSyncService(EfTestSupport.DbContextFactory(database.Options),
+            new AuditService([]), new StubIpms(), new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance);
+        await sync.StatusAsync(buyer, ct);
+        await database.ExecuteAsync("""
+            DELETE FROM role_permissions WHERE role_id=81;
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource:sync_view';
+            UPDATE outsource_sync_state SET last_error='private failure', last_processed=7, run_id='run-private' WHERE id=1;
+            """, ct);
+        Assert.Equal("private failure", (await sync.StatusAsync(viewer, ct)).LastError);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(viewer, new(null), ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SetScheduleAsync(viewer, new(false), ct))).Status);
+        await database.ExecuteAsync("""
+            DELETE FROM role_permissions WHERE role_id=81;
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource:ipms_settings';
+            """, ct);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.StatusAsync(viewer, ct))).Status);
+        static void Hidden(OutsourceSyncStatusResponse status)
+        {
+            Assert.Null(status.LastError);
+            Assert.Null(status.LastReport);
+            Assert.Null(status.Live);
+            Assert.Null(status.RunId);
+            Assert.Null(status.LastStartedAt);
+            Assert.Equal(0, status.LastProcessed);
+            Assert.Equal(0, status.PendingImports);
+        }
+        Hidden(await sync.ControlAsync(viewer, ct));
+        Hidden(await sync.SetScheduleAsync(viewer, new(false), ct));
+        Hidden(await sync.SetSyncTimeAsync(viewer, new("04:35"), ct));
+        await database.ExecuteAsync("""
+            DELETE FROM role_permissions WHERE role_id=81;
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions
+              WHERE code IN ('outsource:view','outsource:sync','outsource:sync_all');
+            """, ct);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.StatusAsync(viewer, ct))).Status);
+        Hidden(await sync.ControlAsync(viewer, ct));
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(viewer, new(null, "run-private"), ct))).Status);
+        var queued = await sync.SyncNowAsync(viewer, new(null), ct);
+        Assert.True(queued.Running);
+        Hidden(queued);
+        Assert.NotNull((await sync.StatusAsync(buyer, ct)).RunId);
+        await database.ExecuteAsync("INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code='outsource:sync_view'", ct);
+        Assert.NotNull((await sync.StatusAsync(viewer, ct)).Live);
+        await database.ExecuteAsync("INSERT INTO outsource_vendor_scopes(user_id,vendor_ids,version) VALUES(9812,'[]',1)", ct);
+        var limited = await sync.StatusAsync(viewer, ct);
+        Assert.True(limited.VendorRestricted);
+        Hidden(limited);
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task SyncRefreshesOpenItemsAndOnlyFlagsSentOnesForNotice()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -251,7 +306,7 @@ public sealed class OutsourceSyncTests
               (80,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (81,'外协查看',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO role_permissions(role_id,permission_id) SELECT 80,id FROM permissions WHERE code LIKE 'outsource%';
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:sync');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:sync_view');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9811,'os_sync_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
               (9812,'os_sync_viewer','unused','主管','viewer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
@@ -459,7 +514,7 @@ public sealed class OutsourceSyncTests
               (80,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (81,'外协查看',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO role_permissions(role_id,permission_id) SELECT 80,id FROM permissions WHERE code LIKE 'outsource%';
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:sync');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 81,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:sync_view');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9821,'os_done_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
               (9822,'os_done_viewer','unused','主管','viewer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));

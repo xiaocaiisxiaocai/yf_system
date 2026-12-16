@@ -44,7 +44,7 @@ public sealed class OutsourceFieldTests
               (72,'机构',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (73,'发信',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
             INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:import','outsource:import_update','outsource:fill','outsource:sync');
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:import','outsource:import_update','outsource:delete','outsource:fill','outsource:sync','outsource:settings','outsource:field_settings','outsource:field_access','outsource:ipms_settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:import','outsource:import_update','outsource:delete','outsource:fill','outsource:sync','outsource:sync_view','outsource:settings','outsource:field_settings','outsource:field_access','outsource:ipms_settings');
             INSERT INTO role_permissions(role_id,permission_id) SELECT 72,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:fill','outsource:sync');
             INSERT INTO role_permissions(role_id,permission_id) SELECT 73,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:send','outsource:skip_notice');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
