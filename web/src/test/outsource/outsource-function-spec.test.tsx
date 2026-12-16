@@ -1,0 +1,73 @@
+import { render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import http from '../../api/client'
+import type { OutsourceFunctionSpecResponse, OutsourceItemResponse } from '../../api/generated/api-types'
+import OutsourceListPage from '../../outsource/pages/OutsourceListPage'
+import { useAuth } from '../../store/auth'
+
+function item(id: number, functionSpec: string | null): OutsourceItemResponse {
+  return {
+    id, serialNo: id, workOrderNo: `工令${id}`, outsourceDate: '2026-12-15', vendorId: 2, vendorName: '厂商',
+    customer: null, machineModel: null, supervisor: '区建锋', mechanicalOwner: '田野', electricalOwner: '黄玉兰',
+    workOrderIssuedOn: null, bomOn: null, drawingReleasedOn: null, typeCode: 'OEMA', typeId: 5, typeLabel: 'OEMA',
+    quantity: 1, originalDueDate: null, latestDueDate: null, remark: null, status: 'NORMAL', sendStatus: 'UNSENT',
+    matchState: 'OK', closed: false, ipmsSyncedAt: '2026-12-15T00:00:00Z', updatedAt: '2026-12-15T00:00:00Z', electricalHandoff: false,
+    handoffNotOpened: false, electricalHandoffAt: null, electricalHandoffSigner: null, changedFields: null, importedBy: null, importedAt: null,
+    modifiedBy: null, modifiedAt: null, customerFullName: null, customValues: null, fileCount: 0, purgedFileCount: 0, functionSpec,
+  }
+}
+
+const spec: OutsourceFunctionSpecResponse = {
+  name: 'Test-2026-1',
+  files: [
+    { id: 0, name: 'Test-2026-1.pdf', kind: 'EXPORT', sizeBytes: null },
+    { id: 41, name: '资料包.rar', kind: 'ATTACHMENT', sizeBytes: 2048 },
+    { id: 42, name: '载具图.dwg', kind: 'ATTACHMENT', sizeBytes: 4096 },
+    { id: 43, name: '技术协议.doc', kind: 'ATTACHMENT', sizeBytes: 8192 },
+  ],
+}
+
+function renderList(items: OutsourceItemResponse[]) {
+  useAuth.setState({
+    token: 'token', user: { id: 7, employeeNo: 'buyer', realName: '采购', email: '', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
+    permissions: ['outsource:view'], generation: 1, mustChangePassword: false, booted: true,
+  })
+  const fields = [{ key: 'workOrderNo', label: '工令', pinned: true }, { key: 'functionSpec', label: '功能规范书', pinned: false }]
+    .map((field) => ({ ...field, category: 'FIXED', dataType: 'TEXT', options: [], vendorVisible: true, vendorEditable: false, canEdit: false }))
+  return vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+    if (url === '/outsource/items/1/function-spec') return { data: spec }
+        const data = url === '/outsource/items' ? { list: items, total: items.length, page: 1, pageSize: 20 }
+      : url === '/outsource/fields' ? { fields } : url === '/outsource/sync-status' ? null : []
+    return { data }
+  })
+}
+
+describe('外发工令功能规范书', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+    useAuth.setState({ token: null, user: null, permissions: [] })
+  })
+
+  it('shows the name, lists the export and attachments for preview only, never for download', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    const get = renderList([item(1, 'Test-2026-1'), item(2, null)])
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    const trigger = await screen.findByRole('button', { name: '功能规范书：Test-2026-1' })
+    expect(get).not.toHaveBeenCalledWith('/outsource/items/1/function-spec', expect.anything())
+    await user.click(trigger)
+    const exported = (await screen.findByText('Test-2026-1.pdf')).closest('li')!
+    const rows = within(exported.closest('ul')!).getAllByRole('listitem')
+    expect(rows[0]).toHaveTextContent('Test-2026-1.pdf')
+    expect(rows[0]).toHaveTextContent('规范书')
+    expect(within(rows[0]).getByRole('button', { name: '预览 Test-2026-1.pdf' })).toBeEnabled()
+    expect(within(rows[1]).getByRole('button', { name: '预览 资料包.rar' })).toBeDisabled()
+    // The server converts drawings to DXF and legacy Word to DOCX, so both preview in the page.
+    expect(within(rows[2]).getByRole('button', { name: '预览 载具图.dwg' })).toBeEnabled()
+    expect(within(rows[3]).getByRole('button', { name: '预览 技术协议.doc' })).toBeEnabled()
+
+    expect(screen.queryByRole('button', { name: /^下载/ })).toBeNull()
+  })
+})

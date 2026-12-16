@@ -17,7 +17,8 @@ public sealed class OutsourceIpmsSyncService(
     AuditService audit,
     IIpmsClient ipms,
     AppOptions options,
-    ILogger<OutsourceIpmsSyncService> logger) : BackgroundService
+    ILogger<OutsourceIpmsSyncService> logger,
+    OutsourceFunctionSpecService? functionSpecs = null) : BackgroundService
 {
     internal const int BatchSize = 200;
     internal const int MaximumManualItems = 500;
@@ -115,8 +116,16 @@ public sealed class OutsourceIpmsSyncService(
         int processed = 0, changed = 0, closed = 0, missing = 0;
         string? error = null;
         ApiException? authorizationError = null;
+        string? taskError = null;
         try
         {
+            // 生产任务单-研发 first (one IPMS request per 200 open work orders), so the mapping below already sees it.
+            if (functionSpecs is not null)
+            {
+                var workOrders = await context.OutsourceItems.AsNoTracking()
+                    .Where(x => x.ClosedAt == null && (itemIds == null || itemIds.Contains(x.Id))).Select(x => x.WorkOrderNo).ToArrayAsync(ct);
+                taskError = await functionSpecs.SyncAsync(workOrders, () => RenewLeaseAsync(context, ct), ct);
+            }
             var vendorKeys = (await OutsourceFieldLayout.LoadAsync(context, ct)).NoticeKeys;
             ulong afterId = 0;
             while (true)
@@ -130,23 +139,25 @@ public sealed class OutsourceIpmsSyncService(
                 try { found = await ipms.LookupAsync(batch.Select(x => x.WorkOrderNo).ToArray(), ct); }
                 catch (IpmsUnavailableException unavailable) { error = unavailable.Message; break; }
                 var byNo = found.Values.ToDictionary(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
+                foreach (var order in await TaskOnlyOrdersAsync(context, batch.Where(x => !byNo.ContainsKey(x.WorkOrderNo)).ToArray(), ct))
+                    byNo[order.WorkOrderNo] = order;
                 var now = await DbClock.UtcNowAsync(context, ct, 3);
                 var snapshots = await EffectiveSnapshotsAsync(context, batch, byNo, now, ct);
-                var supervisors = await SupervisorChangesAsync(context, batch, snapshots, vendorKeys, ct);
                 foreach (var item in batch)
                 {
                     processed++;
                     if (!byNo.TryGetValue(item.WorkOrderNo, out var order)) { missing++; continue; }
                     var result = await ApplyAsync(context, item, order, snapshots[item.Id], now,
                         trigger == "SCHEDULED" ? OutsourceHistory.IpmsScheduled : OutsourceHistory.IpmsManual,
-                        actor, itemIds is not null, vendorKeys, supervisors.GetValueOrDefault(item.Id), ct);
+                        actor, itemIds is not null, vendorKeys, ct);
                     if (result.Changed) changed++;
                     if (result.Closed) closed++;
                 }
-                await context.Database.ExecuteSqlInterpolatedAsync(
-                    $"UPDATE outsource_sync_state SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE WHERE id=1", ct);
+                await RenewLeaseAsync(context, ct);
                 if (batch.Length < BatchSize) break;
             }
+            // The items were still refreshed from what was fetched before; the status says what IPMS could not answer.
+            error ??= taskError;
         }
         catch (ApiException denied) when (denied.Status == 403)
         {
@@ -243,46 +254,29 @@ public sealed class OutsourceIpmsSyncService(
         return snapshots;
     }
 
-    // A vendor-visible supervisor can change when the directory changes, even if IPMS returns the same owner.
-    private readonly record struct SupervisorChange(bool NeedsNotice, string? RebasedSnapshot);
+    private const string SupervisorKey = "supervisor";
 
-    private static async Task<Dictionary<ulong, SupervisorChange>> SupervisorChangesAsync(YfDbContext context, OutsourceItem[] batch,
-        IReadOnlyDictionary<ulong, OutsourceItem> snapshots, IReadOnlySet<string> vendorKeys, CancellationToken ct)
+    /// <summary>
+    /// A work order outside the MES monitoring list may still have 生产任务单-研发 tasks: it then keeps every other value
+    /// as stored and takes only 机构课别 and the two owners from its tasks.
+    /// </summary>
+    private static async Task<IpmsWorkOrder[]> TaskOnlyOrdersAsync(YfDbContext context, OutsourceItem[] missing, CancellationToken ct)
     {
-        const string supervisorKey = "supervisor";
-        if (!vendorKeys.Contains(supervisorKey)) return [];
-        var sentItems = new List<(OutsourceItem Item, string? NextOwner)>();
-        foreach (var item in batch)
-        {
-            if (item.SendStatus != OutsourceSendStatuses.Sent || !snapshots.TryGetValue(item.Id, out var next)) continue;
-            sentItems.Add((item, next.MechanicalOwner));
-        }
-        var owners = sentItems.Select(x => x.Item.MechanicalOwner).Concat(sentItems.Select(x => x.NextOwner));
-        var supervisors = await MechanicalSupervisorDirectory.ResolveAsync(context, owners, ct);
-        string? SupervisorOf(string? owner) => owner is null ? null : supervisors.GetValueOrDefault(owner);
-
-        var changes = new Dictionary<ulong, SupervisorChange>();
-        foreach (var (item, nextOwner) in sentItems)
-        {
-            var snapshot = OutsourceChangeMarks.LastNoticeValues(item);
-            var before = snapshot is null ? SupervisorOf(item.MechanicalOwner) : snapshot.GetValueOrDefault(supervisorKey);
-            string? rebased = null;
-            if (snapshot is not null && before == OutsourceWorkbook.LegacyBaseline)
-            {
-                // A snapshot from before 上级主管 existed: adopt what the vendor was last told, i.e. the supervisor of the stored owner.
-                before = SupervisorOf(item.MechanicalOwner);
-                snapshot[supervisorKey] = before;
-                rebased = System.Text.Json.JsonSerializer.Serialize(snapshot);
-            }
-            changes[item.Id] = new(before != SupervisorOf(nextOwner), rebased);
-        }
-        return changes;
+        if (missing.Length == 0) return [];
+        var numbers = missing.Select(x => x.WorkOrderNo).ToArray();
+        var tasks = (await context.MesProductionTasks.AsNoTracking().Where(x => numbers.Contains(x.WorkOrderNo)).ToArrayAsync(ct))
+            .ToLookup(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
+        return missing.Where(item => tasks[item.WorkOrderNo].Any())
+            .Select(item => Ipms.Mes.MesMirrorIpmsClient.WithTasks(new IpmsWorkOrder(item.WorkOrderNo, item.Customer, item.MachineModel,
+                item.MechanicalOwner, item.ElectricalOwner, item.WorkOrderIssuedOn, item.Quantity, item.IpmsDueDate, false, item.Supervisor),
+                tasks[item.WorkOrderNo]))
+            .ToArray();
     }
 
     private sealed record ItemResult(bool Changed, bool Closed);
 
     private static async Task<ItemResult> ApplyAsync(YfDbContext context, OutsourceItem item, IpmsWorkOrder order, OutsourceItem next, DateTime now,
-        string source, CurrentUser? actor, bool selected, IReadOnlySet<string> vendorKeys, SupervisorChange supervisor, CancellationToken ct)
+        string source, CurrentUser? actor, bool selected, IReadOnlySet<string> vendorKeys, CancellationToken ct)
     {
         // A work order imported before IPMS data exists gets its first due date here.
         var originalDue = item.OriginalDueDate ?? order.DueDate;
@@ -291,6 +285,7 @@ public sealed class OutsourceIpmsSyncService(
         var fieldChanges = AuditChange.OnlyChanged(
             new AuditChange("customer", "", item.Customer, next.Customer),
             new AuditChange("machineModel", "", item.MachineModel, next.MachineModel),
+            new AuditChange("supervisor", "", item.Supervisor, next.Supervisor),
             new AuditChange("mechanicalOwner", "", item.MechanicalOwner, next.MechanicalOwner),
             new AuditChange("electricalOwner", "", item.ElectricalOwner, next.ElectricalOwner),
             new AuditChange("workOrderIssuedOn", "", item.WorkOrderIssuedOn, next.WorkOrderIssuedOn),
@@ -302,13 +297,22 @@ public sealed class OutsourceIpmsSyncService(
         AuditChange[] changes = order.Closed
             ? [.. fieldChanges, new AuditChange("completed", "完成状态", OutsourceItemService.CompletionLabel(false), OutsourceItemService.CompletionLabel(true))]
             : fieldChanges;
-        var changed = supervisor.NeedsNotice || changes.Length > 0;
+        var changed = changes.Length > 0;
         DateTime? closedAt = order.Closed ? now : null;
+        // A sent item whose snapshot still holds the legacy 机构课别 marker adopts the IPMS value as its baseline: it was never
+        // told an IPMS 机构课别, so the first one is not a change for the vendor (2026-12-15 migration).
+        var snapshot = OutsourceChangeMarks.LastNoticeValues(item);
+        string? rebased = null;
+        if (snapshot is not null && snapshot.GetValueOrDefault(SupervisorKey) == OutsourceWorkbook.LegacyBaseline)
+        {
+            snapshot[SupervisorKey] = next.Supervisor;
+            rebased = System.Text.Json.JsonSerializer.Serialize(snapshot);
+        }
 
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         if (actor is null) await AccessService.LockBusinessAsync(context.Database.Connection(), context.Database.RequireTransaction(), ct);
         else await AuthorizeManualSyncAsync(context, actor, selected, ct);
-        if (supervisor.RebasedSnapshot is { } rebased)
+        if (rebased is not null)
             await context.OutsourceItems.Where(x => x.Id == item.Id && x.LastSentSnapshot == item.LastSentSnapshot)
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastSentSnapshot, rebased).SetProperty(x => x.UpdatedAt, x => x.UpdatedAt), ct);
         var row = context.OutsourceItems.Where(x => x.Id == item.Id && x.UpdatedAt == item.UpdatedAt && x.ClosedAt == null);
@@ -317,11 +321,11 @@ public sealed class OutsourceIpmsSyncService(
         {
             // A sent item with new IPMS data the vendor sees waits for purchasing to notify the vendor; nothing is mailed here.
             // A closing item is never mailed again, so it does not wait for a notice either.
-            var noticeNeeded = !order.Closed && (supervisor.NeedsNotice || changes.Any(x => vendorKeys.Contains(x.Field)));
+            var noticeNeeded = !order.Closed && changes.Any(x => vendorKeys.Contains(x.Field) && !(rebased is not null && x.Field == SupervisorKey));
             var sendStatus = noticeNeeded && item.SendStatus == OutsourceSendStatuses.Sent ? OutsourceSendStatuses.PendingNotice : item.SendStatus;
             updated = await row.ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.Customer, next.Customer).SetProperty(x => x.MachineModel, next.MachineModel)
-                .SetProperty(x => x.MechanicalOwner, next.MechanicalOwner)
+                .SetProperty(x => x.Supervisor, next.Supervisor).SetProperty(x => x.MechanicalOwner, next.MechanicalOwner)
                 .SetProperty(x => x.ElectricalOwner, next.ElectricalOwner).SetProperty(x => x.WorkOrderIssuedOn, next.WorkOrderIssuedOn)
                 .SetProperty(x => x.Quantity, next.Quantity)
                 .SetProperty(x => x.LatestDueDate, latestDue).SetProperty(x => x.OriginalDueDate, originalDue)
@@ -381,6 +385,9 @@ public sealed class OutsourceIpmsSyncService(
     }
 
     // ---- helpers ----
+
+    private static Task RenewLeaseAsync(YfDbContext context, CancellationToken ct) => context.Database.ExecuteSqlInterpolatedAsync(
+        $"UPDATE outsource_sync_state SET lease_until=UTC_TIMESTAMP(3) + INTERVAL {LeaseMinutes} MINUTE WHERE id=1", ct);
 
     private static Task EnsureRowAsync(YfDbContext context, CancellationToken ct) =>
         context.Database.ExecuteSqlInterpolatedAsync($"INSERT INTO outsource_sync_state(id,sync_time) VALUES(1,{DefaultSyncTime}) ON DUPLICATE KEY UPDATE id=1", ct);

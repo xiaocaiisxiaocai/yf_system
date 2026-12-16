@@ -24,6 +24,9 @@ public static class OutsourceModule
         .AddSingleton<OutsourceContactVendorService>()
         .AddSingleton<OutsourceVendorEmailService>()
         .AddSingleton<OutsourceDateImportService>()
+        // The HTTP source serves both interfaces over one IPMS session; any other mirror source has no task calls.
+        .AddSingleton<IIpmsTaskSource>(provider => provider.GetRequiredService<IMesSource>() as IIpmsTaskSource ?? new UnconfiguredMesSource())
+        .AddSingleton<OutsourceFunctionSpecService>()
         .AddSingleton<OutsourceIpmsSyncService>()
         .AddSingleton<IHostedService>(provider => provider.GetRequiredService<OutsourceIpmsSyncService>())
         .AddHostedService<OutsourceNoticeReleaseService>()
@@ -32,6 +35,14 @@ public static class OutsourceModule
         .AddSingleton<OutsourceMailService>()
         .AddSingleton<OutsourceMailWorker>()
         .AddSingleton<IHostedService>(provider => provider.GetRequiredService<OutsourceMailWorker>());
+
+    /// <summary>
+    /// Streams a cached 功能规范书 file for the in-page preview only: no attachment file name, so the page never offers it as a
+    /// download (2026-12-15); Range requests are honoured.
+    /// </summary>
+    internal static IResult SpecFile(OutsourceFunctionSpecContent content) =>
+        Results.File(new FileStream(content.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, useAsync: true),
+            content.ContentType, enableRangeProcessing: true);
 
     public static IEndpointRouteBuilder MapOutsourceModule(this IEndpointRouteBuilder endpoints)
     {
@@ -116,6 +127,11 @@ public static class OutsourceModule
             s.SkipNoticeAsync(AccessService.GetCurrent(c), r, ct));
         items.MapGet("/{id:long}/changes", (ulong id, HttpContext c, OutsourceItemService s, CancellationToken ct) =>
             s.ChangesAsync(AccessService.GetCurrent(c), id, ct));
+        items.MapGet("/{id:long}/function-spec", (ulong id, HttpContext c, OutsourceFunctionSpecService s, CancellationToken ct) =>
+            s.ForItemAsync(AccessService.GetCurrent(c), id, ct));
+        items.MapGet("/{id:long}/function-spec/files/{fileId:long}/content",
+            async (ulong id, ulong fileId, HttpContext c, OutsourceFunctionSpecService s, CancellationToken ct) =>
+                SpecFile(await s.OpenForItemAsync(AccessService.GetCurrent(c), id, fileId, ct)));
         items.MapGet("/{id:long}/files", (ulong id, HttpContext c, OutsourceItemService s, CancellationToken ct) =>
             s.FilesAsync(AccessService.GetCurrent(c), id, ct));
         items.MapPost("/sync", (OutsourceSyncRequest r, HttpContext c, OutsourceIpmsSyncService s, CancellationToken ct) =>

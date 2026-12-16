@@ -111,6 +111,12 @@ public static class OemModule
         secured.MapGet("/outsource-items/{id:long}/files",
             (ulong id, HttpContext c, Outsource.OutsourceVendorViewService s, CancellationToken ct) =>
                 s.FilesAsync(OemActorAccessor.Get(c), id, ct));
+        secured.MapGet("/outsource-items/{id:long}/function-spec",
+            (ulong id, HttpContext c, Outsource.OutsourceVendorViewService s, CancellationToken ct) =>
+                s.FunctionSpecAsync(OemActorAccessor.Get(c), id, ct));
+        secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/content",
+            async (ulong id, ulong fileId, HttpContext c, Outsource.OutsourceVendorViewService s, CancellationToken ct) =>
+                Outsource.OutsourceModule.SpecFile(await s.OpenFunctionSpecAsync(OemActorAccessor.Get(c), id, fileId, ct)));
         secured.MapPost("/outsource-items/{id:long}/electrical-handoff",
             (ulong id, Outsource.OutsourceElectricalHandoffRequest r, HttpContext c, Outsource.OutsourceVendorViewService s, CancellationToken ct) =>
                 s.SetElectricalHandoffAsync(OemActorAccessor.Get(c), id, r, ct));

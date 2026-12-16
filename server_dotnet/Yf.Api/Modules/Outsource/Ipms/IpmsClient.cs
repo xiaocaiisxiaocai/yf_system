@@ -6,6 +6,7 @@ namespace Yf.Api.Modules.Outsource.Ipms;
 /// <summary>
 /// The IPMS fields the outsourcing list copies for one work order. IPMS supplies authoritative values;
 /// a new-item import may fill missing fields from Excel. Staff enter the outsourcing type, BOM时间 and 发图 separately.
+/// <see cref="Supervisor"/> (机构课别) is the 任务负责人 of the 研发-机构 task in 生产任务单-研发 and is empty without one.
 /// </summary>
 public sealed record IpmsWorkOrder(
     string WorkOrderNo,
@@ -16,7 +17,8 @@ public sealed record IpmsWorkOrder(
     DateOnly? WorkOrderIssuedOn,
     int? Quantity,
     DateOnly? DueDate,
-    bool Closed);
+    bool Closed,
+    string? Supervisor = null);
 
 /// <summary>IPMS could not answer (not configured, unreachable, timed out or malformed). Callers reject the whole batch.</summary>
 public sealed class IpmsUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
@@ -60,6 +62,8 @@ public sealed class IpmsOptions
     public string MesPassword { get; set; } = "";
     /// <summary>Default daily fetch time in business time (UTC+8), "HH:mm"; the settings page overrides it.</summary>
     public string MesSyncTime { get; set; } = "03:00";
+    /// <summary>Port of IPMS's file preview service (kkFileView, <c>http://host:port/preview/</c>) on the IPMS host; it turns .doc into PDF.</summary>
+    public int MesPreviewPort { get; set; } = 6008;
     public int MesPageSize { get; set; } = 100;
     public int MesPageDelaySeconds { get; set; } = 2;
     public int MesPageTimeoutSeconds { get; set; } = 180;
@@ -81,6 +85,7 @@ public sealed class IpmsOptions
             throw new InvalidOperationException("App:Ipms:MesBaseUrl must be an absolute http or https URL when set (it can also be set on the settings page).");
         if (!TimeOnly.TryParseExact(MesSyncTime, "HH:mm", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out _))
             throw new InvalidOperationException("App:Ipms:MesSyncTime must be HH:mm.");
+        if (MesPreviewPort is < 1 or > 65535) throw new InvalidOperationException("App:Ipms:MesPreviewPort must be a port number.");
         if (MesPageSize is < 1 or > 200) throw new InvalidOperationException("App:Ipms:MesPageSize must be between 1 and 200.");
         if (MesPageDelaySeconds is < 0 or > 60) throw new InvalidOperationException("App:Ipms:MesPageDelaySeconds must be between 0 and 60.");
         if (MesPageTimeoutSeconds is < 10 or > 600) throw new InvalidOperationException("App:Ipms:MesPageTimeoutSeconds must be between 10 and 600.");
@@ -123,7 +128,7 @@ public sealed class FakeIpmsClient(string path) : IIpmsClient
             var no = row.WorkOrderNo?.Trim();
             if (string.IsNullOrEmpty(no) || !wanted.Contains(no)) continue;
             result[no] = new(no, row.Customer, row.MachineModel, row.MechanicalOwner, row.ElectricalOwner,
-                row.WorkOrderIssuedOn, row.Quantity, row.DueDate, row.Closed);
+                row.WorkOrderIssuedOn, row.Quantity, row.DueDate, row.Closed, row.Supervisor);
         }
         return result;
     }
@@ -139,6 +144,7 @@ public sealed class FakeIpmsClient(string path) : IIpmsClient
         public string? WorkOrderNo { get; set; }
         public string? Customer { get; set; }
         public string? MachineModel { get; set; }
+        public string? Supervisor { get; set; }
         public string? MechanicalOwner { get; set; }
         public string? ElectricalOwner { get; set; }
         public DateOnly? WorkOrderIssuedOn { get; set; }

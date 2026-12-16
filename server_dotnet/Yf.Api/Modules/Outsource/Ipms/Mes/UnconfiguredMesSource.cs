@@ -5,8 +5,27 @@ using Yf.Api.Infrastructure;
 namespace Yf.Api.Modules.Outsource.Ipms.Mes;
 
 /// <summary>Registered in <c>Fake</c> mode only; the mirror never runs then, so this only refuses stray calls.</summary>
-public sealed class UnconfiguredMesSource : IMesSource
+public sealed class UnconfiguredMesSource : IMesSource, IIpmsTaskSource
 {
+    private const string FakeMode = "当前使用测试资料，不连接 IPMS";
+
+    public Task<bool> IsConfiguredAsync(CancellationToken ct) => Task.FromResult(false);
+
+    public Task<IReadOnlyList<IpmsProductionTask>> FetchProductionTasksAsync(IReadOnlyCollection<string> workOrderNos, CancellationToken ct) =>
+        throw new IpmsUnavailableException(FakeMode);
+
+    public Task<IpmsSpecDetail> FetchSpecAsync(string specificationId, string workId, CancellationToken ct) =>
+        throw new IpmsUnavailableException(FakeMode);
+
+    public Task<IpmsDownload> DownloadSpecExportAsync(string specificationId, string workId, string labelJson, Stream destination,
+        long maximumBytes, CancellationToken ct) => throw new IpmsUnavailableException(FakeMode);
+
+    public Task<IpmsDownload> DownloadAttachmentAsync(string url, Stream destination, long maximumBytes, CancellationToken ct) =>
+        throw new IpmsUnavailableException(FakeMode);
+
+    public Task<IpmsDownload> DownloadAttachmentPdfAsync(string url, Stream destination, long maximumBytes, CancellationToken ct) =>
+        throw new IpmsUnavailableException(FakeMode);
+
     public Task<MesTestResult> TestAsync(MesConnection connection, CancellationToken ct) =>
         Task.FromResult(new MesTestResult(false, "当前使用测试资料，不连接 IPMS", null, 0));
 

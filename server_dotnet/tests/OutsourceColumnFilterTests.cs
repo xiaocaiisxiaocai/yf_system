@@ -42,6 +42,9 @@ public sealed class OutsourceColumnFilterTests
                   ('COL-E',5,'2026-11-03',@company,'NORMAL','电子制造有限公司','无关联',2,'2026-12-06',NULL,NULL,'2026-11-01 12:00:00',NULL,NULL);
                 UPDATE outsource_items SET ipms_synced_at='2026-11-03 12:00:00'
                 WHERE work_order_no IN ('COL-B','COL-C','COL-D','COL-E');
+                UPDATE outsource_items SET supervisor='设计主管甲' WHERE work_order_no IN ('COL-A','COL-B','COL-C');
+                INSERT INTO mes_function_specs(work_order_no,specification_id,specification_name,work_id,label_json,approved,fingerprint,fetched_at)
+                VALUES('COL-A','1','Test-2026-1','2','{}',0,'f',UTC_TIMESTAMP(3));
                 INSERT INTO outsource_item_values(item_id,field_id,value)
                 SELECT i.id,f.id,'true' FROM outsource_items i JOIN outsource_fields f ON f.field_key='hasRobotV'
                 WHERE i.work_order_no IN ('COL-A','COL-B','COL-C');
@@ -72,6 +75,7 @@ public sealed class OutsourceColumnFilterTests
         Assert.Equal(matches, await Search(Columns(new { remark = "%" })));
         Assert.Equal(["COL-A", "COL-B", "COL-C", "COL-E"], await Search(Columns(new { quantity = "2" })));
         Assert.Equal(["COL-A", "COL-B", "COL-C"], await Search(Columns(new { supervisor = "主管甲" })));
+        Assert.Equal(["COL-A"], await Search(Columns(new { functionSpec = "2026-1" })));
         Assert.Equal(["COL-E"], await Search(Columns(new { bomOn = "2026-12-06" })));
         Assert.Equal(["COL-C"], await Search(Columns(new { serialNo = "3" })));
         Assert.Equal(matches, await Search(Columns(new { cost = "2.0" })));

@@ -12,7 +12,8 @@ namespace Yf.Api.Modules.Outsource.Ipms.Mes;
 /// The login response shape (<c>data.token</c>) and the "not logged in" signals (HTTP 401/403 or JSON code 401/403)
 /// are assumptions to confirm against the real system; see the plan's Task 6.
 /// </summary>
-public sealed class MesHttpSource(HttpClient http, IpmsOptions options, IMesSettings settings, TimeSpan? pageTimeoutOverride = null) : IMesSource
+public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, IMesSettings settings, TimeSpan? pageTimeoutOverride = null)
+    : IMesSource, IIpmsTaskSource
 {
     private const string LoginPath = "/xyj-admin/r/login";
     private const string DataPath = "/xyj-twxd-mes/r/xdSalesOrder/queryByMesMonitor";
@@ -34,7 +35,18 @@ public sealed class MesHttpSource(HttpClient http, IpmsOptions options, IMesSett
         QueryAsync(CustomersPath, PageBody(page, pageSize), ParseCustomers, ct);
 
     /// <summary>Posts one query with the shared session, logging in again once when IPMS rejects the token.</summary>
-    private async Task<T> QueryAsync<T>(string path, JsonObject body, Func<HttpStatusCode, string, T> parse, CancellationToken ct)
+    private Task<T> QueryAsync<T>(string path, JsonNode? body, Func<HttpStatusCode, string, T> parse, CancellationToken ct) =>
+        WithSessionAsync<T>(async (baseUrl, sessionToken, token) =>
+        {
+            var (status, text) = await PostAsync(baseUrl, path, body, sessionToken, token);
+            return IsAuthFailure(status, text) ? (true, default!) : (false, parse(status, text));
+        }, ct);
+
+    /// <summary>
+    /// Runs <paramref name="call"/> with the shared session under the per-page timeout; a call reporting an authentication
+    /// failure is retried once after logging in again.
+    /// </summary>
+    private async Task<T> WithSessionAsync<T>(Func<string, string, CancellationToken, Task<(bool AuthFailed, T Value)>> call, CancellationToken ct)
     {
         await gate.WaitAsync(ct);
         try
@@ -43,16 +55,14 @@ public sealed class MesHttpSource(HttpClient http, IpmsOptions options, IMesSett
             timeout.CancelAfter(pageTimeoutOverride ?? TimeSpan.FromSeconds(options.MesPageTimeoutSeconds));
             try
             {
-                var connection = await settings.ConnectionAsync(timeout.Token);
-                if (string.IsNullOrWhiteSpace(connection.BaseUrl)) throw new IpmsUnavailableException(NoAddress);
-                if (!connection.Complete) throw new IpmsUnavailableException(NoAccount);
+                var connection = await RequireConnectionAsync(timeout.Token);
                 if (connection != session) { token = null; session = connection; }
                 var baseUrl = connection.BaseUrl!;
                 for (var attempt = 0; attempt < 2; attempt++)
                 {
                     token ??= await LoginAsync(connection, timeout.Token);
-                    var (status, text) = await PostAsync(baseUrl, path, body, token, timeout.Token);
-                    if (!IsAuthFailure(status, text)) return parse(status, text);
+                    var (authFailed, value) = await call(baseUrl, token, timeout.Token);
+                    if (!authFailed) return value;
                     token = null; // expired or kicked: log in again once
                 }
                 throw new IpmsUnavailableException(Unavailable);
@@ -67,6 +77,14 @@ public sealed class MesHttpSource(HttpClient http, IpmsOptions options, IMesSett
             }
         }
         finally { gate.Release(); }
+    }
+
+    private async Task<MesConnection> RequireConnectionAsync(CancellationToken ct)
+    {
+        var connection = await settings.ConnectionAsync(ct);
+        if (string.IsNullOrWhiteSpace(connection.BaseUrl)) throw new IpmsUnavailableException(NoAddress);
+        if (!connection.Complete) throw new IpmsUnavailableException(NoAccount);
+        return connection;
     }
 
     public async Task<MesTestResult> TestAsync(MesConnection connection, CancellationToken ct)
@@ -115,7 +133,7 @@ public sealed class MesHttpSource(HttpClient http, IpmsOptions options, IMesSett
             : $"IPMS 登录失败：{(reason.Length > 100 ? reason[..100] : reason)}");
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> PostAsync(string baseUrl, string path, JsonNode body, string? tokenValue, CancellationToken ct)
+    private async Task<(HttpStatusCode Status, string Body)> PostAsync(string baseUrl, string path, JsonNode? body, string? tokenValue, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, baseUrl.TrimEnd('/') + path) { Content = JsonContent.Create(body) };
         if (tokenValue is not null) request.Headers.Add("token", tokenValue);

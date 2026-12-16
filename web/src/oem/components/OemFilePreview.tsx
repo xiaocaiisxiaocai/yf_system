@@ -8,7 +8,7 @@ import { useAuth } from '../../store/auth'
 import { usePortalAuth } from '../api/portalSession'
 import type { Realm, TransferFile } from '../api/types'
 import { useOem } from '../OemContext'
-import { oemPreviewKind } from './oemPreview'
+import { oemPreviewKind, type OemPreviewKind } from './oemPreview'
 
 export type OemPreviewFile = Pick<TransferFile, 'id' | 'originalName' | 'ext'>
 type LoadBlob = (id: number, signal: AbortSignal, onProgress?: (loaded: number) => void) => Promise<Blob>
@@ -18,6 +18,10 @@ const ImagePreview = lazy(() => import('../../components/ImagePreview'))
 const ExcelPreview = lazy(() => import('../../components/ExcelPreview'))
 const PptxPreview = lazy(() => import('../../components/PptxPreview'))
 const DocxPreview = lazy(() => import('../../components/DocxPreview'))
+const CadPreview = lazy(() => import('../../components/CadPreview'))
+
+/** What the modal renders; `cad` (a drawing converted to DXF by the server) is only offered for IPMS function specifications. */
+export type FilePreviewKind = OemPreviewKind | 'cad'
 
 /** Watermark identity of whoever is looking: the internal user or the OEM vendor account. */
 function useViewerIdentity(realm: Realm): { employeeNo?: string; realName?: string } {
@@ -81,12 +85,14 @@ export default function OemFilePreview({ file, onClose }: { file: OemPreviewFile
   return <FileBlobPreview file={file} realm={realm} loadBlob={loadBlob} onClose={onClose} />
 }
 
-export function FileBlobPreview({ file, realm, loadBlob, navigation, onClose }: {
+export function FileBlobPreview({ file, realm, loadBlob, navigation, onClose, kind: kindOverride }: {
   file: OemPreviewFile | null; realm: Realm; loadBlob: LoadBlob; navigation?: ReactNode; onClose: () => void
+  /** The server's converted format when it differs from the file's own extension. */
+  kind?: FilePreviewKind
 }) {
   const { employeeNo, realName } = useViewerIdentity(realm)
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
-  const kind = file ? oemPreviewKind(file.ext) : null
+  const kind = file ? kindOverride ?? oemPreviewKind(file.ext) : null
   const fileId = file?.id
   const loadContent = useCallback(
     async (signal: AbortSignal, onProgress?: (loaded: number) => void) =>
@@ -120,6 +126,7 @@ export function FileBlobPreview({ file, realm, loadBlob, navigation, onClose }: 
             {kind === 'excel' && <ExcelPreview fileId={file.id} ext={file.ext} loadContent={loadContent} />}
             {kind === 'pptx' && <PptxPreview fileId={file.id} toolbarContainer={toolbar} loadContent={loadContent} />}
             {kind === 'docx' && <DocxPreview fileId={file.id} toolbarContainer={toolbar} loadContent={loadContent} />}
+            {kind === 'cad' && <CadPreview fileId={file.id} toolbarContainer={toolbar} loadContent={loadContent} />}
           </Suspense>
           <PreviewWatermark key={file.id} employeeNo={employeeNo} realName={realName} />
         </div>

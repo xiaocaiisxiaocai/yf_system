@@ -31,7 +31,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261215115344_AddContactCellMergeLeft";
+    private const string Latest = "20261215160031_AddOutsourceProductionTasksAndFunctionSpecs";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -513,10 +513,14 @@ public sealed class MigrationRoundTripTests
         // + TrackDatabaseBackupDirectory (Down drops database_backup_runs.backup_directory).
         // + RetireOutsourceCompletePermission (data only; Down does not bring back outsource:complete or its grants).
         // + AddContactCellMergeLeft (Down drops outsource_contact_cells.merge_left).
+        // + AddOutsourceProductionTasksAndFunctionSpecs (Down drops the three mes_ task/specification tables,
+        //   outsource_items.supervisor and the functionSpec column row).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_contact_cells|merge_left|", StringComparison.Ordinal));
+        Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|mes_production_tasks", StringComparison.Ordinal));
+        Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|mes_function_spec", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|oem_flow_tasks|activated_at|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|project_groups|robot_type_id|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|projects|robot_type_id|", StringComparison.Ordinal));

@@ -66,7 +66,7 @@ public sealed class MesMirrorIpmsClientTests
         Assert.Equal(expected, ChineseVariants.Simplify(input));
 
     [Fact(Timeout = 180_000)]
-    public async Task ResolvesMirrorOrdersAndMechanicalSupervisorsFromTheirRespectiveSources()
+    public async Task ResolvesMirrorOrdersAndTheirProductionTaskOwners()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("mes_mirror_client", ct);
@@ -100,45 +100,20 @@ public sealed class MesMirrorIpmsClientTests
         Assert.Equal(["A1", "A3"], found.Keys.Order());
         Assert.Equal(("客户A3", "M-A3", 2, new DateOnly(2027, 2, 3)), (found["A3"].Customer, found["A3"].MachineModel, found["A3"].Quantity, found["A3"].DueDate));
 
+        // 生产任务单-研发 overrides the MES owners: 机构课别/机构执行人 from 研发-机构, 电控执行人 from 研发-电控.
         await database.ExecuteAsync("""
-            INSERT INTO departments(id,name,parent_id,kind,sort_no,status,created_at,updated_at) VALUES
-              (9001,'研发事业部',NULL,'DIVISION',1,'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9002,'机构部',9001,'DEPARTMENT',1,'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9003,'机构一课',9002,'SECTION',1,'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9004,'机构二课',9002,'SECTION',2,'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9005,'未设主管事业部',NULL,'DIVISION',2,'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
-            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,department_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
-              (9901,'sec_a','unused','周晓淋','a@example.invalid','INTERNAL',9003,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9902,'sec_b','unused','重名','b@example.invalid','INTERNAL',9003,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9903,'sec_c','unused','重名','c@example.invalid','INTERNAL',9004,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9904,'sec_d','unused','无主管','d@example.invalid','INTERNAL',9005,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9905,'sec_e','unused','已停用','e@example.invalid','INTERNAL',9003,'DISABLED',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9906,'sec_f','unused','古才鴻','f@example.invalid','INTERNAL',9004,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9907,'sec_g','unused','未分配','g@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9911,'lead_s','unused','王課長','s@example.invalid','INTERNAL',9003,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9912,'lead_d','unused','陳經理','h@example.invalid','INTERNAL',9003,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
-              (9913,'lead_v','unused','周總監','v@example.invalid','INTERNAL',9001,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
-            UPDATE departments SET leader_account_id=9911 WHERE id=9003;
-            UPDATE departments SET leader_account_id=9912 WHERE id=9002;
-            UPDATE departments SET leader_account_id=9913 WHERE id=9001;
             INSERT INTO mes_work_orders(work_order_no,batch_id,fetched_at,customer_name,device_models,raw_json)
-              VALUES('S1','b',UTC_TIMESTAMP(3),'c','m','{"bomChargeUser":"周晓淋"}');
+              VALUES('S1','b',UTC_TIMESTAMP(3),'c','m','{"bomChargeUser":"周晓淋"}'),
+                    ('S2','b',UTC_TIMESTAMP(3),'c','m','{"bomChargeUser":"周晓淋"}');
+            INSERT INTO mes_production_tasks(task_id,work_order_no,process_node,charge_user,detail_person,fetched_at) VALUES
+              ('11','S1','研发-机构','区建锋','田野',UTC_TIMESTAMP(3)),
+              ('12','S1','研发-机构','区建锋','范金龙',UTC_TIMESTAMP(3)),
+              ('13','S1','研发-电控','周银平','黄玉兰',UTC_TIMESTAMP(3)),
+              ('21','S2','研发-电控','周银平',NULL,UTC_TIMESTAMP(3));
             """, ct);
-        var owner = (await client.LookupAsync(["S1"], ct))["S1"].MechanicalOwner;
-        Assert.Equal("周晓淋", owner);
-        await using var context = await factory.CreateDbContextAsync(ct);
-        string?[] owners = [owner, " 古才鸿 ", "王课长", "陳經理", "周总监", "重名", "无主管", "已停用", "未分配", "找不到", null, " "];
-        var supervisors = await MechanicalSupervisorDirectory.ResolveAsync(context, owners, ct);
-        Assert.Equal(4, supervisors.Count);
-        Assert.Equal("王課長", supervisors["周晓淋"]);
-        Assert.Equal("陳經理", supervisors[" 古才鸿 "]); // simplified owner, traditional account, no section head
-        Assert.Equal("陳經理", supervisors["王课长"]);  // section head reports to department head
-        Assert.Equal("周總監", supervisors["陳經理"]);   // department head resides in the section they oversee
-
-        // The same work order reflects directory changes without an IPMS sync. Inactive leaders are not shown.
-        await database.ExecuteAsync("UPDATE users SET status='DISABLED' WHERE id=9911", ct);
-        supervisors = await MechanicalSupervisorDirectory.ResolveAsync(context, [owner, "重名"], ct);
-        Assert.Equal("陳經理", supervisors["周晓淋"]);
-        Assert.Equal("陳經理", supervisors["重名"]); // the two employees now report to the same account
+        var withTasks = await client.LookupAsync(["S1", "S2"], ct);
+        Assert.Equal(("区建锋", "田野、范金龙", "黄玉兰"), (withTasks["S1"].Supervisor, withTasks["S1"].MechanicalOwner, withTasks["S1"].ElectricalOwner));
+        // Without a 研发-机构 task there is no 机构课别; the owner falls back to MES while no one is assigned.
+        Assert.Equal((null, "周晓淋", null), (withTasks["S2"].Supervisor, withTasks["S2"].MechanicalOwner, withTasks["S2"].ElectricalOwner));
     }
 }

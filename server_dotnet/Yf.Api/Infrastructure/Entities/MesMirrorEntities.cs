@@ -58,6 +58,121 @@ public sealed class MesMirrorState
     public bool ScheduleEnabled { get; set; } = true;
 }
 
+/// <summary>
+/// One 研发-机构 / 研发-电控 task of IPMS 生产任务单-研发, fetched only for open outsourcing work orders. The rows of a
+/// work order are replaced whenever it is fetched again.
+/// </summary>
+public sealed class MesProductionTask
+{
+    public string TaskId { get; set; } = null!;
+    public string WorkOrderNo { get; set; } = null!;
+    public string ProcessNode { get; set; } = null!;
+    /// <summary>任务负责人.</summary>
+    public string? ChargeUser { get; set; }
+    /// <summary>作业事项责任人.</summary>
+    public string? DetailPerson { get; set; }
+    public string? SpecificationId { get; set; }
+    public string? SpecificationName { get; set; }
+    public string? WorkId { get; set; }
+    public DateTime FetchedAt { get; set; }
+}
+
+/// <summary>
+/// The 功能规范书 of one work order: what is needed to export it from IPMS, and the export once it was first opened
+/// (cached under the ODM/OEMA storage root, dropped when the specification changes).
+/// </summary>
+public sealed class MesFunctionSpec
+{
+    public string WorkOrderNo { get; set; } = null!;
+    public string SpecificationId { get; set; } = null!;
+    public string? SpecificationName { get; set; }
+    public string WorkId { get; set; } = null!;
+    /// <summary>The specification header exactly as IPMS returned it; the export request is built from it.</summary>
+    public string LabelJson { get; set; } = null!;
+    /// <summary>Approved specifications export as PDF, others as a workbook.</summary>
+    public bool Approved { get; set; }
+    public string Fingerprint { get; set; } = null!;
+    public DateTime FetchedAt { get; set; }
+    public string? ExportPath { get; set; }
+    public string? ExportFileName { get; set; }
+    public long? ExportSize { get; set; }
+    public DateTime? ExportCachedAt { get; set; }
+}
+
+/// <summary>One file of a 功能规范书's 附件 item; its bytes are cached under the ODM/OEMA storage root when first opened.</summary>
+public sealed class MesFunctionSpecFile
+{
+    public ulong Id { get; set; }
+    public string WorkOrderNo { get; set; } = null!;
+    public int Sort { get; set; }
+    public string FileName { get; set; } = null!;
+    public string Url { get; set; } = null!;
+    public string? CachePath { get; set; }
+    public long? CacheSize { get; set; }
+    public DateTime? CachedAt { get; set; }
+}
+
+public sealed class MesProductionTaskConfig : IEntityTypeConfiguration<MesProductionTask>
+{
+    public void Configure(EntityTypeBuilder<MesProductionTask> b)
+    {
+        b.ToTable("mes_production_tasks");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => x.TaskId);
+        b.Property(x => x.TaskId).HasColumnName("task_id").HasMaxLength(32);
+        b.Property(x => x.WorkOrderNo).HasColumnName("work_order_no").HasMaxLength(64).IsRequired();
+        b.Property(x => x.ProcessNode).HasColumnName("process_node").HasMaxLength(64).IsRequired();
+        b.Property(x => x.ChargeUser).HasColumnName("charge_user").HasMaxLength(64);
+        b.Property(x => x.DetailPerson).HasColumnName("detail_person").HasMaxLength(64);
+        b.Property(x => x.SpecificationId).HasColumnName("specification_id").HasMaxLength(32);
+        b.Property(x => x.SpecificationName).HasColumnName("specification_name").HasMaxLength(256);
+        b.Property(x => x.WorkId).HasColumnName("work_id").HasMaxLength(32);
+        b.Property(x => x.FetchedAt).HasColumnName("fetched_at").HasColumnType("datetime(3)");
+        b.HasIndex(x => x.WorkOrderNo).HasDatabaseName("idx_mes_production_tasks_work_order");
+    }
+}
+
+public sealed class MesFunctionSpecConfig : IEntityTypeConfiguration<MesFunctionSpec>
+{
+    public void Configure(EntityTypeBuilder<MesFunctionSpec> b)
+    {
+        b.ToTable("mes_function_specs");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => x.WorkOrderNo);
+        b.Property(x => x.WorkOrderNo).HasColumnName("work_order_no").HasMaxLength(64);
+        b.Property(x => x.SpecificationId).HasColumnName("specification_id").HasMaxLength(32).IsRequired();
+        b.Property(x => x.SpecificationName).HasColumnName("specification_name").HasMaxLength(256);
+        b.Property(x => x.WorkId).HasColumnName("work_id").HasMaxLength(32).IsRequired();
+        b.Property(x => x.LabelJson).HasColumnName("label_json").HasColumnType("text").IsRequired();
+        b.Property(x => x.Approved).HasColumnName("approved");
+        b.Property(x => x.Fingerprint).HasColumnName("fingerprint").HasMaxLength(64).IsRequired();
+        b.Property(x => x.FetchedAt).HasColumnName("fetched_at").HasColumnType("datetime(3)");
+        b.Property(x => x.ExportPath).HasColumnName("export_path").HasMaxLength(256);
+        b.Property(x => x.ExportFileName).HasColumnName("export_file_name").HasMaxLength(256);
+        b.Property(x => x.ExportSize).HasColumnName("export_size");
+        b.Property(x => x.ExportCachedAt).HasColumnName("export_cached_at").HasColumnType("datetime(3)");
+    }
+}
+
+public sealed class MesFunctionSpecFileConfig : IEntityTypeConfiguration<MesFunctionSpecFile>
+{
+    public void Configure(EntityTypeBuilder<MesFunctionSpecFile> b)
+    {
+        b.ToTable("mes_function_spec_files");
+        b.UseCollation("utf8mb4_unicode_ci");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasColumnName("id").ValueGeneratedOnAdd();
+        b.Property(x => x.WorkOrderNo).HasColumnName("work_order_no").HasMaxLength(64).IsRequired();
+        b.Property(x => x.Sort).HasColumnName("sort");
+        b.Property(x => x.FileName).HasColumnName("file_name").HasMaxLength(256).IsRequired();
+        b.Property(x => x.Url).HasColumnName("url").HasMaxLength(1024).IsRequired();
+        b.Property(x => x.CachePath).HasColumnName("cache_path").HasMaxLength(256);
+        b.Property(x => x.CacheSize).HasColumnName("cache_size");
+        b.Property(x => x.CachedAt).HasColumnName("cached_at").HasColumnType("datetime(3)");
+        b.HasIndex(x => new { x.WorkOrderNo, x.Sort }).HasDatabaseName("idx_mes_function_spec_files_work_order");
+    }
+}
+
 public sealed class MesWorkOrderConfig : IEntityTypeConfiguration<MesWorkOrder>
 {
     public void Configure(EntityTypeBuilder<MesWorkOrder> b)

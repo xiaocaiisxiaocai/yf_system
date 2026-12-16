@@ -83,12 +83,13 @@ public sealed record OutsourceItemResponse(
     bool ElectricalHandoff, DateTime? ElectricalHandoffAt, string? ElectricalHandoffSigner,
     string[]? ChangedFields = null, string? ImportedBy = null, DateTime? ImportedAt = null, string? ModifiedBy = null, DateTime? ModifiedAt = null,
     string? CustomerFullName = null, IReadOnlyDictionary<string, string?>? CustomValues = null,
-    int FileCount = 0, int PurgedFileCount = 0, bool HandoffNotOpened = false);
+    int FileCount = 0, int PurgedFileCount = 0, bool HandoffNotOpened = false, string? FunctionSpec = null);
 
 // HandoffNotOpened: the vendor has no 转迅得电控 switch, so the internal 转迅得研发电控设计 column shows "-" unless a handoff really happened (the stored value is untouched).
 // Customer is the short name from the 客户简称 table when there is one; CustomerFullName is always IPMS's full name.
 // ImportedBy/At: who imported the row and when; ModifiedBy/At: who last edited it by hand (never IPMS syncs or sending).
 // ChangedFields: the vendor column keys whose value differs from what was last mailed to this vendor; shown yellow like in the mail.
+// FunctionSpec: the name of the work order's IPMS 功能规范书 (生产任务单-研发), null until one is fetched.
 // CustomValues: the stored value of every active custom field by key (BOOLEAN as "true"/"false", null when empty).
 
 /// <summary><paramref name="TypeId"/> is optional: null keeps the current type (a record whose type was disabled can still be edited).

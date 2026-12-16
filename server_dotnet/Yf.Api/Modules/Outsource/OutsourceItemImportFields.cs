@@ -76,12 +76,6 @@ public sealed partial class OutsourceItemService
 
         var rows = plans.Where(plan => plan.Item is not null).ToArray();
         if (rows.Length == 0) return;
-        var supervisorColumn = reference.Layout.Find("supervisor");
-        var supervisors = supervisorColumn?.Active == true
-            ? await MechanicalSupervisorDirectory.ResolveAsync(db,
-                rows.Select(p => p.Item!.MechanicalOwner).Concat(rows.Select(p => p.Before?.MechanicalOwner)), ct)
-            : new Dictionary<string, string>();
-        string? SupervisorOf(string? owner) => owner is null ? null : supervisors.GetValueOrDefault(owner);
         var shownColumns = reference.Layout.Columns.Where(c => c.Category != OutsourceFieldCategories.Fixed
             && c.Key is not ("outsourceDate" or "vendor" or "type")).ToArray();
         for (int index = 0; index < plans.Count; index++)
@@ -92,16 +86,7 @@ public sealed partial class OutsourceItemService
             foreach (var (id, value) in plan.StoredValues) values[id] = value;
             var custom = shownColumns.Where(c => c.BuiltIn is null && values.ContainsKey(c.Field.Id))
                 .ToDictionary(c => c.Key, c => (string?)values[c.Field.Id]);
-            var supervisor = SupervisorOf(item.MechanicalOwner);
-            if (plan.Before is { } previous && supervisorColumn?.Active == true && SupervisorOf(previous.MechanicalOwner) != supervisor)
-            {
-                plan = plan with
-                {
-                    Changes = [.. plan.Changes, new("supervisor", supervisorColumn.Label, SupervisorOf(previous.MechanicalOwner), supervisor)],
-                    Preview = plan.Preview with { ChangedFields = [.. plan.Preview.ChangedFields!, "supervisor"] },
-                };
-            }
-            var response = reference.Describe(item, supervisor, custom);
+            var response = reference.Describe(item, custom);
             var display = new Dictionary<string, string?>(StringComparer.Ordinal);
             foreach (var column in shownColumns)
                 if (column.Value(response) is { Length: > 0 } value) display.Add(column.Key, value);
@@ -118,7 +103,7 @@ public sealed partial class OutsourceItemService
         string key, string value, Dictionary<ulong, string> stored)
     {
         if (layout.Find(key) is not { Active: true } column) throw ApiException.BadRequest($"「{key}」不是可导入的启用栏位");
-        if (column.Category == OutsourceFieldCategories.Ipms && key != "supervisor")
+        if (column.Category == OutsourceFieldCategories.Ipms)
         {
             // The first due date is frozen on the item. Other IPMS fields are refreshed by the
             // sync worker; remember any Excel value used to fill a gap for future sparse snapshots.
@@ -168,6 +153,7 @@ public sealed partial class OutsourceItemService
         {
             case "customer" when item.Customer is null: item.Customer = ImportText(value, label, 128); break;
             case "machineModel" when item.MachineModel is null: item.MachineModel = ImportText(value, label, 128); break;
+            case "supervisor" when item.Supervisor is null: item.Supervisor = ImportText(value, label, 64); break;
             case "mechanicalOwner" when item.MechanicalOwner is null: item.MechanicalOwner = ImportText(value, label, 64); break;
             case "electricalOwner" when item.ElectricalOwner is null: item.ElectricalOwner = ImportText(value, label, 64); break;
             case "workOrderIssuedOn" when item.WorkOrderIssuedOn is null: item.WorkOrderIssuedOn = ImportDate(value, label); break;

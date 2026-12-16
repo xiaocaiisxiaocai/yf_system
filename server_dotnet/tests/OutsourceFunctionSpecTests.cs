@@ -1,0 +1,242 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Yf.Api.Infrastructure;
+using Yf.Api.Modules.Oem.Storage;
+using Yf.Api.Modules.Outsource;
+using Yf.Api.Modules.Outsource.Ipms;
+using Yf.Api.Modules.Outsource.Ipms.Mes;
+
+namespace Yf.Api.Tests;
+
+/// <summary>生产任务单-研发 and 功能规范书 (外协清单契约 → 生产任务单-研发与功能规范书): listed at sync, fetched once on first open.</summary>
+public sealed class OutsourceFunctionSpecTests
+{
+    private sealed class FakeTasks : IIpmsTaskSource
+    {
+        public List<IpmsProductionTask> Tasks { get; } = [];
+        public Dictionary<string, IpmsSpecDetail> Specs { get; } = new(StringComparer.Ordinal);
+        public List<string> Calls { get; } = [];
+        public Dictionary<string, byte[]> Bytes { get; } = new(StringComparer.Ordinal);
+        public bool Unavailable { get; set; }
+
+        public Task<bool> IsConfiguredAsync(CancellationToken ct) => Task.FromResult(true);
+
+        public Task<IReadOnlyList<IpmsProductionTask>> FetchProductionTasksAsync(IReadOnlyCollection<string> workOrderNos, CancellationToken ct)
+        {
+            Calls.Add("tasks:" + string.Join(',', workOrderNos.Order(StringComparer.Ordinal)));
+            if (Unavailable) throw new IpmsUnavailableException("IPMS 暂时无法连接，请稍后再试");
+            return Task.FromResult<IReadOnlyList<IpmsProductionTask>>(Tasks.Where(x => workOrderNos.Contains(x.WorkOrderNo)).ToArray());
+        }
+
+        public Task<IpmsSpecDetail> FetchSpecAsync(string specificationId, string workId, CancellationToken ct)
+        {
+            Calls.Add($"spec:{specificationId}/{workId}");
+            return Task.FromResult(Specs[specificationId]);
+        }
+
+        public async Task<IpmsDownload> DownloadSpecExportAsync(string specificationId, string workId, string labelJson, Stream destination,
+            long maximumBytes, CancellationToken ct)
+        {
+            Calls.Add("export:" + specificationId);
+            await destination.WriteAsync("%PDF export"u8.ToArray(), ct);
+            return new("功能规范书_23000079.pdf", "application/pdf", 11);
+        }
+
+        public async Task<IpmsDownload> DownloadAttachmentPdfAsync(string url, Stream destination, long maximumBytes, CancellationToken ct)
+        {
+            Calls.Add("pdf:" + url);
+            await destination.WriteAsync("%PDF-1.6 converted by IPMS"u8.ToArray(), ct);
+            return new(null, "application/pdf", 26);
+        }
+
+        public async Task<IpmsDownload> DownloadAttachmentAsync(string url, Stream destination, long maximumBytes, CancellationToken ct)
+        {
+            Calls.Add("file:" + url);
+            var bytes = Bytes.GetValueOrDefault(url) ?? System.Text.Encoding.UTF8.GetBytes(url);
+            await destination.WriteAsync(bytes, ct);
+            return new(null, "application/octet-stream", bytes.Length);
+        }
+    }
+
+    private static IpmsSpecDetail Spec(string fingerprint, params string[] files) => new("""{"orderApplyState":"3","applyId":"9"}""", true,
+        files.Select(name => new IpmsSpecAttachment(name, $"http://ipms.invalid:6015/2026/04/16/{name}")).ToArray(), fingerprint);
+
+    [Fact(Timeout = 180_000)]
+    public async Task SyncListsTheSpecificationAndOpeningCachesEachFileOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_function_spec", ct);
+        await database.InitializeAsync(ct);
+        var root = Path.Combine(Path.GetTempPath(), "yf-spec-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var factory = EfTestSupport.DbContextFactory(database.Options);
+            var ipms = new FakeTasks();
+            var service = new OutsourceFunctionSpecService(factory, new OemStorage(new AppOptions { OemStorageRoot = root }), ipms,
+                NullLogger<OutsourceFunctionSpecService>.Instance);
+            ipms.Tasks.AddRange([
+                new("11", "23000079", "研发-机构", "何敏辉", "徐朝辉", "S1", "Test-2026-1", "W1"),
+                new("12", "23000079", "研发-电控", "周银平", "刘刚", "S1", "Test-2026-1", "W1"),
+                new("21", "NO-SPEC", "研发-机构", "何敏辉", null, null, null, null),
+            ]);
+            ipms.Specs["S1"] = Spec("v1", "a.rar", "b.pdf");
+
+            Assert.Null(await service.SyncAsync(["23000079", "NO-SPEC"], () => Task.CompletedTask, ct));
+            Assert.Equal(["tasks:23000079,NO-SPEC", "spec:S1/W1"], ipms.Calls);
+            await using (var db = await factory.CreateDbContextAsync(ct))
+            {
+                Assert.Equal(3, db.MesProductionTasks.Count());
+                var names = await OutsourceFunctionSpecService.NamesAsync(db, ["23000079", "NO-SPEC"], ct);
+                Assert.Equal("Test-2026-1", Assert.Single(names).Value);
+                var listed = await OutsourceFunctionSpecService.ListAsync(db, "23000079", ct);
+                // The export comes first, named after the specification; an approved one is a PDF.
+                Assert.Equal([("Test-2026-1.pdf", "EXPORT"), ("a.rar", "ATTACHMENT"), ("b.pdf", "ATTACHMENT")],
+                    listed.Files.Select(x => (x.Name, x.Kind)));
+                Assert.Equal(new OutsourceFunctionSpecResponse(null, []), await OutsourceFunctionSpecService.ListAsync(db, "NO-SPEC", ct));
+            }
+
+            // A recent read of the same version is not read again.
+            ipms.Calls.Clear();
+            Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+            Assert.Equal(["tasks:23000079"], ipms.Calls);
+
+            // First open fetches from IPMS, later opens use the cache.
+            ipms.Calls.Clear();
+            var export = await service.OpenAsync("23000079", OutsourceFunctionSpecService.ExportFileId, ct);
+            Assert.Equal(("Test-2026-1.pdf", "application/pdf", "%PDF export"), (export.FileName, export.ContentType, await File.ReadAllTextAsync(export.Path, ct)));
+            await using (var db = await factory.CreateDbContextAsync(ct))
+            {
+                var listed = await OutsourceFunctionSpecService.ListAsync(db, "23000079", ct);
+                Assert.Equal(("Test-2026-1.pdf", 11L), (listed.Files[0].Name, listed.Files[0].SizeBytes));
+                var dwg = listed.Files.Single(x => x.Name == "a.rar");
+                var first = await service.OpenAsync("23000079", dwg.Id, ct);
+                var again = await service.OpenAsync("23000079", dwg.Id, ct);
+                Assert.Equal(first.Path, again.Path);
+                Assert.StartsWith(Path.Combine(Path.GetFullPath(root), OutsourceFunctionSpecService.CacheArea), first.Path, StringComparison.OrdinalIgnoreCase);
+                await service.OpenAsync("23000079", OutsourceFunctionSpecService.ExportFileId, ct);
+                Assert.Equal(["export:S1", "file:http://ipms.invalid:6015/2026/04/16/a.rar"], ipms.Calls);
+                // Another work order's file id is not found through this one.
+                Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => service.OpenAsync("NO-SPEC", dwg.Id, ct))).Status);
+
+                // A changed specification drops the cached export and the attachment that disappeared, keeps the rest.
+                await database.ExecuteAsync("UPDATE mes_function_specs SET fetched_at=UTC_TIMESTAMP(3) - INTERVAL 1 DAY", ct);
+                ipms.Specs["S1"] = Spec("v2", "b.pdf", "c.xlsx");
+                Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+                Assert.False(File.Exists(export.Path));
+                Assert.False(File.Exists(first.Path));
+            }
+            await using (var db = await factory.CreateDbContextAsync(ct))
+            {
+                var listed = await OutsourceFunctionSpecService.ListAsync(db, "23000079", ct);
+                Assert.Equal([("Test-2026-1.pdf", (long?)null), ("b.pdf", null), ("c.xlsx", null)], listed.Files.Select(x => (x.Name, x.SizeBytes)));
+            }
+
+            // IPMS down: what was fetched stays, the sync reports why.
+            ipms.Unavailable = true;
+            Assert.Equal("生产任务单抓取失败：IPMS 暂时无法连接，请稍后再试", await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+            await using (var db = await factory.CreateDbContextAsync(ct))
+                Assert.Equal(2, db.MesProductionTasks.Count(x => x.WorkOrderNo == "23000079"));
+
+            // A work order whose tasks no longer carry a specification loses it.
+            ipms.Unavailable = false;
+            ipms.Tasks.RemoveAll(x => x.WorkOrderNo == "23000079");
+            Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+            await using (var db = await factory.CreateDbContextAsync(ct))
+            {
+                Assert.Empty(db.MesProductionTasks.Where(x => x.WorkOrderNo == "23000079"));
+                Assert.Empty(db.MesFunctionSpecFiles);
+                Assert.Null((await OutsourceFunctionSpecService.ListAsync(db, "23000079", ct)).Name);
+            }
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task DrawingsConvertAndLegacyWordComesAsIpmsPdfOnceForThePreview()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_spec_preview", ct);
+        await database.InitializeAsync(ct);
+        var root = Path.Combine(Path.GetTempPath(), "yf-spec-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var factory = EfTestSupport.DbContextFactory(database.Options);
+            var ipms = new FakeTasks();
+            var service = new OutsourceFunctionSpecService(factory, new OemStorage(new AppOptions { OemStorageRoot = root }), ipms,
+                NullLogger<OutsourceFunctionSpecService>.Instance);
+            // A real AutoCAD drawing with a line and Chinese text.
+            var drawing = new ACadSharp.CadDocument(ACadSharp.ACadVersion.AC1032);
+            drawing.Entities.Add(new ACadSharp.Entities.Line(new CSMath.XYZ(0, 0, 0), new CSMath.XYZ(100, 50, 0)));
+            drawing.Entities.Add(new ACadSharp.Entities.TextEntity { Value = "放板机", Height = 5 });
+            using (var dwg = new MemoryStream())
+            {
+                using (var writer = new ACadSharp.IO.DwgWriter(dwg, drawing)) writer.Write();
+                ipms.Bytes["http://ipms.invalid:6015/2026/04/16/图纸.dwg"] = dwg.ToArray();
+            }
+            ipms.Tasks.Add(new("11", "W-CAD", "研发-机构", "何敏辉", "徐朝辉", "S9", "图纸规范", "W9"));
+            ipms.Specs["S9"] = Spec("v1", "图纸.dwg", "协议.doc");
+            Assert.Null(await service.SyncAsync(["W-CAD"], () => Task.CompletedTask, ct));
+            OutsourceFunctionSpecFileResponse[] files;
+            await using (var db = await factory.CreateDbContextAsync(ct))
+                files = (await OutsourceFunctionSpecService.ListAsync(db, "W-CAD", ct)).Files;
+
+            var dwgId = files.Single(x => x.Name == "图纸.dwg").Id;
+            var preview = await service.OpenAsync("W-CAD", dwgId, ct);
+            Assert.Equal(("图纸.dxf", "application/dxf"), (preview.FileName, preview.ContentType));
+            Assert.EndsWith(".dwg.preview.dxf", preview.Path, StringComparison.Ordinal);
+            var dxf = await File.ReadAllTextAsync(preview.Path, ct);
+            Assert.Contains("LINE", dxf, StringComparison.Ordinal);
+            Assert.Contains("放板机", dxf, StringComparison.Ordinal);
+            // The second open reuses both the original and its conversion.
+            Assert.Equal(preview.Path, (await service.OpenAsync("W-CAD", dwgId, ct)).Path);
+            Assert.Single(ipms.Calls, call => call.EndsWith("图纸.dwg", StringComparison.Ordinal));
+
+            // A legacy Word file is cached as the PDF IPMS's preview service makes of it; the original is never fetched.
+            var docId = files.Single(x => x.Name == "协议.doc").Id;
+            var word = await service.OpenAsync("W-CAD", docId, ct);
+            Assert.Equal(("协议.pdf", "application/pdf", "%PDF-1.6 converted by IPMS"), (word.FileName, word.ContentType, await File.ReadAllTextAsync(word.Path, ct)));
+            Assert.Equal(word.Path, (await service.OpenAsync("W-CAD", docId, ct)).Path);
+            Assert.Single(ipms.Calls, call => call.StartsWith("pdf:", StringComparison.Ordinal));
+            Assert.DoesNotContain(ipms.Calls, call => call == "file:http://ipms.invalid:6015/2026/04/16/协议.doc");
+
+            // A drawing that cannot be converted is refused with a message, and nothing half-written is kept.
+            ipms.Bytes["http://ipms.invalid:6015/2026/04/16/坏图.dwg"] = "not a drawing"u8.ToArray();
+            ipms.Specs["S9"] = Spec("v1b", "图纸.dwg", "协议.doc", "坏图.dwg");
+            await database.ExecuteAsync("UPDATE mes_function_specs SET fetched_at=UTC_TIMESTAMP(3) - INTERVAL 1 DAY", ct);
+            Assert.Null(await service.SyncAsync(["W-CAD"], () => Task.CompletedTask, ct));
+            await using (var db = await factory.CreateDbContextAsync(ct))
+                files = (await OutsourceFunctionSpecService.ListAsync(db, "W-CAD", ct)).Files;
+            var broken = await Assert.ThrowsAsync<ApiException>(() => service.OpenAsync("W-CAD", files.Single(x => x.Name == "坏图.dwg").Id, ct));
+            Assert.Equal((400, "该文件无法转换为在线预览格式"), (broken.Status, broken.Message));
+            Assert.DoesNotContain(Directory.EnumerateFiles(Path.Combine(root, OutsourceFunctionSpecService.CacheArea)),
+                path => path.EndsWith(".part", StringComparison.Ordinal) || path.EndsWith("坏图.dwg.preview.dxf", StringComparison.Ordinal));
+
+            // When the drawing leaves the specification, its conversion goes with the original.
+            await database.ExecuteAsync("UPDATE mes_function_specs SET fetched_at=UTC_TIMESTAMP(3) - INTERVAL 1 DAY", ct);
+            ipms.Specs["S9"] = Spec("v2", "协议.doc", "坏图.dwg");
+            Assert.Null(await service.SyncAsync(["W-CAD"], () => Task.CompletedTask, ct));
+            Assert.False(File.Exists(preview.Path));
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TheExportBodyIsTheDialogsExportRequest()
+    {
+        var body = MesHttpSource.ExportBody("S1", "W1", """
+            {"deviceModels":"CSLR-8831HF","item":9,"deviceNum":1,"orderApplyState":"3","applyId":"24409806","orderContactName":null}
+            """);
+        Assert.Equal("xd2-salesItem-funStaModel", (string?)body["excelTemplateCode"]);
+        Assert.Equal("2", (string?)body["exportType"]);
+        Assert.Equal("24409806", (string?)body["params"]!["XyjTaskHistory"]![0]!["value"]);
+        Assert.Equal("W1", (string?)body["params"]!["ExportFunStaBookVO"]![1]!["value"]);
+        var variables = body["variables"]!.AsArray().ToDictionary(x => (string)x!["fieldName"]!, x => x!["value"]?.ToJsonString());
+        Assert.Equal(("\"CSLR-8831HF\"", "9", null), (variables["deviceModels"], variables["itemNum"], variables["contactName"]));
+        Assert.Equal("1", (string?)MesHttpSource.ExportBody("S1", "W1", """{"orderApplyState":"1"}""")["exportType"]);
+    }
+}

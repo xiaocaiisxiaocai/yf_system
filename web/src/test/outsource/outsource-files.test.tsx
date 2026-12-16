@@ -23,7 +23,7 @@ function item(id: number, fileCount: number, purgedFileCount = 0): OutsourceItem
     quantity: 1, originalDueDate: null, latestDueDate: null, remark: null, status: 'NORMAL', sendStatus: 'SENT',
     matchState: 'OK', closed: false, ipmsSyncedAt: null, updatedAt: available.sentAt, electricalHandoff: false, handoffNotOpened: false,
     electricalHandoffAt: null, electricalHandoffSigner: null, changedFields: ['files'], importedBy: null, importedAt: null,
-    modifiedBy: null, modifiedAt: null, customerFullName: null, customValues: null, fileCount, purgedFileCount,
+    modifiedBy: null, modifiedAt: null, customerFullName: null, customValues: null, fileCount, purgedFileCount, functionSpec: null,
   }
 }
 

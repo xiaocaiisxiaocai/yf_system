@@ -23,6 +23,11 @@
           "System.Text.Json": "9.0.20"
         }
       },
+      "ACadSharp": {
+        "type": "Transitive",
+        "resolved": "3.8.67",
+        "contentHash": "hL3lsR42QTV37+pVobmg0QZM5c4g9iGPK6r2qgSh86KADyyXnZku/CPsPi53lxVp4kxWfuoVt8k+w1AY8CsHMQ=="
+      },
       "BouncyCastle.Cryptography": {
         "type": "Transitive",
         "resolved": "2.7.0",
@@ -566,6 +571,7 @@
       "yf.api": {
         "type": "Project",
         "dependencies": {
+          "ACadSharp": "[3.8.67, )",
           "Konscious.Security.Cryptography.Argon2": "[1.3.1, )",
           "MailKit": "[4.18.2, )",
           "Microsoft.Bcl.Cryptography": "[10.0.16, )",

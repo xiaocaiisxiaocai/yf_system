@@ -60,6 +60,11 @@ internal static class OutsourceBuiltInFields
     internal const string ElectricalHandoffLabel = "转迅得研发电控设计";
     internal const string FilesKey = "files";
     internal const string FilesLabel = "档案";
+    /// <summary>功能规范书 (2026-12-15): the name of the work order's IPMS specification; its export and attachments open from the cell.</summary>
+    internal const string FunctionSpecKey = "functionSpec";
+    internal const string FunctionSpecLabel = "功能规范书";
+    /// <summary>Columns whose content is files, not mailed values: never in the mail body and never a reason for a notice.</summary>
+    internal static bool IsFileColumn(string key) => key is ElectricalHandoffKey or FilesKey or FunctionSpecKey;
     internal const string VendorKey = "vendor";
     internal const string StatusKey = "status";
     internal static string YesNo(bool value) => value ? "是" : "否";
@@ -74,6 +79,7 @@ internal static class OutsourceBuiltInFields
         new(ElectricalHandoffKey, OutsourceFieldCategories.Fixed, 18, x => YesNo(x.ElectricalHandoff), AlwaysVendorVisible: true),
         new("workOrderNo", OutsourceFieldCategories.Fixed, 12, x => x.WorkOrderNo, Pinned: true, AlwaysVendorVisible: true),
         new(FilesKey, OutsourceFieldCategories.Fixed, 12, _ => null, AlwaysVendorVisible: true),
+        new(FunctionSpecKey, OutsourceFieldCategories.Fixed, 24, x => x.FunctionSpec, AlwaysVendorVisible: true),
         new("customer", OutsourceFieldCategories.Ipms, 18, x => x.Customer),
         new("machineModel", OutsourceFieldCategories.Ipms, 14, x => x.MachineModel),
         new("type", OutsourceFieldCategories.Process, 24, x => x.TypeLabel ?? x.TypeCode),
@@ -154,7 +160,7 @@ internal sealed class OutsourceFieldLayout
         /// Whether a change here can be marked for a notice at all: the mail and the sent snapshot carry the vendor-visible columns,
         /// and the vendor column itself (a changed vendor is told the work order moved, the old one that it was withdrawn).
         /// </summary>
-        public bool CanNotify => Active && Key is not (OutsourceBuiltInFields.ElectricalHandoffKey or OutsourceBuiltInFields.FilesKey)
+        public bool CanNotify => Active && !OutsourceBuiltInFields.IsFileColumn(Key)
             && (VendorVisible || Key == OutsourceBuiltInFields.VendorKey);
         public bool NotifyOnChange => Field.NotifyOnChange && CanNotify;
         public string EditorScope => OutsourceFieldCategories.InternalEditable(Category) ? Field.EditorScope : OutsourceEditorScopes.None;
@@ -181,7 +187,7 @@ internal sealed class OutsourceFieldLayout
         Everything = everything;
         Columns = everything.Where(x => x.Active).ToArray();
         VendorColumns = Columns.Where(x => x.VendorVisible).ToArray();
-        MailColumns = VendorColumns.Where(x => x.Key is not (OutsourceBuiltInFields.ElectricalHandoffKey or OutsourceBuiltInFields.FilesKey)).ToArray();
+        MailColumns = VendorColumns.Where(x => !OutsourceBuiltInFields.IsFileColumn(x.Key)).ToArray();
         byKey = everything.ToDictionary(x => x.Key, StringComparer.Ordinal);
     }
 
@@ -389,7 +395,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         if (request.NotifyOnChange is { } notify)
         {
             // Only what the mail and the vendor portal show can start a notice; 档案 and the handoff switch never do.
-            if (notify && field.FieldKey is OutsourceBuiltInFields.ElectricalHandoffKey or OutsourceBuiltInFields.FilesKey)
+            if (notify && OutsourceBuiltInFields.IsFileColumn(field.FieldKey))
                 throw ApiException.BadRequest($"「{field.Label}」的变更不通过邮件通知");
             if (notify && !field.VendorVisible && builtIn?.AlwaysVendorVisible != true && field.FieldKey != OutsourceBuiltInFields.VendorKey)
                 throw ApiException.BadRequest($"「{field.Label}」厂商不可见，不能设为变更时通知");
