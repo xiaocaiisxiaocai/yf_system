@@ -117,6 +117,20 @@ public static class OemModule
                 var actor = OemActorAccessor.Get(c);
                 return audit.ListAsync(actor, id, () => s.FunctionSpecAsync(actor, id, ct), ct);
             });
+        secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/archive",
+            (ulong id, ulong fileId, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = OemActorAccessor.Get(c);
+                return audit.ArchiveAsync(c, actor, id, fileId, async () =>
+                    await Outsource.SpecArchiveService.ListAsync(await s.OpenFunctionSpecAsync(actor, id, fileId, ct), ct), ct);
+            });
+        secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/archive/{entryId:int}/content",
+            (ulong id, ulong fileId, int entryId, string version, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = OemActorAccessor.Get(c);
+                return audit.OpenAsync(c, actor, id, fileId, async () =>
+                    await Outsource.SpecArchiveService.OpenAsync(await s.OpenFunctionSpecAsync(actor, id, fileId, ct), entryId, version, ct), ct);
+            });
         secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/content",
             (ulong id, ulong fileId, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
             {

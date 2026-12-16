@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
 using Yf.Api.Modules.Oem.Common;
@@ -16,7 +17,9 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
     private const string List = "OEM_SPEC_LIST";
     private sealed record Snapshot(ulong ItemId, string? WorkOrderNo, ulong? VendorId, string? VendorName,
         string? ActorName, string? SpecificationName, ulong? FileId, string? FileName, string? Version,
-        string Result, string? TicketHash, string? Source = null);
+        string Result, string? TicketHash, string? Source = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] int? EntryId = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ArchiveVersion = null);
 
     public static InternalOemActor Internal(HttpContext context)
     {
@@ -39,6 +42,53 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         return response;
     }
 
+    // Directory previews receive a ticket for the listing, never a stream of the archive itself.
+    internal async Task<SpecArchiveResponse> ArchiveAsync(HttpContext context, OemActor actor, ulong id, ulong fileId,
+        Func<Task<(OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing)>> load, CancellationToken ct)
+    {
+        (OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing) archive;
+        try { archive = await load(); }
+        catch
+        {
+            await RecordAsync(actor, id, fileId, null, null, false, CancellationToken.None);
+            throw;
+        }
+        await IssueTicketAsync(context, actor, id, fileId, archive.Content, ct);
+        return archive.Listing;
+    }
+
+    private async Task IssueTicketAsync(HttpContext context, OemActor actor, ulong id, ulong fileId,
+        OutsourceFunctionSpecContent content, CancellationToken ct)
+    {
+        context.Response.Headers["X-Spec-Ticket"] = await RecordAsync(actor, id, fileId, content.SpecificationName, content, true, ct);
+        context.Response.Headers.CacheControl = "private, no-store";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
+    }
+
+    // The result disposes its stream even when a transfer is aborted. Release the preview after closing
+    // its file handle so that Windows can remove both the file and its temporary directory.
+    private sealed class MemberStream(string path, string directory)
+        : FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, useAsync: true)
+    {
+        private string? pending = directory;
+        private void CleanUp()
+        {
+            if (Interlocked.Exchange(ref pending, null) is { } owned) SpecArchiveService.DeleteTemporary(owned);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            try { base.Dispose(disposing); }
+            finally { if (disposing) CleanUp(); }
+        }
+
+        public override async ValueTask DisposeAsync()
+        {
+            try { await base.DisposeAsync(); }
+            finally { CleanUp(); }
+        }
+    }
+
     // OPEN means the server opened the stream for delivery. Browser rendering is reported separately.
     internal async Task<IResult> OpenAsync(HttpContext context, OemActor actor, ulong id, ulong fileId,
         Func<Task<OutsourceFunctionSpecContent>> load, CancellationToken ct)
@@ -48,17 +98,21 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         try
         {
             content = await load();
-            stream = new FileStream(content.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, useAsync: true);
+            if (SpecArchiveService.IsArchive(content.FileName))
+                throw ApiException.Forbidden("压缩包仅支持在线查看目录和预览文件");
+            stream = content.TemporaryDirectory is { } directory
+                ? new MemberStream(content.Path, directory)
+                : new FileStream(content.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, useAsync: true);
         }
         catch
         {
+            if (content?.TemporaryDirectory is { } directory) SpecArchiveService.DeleteTemporary(directory);
             await RecordAsync(actor, id, fileId, content?.SpecificationName, content, false, CancellationToken.None);
             throw;
         }
         try
         {
-            context.Response.Headers["X-Spec-Ticket"] = await RecordAsync(actor, id, fileId, content.SpecificationName, content, true, ct);
-            context.Response.Headers.CacheControl = "private, no-store";
+            await IssueTicketAsync(context, actor, id, fileId, content, ct);
             return Results.File(stream, content.ContentType, enableRangeProcessing: true);
         }
         catch
@@ -86,7 +140,8 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         var secret = success && fileId != null ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32)) : null;
         var snapshot = new Snapshot(id, content?.WorkOrderNo ?? item?.WorkOrderNo, item?.VendorId ?? companyId,
             item?.Name, actorName, specName, fileId, content?.OriginalFileName ?? content?.FileName, content?.Version,
-            success ? "success" : "failure", secret == null ? null : Hash(secret));
+            success ? "success" : "failure", secret == null ? null : Hash(secret),
+            EntryId: content?.EntryId, ArchiveVersion: content?.EntryId == null ? null : content.ArchiveVersion);
         var auditId = await audit.WriteAsync(uow.Connection, uow.Transaction, actor.AuditUserId,
             fileId == null ? List : Open, "outsource_item", id, snapshot, null, ct, realmActor: actor.AuditRealmActor);
         await uow.CommitAsync(ct);

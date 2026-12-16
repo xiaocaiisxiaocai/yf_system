@@ -2684,6 +2684,19 @@ export interface SmtpTestResponse {
   deliveryUncertain: boolean
 }
 
+export interface SpecArchiveEntry {
+  id: number
+  path: string
+  directory: boolean
+  sizeBytes: number
+  encrypted: boolean
+}
+
+export interface SpecArchiveResponse {
+  version: string
+  entries: Array<SpecArchiveEntry>
+}
+
 export interface SpecEventRequest {
   action: string
   result: string
@@ -3177,6 +3190,8 @@ export interface ApiResponses {
   "POST /oem/outsource-items/{id}/electrical-handoff": OutsourceVendorRow
   "GET /oem/outsource-items/{id}/files": OutsourceItemFilesResponse
   "GET /oem/outsource-items/{id}/function-spec": OutsourceFunctionSpecResponse
+  "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
+  "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/content": Blob
   "POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events": void
   "GET /oem/retention-template-options": Array<OemRetentionTemplateResponse>
@@ -3241,6 +3256,8 @@ export interface ApiResponses {
   "GET /outsource/items/{id}/changes": Array<OutsourceItemChangeResponse>
   "GET /outsource/items/{id}/files": OutsourceItemFilesResponse
   "GET /outsource/items/{id}/function-spec": OutsourceFunctionSpecResponse
+  "GET /outsource/items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
+  "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
   "GET /outsource/items/{id}/function-spec/files/{fileId}/content": Blob
   "POST /outsource/items/{id}/function-spec/files/{fileId}/events": void
   "GET /outsource/mails": PageResponseOfOutsourceMailResponse

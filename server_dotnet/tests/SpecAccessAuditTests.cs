@@ -4,12 +4,98 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
 using Yf.Api.Modules.Oem.Common;
+using Yf.Api.Modules.Oem.Maintenance;
 using Yf.Api.Modules.Outsource;
 
 namespace Yf.Api.Tests;
 
 public sealed class SpecAccessAuditTests
 {
+    [Theory]
+    [InlineData("&entryId=1")]
+    [InlineData("&archiveVersion=v1")]
+    [InlineData("&entryId=-1&archiveVersion=v1")]
+    public void MemberReadFilterRequiresAValidVersionAndEntry(string parameters)
+    {
+        using var db = new YfDbContext(new DbContextOptionsBuilder<YfDbContext>()
+            .UseMySql("Server=127.0.0.1;Database=offline", EfDb.ServerVersion).Options);
+        var request = new DefaultHttpContext().Request;
+        request.QueryString = new("?action=OEM_SPEC&itemId=99&fileId=10" + parameters);
+        Assert.Equal(400, Assert.Throws<ApiException>(() => OemAuditQueryService.FilterAuditFields(db.AuditLogs, request)).Status);
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task ArchiveListingAndMembersHaveSeparateReceiptsAndNoRawArchiveStream()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("spec_entries", ct);
+        await database.InitializeAsync(ct);
+        var factory = EfTestSupport.DbContextFactory(database.Options);
+        var audit = new SpecAccessAudit(factory, new AuditService([]));
+        var actor = new OemAccountActor(42, "V42", 7, "session");
+        var http = new DefaultHttpContext();
+        var version = new string('A', 64);
+        var previous = new string('B', 64);
+        var archive = new OutsourceFunctionSpecContent("unused", "图纸.rar", "application/vnd.rar",
+            Version: version, SpecificationName: "sample", WorkOrderNo: "W1");
+        foreach (var name in new[] { "图纸.rar", "图纸.ZIP", "图纸.7z" })
+        {
+            var denied = await Assert.ThrowsAsync<ApiException>(() => audit.OpenAsync(http, actor, 99, 10,
+                () => Task.FromResult(archive with { FileName = name }), ct));
+            Assert.Equal(403, denied.Status);
+            Assert.False(http.Response.Headers.ContainsKey("X-Spec-Ticket"));
+        }
+
+        async Task ReportRenderedAsync()
+        {
+            var ticket = http.Response.Headers["X-Spec-Ticket"].ToString();
+            Assert.NotEmpty(ticket);
+            await audit.ReportAsync(actor, 99, 10, new("preview", "success", ticket), ct);
+            http.Response.Headers.Remove("X-Spec-Ticket");
+        }
+
+        var listing = new SpecArchiveResponse(version, []);
+        Assert.Same(listing, await audit.ArchiveAsync(http, actor, 99, 10, () => Task.FromResult((archive, listing)), ct));
+        await ReportRenderedAsync();
+        foreach (var (entryId, hash) in new[] { (1, version), (1, version), (2, version), (1, previous) })
+        {
+            var directory = Directory.CreateTempSubdirectory("yf-spec-entry-").FullName;
+            try
+            {
+                var path = Path.Combine(directory, "render.pdf");
+                await File.WriteAllTextAsync(path, "sample", ct);
+                var member = new OutsourceFunctionSpecContent(path, "render.pdf", "application/pdf", WorkOrderNo: "W1",
+                    OriginalFileName: $"图纸.rar/目录{entryId}/render.pdf", EntryId: entryId, ArchiveVersion: hash, TemporaryDirectory: directory);
+                var result = await audit.OpenAsync(http, actor, 99, 10, () => Task.FromResult(member), ct);
+                await using (var stream = Assert.IsType<FileStreamHttpResult>(result).FileStream)
+                    Assert.Equal(6, stream.Length);
+                Assert.False(Directory.Exists(directory));
+                await ReportRenderedAsync();
+            }
+            finally { SpecArchiveService.DeleteTemporary(directory); }
+        }
+        var missing = Directory.CreateTempSubdirectory("yf-spec-entry-").FullName;
+        var unavailable = new OutsourceFunctionSpecContent(Path.Combine(missing, "missing.pdf"), "missing.pdf",
+            "application/pdf", EntryId: 1, ArchiveVersion: version, TemporaryDirectory: missing);
+        await Assert.ThrowsAsync<FileNotFoundException>(() => audit.OpenAsync(http, actor, 99, 10, () => Task.FromResult(unavailable), ct));
+        Assert.False(Directory.Exists(missing));
+
+        await using var db = await factory.CreateDbContextAsync(ct);
+        async Task<OemPageResponse<OemAuditLogResponse>> Reads(string query)
+        {
+            var request = new DefaultHttpContext().Request;
+            request.QueryString = new("?action=OEM_SPEC" + query);
+            var filtered = OemAuditQueryService.FilterAuditFields(db.AuditLogs, request);
+            return await OemAuditQueryService.SpecificationReadsAsync(filtered, 1, 10, 0, ct);
+        }
+        const string parent = "&itemId=99&fileId=10";
+        Assert.Equal(4UL, (await Reads("")).Total);
+        Assert.Equal("图纸.rar", Assert.Single((await Reads(parent)).List).Detail!.Value.GetProperty("fileName").GetString());
+        var selected = await Reads(parent + "&entryId=1&archiveVersion=" + version);
+        Assert.Equal("图纸.rar/目录1/render.pdf", Assert.Single(selected.List).Detail!.Value.GetProperty("fileName").GetString());
+        Assert.Empty((await Reads(parent + "&entryId=2&archiveVersion=" + previous)).List);
+    }
+
     [Fact]
     public void RecordFiltersTranslateToMySqlWithoutReadingUnrelatedJsonFields()
     {

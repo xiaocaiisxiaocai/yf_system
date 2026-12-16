@@ -953,6 +953,8 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
                 log.ActorRealm, log.UserId, log.ActorAccountId,
                 Item = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.itemId")),
                 File = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.fileId")),
+                Entry = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.entryId")),
+                Archive = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.archiveVersion")),
             })
             .Select(group => new { Id = group.Max(x => x.Id), First = group.Min(x => x.CreatedAt), Last = group.Max(x => x.CreatedAt) });
         var total = (ulong)await reads.LongCountAsync(ct);
@@ -984,7 +986,8 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
         else if (action == "OEM_SPEC")
         {
             query = query.Where(log => log.Action == "OEM_SPEC_PREVIEW");
-            if (request.Query.ContainsKey("itemId") || request.Query.ContainsKey("fileId"))
+            var member = request.Query.ContainsKey("entryId") || request.Query.ContainsKey("archiveVersion");
+            if (request.Query.ContainsKey("itemId") || request.Query.ContainsKey("fileId") || member)
             {
                 if (!ulong.TryParse(request.Query["itemId"], out var item) || item == 0 ||
                     !ulong.TryParse(request.Query["fileId"], out var file))
@@ -994,6 +997,19 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
                 query = query.Where(log => log.Detail != null &&
                     EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.itemId")) == itemKey &&
                     EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.fileId")) == fileKey);
+                if (member)
+                {
+                    var version = request.Query["archiveVersion"].ToString();
+                    if (file == 0 || !int.TryParse(request.Query["entryId"], out var entryId) || entryId < 1 ||
+                        version.Length != 64 || !version.All(char.IsAsciiHexDigit))
+                        throw ApiException.BadRequest("包内阅读明细需要有效的文件编号和压缩包版本");
+                    var entryKey = entryId.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                    query = query.Where(log => log.Detail != null &&
+                        EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.entryId")) == entryKey &&
+                        EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.archiveVersion")) == version);
+                }
+                else
+                    query = query.Where(log => log.Detail != null && !EF.Functions.JsonContainsPath(log.Detail, "$.entryId"));
             }
         }
         else if (action.Length > 0) query = query.Where(log => log.Action == action);
