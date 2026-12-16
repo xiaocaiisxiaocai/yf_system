@@ -123,7 +123,14 @@ public sealed record OutsourceSyncRequest(ulong[]? ItemIds);
 
 public sealed record OutsourceSyncStatusResponse(
     string SyncTime, bool ScheduleEnabled, bool IpmsConfigured, bool Running, DateTime? LastStartedAt, DateTime? LastFinishedAt,
-    DateTime? LastSuccessAt, string? LastError, string? LastTrigger, int LastProcessed, int LastChanged, int LastClosed, int LastMissing);
+    DateTime? LastSuccessAt, string? LastError, string? LastTrigger, int LastProcessed, int LastChanged, int LastClosed, int LastMissing,
+    OutsourceSyncReport? LastReport, int PendingImports, bool WorkerEnabled);
+
+public sealed record OutsourceSyncReport(int Total, int Succeeded, int Failed, int Unprocessed, int TaskCount,
+    int SpecsAdded, int SpecsUpdated, int SpecsUnchanged, int SpecsCached, int SpecsAbsent, int SpecsRemoved,
+    OutsourceSyncIssue[] Issues);
+
+public sealed record OutsourceSyncIssue(string WorkOrderNo, string Stage, string Reason, string Suggestion);
 
 /// <summary><paramref name="SignerName"/>: for a change the vendor made (<c>VENDOR</c>), the name it signed with.</summary>
 public sealed record OutsourceItemChangeResponse(

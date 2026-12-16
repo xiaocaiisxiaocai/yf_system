@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUrlTab } from '../../hooks/useUrlTab'
 import {
-  Button, Card, Checkbox, Descriptions, Empty, Message, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
+  Button, Card, Checkbox, Empty, Message, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
 } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconPlus, IconSync } from '@arco-design/web-react/icon'
@@ -10,9 +10,12 @@ import type { OutsourceDefaultCcEntry, OutsourceDefaultCcRequest } from '../../a
 import { useAuth } from '../../store/auth'
 import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
 import useOutsourceSaving from '../useOutsourceSaving'
-import { fmtTime, type ApiResponses } from '../../api/types'
+import { SyncDetails } from '../components/SyncDetails'
+import { notifySyncResult, useSyncPolling } from '../syncStatus'
+import type { ApiResponses } from '../../api/types'
 import { actionSlots } from '../../components/ActionSlots'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
+import { reportRequestError } from '../../api/requestError'
 import LoadError from '../../components/LoadError'
 import MesMirrorPanel from './MesMirrorPanel'
 import OutsourceCustomersTab from './OutsourceCustomersTab'
@@ -176,9 +179,6 @@ function DefaultCcTab({ cc, loading, onChange }: { cc: CcUser[]; loading: boolea
   </>
 }
 
-const SYNC_POLL_MS = 3000
-const syncTime = (value?: string | null) => fmtTime(value)
-
 function SyncTab() {
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [time, setTime] = useState<string>()
@@ -195,13 +195,13 @@ function SyncTab() {
     return () => { mounted.current = false }
   }, [])
 
-  const refreshStatus = useCallback(async (quiet = false) => {
+  const refreshStatus = useCallback(async () => {
     if (refreshInFlight.current) return
     refreshInFlight.current = true
     try {
       const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
         '/outsource/sync-status',
-        quiet ? ({ quietNetworkError: true } as QuietRequestConfig) : undefined,
+        { quietNetworkError: true } as QuietRequestConfig,
       )
       if (!mounted.current) return
       setStatus(response.data)
@@ -224,57 +224,7 @@ function SyncTab() {
     return () => { active = false }
   }, [load])
 
-  const running = Boolean(status?.running)
-  useEffect(() => {
-    if (!running) return
-    let active = true
-    let polling = false
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const isHidden = () => document.hidden || document.visibilityState === 'hidden'
-    const clearTimer = () => {
-      if (timer !== undefined) {
-        clearTimeout(timer)
-        timer = undefined
-      }
-    }
-    const schedule = () => {
-      clearTimer()
-      if (!active || isHidden() || polling) return
-      timer = setTimeout(() => {
-        timer = undefined
-        void tick()
-      }, SYNC_POLL_MS)
-    }
-    const tick = async () => {
-      if (!active || isHidden() || polling) return
-      polling = true
-      try {
-        await refreshStatus(true)
-      } catch {
-        // 后台轮询静默忽略单次失败，等待下一轮重试。
-      } finally {
-        polling = false
-        if (active && !isHidden()) schedule()
-      }
-    }
-    const onVisibility = () => {
-      if (isHidden()) {
-        clearTimer()
-        return
-      }
-      if (!polling) {
-        clearTimer()
-        void tick()
-      }
-    }
-    schedule()
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      active = false
-      clearTimer()
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [running, refreshStatus])
+  useSyncPolling(status, refreshStatus)
 
   const setSchedule = (enabled: boolean) => run(async () => {
     const response = await http.put<ApiResponses['PUT /outsource/settings/sync-schedule']>('/outsource/settings/sync-schedule', { enabled })
@@ -291,15 +241,21 @@ function SyncTab() {
 
   const syncNow = () => runSync(async () => {
     if (!status?.ipmsConfigured) return
-    const response = await http.post<ApiResponses['POST /outsource/items/sync']>('/outsource/items/sync', { itemIds: null })
-    if (!mounted.current) return
-    setStatus(response.data)
-    Message.success(`已同步 ${response.data.lastProcessed} 条，${response.data.lastChanged} 条有变更`)
+    try {
+      const response = await http.post<ApiResponses['POST /outsource/items/sync']>('/outsource/items/sync', { itemIds: null })
+      if (!mounted.current) return
+      setStatus(response.data)
+      notifySyncResult(response.data)
+    } catch (error) {
+      if (!mounted.current) return
+      reportRequestError(error, '同步失败，请查看同步明细')
+      // A rejected manual sync may have already persisted a partial result.
+      try { await refreshStatus() } catch { if (mounted.current) setError(true) }
+    }
   })
 
   if (error) return <LoadError message="同步状态加载失败" onRetry={load} />
   if (!status) return <Spin style={{ display: 'block', padding: '48px 0' }} />
-  const trigger = status.lastTrigger === 'SCHEDULED' ? '定时' : status.lastTrigger === 'MANUAL' ? '手动' : status.lastTrigger === 'IMPORT' ? '导入后' : '-'
   return <div className="outsource-sync-tab">
     <MesMirrorPanel />
     <section className="outsource-sync-section">
@@ -318,13 +274,7 @@ function SyncTab() {
         </Tooltip>
       )}
     </Space>
-    <Descriptions column={1} border className="outsource-sync-descriptions" data={[
-      { label: '最近成功', value: syncTime(status.lastSuccessAt) },
-      { label: '最近一次', value: `${syncTime(status.lastFinishedAt)}（${trigger}）` },
-      { label: '结果', value: status.lastError
-        ? <span className="outsource-sync-error">{status.lastError}</span>
-        : `处理 ${status.lastProcessed}，变更 ${status.lastChanged}，结案 ${status.lastClosed}，IPMS 查无 ${status.lastMissing}` },
-    ]} />
+    <SyncDetails status={status} />
     </section>
   </div>
 }

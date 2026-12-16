@@ -2554,6 +2554,10 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasDefaultValue(0)
                         .HasColumnName("last_processed");
 
+                    b.Property<string>("LastReportJson")
+                        .HasColumnType("longtext")
+                        .HasColumnName("last_report_json");
+
                     b.Property<DateTime?>("LastStartedAt")
                         .HasColumnType("datetime(3)")
                         .HasColumnName("last_started_at");

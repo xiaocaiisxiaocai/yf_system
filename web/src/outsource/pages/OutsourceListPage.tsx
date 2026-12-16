@@ -6,7 +6,9 @@ import {
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconDownload, IconEdit, IconEmail, IconFilter, IconHistory, IconSync, IconUpload } from '@arco-design/web-react/icon'
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
-import http from '../../api/client'
+import http, { type QuietRequestConfig } from '../../api/client'
+import { SyncDetailsButton } from '../components/SyncDetails'
+import { notifySyncResult, useSyncPolling } from '../syncStatus'
 import { fmtTime, type ApiResponses } from '../../api/types'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import ExcelImportDialog, { type ImportBatchOutcome, type ImportPreviewRow, type ImportRowOutcome } from '../../components/ExcelImportDialog'
@@ -233,6 +235,17 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     return () => { active = false; sequence.current += 1 }
   }, [load])
 
+  const refreshSyncStatus = useCallback(async () => {
+    const seq = sequence.current
+    const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
+      '/outsource/sync-status', { quietNetworkError: true } as QuietRequestConfig,
+    )
+    if (seq !== sequence.current) return
+    setSyncStatus(response.data)
+    if (!response.data.running && response.data.lastFinishedAt !== syncStatus?.lastFinishedAt) await load()
+  }, [load, syncStatus?.lastFinishedAt])
+  useSyncPolling(syncStatus, refreshSyncStatus)
+
   // 搜索框里还没提交的文字；提交或筛选条件变化后以 filters 为准。
   const [searchDraft, setSearchDraft] = useState<string | null>(null)
   const searchText = searchDraft ?? filters.workOrders ?? ''
@@ -318,11 +331,11 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         itemIds: syncIds.length > 0 ? syncIds : null,
       })
       setSyncStatus(response.data)
-      Message.success(`已同步 ${response.data.lastProcessed} 条，${response.data.lastChanged} 条有变更`)
-      await load()
-    } catch {
-      // 统一请求层提示
+      notifySyncResult(response.data)
+    } catch (error) {
+      reportRequestError(error, '同步失败，请查看 IPMS 同步明细')
     } finally {
+      await load()
       setSyncing(false)
     }
   }
@@ -700,7 +713,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         {filters.sortField && <Button type="text" onClick={() => setSort()}>重置排序</Button>}
       </Space>
       <Space wrap className="outsource-list-actions">
-        {syncStatus && <SyncBadge status={syncStatus} />}
+        {syncStatus && <SyncDetailsButton status={syncStatus} onRefresh={refreshSyncStatus} />}
         {canSync && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && syncIds.length === 0)}
           onClick={() => void syncNow()}>{syncIds.length > 0 ? `同步所选 (${syncIds.length})` : '立即同步'}</Button>}
         {canExport && <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>}
@@ -782,13 +795,3 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
 }
 
 /** MM-DD HH:mm in the viewer's time zone, like other timestamps in the app. */
-const formatTime = (value?: string | null) => value ? fmtTime(value).slice(5, 16) : ''
-
-/** Last IPMS sync at a glance; a failure after the last success turns it red with the reason on hover. */
-function SyncBadge({ status }: { status: SyncStatus }) {
-  if (!status.ipmsConfigured) return <Tag color="gray">IPMS 未设定</Tag>
-  if (status.running) return <Tag color="arcoblue">IPMS 同步中</Tag>
-  const failed = Boolean(status.lastError) && (!status.lastSuccessAt || (status.lastFinishedAt ?? '') > status.lastSuccessAt)
-  if (failed) return <Tooltip content={status.lastError}><Tag color="red">IPMS 同步失败 {formatTime(status.lastFinishedAt)}</Tag></Tooltip>
-  return status.lastSuccessAt ? <Tag>IPMS 同步 {formatTime(status.lastSuccessAt)}</Tag> : <Tag color="gray">IPMS 尚未同步</Tag>
-}

@@ -10,7 +10,7 @@ namespace Yf.Api.Tests;
 /// <summary>生产任务单-研发 and 功能规范书 (外协清单契约 → 生产任务单-研发与功能规范书): listed at sync, fetched once on first open.</summary>
 public sealed class OutsourceFunctionSpecTests
 {
-    private sealed class FakeTasks : IIpmsTaskSource
+    internal sealed class FakeTasks : IIpmsTaskSource
     {
         public List<IpmsProductionTask> Tasks { get; } = [];
         public Dictionary<string, IpmsSpecDetail> Specs { get; } = new(StringComparer.Ordinal);
@@ -30,7 +30,8 @@ public sealed class OutsourceFunctionSpecTests
         public Task<IpmsSpecDetail> FetchSpecAsync(string specificationId, string workId, CancellationToken ct)
         {
             Calls.Add($"spec:{specificationId}/{workId}");
-            return Task.FromResult(Specs[specificationId]);
+            if (!Specs.TryGetValue(specificationId, out var spec)) throw new IpmsUnavailableException("IPMS 请求超时");
+            return Task.FromResult(spec);
         }
 
         public async Task<IpmsDownload> DownloadSpecExportAsync(string specificationId, string workId, string labelJson, Stream destination,
@@ -80,7 +81,9 @@ public sealed class OutsourceFunctionSpecTests
             ]);
             ipms.Specs["S1"] = Spec("v1", "a.rar", "b.pdf");
 
-            Assert.Null(await service.SyncAsync(["23000079", "NO-SPEC"], () => Task.CompletedTask, ct));
+            var initial = new OutsourceSyncProgress();
+            Assert.Null(await service.SyncAsync(["23000079", "NO-SPEC"], () => Task.CompletedTask, ct, progress: initial));
+            Assert.Equal((3, 1, 1), (initial.TaskCount, initial.Report().SpecsAdded, initial.Report().SpecsAbsent));
             await service.BackgroundIdle;
             // The sync also generates the specification export in the background, so the first opener does not wait for IPMS.
             Assert.Equal(["tasks:23000079,NO-SPEC", "spec:S1/W1", "export:S1"], ipms.Calls);
@@ -98,7 +101,9 @@ public sealed class OutsourceFunctionSpecTests
 
             // A recent read of the same version is not read again.
             ipms.Calls.Clear();
-            Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+            var scheduled = new OutsourceSyncProgress();
+            Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct, progress: scheduled));
+            Assert.Equal(1, scheduled.Report().SpecsCached);
             Assert.Equal(["tasks:23000079"], ipms.Calls);
 
             // The export was prepared by the sync; attachments are fetched on first open and cached.
@@ -121,7 +126,9 @@ public sealed class OutsourceFunctionSpecTests
 
                 // Manual refresh bypasses the 20-hour window, retaining the old bytes and manifest.
                 ipms.Specs["S1"] = Spec("v2", "b.pdf", "c.xlsx");
-                Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct, force: true));
+                var manual = new OutsourceSyncProgress();
+                Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct, force: true, progress: manual));
+                Assert.Equal(1, manual.Report().SpecsUpdated);
                 await service.BackgroundIdle; // the new version's export is generated again in the background
                 Assert.True(File.Exists(export.Path));
                 Assert.True(File.Exists(first.Path));
@@ -136,6 +143,13 @@ public sealed class OutsourceFunctionSpecTests
                 var listed = await OutsourceFunctionSpecService.ListAsync(db, "23000079", ct);
                 Assert.Equal([("Test-2026-1.pdf", (long?)11), ("b.pdf", null), ("c.xlsx", null)], listed.Files.Select(x => (x.Name, x.SizeBytes)));
             }
+
+            ipms.Specs.Clear();
+            var failed = new OutsourceSyncProgress();
+            Assert.NotNull(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct, force: true, progress: failed));
+            var issue = Assert.Single(failed.Report().Issues);
+            Assert.Equal(("23000079", "功能规范书", "IPMS 请求超时"), (issue.WorkOrderNo, issue.Stage, issue.Reason));
+            Assert.Contains("网络", issue.Suggestion);
 
             // IPMS down: what was fetched stays, the sync reports why.
             ipms.Unavailable = true;

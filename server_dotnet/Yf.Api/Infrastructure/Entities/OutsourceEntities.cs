@@ -214,6 +214,7 @@ public sealed class OutsourceSyncState
     public DateTime? LastSuccessAt { get; set; }
     public string? LastError { get; set; }
     public string? LastTrigger { get; set; }
+    public string? LastReportJson { get; set; }
     public int LastProcessed { get; set; }
     public int LastChanged { get; set; }
     public int LastClosed { get; set; }
@@ -480,6 +481,7 @@ public sealed class OutsourceSyncStateConfig : IEntityTypeConfiguration<Outsourc
         b.Property(x => x.LastSuccessAt).HasColumnName("last_success_at").HasColumnType("datetime(3)");
         b.Property(x => x.LastError).HasColumnName("last_error").HasMaxLength(512);
         b.Property(x => x.LastTrigger).HasColumnName("last_trigger").HasMaxLength(16);
+        b.Property(x => x.LastReportJson).HasColumnName("last_report_json").HasColumnType("longtext");
         b.Property(x => x.LastProcessed).HasColumnName("last_processed").HasDefaultValue(0);
         b.Property(x => x.LastChanged).HasColumnName("last_changed").HasDefaultValue(0);
         b.Property(x => x.LastClosed).HasColumnName("last_closed").HasDefaultValue(0);

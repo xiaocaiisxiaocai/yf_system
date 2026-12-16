@@ -201,6 +201,51 @@ public sealed class MesHttpSourceTests
     }
 
     [Fact]
+    public async Task SyncDoesNotExposeUpstreamLoginDetails()
+    {
+        var (source, _) = Create((_, _) => Json(JsonSerializer.Serialize(new { code = 500, msg = $"{Account}/{Password}/TOKEN-1" })));
+        var error = await Assert.ThrowsAsync<IpmsUnavailableException>(() =>
+            source.FetchProductionTasksAsync(["W1"], TestContext.Current.CancellationToken));
+        Assert.Equal("IPMS 登录失败，请检查账号和密码", error.Message);
+        AssertNoSecrets(error, "TOKEN-1");
+    }
+
+    [Theory]
+    [InlineData("timeout", "IPMS 请求超时")]
+    [InlineData("network", "IPMS 暂时无法连接，请稍后再试")]
+    [InlineData("forbidden", "IPMS 登录后仍被拒绝，请检查账号权限")]
+    [InlineData("http", "IPMS 请求失败（HTTP 503）")]
+    [InlineData("business", "IPMS 请求失败（业务代码 500）")]
+    [InlineData("malformed", "IPMS 返回了无法识别的数据")]
+    [InlineData("partial", "IPMS 返回的任务单不完整")]
+    public async Task ProductionTaskFailuresAreActionableAndSafe(string failure, string expected)
+    {
+        var (source, _) = Create((seen, _) => seen.Path == LoginPath ? LoginOk("TOKEN-1") : failure switch
+        {
+            "timeout" => throw new OperationCanceledException(Password),
+            "network" => throw new HttpRequestException(Account),
+            "forbidden" => Json(Password, HttpStatusCode.Forbidden),
+            "http" => Json(Password, HttpStatusCode.ServiceUnavailable),
+            "business" => Json(JsonSerializer.Serialize(new { code = 500, msg = Password })),
+            "partial" => Page(1),
+            _ => Json(Password),
+        });
+        var error = await Assert.ThrowsAsync<IpmsUnavailableException>(() =>
+            source.FetchProductionTasksAsync(["W1"], TestContext.Current.CancellationToken));
+        Assert.Equal(expected, error.Message);
+        AssertNoSecrets(error, "TOKEN-1");
+    }
+
+    [Fact]
+    public async Task PartialSpecificationCannotOverwriteTheExistingAttachmentList()
+    {
+        var (source, _) = Create((seen, _) => seen.Path == LoginPath ? LoginOk("TOKEN-1") : Page(2, "W1"));
+        var error = await Assert.ThrowsAsync<IpmsUnavailableException>(() =>
+            source.FetchSpecAsync("S1", "W1", TestContext.Current.CancellationToken));
+        Assert.Equal("IPMS 返回的规范书详情不完整", error.Message);
+    }
+
+    [Fact]
     public async Task AbortsAPageThatExceedsTheTimeout()
     {
         var ct = TestContext.Current.CancellationToken;

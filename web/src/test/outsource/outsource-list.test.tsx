@@ -892,6 +892,57 @@ describe('外发工令页面', () => {
     }]))
   })
 
+  it('导入队列完成后重读清单字段，队列为空时停止轮询', async () => {
+    setSession([])
+    let done = false
+    let listReads = 0
+    let statusReads = 0
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+      if (url === '/outsource/items') {
+        listReads++
+        const row = { ...items[0], mechanicalOwner: done ? '新执行人' : null }
+        return { data: { list: [row], total: 1, page: 1, pageSize: 20 } } as never
+      }
+      if (url === '/outsource/sync-status') {
+        statusReads++
+        return { data: { ...syncStatus, workerEnabled: true, pendingImports: done ? 0 : 1,
+          lastFinishedAt: done ? '2026-11-09T18:01:00Z' : syncStatus.lastFinishedAt } } as never
+      }
+      return { data: url === '/outsource/fields' ? fieldLayout : [] } as never
+    })
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    expect(await screen.findByText('待同步 1')).toBeInTheDocument()
+    done = true
+    await act(async () => { fireEvent(document, new Event('visibilitychange')) })
+    expect(await screen.findByText('新执行人')).toBeVisible()
+    expect(listReads).toBe(2)
+    const finishedAt = statusReads
+    fireEvent(document, new Event('visibilitychange'))
+    expect(statusReads).toBe(finishedAt)
+  })
+
+  it('列表展开导入后的同步明细；运行中不将上一轮结果归入当前轮次', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:view'])
+    let running = false
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
+      data: url === '/outsource/items' ? { list: items, total: 2, page: 1, pageSize: 20 }
+        : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status'
+          ? { ...syncStatus, running, lastTrigger: 'IMPORT', lastError: '上次任务单超时' } : [],
+    } as never))
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    const button = await screen.findByTitle('查看 IPMS 同步明细')
+    await user.click(button)
+    expect(await screen.findByText('上次任务单超时')).toBeVisible()
+    expect(screen.getByText(/导入后完成于/)).toBeVisible()
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    running = true
+    await user.click(button)
+    expect(await screen.findByText(/导入后开始于/)).toBeVisible()
+    expect(screen.queryByText('上次任务单超时')).toBeNull()
+  })
+
   it('显示最近一次 IPMS 同步，采购可立即同步所选记录', async () => {
     const user = userEvent.setup()
     setSession(['outsource:fill', 'outsource:sync'])

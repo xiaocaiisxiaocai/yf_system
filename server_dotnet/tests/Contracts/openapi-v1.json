@@ -22080,6 +22080,100 @@
         },
         "additionalProperties": false
       },
+      "OutsourceSyncIssue": {
+        "required": [
+          "reason",
+          "stage",
+          "suggestion",
+          "workOrderNo"
+        ],
+        "type": "object",
+        "properties": {
+          "workOrderNo": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "suggestion": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSyncReport": {
+        "required": [
+          "failed",
+          "issues",
+          "specsAbsent",
+          "specsAdded",
+          "specsCached",
+          "specsRemoved",
+          "specsUnchanged",
+          "specsUpdated",
+          "succeeded",
+          "taskCount",
+          "total",
+          "unprocessed"
+        ],
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "succeeded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "unprocessed": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "taskCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "specsAdded": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "specsUpdated": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "specsUnchanged": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "specsCached": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "specsAbsent": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "specsRemoved": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceSyncIssue"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
       "OutsourceSyncRequest": {
         "required": [
           "itemIds"
@@ -22106,12 +22200,15 @@
           "lastFinishedAt",
           "lastMissing",
           "lastProcessed",
+          "lastReport",
           "lastStartedAt",
           "lastSuccessAt",
           "lastTrigger",
+          "pendingImports",
           "running",
           "scheduleEnabled",
-          "syncTime"
+          "syncTime",
+          "workerEnabled"
         ],
         "type": "object",
         "properties": {
@@ -22165,6 +22262,21 @@
           "lastMissing": {
             "type": "integer",
             "format": "int32"
+          },
+          "lastReport": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OutsourceSyncReport"
+              }
+            ],
+            "nullable": true
+          },
+          "pendingImports": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "workerEnabled": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
