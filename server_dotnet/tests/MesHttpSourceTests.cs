@@ -396,4 +396,33 @@ public sealed class MesHttpSourceTests
         foreach (var secret in new[] { Account, Password, token })
             Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
     }
+
+    private sealed class SlowExportHandler(TaskCompletionSource release) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            if (path == LoginPath) return LoginOk("tok");
+            if (path == DataPath) return Page(1, "W1");
+            await release.Task.WaitAsync(ct); // the specification export: IPMS builds the PDF for 15–20 s
+            return new(HttpStatusCode.OK) { Content = new ByteArrayContent("%PDF"u8.ToArray()) { Headers = { ContentType = new("application/pdf") } } };
+        }
+    }
+
+    [Fact(Timeout = 30_000)]
+    public async Task AnExportInProgressDoesNotBlockOtherQueries()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var source = new MesHttpSource(new HttpClient(new SlowExportHandler(release)), Options(), new StubSettings("http://127.0.0.1:6001"));
+        using var sink = new MemoryStream();
+        // Two exports fill the export slots; a third waits for a slot, but a listing query goes straight through.
+        var exports = Enumerable.Range(0, 2).Select(_ => source.DownloadSpecExportAsync("S1", "W1", "{}", new MemoryStream(), 1024, ct)).ToArray();
+        await Task.Delay(300, ct);
+        Assert.All(exports, task => Assert.False(task.IsCompleted));
+        var page = await source.FetchPageAsync(1, 2, ct).WaitAsync(TimeSpan.FromSeconds(5), ct);
+        Assert.Equal(1, page.Total);
+        release.SetResult();
+        await Task.WhenAll(exports);
+    }
 }

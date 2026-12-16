@@ -23,7 +23,12 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
     private const string NoAddress = "IPMS 地址尚未设定";
     private const string NoAccount = "IPMS 账号或密码尚未设定";
 
+    // The gate guards the shared token only. Requests run side by side: a specification export takes IPMS 15–20 s and must not
+    // hold up the listing queries of a sync (or each other without limit), and exports have slots of their own so one is always
+    // free for a person who opens a specification while the background is generating others.
     private readonly SemaphoreSlim gate = new(1, 1);
+    private readonly SemaphoreSlim queries = new(6, 6);
+    private readonly SemaphoreSlim exports = new(2, 2);
     private string? token;
     /// <summary>The connection <see cref="token"/> belongs to; another address, account or password means another session.</summary>
     private MesConnection? session;
@@ -48,24 +53,22 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
     /// Runs <paramref name="call"/> with the shared session under the per-page timeout; a call reporting an authentication
     /// failure is retried once after logging in again.
     /// </summary>
-    private async Task<T> WithSessionAsync<T>(Func<string, string, CancellationToken, Task<(bool AuthFailed, T Value)>> call, CancellationToken ct)
+    private async Task<T> WithSessionAsync<T>(Func<string, string, CancellationToken, Task<(bool AuthFailed, T Value)>> call, CancellationToken ct,
+        SemaphoreSlim? slots = null)
     {
-        await gate.WaitAsync(ct);
+        await (slots ??= queries).WaitAsync(ct);
         try
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             timeout.CancelAfter(pageTimeoutOverride ?? TimeSpan.FromSeconds(options.MesPageTimeoutSeconds));
             try
             {
-                var connection = await RequireConnectionAsync(timeout.Token);
-                if (connection != session) { token = null; session = connection; }
-                var baseUrl = connection.BaseUrl!;
                 for (var attempt = 0; attempt < 2; attempt++)
                 {
-                    token ??= await LoginAsync(connection, timeout.Token);
-                    var (authFailed, value) = await call(baseUrl, token, timeout.Token);
+                    var (baseUrl, sessionToken) = await EnsureSessionAsync(timeout.Token);
+                    var (authFailed, value) = await call(baseUrl, sessionToken, timeout.Token);
                     if (!authFailed) return value;
-                    token = null; // expired or kicked: log in again once
+                    await ForgetAsync(sessionToken, timeout.Token); // expired or kicked: log in again once
                 }
                 throw new IpmsUnavailableException("IPMS 登录后仍被拒绝，请检查账号权限");
             }
@@ -78,6 +81,28 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
                 throw new IpmsUnavailableException(Unavailable);
             }
         }
+        finally { slots.Release(); }
+    }
+
+    /// <summary>The shared token, logging in first when there is none. The gate covers only this state, never a request.</summary>
+    private async Task<(string BaseUrl, string Token)> EnsureSessionAsync(CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try
+        {
+            var connection = await RequireConnectionAsync(ct);
+            if (connection != session) { token = null; session = connection; }
+            token ??= await LoginAsync(connection, ct);
+            return (connection.BaseUrl!, token);
+        }
+        finally { gate.Release(); }
+    }
+
+    /// <summary>Drops the token a call was rejected with, unless a concurrent call already replaced it.</summary>
+    private async Task ForgetAsync(string rejected, CancellationToken ct)
+    {
+        await gate.WaitAsync(ct);
+        try { if (token == rejected) token = null; }
         finally { gate.Release(); }
     }
 

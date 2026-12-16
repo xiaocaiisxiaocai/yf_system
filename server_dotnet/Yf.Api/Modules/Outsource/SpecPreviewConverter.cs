@@ -29,6 +29,9 @@ internal static class SpecPreviewConverter
     {
         ACadSharp.CadDocument drawing;
         using (var reader = new DwgReader(source)) drawing = reader.Read();
+        // A DXF of an older release is written in the drawing's own code page, which the viewer reads as UTF-8: Chinese text
+        // turned into "?" for R2000/R2004 drawings. R2007+ DXF is UTF-8, so write every drawing as that.
+        if (drawing.Header.Version < ACadSharp.ACadVersion.AC1021) drawing.Header.Version = ACadSharp.ACadVersion.AC1032;
         using var writer = new DxfWriter(target, drawing, false);
         writer.Write();
     }

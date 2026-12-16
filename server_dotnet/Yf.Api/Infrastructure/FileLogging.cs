@@ -1,25 +1,26 @@
 using System.Diagnostics;
 using Serilog;
 using Serilog.Events;
-using Serilog.Formatting.Compact;
 
 namespace Yf.Api.Infrastructure;
 
 /// <summary>
 /// Optional structured file logging (the LOG storage location, seeded from App:LogDirectory). Serilog is added as
 /// an extra logging provider — the existing providers and the Logging:LogLevel filters keep working — and one
-/// compact-JSON line per HTTP request is written with its trace id. Request paths never include the query string,
+/// text line per HTTP request is written with its trace id. Request paths never include the query string,
 /// so SignalR's access_token query parameter cannot reach the log. The directory can be switched while the site
 /// runs (存储路径页面配置与在线迁移方案); with no directory, events are dropped.
 /// </summary>
 internal static class FileLogging
 {
-    /// <summary>Daily files are kept for about a month.</summary>
-    internal const int RetainedFileCountLimit = 31;
-    /// <summary>A file that reaches this size rolls to a numbered sibling (counted in the retention limit).</summary>
+    /// <summary>A file that reaches this size rolls to a numbered sibling. Age, not count, removes old files (<see cref="LogRetentionWorker"/>).</summary>
     internal const long FileSizeLimitBytes = 100L * 1024 * 1024;
-    internal const string FileNamePattern = "yf-api-.clef";
-    private const string RequestTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms";
+    /// <summary>Plain text, one event per line, readable in any editor (it used to be compact JSON, <c>.clef</c>).</summary>
+    internal const string FileNamePattern = "yf-api-.log";
+    /// <summary>Extensions of the log files this application writes (the former <c>.clef</c> ones are cleaned up as well).</summary>
+    internal static readonly string[] FileExtensions = [".log", ".clef"];
+    private const string LineTemplate = "{Timestamp:yyyy-MM-dd HH:mm:ss.fff zzz} [{Level:u3}] {SourceContext} {Message:lj}{NewLine}{Exception}";
+    private const string RequestTemplate = "HTTP {RequestMethod} {RequestPath} responded {StatusCode} in {Elapsed:0.0} ms (trace {TraceId})";
 
     /// <summary>Registers the switchable sink as a singleton so the storage settings page can move the directory.</summary>
     internal static Serilog.Core.Logger Configure(WebApplicationBuilder builder, AppOptions options)
@@ -45,9 +46,9 @@ internal static class FileLogging
         Directory.CreateDirectory(directory);
         return new LoggerConfiguration()
             .MinimumLevel.Verbose()
-            .WriteTo.File(new CompactJsonFormatter(), Path.Combine(directory, FileNamePattern),
+            .WriteTo.File(Path.Combine(directory, FileNamePattern), outputTemplate: LineTemplate,
                 rollingInterval: RollingInterval.Day,
-                retainedFileCountLimit: RetainedFileCountLimit,
+                retainedFileCountLimit: null,
                 fileSizeLimitBytes: FileSizeLimitBytes,
                 rollOnFileSizeLimit: true,
                 flushToDiskInterval: TimeSpan.FromSeconds(2))
@@ -73,12 +74,11 @@ internal static class FileLogging
                 var status = failure is null ? context.Response.StatusCode : StatusCodes.Status500InternalServerError;
                 var level = failure is not null || status >= 500 ? LogEventLevel.Error : LogEventLevel.Information;
                 requests
-                    .ForContext("TraceId", Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier)
-                    .ForContext("RequestId", context.TraceIdentifier)
                     // Path only: the query string may carry access_token (SignalR) or other secrets.
                     .Write(level, failure, RequestTemplate, context.Request.Method,
                         context.Request.PathBase.Add(context.Request.Path).ToString(), status,
-                        Stopwatch.GetElapsedTime(started).TotalMilliseconds);
+                        Stopwatch.GetElapsedTime(started).TotalMilliseconds,
+                        Activity.Current?.TraceId.ToString() ?? context.TraceIdentifier);
             }
         });
     }
