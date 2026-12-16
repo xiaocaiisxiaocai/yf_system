@@ -119,13 +119,17 @@ public sealed class OutsourceFunctionSpecTests
                 // Another work order's file id is not found through this one.
                 Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => service.OpenAsync("NO-SPEC", dwg.Id, ct))).Status);
 
-                // A changed specification drops the cached export and the attachment that disappeared, keeps the rest.
-                await database.ExecuteAsync("UPDATE mes_function_specs SET fetched_at=UTC_TIMESTAMP(3) - INTERVAL 1 DAY", ct);
+                // Manual refresh bypasses the 20-hour window, retaining the old bytes and manifest.
                 ipms.Specs["S1"] = Spec("v2", "b.pdf", "c.xlsx");
-                Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+                Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct, force: true));
                 await service.BackgroundIdle; // the new version's export is generated again in the background
-                Assert.False(File.Exists(export.Path));
-                Assert.False(File.Exists(first.Path));
+                Assert.True(File.Exists(export.Path));
+                Assert.True(File.Exists(first.Path));
+                Assert.Equal(64, first.Version?.Length);
+                await using var history = await factory.CreateDbContextAsync(ct);
+                var revision = Assert.Single(history.MesFunctionSpecRevisions);
+                Assert.Contains(Path.GetFileName(export.Path), revision.Snapshot);
+                Assert.Contains(Path.GetFileName(first.Path), revision.Snapshot);
             }
             await using (var db = await factory.CreateDbContextAsync(ct))
             {
@@ -135,7 +139,7 @@ public sealed class OutsourceFunctionSpecTests
 
             // IPMS down: what was fetched stays, the sync reports why.
             ipms.Unavailable = true;
-            Assert.Equal("生产任务单抓取失败：IPMS 暂时无法连接，请稍后再试", await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+            await Assert.ThrowsAsync<IpmsUnavailableException>(() => service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
             await using (var db = await factory.CreateDbContextAsync(ct))
                 Assert.Equal(2, db.MesProductionTasks.Count(x => x.WorkOrderNo == "23000079"));
 
@@ -216,11 +220,11 @@ public sealed class OutsourceFunctionSpecTests
             Assert.DoesNotContain(Directory.EnumerateFiles(Path.Combine(root, OutsourceFunctionSpecService.CacheArea)),
                 path => path.EndsWith(".part", StringComparison.Ordinal) || path.EndsWith("坏图.dwg.preview.dxf", StringComparison.Ordinal));
 
-            // When the drawing leaves the specification, its conversion goes with the original.
+            // Previous revisions retain the converted preview even after the drawing leaves the current listing.
             await database.ExecuteAsync("UPDATE mes_function_specs SET fetched_at=UTC_TIMESTAMP(3) - INTERVAL 1 DAY", ct);
             ipms.Specs["S9"] = Spec("v2", "协议.doc", "坏图.dwg");
             Assert.Null(await service.SyncAsync(["W-CAD"], () => Task.CompletedTask, ct));
-            Assert.False(File.Exists(preview.Path));
+            Assert.True(File.Exists(preview.Path));
         }
         finally
         {

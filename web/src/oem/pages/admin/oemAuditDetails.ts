@@ -15,6 +15,10 @@ const action = (label: string, categoryCode: string, categoryLabel: string, colo
 
 /** OEM 审计动作编码 → 中文名称与分类；编码取自服务端 OemAuditWriter 的全部写入点。 */
 export const OEM_ACTIONS: Record<string, ActionMeta> = {
+  OEM_SPEC_LIST: action('查看规范书清单', 'SPEC', '功能规范书', 'arcoblue'),
+  OEM_SPEC_OPEN: action('请求规范书文件', 'SPEC', '功能规范书', 'gray'),
+  OEM_SPEC_PREVIEW: action('预览规范书文件', 'SPEC', '功能规范书', 'purple'),
+  OEM_SPEC_DOWNLOAD: action('下载规范书文件', 'SPEC', '功能规范书', 'green'),
   // 外发工令动作与系统审计页共用同一份名称表，两处不会各自漏项。
   ...Object.fromEntries(Object.entries(ACTIONS).filter(([code]) => code.startsWith('OUTSOURCE_'))),
   OUTSOURCE_ELECTRICAL_HANDOFF: action('转迅得电控', 'OUTSOURCE', '外发工令', 'arcoblue'),
@@ -84,6 +88,7 @@ export const OEM_ACTIONS: Record<string, ActionMeta> = {
 }
 
 export const OEM_CATEGORY_LABELS: Record<string, string> = {
+  SPEC: '功能规范书',
   AUTH: '认证安全', TRANSFER: '传递单', APPROVAL: '审批', FILE: '文件',
   DIRECTORY: '厂商与账号', POLICY: '策略与设置', MAIL: '邮件通知', OUTSOURCE: '外发工令', SYSTEM: '系统维护',
 }
@@ -95,6 +100,7 @@ export const OEM_ACTION_GROUPS = Object.entries(OEM_CATEGORY_LABELS).map(([code,
 }))
 
 const OEM_TARGET_LABELS: Record<string, string> = {
+  spec_open: '规范书文件请求',
   oem_transfer: '传递单', oem_file: '文件', oem_company: '厂商', oem_account: '厂商账号',
   oem_flow_template: '审批流程', oem_retention_template: '删除策略', oem_settings: '设置', oem_storage: '存储',
   department: '组织', user: '用户', outsource_item: '外发工令',
@@ -176,6 +182,12 @@ export function toAuditLogRow(row: AuditRow): AuditLogRow {
     ip: row.ip,
     createdAt: row.createdAt,
     actorRealm: row.actorRealm,
+    ...(row.action.startsWith('OEM_SPEC_') && {
+      actorName: text(row.detail?.actorName),
+      actorNameSource: 'snapshot',
+      targetName: text(row.detail?.workOrderNo),
+      targetNameSource: 'snapshot',
+    }),
   }
 }
 
@@ -183,7 +195,7 @@ function oemActor(row: AuditLogRow): DisplayIdentity {
   const identity = actorIdentity(row)
   if (row.actorRealm !== 'oem') return identity
   const employeeNo = text(row.employeeNo)
-  return { ...identity, identifier: [employeeNo ? `账号 ${employeeNo}` : undefined, '厂商账号'].filter(Boolean).join(' · ') }
+  return { ...identity, identifier: join(employeeNo ? `账号 ${employeeNo}` : undefined, text(row.detail?.vendorName) ?? '厂商账号') }
 }
 
 function changeSummary(row: AuditLogRow) {
@@ -198,6 +210,9 @@ function join(...parts: (string | undefined | false)[]) {
 }
 
 export function oemDetailSummary(row: AuditLogRow): string {
+  if (row.action.startsWith('OEM_SPEC_')) {
+    return join(specResult(row.detail?.result), text(row.detail?.fileName) ?? text(row.detail?.specificationName))
+  }
   if (usesOutsourceDetails(row.action)) return detailSummary(row)
   if (row.action.startsWith('OEM_EMAIL_')) return [row.detail?.recipient ? `收件人 ${formatAuditValue(row.detail.recipient)}` : '', row.detail?.error ? formatAuditValue(row.detail.error) : row.detail?.reason ? mailReasonText(row.detail.reason) || formatAuditValue(row.detail.reason) : '', row.detail?.retryCount ? `尝试次数 ${formatAuditValue(row.detail.retryCount)}` : ''].filter(Boolean).join('；') || '邮件处理记录'
   const detail = row.detail ?? {}
@@ -263,6 +278,8 @@ export function oemDetailSummary(row: AuditLogRow): string {
   return '-'
 }
 
+const specResult = (value: unknown) => value === 'success' ? '成功' : value === 'failure' ? '失败' : '结果未记录'
+
 const NOTE_FIELDS: [key: string, label: string, format?: (value: unknown) => string | undefined][] = [
   ['transferId', '所属传递单', (value) => `#${formatAuditValue(value)}`],
   ['direction', '传递方向', directionLabel],
@@ -300,6 +317,15 @@ export function oemDetailNotes(row: AuditLogRow): DetailNote[] {
   const detail = row.detail
   if (!detail) return []
   const notes: DetailNote[] = []
+  if (row.action.startsWith('OEM_SPEC_')) {
+    notes.push({ label: '操作结果', value: specResult(detail.result), tone: detail.result === 'failure' ? 'danger' : 'normal' })
+    for (const [key, title] of Object.entries({
+      vendorName: '所属厂商', workOrderNo: '工令编号', specificationName: '功能规范书',
+      fileName: '文件名称', fileId: '文件 ID', version: '文件版本',
+    })) {
+      if (hasValue(detail[key])) notes.push({ label: title, value: formatAuditValue(detail[key]), tone: 'normal' })
+    }
+  }
   for (const [key, title, format] of NOTE_FIELDS) {
     const value = detail[key]
     if (!hasValue(value) && key !== 'expiresAt' && key !== 'purgeDueAt') continue

@@ -1,3 +1,4 @@
+import { usePreviewOutcome } from './previewOutcome'
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Result, Spin } from '@arco-design/web-react'
@@ -54,6 +55,7 @@ export default function CadPreview({ fileId, loadContent, toolbarContainer }: {
   const host = useRef<HTMLDivElement>(null)
   const viewer = useRef<DxfViewer | null>(null)
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  usePreviewOutcome(state)
   const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {

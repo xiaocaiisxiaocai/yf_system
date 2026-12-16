@@ -1153,6 +1153,44 @@ namespace Yf.Api.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
 
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.MesFunctionSpecRevision", b =>
+                {
+                    b.Property<ulong>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
+
+                    b.Property<DateTime>("ArchivedAt")
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("archived_at");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<string>("Snapshot")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("snapshot");
+
+                    b.Property<string>("WorkOrderNo")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("work_order_no");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkOrderNo", "ArchivedAt")
+                        .HasDatabaseName("ix_spec_revisions_order_time");
+
+                    b.ToTable("mes_function_spec_revisions", (string)null);
+                });
+
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.MesMirrorState", b =>
                 {
                     b.Property<byte>("Id")
@@ -2014,6 +2052,11 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("date")
                         .HasColumnName("ipms_due_date");
 
+                    b.Property<string>("IpmsRefreshToken")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("ipms_refresh_token");
+
                     b.Property<DateTime?>("IpmsSyncedAt")
                         .HasColumnType("datetime(3)")
                         .HasColumnName("ipms_synced_at");
@@ -2135,6 +2178,9 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnName("work_order_no");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IpmsRefreshToken")
+                        .HasDatabaseName("ix_outsource_items_ipms_refresh");
 
                     b.HasIndex("SerialNo")
                         .IsUnique()

@@ -319,8 +319,16 @@ function PolicySettingsForm({ group }: { group: 'file' | 'notify' }) {
 interface AuditFilters {
   keyword: string
   action?: string
+  vendorName?: string
+  workOrderNo?: string
+  actorName?: string
   range: string[]
 }
+
+const SPEC_FILTERS = [
+  ['vendorName', '厂商名称'], ['workOrderNo', '工令编号'], ['actorName', '操作人姓名或账号'],
+] as const
+const isSpecFilter = (action?: string) => action === 'OEM_SPEC' || action?.startsWith('OEM_SPEC_')
 
 const EMPTY_AUDIT_FILTERS: AuditFilters = { keyword: '', range: [] }
 
@@ -332,7 +340,9 @@ function parseAuditFilters(raw: string | null): AuditFilters {
     const text = (item: unknown) => (typeof item === 'string' && item.length > 0 && item.length <= 200 ? item : undefined)
     const range = Array.isArray(value.range) && value.range.length === 2 && value.range.every((item) => typeof item === 'string')
       ? (value.range as string[]) : []
-    return { keyword: text(value.keyword) ?? '', action: text(value.action), range }
+    const filters: AuditFilters = { keyword: text(value.keyword) ?? '', action: text(value.action), range }
+    if (isSpecFilter(filters.action)) for (const [key] of SPEC_FILTERS) filters[key] = text(value[key])
+    return filters
   } catch { return EMPTY_AUDIT_FILTERS }
 }
 
@@ -340,6 +350,7 @@ function serializeAuditFilters(filters: AuditFilters): string {
   const compact: Record<string, unknown> = {}
   if (filters.keyword) compact.keyword = filters.keyword
   if (filters.action) compact.action = filters.action
+  for (const [key] of SPEC_FILTERS) if (filters[key]) compact[key] = filters[key]
   if (filters.range.length === 2 && filters.range[0] && filters.range[1]) compact.range = filters.range
   return Object.keys(compact).length ? JSON.stringify(compact) : ''
 }
@@ -373,6 +384,9 @@ export function AuditPage() {
         pageSize,
         keyword: filters.keyword || undefined,
         action: filters.action,
+        vendorName: filters.vendorName?.trim() || undefined,
+        workOrderNo: filters.workOrderNo?.trim() || undefined,
+        actorName: filters.actorName?.trim() || undefined,
         start: filters.range[0] ? new Date(filters.range[0].replace(' ', 'T')).toISOString() : undefined,
         end: filters.range[1] ? new Date(filters.range[1].replace(' ', 'T')).toISOString() : undefined,
       })
@@ -390,10 +404,13 @@ export function AuditPage() {
 
   const applyFilters = () => { setPage(1); setFilters({ ...draft }) }
   // 输完关键字点到别处也算提交，不必记得按回车。
-  const applyKeywordOnBlur = () => { if (draft.keyword !== filters.keyword) applyFilters() }
+  const applyKeywordOnBlur = () => {
+    if (draft.keyword !== filters.keyword || SPEC_FILTERS.some(([key]) => draft[key] !== filters[key])) applyFilters()
+  }
   // The dropdown and the dates apply the moment they change, together with whatever keyword is typed.
   const changeFilter = (patch: Partial<AuditFilters>) => {
     const next = { ...draft, ...patch }
+    if (!isSpecFilter(next.action)) for (const [key] of SPEC_FILTERS) delete next[key]
     setPage(1); setDraft(next); setFilters(next)
   }
   const resetFilters = () => { setDraft(EMPTY_AUDIT_FILTERS); setFilters(EMPTY_AUDIT_FILTERS); setPage(1) }
@@ -406,12 +423,18 @@ export function AuditPage() {
         <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => changeFilter({ action: value as string | undefined })}>
           {OEM_ACTION_GROUPS.map((group) => (
             <Select.OptGroup key={group.code} label={group.label}>
+              {group.code === 'SPEC' && <Select.Option value="OEM_SPEC">功能规范书全部操作</Select.Option>}
               {group.options.map(([value, meta]) => <Select.Option key={value} value={value}>{meta.label}</Select.Option>)}
             </Select.OptGroup>
           ))}
         </Select>
         <SmartRangePicker showTime value={draft.range} onChange={(value) => changeFilter({ range: (value as string[]) || [] })} />
         <Button onClick={resetFilters}>重置</Button>
+        {isSpecFilter(draft.action) && SPEC_FILTERS.map(([key, placeholder]) => (
+          <Input key={key} allowClear maxLength={200} placeholder={placeholder} value={draft[key] ?? ''}
+            onChange={(value) => setDraft((state) => ({ ...state, [key]: value }))}
+            onPressEnter={applyFilters} onBlur={applyKeywordOnBlur} />
+        ))}
       </div>
 
       <AuditResultBar total={total} onRefresh={() => void load()} />

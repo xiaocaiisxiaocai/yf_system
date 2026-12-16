@@ -106,6 +106,7 @@ public sealed class YfDbContext(DbContextOptions<YfDbContext> options) : DbConte
     public DbSet<MesWorkOrderStaging> MesWorkOrdersStaging => Set<MesWorkOrderStaging>();
     public DbSet<MesMirrorState> MesMirrorState => Set<MesMirrorState>();
     public DbSet<MesProductionTask> MesProductionTasks => Set<MesProductionTask>();
+    public DbSet<MesFunctionSpecRevision> MesFunctionSpecRevisions => Set<MesFunctionSpecRevision>();
     public DbSet<MesFunctionSpec> MesFunctionSpecs => Set<MesFunctionSpec>();
     public DbSet<MesFunctionSpecFile> MesFunctionSpecFiles => Set<MesFunctionSpecFile>();
     public DbSet<OutsourceMailBatch> OutsourceMailBatches => Set<OutsourceMailBatch>();

@@ -299,7 +299,7 @@ function SyncTab() {
 
   if (error) return <LoadError message="同步状态加载失败" onRetry={load} />
   if (!status) return <Spin style={{ display: 'block', padding: '48px 0' }} />
-  const trigger = status.lastTrigger === 'SCHEDULED' ? '定时' : status.lastTrigger === 'MANUAL' ? '手动' : '-'
+  const trigger = status.lastTrigger === 'SCHEDULED' ? '定时' : status.lastTrigger === 'MANUAL' ? '手动' : status.lastTrigger === 'IMPORT' ? '导入后' : '-'
   return <div className="outsource-sync-tab">
     <MesMirrorPanel />
     <section className="outsource-sync-section">

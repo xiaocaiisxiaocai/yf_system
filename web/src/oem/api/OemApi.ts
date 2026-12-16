@@ -82,12 +82,14 @@ export class OemApi {
   itemFiles = (id: number) => this.get<'GET /oem/outsource-items/{id}/files', Api.OutsourceItemFilesResponse>(`/oem/outsource-items/${id}/files`)
   itemFunctionSpec = (id: number) =>
     this.get<'GET /oem/outsource-items/{id}/function-spec', Api.OutsourceFunctionSpecResponse>(`/oem/outsource-items/${id}/function-spec`)
-  itemFunctionSpecBlob = async (id: number, fileId: number, signal?: AbortSignal, onProgress?: (loaded: number) => void) =>
-    (await this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/content']>(
+  itemFunctionSpecBlob = (id: number, fileId: number, signal?: AbortSignal, onProgress?: (loaded: number) => void) =>
+    this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/content']>(
       `/oem/outsource-items/${id}/function-spec/files/${fileId}/content`, {
         responseType: 'blob', timeout: 0, signal,
         ...(onProgress ? { onDownloadProgress: (event) => onProgress(event.loaded) } : {}),
-      })).data as Blob
+      })
+  reportSpecEvent = (id: number, fileId: number, event: { action: 'preview' | 'download'; result: 'success' | 'failure'; ticket: string }) =>
+    this.http.post<ApiResponses['POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events']>(`/oem/outsource-items/${id}/function-spec/files/${fileId}/events`, event)
   setOutsourceElectricalHandoff = (id: number, body: Api.OutsourceElectricalHandoffRequest) =>
     this.post<'POST /oem/outsource-items/{id}/electrical-handoff', Api.OutsourceVendorRow>(`/oem/outsource-items/${id}/electrical-handoff`, body)
   outsourceExport = async (query: { keyword?: string; includeClosed?: boolean }) =>
@@ -258,7 +260,8 @@ export class OemApi {
     ? this.put<'PUT /oem/file-policies', SettingItem[]>('/oem/file-policies', { items } satisfies Api.OemSettingsUpdate)
     : this.put<'PUT /oem/notify-policies', SettingItem[]>('/oem/notify-policies', { items } satisfies Api.OemSettingsUpdate)
 
-  auditLogs = (params: { page: number; pageSize: number; keyword?: string; action?: string; start?: string; end?: string }) =>
+  auditLogs = (params: { page: number; pageSize: number; keyword?: string; action?: string; start?: string; end?: string;
+    workOrderNo?: string; vendorName?: string; actorName?: string }) =>
     this.get<'GET /oem/audit-logs', Page<AuditRow>>('/oem/audit-logs', params)
 
   // Shared organisation data used by approval-template scopes.

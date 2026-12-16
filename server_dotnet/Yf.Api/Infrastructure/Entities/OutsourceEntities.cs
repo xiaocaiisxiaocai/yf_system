@@ -122,6 +122,7 @@ public sealed class OutsourceItem
     public string SendStatus { get; set; } = null!;
     /// <summary>Set when IPMS reports the work order finished; closed rows are hidden and no longer synchronized.</summary>
     public DateTime? ClosedAt { get; set; }
+    public string? IpmsRefreshToken { get; set; }
     public DateTime? IpmsSyncedAt { get; set; }
     /// <summary>Vendor that last received this item; a different current vendor gets a withdrawal for the old one.</summary>
     public ulong? NotifiedVendorId { get; set; }
@@ -439,6 +440,8 @@ public sealed class OutsourceItemConfig : IEntityTypeConfiguration<OutsourceItem
         b.Property(x => x.ElectricalHandoffSigner).HasColumnName("electrical_handoff_signer").HasMaxLength(32);
         b.Property(x => x.SendStatus).HasColumnName("send_status").HasMaxLength(16).IsRequired().HasDefaultValue("UNSENT");
         b.Property(x => x.ClosedAt).HasColumnName("closed_at").HasColumnType("datetime(3)");
+        b.Property(x => x.IpmsRefreshToken).HasColumnName("ipms_refresh_token").HasMaxLength(32);
+        b.HasIndex(x => x.IpmsRefreshToken).HasDatabaseName("ix_outsource_items_ipms_refresh");
         b.Property(x => x.IpmsSyncedAt).HasColumnName("ipms_synced_at").HasColumnType("datetime(3)");
         b.Property(x => x.NotifiedVendorId).HasColumnName("notified_vendor_id");
         b.Property(x => x.LastSentSnapshot).HasColumnName("last_sent_snapshot").HasColumnType("text");

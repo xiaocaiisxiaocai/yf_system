@@ -355,6 +355,20 @@ public sealed class OutsourceSyncTests
         await items.ImportAsync(buyer, new([new(2, "2026-11-04", "A1", "鼎亚", "OEMA"), new(3, "2026-11-04", "B1", "鼎亚", "OEMA")]), ct);
         await database.ExecuteAsync("UPDATE outsource_items SET send_status='SENT' WHERE work_order_no='B1'", ct);
 
+        // The import transaction queues exactly these records. A failure leaves the work
+        // pending, even when the next attempt is made by another worker instance.
+        await using var queue = await factory.CreateDbContextAsync(ct);
+        ipms.Unavailable = true;
+        Assert.NotNull((await sync.DrainImportsAsync(queue, ct))?.Error);
+        ipms.Unavailable = false;
+        ipms.Orders["A1"] = ipms.Orders["A1"] with { Supervisor = "机构一课" };
+        var restarted = new OutsourceIpmsSyncService(factory, audit, ipms, new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance);
+        Assert.Equal(2, (await restarted.DrainImportsAsync(queue, ct))?.Processed);
+        Assert.Null(await restarted.DrainImportsAsync(queue, ct));
+        var imported = (await items.ListAsync(buyer, Query(false), 1, 20, 0, ct)).List.Single(x => x.WorkOrderNo == "A1");
+        Assert.Equal("机构一课", imported.Supervisor);
+        Assert.Contains(await items.ChangesAsync(viewer, imported.Id, ct), x => x.Source == "IPMS_IMPORT" && x.Field == "supervisor");
+
         // IPMS reports A1 shipped: the sync closes it (hidden by default, history says so, no vendor is told).
         ipms.Orders["A1"] = ipms.Orders["A1"] with { Closed = true };
         var run = await sync.SyncNowAsync(buyer, new(null), ct);
@@ -370,6 +384,17 @@ public sealed class OutsourceSyncTests
         Assert.Equal((409, "已完成的记录不能修改"), (edit.Status, edit.Message));
         ipms.Orders["A1"] = ipms.Orders["A1"] with { Quantity = 9 };
         Assert.Equal(1, (await sync.SyncNowAsync(buyer, new(null), ct)).LastProcessed);
+
+        // A buyer with every outsource permission is still not a system administrator.
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => sync.SyncNowAsync(buyer, new([closed.Id]), ct))).Status);
+        await database.ExecuteAsync("UPDATE user_roles SET role_id=(SELECT id FROM roles WHERE is_built_in=1 AND name='系统管理员') WHERE user_id=9822", ct);
+        var admin = viewer;
+        ipms.Orders["A1"] = ipms.Orders["A1"] with { Closed = false, ElectricalOwner = "新电控" };
+        var refreshed = await sync.SyncNowAsync(admin, new([closed.Id]), ct);
+        Assert.Equal((1, 1, 0), (refreshed.LastProcessed, refreshed.LastChanged, refreshed.LastClosed));
+        var final = (await items.ListAsync(buyer, Query(true), 1, 20, 0, ct)).List.Single(x => x.Id == closed.Id);
+        Assert.Equal((true, "新电控", closed.SendStatus), (final.Closed, final.ElectricalOwner, final.SendStatus));
+        Assert.Single((await items.ChangesAsync(viewer, closed.Id, ct)).Where(x => x.Field == "completed"));
     }
 
     private static OutsourceItemQuery Query(bool includeClosed) => new(null, null, null, null, null, null, null, includeClosed);

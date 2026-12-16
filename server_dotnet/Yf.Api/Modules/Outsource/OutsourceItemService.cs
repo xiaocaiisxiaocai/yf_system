@@ -223,6 +223,16 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
             foreach (var row in updates)
                 await WriteImportUpdateAsync(context, actor, row, now, noticeKeys, ct);
         }
+        // Queue in the import transaction. Reimporting replaces the token, so an in-flight run
+        // cannot acknowledge a newer request. Queue bookkeeping never changes the edit version.
+        if (ready.Length > 0)
+        {
+            var ids = ready.Select(row => row.Before?.Id ?? row.Item!.Id).ToArray();
+            var token = Guid.NewGuid().ToString("N");
+            await context.OutsourceItems.Where(x => ids.Contains(x.Id) && x.ClosedAt == null)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IpmsRefreshToken, token)
+                    .SetProperty(x => x.UpdatedAt, x => x.UpdatedAt), ct);
+        }
         await transaction.CommitAsync(ct);
         var results = planned.Select(x => new AdminImportRowResult(x.Preview.RowNumber, x.Preview.WorkOrderNo,
             x.Status switch { "READY" => "CREATED", "READY_UPDATE" => "UPDATED", "SKIPPED" => "SKIPPED", _ => "FAILED" }, x.Preview.Message)).ToArray();
@@ -1173,6 +1183,7 @@ internal static class OutsourceWorkbook
 internal static class OutsourceHistory
 {
     internal const string Edit = "EDIT";
+    internal const string IpmsImport = "IPMS_IMPORT";
     internal const string IpmsScheduled = "IPMS_SCHEDULED";
     internal const string IpmsManual = "IPMS_MANUAL";
     /// <summary>BOM时间 / 发图 written by their Excel import.</summary>

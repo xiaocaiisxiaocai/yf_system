@@ -1,3 +1,4 @@
+import { usePreviewOutcome } from './previewOutcome'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, InputNumber, Result, Select, Spin } from '@arco-design/web-react'
@@ -33,6 +34,7 @@ function PptxDocument({ fileId, loadContent, toolbarContainer, onRetry }: {
   const loadContentRef = useRef(loadContent)
   const [channel] = useState(randomChannel)
   const [state, setState] = useState<PreviewState>('loading')
+  usePreviewOutcome(state)
   const [message, setMessage] = useState('')
   const [pageNumber, setPageNumber] = useState(1)
   const [pageCount, setPageCount] = useState(0)
