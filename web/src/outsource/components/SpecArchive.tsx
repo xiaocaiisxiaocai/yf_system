@@ -6,8 +6,9 @@ import { requestErrorMessage } from '../../api/requestError'
 import LoadError from '../../components/LoadError'
 import { PreviewOutcomeContext } from '../../components/previewOutcome'
 import { useOem } from '../../oem/OemContext'
+import { specPreviewKind } from './specPreviewKind'
 import { FileBlobPreview, type FilePreviewKind } from '../../oem/components/OemFilePreview'
-import { OEM_PREVIEW_MAX_BYTES, oemPreviewKind } from '../../oem/components/oemPreview'
+import { OEM_PREVIEW_MAX_BYTES } from '../../oem/components/oemPreview'
 import { extensionOf } from '../../utils/uploadExtensions'
 import { SpecReadDetails } from './SpecReadDetails'
 import { useSpecReceipt, type ReportEvent } from './useSpecReceipt'
@@ -106,7 +107,7 @@ export default function SpecArchive({ itemId, file, canReadDetails, reportEvent,
               <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>操作</th></tr></thead>
               <tbody>{visible.slice((page - 1) * pageSize, page * pageSize).map(({ entry, path, name }) => {
                 const ext = extensionOf(name)
-                const kind = ext === 'dwg' || ext === 'dxf' ? 'cad' : oemPreviewKind(ext)
+                const kind = specPreviewKind(ext, true)
                 const reason = entry?.encrypted ? '已加密' : !kind ? '不支持预览'
                   : entry && entry.sizeBytes > OEM_PREVIEW_MAX_BYTES ? '超过 50 MB' : ''
                 const open = !collapsed.has(path)

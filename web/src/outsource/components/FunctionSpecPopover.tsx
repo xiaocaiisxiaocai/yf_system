@@ -8,20 +8,13 @@ import { requestErrorMessage } from '../../api/requestError'
 import { fmtSize } from '../../api/types'
 import LoadError from '../../components/LoadError'
 import { PreviewOutcomeContext } from '../../components/previewOutcome'
+import { specPreviewKind } from './specPreviewKind'
 import { FileBlobPreview, type FilePreviewKind, type OemPreviewFile } from '../../oem/components/OemFilePreview'
-import { OEM_PREVIEW_MAX_BYTES, oemPreviewKind } from '../../oem/components/oemPreview'
+import { OEM_PREVIEW_MAX_BYTES } from '../../oem/components/oemPreview'
 import { useOem } from '../../oem/OemContext'
 import { extensionOf } from '../../utils/uploadExtensions'
 
 type SpecLoad = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; response: OutsourceFunctionSpecResponse }
-
-/** The server sends legacy Word as the PDF IPMS's preview service makes of it and AutoCAD drawings converted to DXF. */
-function specPreviewKind(ext: string): FilePreviewKind | null {
-  const normalized = ext.toLowerCase()
-  if (normalized === 'doc') return 'pdf'
-  if (normalized === 'dwg') return 'cad'
-  return oemPreviewKind(normalized)
-}
 
 /**
  * 功能规范书 cell (外协清单契约 → 功能规范书): the IPMS specification's name; clicking it lists the specification as IPMS

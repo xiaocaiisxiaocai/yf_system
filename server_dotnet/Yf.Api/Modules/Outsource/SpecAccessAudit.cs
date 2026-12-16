@@ -94,15 +94,27 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         Func<Task<OutsourceFunctionSpecContent>> load, CancellationToken ct)
     {
         OutsourceFunctionSpecContent? content = null;
-        FileStream stream;
+        Stream stream;
         try
         {
             content = await load();
             if (SpecArchiveService.IsArchive(content.FileName))
                 throw ApiException.Forbidden("压缩包仅支持在线查看目录和预览文件");
-            stream = content.TemporaryDirectory is { } directory
-                ? new MemberStream(content.Path, directory)
-                : new FileStream(content.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, useAsync: true);
+            if (content.Mesh is { } mesh)
+            {
+                var gzip = context.Request.GetTypedHeaders().AcceptEncoding?.Any(x =>
+                    x.Value.Equals("gzip", StringComparison.OrdinalIgnoreCase) && x.Quality != 0) == true;
+                if (gzip) context.Response.Headers.ContentEncoding = "gzip";
+                context.Response.Headers.Vary = "Accept-Encoding";
+                stream = mesh.Open(gzip);
+            }
+            else
+            {
+                if (ModelMeshService.Supports(content.FileName)) throw ApiException.Forbidden("模型原文件不可下载");
+                stream = content.TemporaryDirectory is { } directory
+                    ? new MemberStream(content.Path, directory)
+                    : new FileStream(content.Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 81920, useAsync: true);
+            }
         }
         catch
         {
@@ -113,7 +125,7 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         try
         {
             await IssueTicketAsync(context, actor, id, fileId, content, ct);
-            return Results.File(stream, content.ContentType, enableRangeProcessing: true);
+            return Results.File(stream, content.ContentType, enableRangeProcessing: content.Mesh == null);
         }
         catch
         {

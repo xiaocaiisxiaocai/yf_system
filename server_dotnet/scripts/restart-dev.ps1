@@ -278,6 +278,8 @@ $buildExit = Invoke-NativeLogged (Get-Command dotnet).Source @(
 if ($buildExit -ne 0 -or !(Test-Path -LiteralPath $apiDll -PathType Leaf)) {
     throw "Build failed; the running backend was not stopped. See $runRoot\build.log"
 }
+# 3D preview converter (npm dependencies + node.exe); cached by lock file, so only the first run downloads.
+& (Join-Path $PSScriptRoot 'install-model-conversion.ps1') -Target (Join-Path $stagedApiDirectory 'ModelConversion')
 if ($backendOwner) { Write-Host "Stopping backend pid $($backendOwner.ProcessId)"; Stop-Owner $backendOwner }
 Assert-PortFree $BackendPort
 

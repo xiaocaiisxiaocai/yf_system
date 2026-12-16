@@ -336,6 +336,9 @@ $publishArguments = @(
 $buildCommands += [ordered]@{ workingDirectory = 'server_dotnet'; executable = 'dotnet'; arguments = $publishArguments }
 Push-Location $serverRoot
 try { Invoke-Native 'dotnet' $publishArguments } finally { Pop-Location }
+# 3D preview converter: npm dependencies (from the committed lock file) and a private node.exe next to convert.cjs.
+Invoke-Native 'powershell' @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $PSScriptRoot 'install-model-conversion.ps1'),
+    '-Target', (Join-Path $outputRoot 'ModelConversion'))
 
 $wwwRoot = Join-Path $outputRoot 'wwwroot'
 if (Test-Path -LiteralPath $wwwRoot) {

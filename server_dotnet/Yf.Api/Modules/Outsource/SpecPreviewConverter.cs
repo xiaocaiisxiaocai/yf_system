@@ -17,7 +17,7 @@ internal static class SpecPreviewConverter
     };
 
     /// <summary>The derived files that may sit next to a cached original.</summary>
-    internal static IEnumerable<string> Suffixes => ByExtension.Values.Select(x => x.Suffix);
+    internal static IEnumerable<string> Suffixes => ByExtension.Values.Select(x => x.Suffix).Append(ModelMeshService.SidecarSuffix);
 
     internal static Conversion? For(string fileName) => ByExtension.GetValueOrDefault(Path.GetExtension(fileName));
 
