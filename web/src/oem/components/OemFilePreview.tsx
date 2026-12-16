@@ -19,9 +19,10 @@ const ExcelPreview = lazy(() => import('../../components/ExcelPreview'))
 const PptxPreview = lazy(() => import('../../components/PptxPreview'))
 const DocxPreview = lazy(() => import('../../components/DocxPreview'))
 const CadPreview = lazy(() => import('../../components/CadPreview'))
+const ModelPreview = lazy(() => import('../../components/ModelPreview'))
 
-/** What the modal renders; `cad` (a drawing converted to DXF by the server) is only offered for IPMS function specifications. */
-export type FilePreviewKind = OemPreviewKind | 'cad'
+/** CAD and model previews are available only for IPMS specifications. */
+export type FilePreviewKind = OemPreviewKind | 'cad' | 'model'
 
 /** Watermark identity of whoever is looking: the internal user or the OEM vendor account. */
 function useViewerIdentity(realm: Realm): { employeeNo?: string; realName?: string } {
@@ -93,6 +94,14 @@ export function FileBlobPreview({ file, realm, loadBlob, navigation, onClose, ki
   const { employeeNo, realName } = useViewerIdentity(realm)
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null)
   const kind = file ? kindOverride ?? oemPreviewKind(file.ext) : null
+  useEffect(() => {
+    if (kind !== 'model') return
+    const preventSave = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') event.preventDefault()
+    }
+    document.addEventListener('keydown', preventSave, true)
+    return () => document.removeEventListener('keydown', preventSave, true)
+  }, [kind])
   const fileId = file?.id
   const loadContent = useCallback(
     async (signal: AbortSignal, onProgress?: (loaded: number) => void) =>
@@ -119,7 +128,7 @@ export function FileBlobPreview({ file, realm, loadBlob, navigation, onClose, ki
       unmountOnExit
     >
       {file && kind && (
-        <div className="file-preview-surface">
+        <div className="file-preview-surface" onContextMenu={kind === 'model' ? event => event.preventDefault() : undefined}>
           <Suspense fallback={<PreviewFallback />}>
             {kind === 'pdf' && <PdfPreview fileId={file.id} toolbarContainer={toolbar} loadContent={loadContent} />}
             {kind === 'image' && <PreviewImage key={file.id} file={file} toolbarContainer={toolbar} loadBlob={loadBlob} />}
@@ -127,6 +136,7 @@ export function FileBlobPreview({ file, realm, loadBlob, navigation, onClose, ki
             {kind === 'pptx' && <PptxPreview fileId={file.id} toolbarContainer={toolbar} loadContent={loadContent} />}
             {kind === 'docx' && <DocxPreview fileId={file.id} toolbarContainer={toolbar} loadContent={loadContent} />}
             {kind === 'cad' && <CadPreview fileId={file.id} toolbarContainer={toolbar} loadContent={loadContent} />}
+            {kind === 'model' && <ModelPreview key={file.id} fileId={file.id} ext={file.ext} toolbarContainer={toolbar} loadContent={loadContent} />}
           </Suspense>
           <PreviewWatermark key={file.id} employeeNo={employeeNo} realName={realName} />
         </div>

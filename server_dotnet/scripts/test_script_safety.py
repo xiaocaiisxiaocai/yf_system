@@ -200,7 +200,8 @@ class ScriptSafetyTests(unittest.TestCase):
             output = result.stdout + result.stderr
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("license payload is missing", output)
-            for name in ("THIRD-PARTY-NOTICES.md", "licenses/dotnet-LICENSE.txt"):
+            for name in ("THIRD-PARTY-NOTICES.md", "licenses/dotnet-LICENSE.txt", "licenses/Apache-2.0.txt",
+                         "licenses/Apache-Commons-Compress-NOTICE.txt", "licenses/OpenCascade-LGPL-2.1-LICENSE.txt"):
                 self.assertIn(name, output)
             self.assertNotIn("licenses/MailKit-LICENSE.txt", output)
 

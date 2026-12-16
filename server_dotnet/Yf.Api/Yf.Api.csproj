@@ -49,5 +49,10 @@
   </ItemGroup>
   <ItemGroup>
     <Content Update="appsettings.Local.json" CopyToOutputDirectory="Never" CopyToPublishDirectory="Never" />
+    <!-- 3D model preview converter (STEP/STL/OBJ -> display mesh). Its npm dependencies and node.exe are installed next to
+         these files by scripts/install-model-conversion.ps1 (restart-dev.ps1 and publish-iis.ps1), never by the build. -->
+    <Content Include="ModelConversion\convert.cjs" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Remove="ModelConversion\node_modules\**" />
+    <None Remove="ModelConversion\node_modules\**" />
   </ItemGroup>
 </Project>

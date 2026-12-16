@@ -58,3 +58,28 @@ it.each(['rar', 'ZIP', '7z'])('在厂商端浏览 %s，按需请求成员并单�
   expect(post).toHaveBeenCalledWith(path + '/events', { action: 'preview', result: 'success', ticket: 'child' })
   expect(post).toHaveBeenCalledTimes(2)
 })
+
+it('压缩包在目录读取后更新（409）时关闭预览并重新读取目录', async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 })
+  const client = axios.create()
+  const api = new OemApi(client)
+  vi.spyOn(client, 'post').mockResolvedValue({ data: {} })
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: { version: 'a'.repeat(64), entries }, headers: {} })
+    .mockRejectedValueOnce({ response: { status: 409 } })
+    .mockResolvedValueOnce({ data: { version: 'b'.repeat(64), entries }, headers: {} })
+  render(<OemProvider value={{ api, base: '', realm: 'oem', permissions: new Set(), userId: 1, queryScope: [] }}>
+    <FunctionSpecPopover name="设备" itemId={7}
+      loadSpec={async () => ({ name: '设备', files: [{ id: 8, name: '图.zip', kind: 'ATTACHMENT', sizeBytes: 1024 }] })}
+      loadBlob={(id, signal, progress) => api.itemFunctionSpecBlob(7, id, signal, progress)}
+      reportEvent={(id, event) => api.reportSpecEvent(7, id, event)} />
+  </OemProvider>)
+  await user.click(screen.getByRole('button', { name: '功能规范书：设备' }))
+  await user.click(await screen.findByRole('button', { name: '预览 图.zip' }))
+  const listing = await screen.findByRole('table')
+  fireEvent.change(screen.getByPlaceholderText('搜索文件名或路径'), { target: { value: '装配' } })
+  await user.click(within(listing).getByRole('button', { name: '预览 图纸/装配.png' }))
+  await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3))
+  expect(get).toHaveBeenLastCalledWith('/oem/outsource-items/7/function-spec/files/8/archive', expect.anything())
+  expect(await screen.findByRole('table')).toBeInTheDocument()
+})

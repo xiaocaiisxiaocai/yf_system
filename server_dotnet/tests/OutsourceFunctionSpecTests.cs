@@ -153,7 +153,11 @@ public sealed class OutsourceFunctionSpecTests
 
             // IPMS down: what was fetched stays, the sync reports why.
             ipms.Unavailable = true;
-            await Assert.ThrowsAsync<IpmsUnavailableException>(() => service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+            var down = new OutsourceSyncProgress();
+            down.BeginBatch(["23000079"]);
+            Assert.Equal("生产任务单抓取失败：IPMS 暂时无法连接，请稍后再试",
+                await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct, progress: down));
+            Assert.True(down.HasFailed("23000079"));
             await using (var db = await factory.CreateDbContextAsync(ct))
                 Assert.Equal(2, db.MesProductionTasks.Count(x => x.WorkOrderNo == "23000079"));
 
@@ -197,7 +201,8 @@ public sealed class OutsourceFunctionSpecTests
                 ipms.Bytes["http://ipms.invalid:6015/2026/04/16/图纸.dwg"] = dwg.ToArray();
             }
             ipms.Tasks.Add(new("11", "W-CAD", "研发-机构", "何敏辉", "徐朝辉", "S9", "图纸规范", "W9"));
-            ipms.Specs["S9"] = Spec("v1", "图纸.dwg", "协议.doc");
+            ipms.Bytes["http://ipms.invalid:6015/2026/04/16/零件.stl"] = "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 4 0 0\nvertex 0 3 0\nendloop\nendfacet\nendsolid t\n"u8.ToArray();
+            ipms.Specs["S9"] = Spec("v1", "图纸.dwg", "协议.doc", "零件.stl");
             Assert.Null(await service.SyncAsync(["W-CAD"], () => Task.CompletedTask, ct));
             OutsourceFunctionSpecFileResponse[] files;
             await using (var db = await factory.CreateDbContextAsync(ct))
@@ -222,9 +227,19 @@ public sealed class OutsourceFunctionSpecTests
             Assert.Single(ipms.Calls, call => call.StartsWith("pdf:", StringComparison.Ordinal));
             Assert.DoesNotContain(ipms.Calls, call => call == "file:http://ipms.invalid:6015/2026/04/16/协议.doc");
 
+            // A model is converted once into a display mesh; the original file is never handed out.
+            if (ModelMeshServiceTests.NodeAvailable())
+            {
+                var stlId = files.Single(x => x.Name == "零件.stl").Id;
+                var model = await service.OpenAsync("W-CAD", stlId, ct);
+                Assert.NotNull(model.Mesh);
+                Assert.Same(model.Mesh, (await service.OpenAsync("W-CAD", stlId, ct)).Mesh);
+                Assert.Single(ipms.Calls, call => call.EndsWith("零件.stl", StringComparison.Ordinal));
+            }
+
             // A drawing that cannot be converted is refused with a message, and nothing half-written is kept.
             ipms.Bytes["http://ipms.invalid:6015/2026/04/16/坏图.dwg"] = "not a drawing"u8.ToArray();
-            ipms.Specs["S9"] = Spec("v1b", "图纸.dwg", "协议.doc", "坏图.dwg");
+            ipms.Specs["S9"] = Spec("v1b", "图纸.dwg", "协议.doc", "零件.stl", "坏图.dwg");
             await database.ExecuteAsync("UPDATE mes_function_specs SET fetched_at=UTC_TIMESTAMP(3) - INTERVAL 1 DAY", ct);
             Assert.Null(await service.SyncAsync(["W-CAD"], () => Task.CompletedTask, ct));
             await using (var db = await factory.CreateDbContextAsync(ct))
@@ -239,6 +254,7 @@ public sealed class OutsourceFunctionSpecTests
             ipms.Specs["S9"] = Spec("v2", "协议.doc", "坏图.dwg");
             Assert.Null(await service.SyncAsync(["W-CAD"], () => Task.CompletedTask, ct));
             Assert.True(File.Exists(preview.Path));
+            await service.BackgroundIdle; // pre-converting the model in the background must finish before the folder is removed
         }
         finally
         {

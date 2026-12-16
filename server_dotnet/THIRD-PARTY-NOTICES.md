@@ -141,3 +141,22 @@ The publishing script also creates `licenses/frontend/INDEX.json` from
 production/development, optional, and locally installed status. It covers the
 lock file for license review and does not claim that every indexed package is
 present in the production JavaScript bundle.
+
+## 3D model preview converter (2026-12-16)
+
+`Yf.Api/ModelConversion` converts STEP, STL and OBJ files into a display mesh for the specification preview. It runs as a short-lived
+separate process (`node.exe convert.cjs`); nothing is linked into the API. `scripts/install-model-conversion.ps1` installs its runtime
+from `ModelConversion/package-lock.json` into the `ModelConversion` folder next to the API (never downloaded at run time):
+
+| Component | Version | License | Files |
+| --- | --- | --- | --- |
+| occt-import-js (WebAssembly build of Open CASCADE Technology) | 0.0.23 | LGPL-2.1 | `licenses/occt-import-js-LICENSE.md`, `licenses/OpenCascade-LGPL-2.1-LICENSE.txt` |
+| Node.js (private `node.exe`, from the `node-win-x64` package) | 24.19.0 | MIT and bundled third-party licenses | `licenses/nodejs-LICENSE.txt` |
+
+The LGPL components are used unmodified and stay separate files (`ModelConversion/node_modules/occt-import-js/dist/occt-import-js.wasm`
+and `.js`), so a user can replace them with another build. Source: <https://github.com/kovacsv/occt-import-js> and
+<https://dev.opencascade.org/>.
+
+## SharpCompress 的 Apache-2.0 衍生代码（2026-12-16）
+
+SharpCompress 0.50.12 以 MIT 授权，其中的 BZip2 等实现衍生自 Apache Commons Compress（Apache-2.0）。随发布包附上 `licenses/SharpCompress-LICENSE.txt`、`licenses/Apache-2.0.txt` 与上游 `licenses/Apache-Commons-Compress-NOTICE.txt`；`scripts/verify-release.py` 缺任何一份都会拒绝该发布包。

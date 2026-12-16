@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Microsoft.AspNetCore.StaticFiles;
+using Microsoft.Extensions.Caching.Memory;
 using SharpCompress.Archives;
 using SharpCompress.Archives.Rar;
 using SharpCompress.Archives.SevenZip;
@@ -20,15 +21,23 @@ internal static class SpecArchiveService
     private const long MaxExpanded = 1024L * 1024 * 1024;
     private const string TempPrefix = "yf-spec-entry-";
     private static readonly SemaphoreSlim Slots = new(2, 2);
+    private static readonly TimeSpan SlotWait = TimeSpan.FromSeconds(30);
+    // A solid rar/7z archive has to be decompressed from its start up to the wanted member.
+    private static readonly TimeSpan SolidExtractLimit = TimeSpan.FromSeconds(90);
+    private static int swept;
     private static readonly FileExtensionContentTypeProvider Types = new();
+    private static readonly MemoryCache Listings = new(new MemoryCacheOptions { SizeLimit = 256 });
 
     internal static bool IsArchive(string name) => Path.GetExtension(name).ToLowerInvariant() is ".zip" or ".rar" or ".7z";
 
     internal static async Task<(OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing)> ListAsync(
         OutsourceFunctionSpecContent parent, CancellationToken ct)
     {
+        if (parent.Version is { } known && Listings.TryGetValue(known, out SpecArchiveResponse? cached) && cached != null) return (parent, cached);
         var listing = await ReadAsync(parent, (archive, entries) =>
             Task.FromResult(new SpecArchiveResponse(parent.Version!, entries.Select(x => x.Info).ToArray())), ct);
+        // The version is the archive's SHA-256, so the listing can never be stale for the same version.
+        Listings.Set(listing.Version, listing, new MemoryCacheEntryOptions().SetSize(1).SetSlidingExpiration(TimeSpan.FromHours(1)));
         return (parent, listing);
     }
 
@@ -37,6 +46,8 @@ internal static class SpecArchiveService
     {
         if (string.IsNullOrEmpty(version) || version != parent.Version)
             throw ApiException.Conflict("压缩包已更新，请重新打开目录");
+        var modelKey = version + ":" + entryId;
+        if (ModelMeshService.CachedMember(modelKey, parent, entryId) is { } cached) return Task.FromResult(cached);
         return ReadAsync(parent, async (archive, entries) =>
         {
             if (entryId < 1 || entryId > entries.Count) throw ApiException.NotFound("压缩包中找不到此文件");
@@ -46,7 +57,7 @@ internal static class SpecArchiveService
             if (info.SizeBytes > MaxMember) throw ApiException.BadRequest("文件超过 50 MB，无法在线预览");
             var name = Path.GetFileName(info.Path);
             var ext = Path.GetExtension(name).ToLowerInvariant();
-            if (ext is not (".pdf" or ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp"
+            if (!ModelMeshService.Supports(name) && ext is not (".pdf" or ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp"
                 or ".xls" or ".xlsx" or ".xlsm" or ".xlsb" or ".pptx" or ".docx" or ".dwg" or ".dxf"))
                 throw ApiException.BadRequest("暂不支持在线预览该格式");
 
@@ -61,14 +72,23 @@ internal static class SpecArchiveService
                     {
                         using var reader = archive.ExtractAllEntries();
                         var found = false;
+                        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                        limit.CancelAfter(SolidExtractLimit);
+                        try
+                        {
                         while (reader.MoveToNextEntry())
                         {
-                            ct.ThrowIfCancellationRequested();
+                            limit.Token.ThrowIfCancellationRequested();
                             if (reader.Entry.IsDirectory || reader.Entry.Key != entry.Key) continue;
                             using var input = reader.OpenEntryStream();
-                            await CopyAsync(input, output, info.SizeBytes, ct);
+                            await CopyAsync(input, output, info.SizeBytes, limit.Token);
                             found = true;
                             break;
+                        }
+                        }
+                        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                        {
+                            throw ApiException.BadRequest("固实压缩包读取超时，请解压后单独上传该文件");
                         }
                         if (!found) throw ApiException.BadRequest("无法读取固实压缩包中的文件");
                     }
@@ -79,6 +99,14 @@ internal static class SpecArchiveService
                     }
                 }
                 ct.ThrowIfCancellationRequested();
+                if (ModelMeshService.Supports(name))
+                {
+                    var source = new OutsourceFunctionSpecContent(path, name, "application/octet-stream", null,
+                        parent.SpecificationName, parent.WorkOrderNo, parent.FileName + "/" + info.Path, entryId, version);
+                    var mesh = await ModelMeshService.RenderAsync(source, modelKey, ct);
+                    DeleteTemporary(temp);
+                    return mesh;
+                }
                 var mime = Types.TryGetContentType(name, out var type) ? type : "application/octet-stream";
                 if (ext == ".dxf") mime = "application/dxf";
                 if (SpecPreviewConverter.For(name) is { } conversion)
@@ -126,7 +154,8 @@ internal static class SpecArchiveService
         Func<IArchive, List<Member>, Task<T>> read, CancellationToken ct)
     {
         if (!IsArchive(parent.FileName) || parent.Version == null) throw ApiException.BadRequest("请选择 ZIP、RAR 或 7Z 压缩包");
-        await Slots.WaitAsync(ct);
+        SweepStaleTemporary();
+        if (!await Slots.WaitAsync(SlotWait, ct)) throw ApiException.Busy("正在处理其他压缩包，请稍后重试");
         try
         {
             using var file = File.OpenRead(parent.Path);
@@ -166,6 +195,20 @@ internal static class SpecArchiveService
             throw ApiException.BadRequest("压缩包已损坏、加密或格式不受支持");
         }
         finally { Slots.Release(); }
+    }
+
+    // A crash or restart between extraction and the end of the response leaves its directory behind; clear them once per process.
+    private static void SweepStaleTemporary()
+    {
+        if (Interlocked.Exchange(ref swept, 1) == 1) return;
+        try
+        {
+            var cutoff = DateTime.UtcNow.AddHours(-1);
+            foreach (var dir in new DirectoryInfo(Path.GetTempPath()).EnumerateDirectories(TempPrefix + "*"))
+                if (dir.CreationTimeUtc < cutoff) DeleteTemporary(dir.FullName);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
     }
 
     internal static void DeleteTemporary(string directory)

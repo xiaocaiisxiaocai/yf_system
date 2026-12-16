@@ -140,10 +140,14 @@ with tempfile.TemporaryDirectory(prefix="yf_dotnet_release_", dir=test_temp_root
         raise RuntimeError("Release sidecar OEM provenance does not match the packaged manifest")
     # publish-iis.ps1 copies THIRD-PARTY-NOTICES.md and the whole server_dotnet/licenses directory;
     # the notices and the .NET license text they cite most often must ship with the application.
+    # SharpCompress (MIT) carries Apache-2.0 Commons Compress derived code, so the Apache-2.0 text and the upstream NOTICE ship
+    # with its license; occt-import-js is LGPL-2.1, so its license texts ship beside the converter (2026-12-16).
     required = {"Yf.Api.dll", "Yf.Api.runtimeconfig.json", "web.config", "wwwroot/index.html", "precompressed-assets.json",
                 "install-iis.ps1",
                 "maintain-iis.ps1", "maintenance-common.ps1", "README.md",
-                "THIRD-PARTY-NOTICES.md", "licenses/dotnet-LICENSE.txt"}
+                "THIRD-PARTY-NOTICES.md", "licenses/dotnet-LICENSE.txt", "licenses/SharpCompress-LICENSE.txt",
+                "licenses/Apache-2.0.txt", "licenses/Apache-Commons-Compress-NOTICE.txt",
+                "licenses/OpenCascade-LGPL-2.1-LICENSE.txt", "licenses/occt-import-js-LICENSE.md", "licenses/nodejs-LICENSE.txt"}
     missing_required = sorted(required - actual)
     if missing_required:
         raise RuntimeError("Required application, maintenance or license payload is missing: " + ", ".join(missing_required))

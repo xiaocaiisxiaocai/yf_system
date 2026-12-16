@@ -105,4 +105,48 @@ public sealed class SpecArchiveTests
         }
         finally { File.Delete(path); }
     }
+
+    private static async Task<ApiException> ListingFailureAsync(Action<ZipArchive> fill, string name = "x.zip")
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Update)) fill(zip);
+            var parent = new OutsourceFunctionSpecContent(path, name, "application/zip", "limits-" + Guid.NewGuid().ToString("N"));
+            return await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.ListAsync(parent, TestContext.Current.CancellationToken));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task RefusesTooManyEntriesDuplicatesAndOddPaths()
+    {
+        Assert.Contains("5000", (await ListingFailureAsync(zip => { for (var i = 0; i <= 5000; i++) zip.CreateEntry("f" + i); })).Message);
+        Assert.Contains("不安全或重复", (await ListingFailureAsync(zip => { zip.CreateEntry("a.png"); zip.CreateEntry("a.png"); })).Message);
+        Assert.Contains("不安全或重复", (await ListingFailureAsync(zip => zip.CreateEntry("a\u0007b.png"))).Message);
+        Assert.Contains("不安全或重复", (await ListingFailureAsync(zip => zip.CreateEntry(new string('x', 1025) + ".png"))).Message);
+        Assert.Contains("不安全或重复", (await ListingFailureAsync(zip => zip.CreateEntry(string.Join('/', Enumerable.Repeat("d", 65)) + "/a.png"))).Message);
+        Assert.Contains("不安全或重复", (await ListingFailureAsync(zip => zip.CreateEntry("a/./b.png"))).Message);
+    }
+
+    [Fact]
+    public async Task RefusesWrongTypesHugeArchivesAndBadEntryRequests()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var path = Path.GetTempFileName();
+        try
+        {
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Update)) zip.CreateEntry("a.png");
+            Assert.Contains("ZIP", (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.ListAsync(
+                new(path, "x.pdf", "application/pdf", "t1"), ct))).Message);
+            var parent = new OutsourceFunctionSpecContent(path, "x.zip", "application/zip", "t2");
+            Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(parent, 1, "", ct))).Status);
+            Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(parent, 0, "t2", ct))).Status);
+            Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(parent, -1, "t2", ct))).Status);
+            using (var file = new FileStream(path, FileMode.Open, FileAccess.Write)) file.SetLength(501L * 1024 * 1024);
+            Assert.Contains("500 MB", (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.ListAsync(
+                new(path, "x.zip", "application/zip", "t3"), ct))).Message);
+        }
+        finally { File.Delete(path); }
+    }
 }
