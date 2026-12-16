@@ -1,3 +1,4 @@
+import { SpecReadDetails } from './SpecReadDetails'
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { Button, Empty, Popover, Space, Spin, Tag, Tooltip } from '@arco-design/web-react'
 import type { OutsourceFunctionSpecResponse } from '../../api/generated/api-types'
@@ -27,13 +28,16 @@ function specPreviewKind(ext: string): FilePreviewKind | null {
  * exports it and its attachments. The server fetches each file from IPMS the first time it is opened, so the first
  * preview can take a while. Files are only previewed in the page, never offered for download.
  */
-export default function FunctionSpecPopover({ name, loadSpec, loadBlob, reportEvent }: {
+export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, reportEvent }: {
+  itemId?: number
   name: string | null | undefined
   loadSpec: () => Promise<OutsourceFunctionSpecResponse>
   loadBlob: LoadBlob
   reportEvent: ReportEvent
 }) {
-  const { realm } = useOem()
+  const { realm, permissions } = useOem()
+  const [readerFile, setReaderFile] = useState<{ id: number; name: string } | null>(null)
+  const canReadDetails = itemId != null && realm === 'internal' && permissions.has('oem:audit_view')
   const [visible, setVisible] = useState(false)
   const [load, setLoad] = useState<SpecLoad>({ status: 'loading' })
   const [preview, setPreview] = useState<(OemPreviewFile & { kind: FilePreviewKind }) | null>(null)
@@ -103,6 +107,7 @@ export default function FunctionSpecPopover({ name, loadSpec, loadBlob, reportEv
                       <Button type="text" size="mini" aria-label={`预览 ${file.name}`} disabled={Boolean(previewDisabledReason)}
                         onClick={() => kind && setPreview({ id: file.id, originalName: file.name, ext, kind })}>预览</Button>
                     </Tooltip>
+                    {canReadDetails && <Button type="text" size="mini" onClick={() => { setVisible(false); setReaderFile(file) }}>阅读明细</Button>}
                   </Space>
                 </div>
               </li>
@@ -113,6 +118,7 @@ export default function FunctionSpecPopover({ name, loadSpec, loadBlob, reportEv
         <span className="table-cell-text">{name}</span>
       </Button>
     </Popover>
+    {canReadDetails && readerFile && <SpecReadDetails itemId={itemId} file={readerFile} onClose={() => setReaderFile(null)} />}
     {preview && <PreviewOutcomeContext.Provider value={report}>
       <FileBlobPreview file={preview} kind={preview.kind} realm={realm} loadBlob={previewBlob} onClose={() => setPreview(null)} />
     </PreviewOutcomeContext.Provider>}

@@ -573,7 +573,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     },
     functionSpec: {
       width: 180,
-      render: (_, item) => <FunctionSpecPopover name={item.functionSpec}
+      render: (_, item) => <FunctionSpecPopover itemId={item.id} name={item.functionSpec}
         loadSpec={async () => (await http.get<ApiResponses['GET /outsource/items/{id}/function-spec']>(`/outsource/items/${item.id}/function-spec`)).data}
         loadBlob={async (fileId, signal, onProgress) => http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/content']>(
           `/outsource/items/${item.id}/function-spec/files/${fileId}/content`, {

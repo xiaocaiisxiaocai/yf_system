@@ -1,3 +1,4 @@
+import { SpecReadTable } from '../../../outsource/components/SpecReadDetails'
 import { useCallback, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { useClampPage } from '../../../hooks/useClampPage'
@@ -340,7 +341,7 @@ function parseAuditFilters(raw: string | null): AuditFilters {
     const text = (item: unknown) => (typeof item === 'string' && item.length > 0 && item.length <= 200 ? item : undefined)
     const range = Array.isArray(value.range) && value.range.length === 2 && value.range.every((item) => typeof item === 'string')
       ? (value.range as string[]) : []
-    const filters: AuditFilters = { keyword: text(value.keyword) ?? '', action: text(value.action), range }
+    const filters: AuditFilters = { keyword: text(value.keyword) ?? '', action: isSpecFilter(text(value.action)) ? 'OEM_SPEC' : text(value.action), range }
     if (isSpecFilter(filters.action)) for (const [key] of SPEC_FILTERS) filters[key] = text(value[key])
     return filters
   } catch { return EMPTY_AUDIT_FILTERS }
@@ -423,8 +424,8 @@ export function AuditPage() {
         <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => changeFilter({ action: value as string | undefined })}>
           {OEM_ACTION_GROUPS.map((group) => (
             <Select.OptGroup key={group.code} label={group.label}>
-              {group.code === 'SPEC' && <Select.Option value="OEM_SPEC">功能规范书全部操作</Select.Option>}
-              {group.options.map(([value, meta]) => <Select.Option key={value} value={value}>{meta.label}</Select.Option>)}
+              {group.code === 'SPEC' ? <Select.Option value="OEM_SPEC">功能规范书阅读明细</Select.Option>
+                : group.options.map(([value, meta]) => <Select.Option key={value} value={value}>{meta.label}</Select.Option>)}
             </Select.OptGroup>
           ))}
         </Select>
@@ -439,7 +440,10 @@ export function AuditPage() {
 
       <AuditResultBar total={total} onRefresh={() => void load()} />
 
-      {loadError ? <AuditLoadError onRetry={() => void load()} /> : (
+      {loadError ? <AuditLoadError onRetry={() => void load()} /> : filters.action === 'OEM_SPEC' ? (
+        <SpecReadTable rows={rows} loading={loading} total={total} page={page} pageSize={pageSize}
+          onPageChange={(next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size) }} />
+      ) : (
         <AuditTable
           presenter={OEM_AUDIT_PRESENTER}
           rows={rows}

@@ -37,6 +37,7 @@ function renderList(items: OutsourceItemResponse[]) {
   const fields = [{ key: 'workOrderNo', label: '工令', pinned: true }, { key: 'functionSpec', label: '功能规范书', pinned: false }]
     .map((field) => ({ ...field, category: 'FIXED', dataType: 'TEXT', options: [], vendorVisible: true, vendorEditable: false, canEdit: false }))
   return vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+    if (url === '/oem/audit-logs') return { data: { list: [], total: 0 } }
     if (url === '/outsource/items/1/function-spec') return { data: spec }
         const data = url === '/outsource/items' ? { list: items, total: items.length, page: 1, pageSize: 20 }
       : url === '/outsource/fields' ? { fields } : url === '/outsource/sync-status' ? null : []
@@ -69,5 +70,20 @@ describe('外发工令功能规范书', () => {
     expect(within(rows[3]).getByRole('button', { name: '预览 技术协议.doc' })).toBeEnabled()
 
     expect(screen.queryByRole('button', { name: /^下载/ })).toBeNull()
+    expect(screen.queryByText('阅读明细')).toBeNull()
+  })
+
+  it('有审计权限才能按当前工令和文件查看阅读明细，正文编号 0 也要传递', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    const get = renderList([item(1, 'Test-2026-1')])
+    useAuth.setState({ permissions: ['outsource:view', 'oem:audit_view'] })
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: '功能规范书：Test-2026-1' }))
+    const row = (await screen.findByText('Test-2026-1.pdf')).closest('li')!
+    await user.click(within(row).getByText('阅读明细'))
+    expect(await screen.findByText('暂无阅读记录')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith('/oem/audit-logs', expect.objectContaining({
+      params: expect.objectContaining({ action: 'OEM_SPEC', itemId: 1, fileId: 0 }),
+    }))
   })
 })
