@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import http from '../api/client'
+import * as sessionApi from '../api/client'
 import AdminLayout from '../layouts/AdminLayout'
 import AppRail from '../layouts/AppRail'
 import { businessHomes, canManageLeaders, collaborationPages, COLLABORATION_PAGES, pageGuard } from '../layouts/navigation'
@@ -97,6 +98,34 @@ describe('按可用功能决定模块导航与首页', () => {
   ])('持有 %s 即可进入对应页面，不需要另外的菜单权限', (permission, path) => {
     expect(businessHomes({ user: internalUser, permissions: [] }).collaboration).toBeNull()
     expect(businessHomes({ user: internalUser, permissions: [permission] }).collaboration).toBe(path)
+  })
+
+  it('页面停留时复核权限，后台暂停且卸载后不再轮询', async () => {
+    vi.useFakeTimers()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const recheck = vi.spyOn(sessionApi, 'refreshSessionPermissions').mockResolvedValue()
+    try {
+      const mounted = render(<MemoryRouter initialEntries={['/org/depts']}><App /></MemoryRouter>)
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      expect(recheck).toHaveBeenCalledTimes(1)
+      visibility.mockReturnValue('hidden')
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      expect(recheck).toHaveBeenCalledTimes(1)
+      mounted.unmount()
+      visibility.mockReturnValue('visible')
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(recheck).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('单授删除组织不能打开组织管理，补上维护组织后开放', async () => {
+    useAuth.setState({ permissions: ['dept:delete'] })
+    const get = vi.spyOn(http, 'get')
+    render(<MemoryRouter initialEntries={['/org/depts']}><App /></MemoryRouter>)
+    expect(await screen.findByText('无操作权限')).toBeVisible()
+    expect(get).not.toHaveBeenCalled()
+    expect(businessHomes({ user: internalUser, permissions: ['dept:delete'] }).collaboration).toBeNull()
+    expect(businessHomes({ user: internalUser, permissions: ['dept:delete', 'dept:manage'] }).collaboration).toBe('/org/depts')
   })
 
   it('没有授权时仅提供个人资料入口', async () => {

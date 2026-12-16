@@ -187,7 +187,13 @@ export async function refreshSessionPermissions(): Promise<void> {
       .then((response) => {
         if (useAuth.getState().generation === generation && useAuth.getState().token === token
           && isAuthProfileResponse(response.data)) {
-          useAuth.getState().setLogin({ ...response.data, accessToken: token }, false)
+          const current = useAuth.getState()
+          const profile = response.data
+          if (current.mustChangePassword === profile.mustChangePassword &&
+              current.permissions.length === profile.permissions.length &&
+              current.permissions.every((code, index) => code === profile.permissions[index]) &&
+              JSON.stringify(current.user) === JSON.stringify(profile.user)) return
+          current.setLogin({ ...profile, accessToken: token }, false)
         }
       })
       .catch(() => undefined)

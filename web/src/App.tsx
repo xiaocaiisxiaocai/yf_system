@@ -137,13 +137,16 @@ export default function App() {
     const onReturn = () => {
       if (document.visibilityState === 'visible') void refreshSessionPermissions()
     }
+    // An idle open panel makes no API requests, so it may never receive a 403 after revocation.
+    const timer = token ? window.setInterval(onReturn, 30_000) : undefined
     document.addEventListener('visibilitychange', onReturn)
     window.addEventListener('storage', onStorage)
     return () => {
+      window.clearInterval(timer)
       document.removeEventListener('visibilitychange', onReturn)
       window.removeEventListener('storage', onStorage)
     }
-  }, [portalRoute])
+  }, [portalRoute, token])
 
   if (!portalRoute && !booted) {
     return (

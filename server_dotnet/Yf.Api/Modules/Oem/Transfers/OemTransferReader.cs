@@ -93,12 +93,16 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
         else
         {
             var userId = current.Id;
-            var canView = await OemAuthorizer.HasAsync(uow, current, OemPermissions.TransferView, ct);
+            var permissions = await OemAuthorizer.InternalPermissionsAsync(uow, userId, ct);
+            var canView = permissions.Contains(OemPermissions.TransferView);
+            var canApprove = permissions.Contains(OemPermissions.FlowApprove);
+            var canRecover = permissions.Contains(OemPermissions.ApprovalRecover);
+            // Approval queues retain their own scoped access. File and draft actions alone do not open the list.
+            if (!canView && !permissions.Contains(OemPermissions.TransferCreate) && !canApprove && !canRecover)
+                throw ApiException.Forbidden();
             // ALL range sees everyone's transfers; others see inbound ones the vendor chose to notify them about.
             var (seesAll, scopedUserIds) = await TransferRangeAsync(uow, (InternalOemActor)current, ct);
             var notified = db.OemTransferInternalRecipients.Where(item => item.UserId == userId).Select(item => item.TransferId);
-            var canRecover = await OemAuthorizer.HasAsync(uow, current, OemPermissions.ApprovalRecover, ct);
-            var canApprove = await OemAuthorizer.HasAsync(uow, current, OemPermissions.FlowApprove, ct);
             var taskTransfers = db.OemFlowTasks.Where(task => canApprove && task.ApproverUserId == userId
                     && (task.Status == FlowTaskStatuses.Pending || task.Status == FlowTaskStatuses.Approved || task.Status == FlowTaskStatuses.Rejected))
                 .Join(db.OemFlowInstances, task => task.InstanceId, instance => instance.Id, (task, instance) => instance.TransferId);

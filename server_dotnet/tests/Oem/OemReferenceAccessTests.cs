@@ -14,6 +14,18 @@ public sealed class OemReferenceAccessTests
     private static readonly string[] DownloadAuditActions = ["OEM_FILE_PREVIEW", "OEM_DOWNLOAD_START", "OEM_DOWNLOAD_COMPLETE"];
 
     [Fact(Timeout = 180_000)]
+    public async Task AttachmentAndDraftActionsAloneCannotReadTransferList()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        const string password = "Isolated#2026";
+        await host.CreateInternalUserAsync("list_actions_only", password,
+            ["oem:transfer_update", "oem:transfer_delete", "oem:transfer_withdraw", "oem:file_preview", "oem:file_download", "oem:receive"], null, ct);
+        var actor = await host.LoginInternalAsync("list_actions_only", password, ct);
+        await actor.GetAsync(Transfers, ct).Status(HttpStatusCode.Forbidden);
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task ReferenceCanPreviewAndDownloadReleasedFileOfBoundTransfer()
     {
         var ct = TestContext.Current.CancellationToken;
