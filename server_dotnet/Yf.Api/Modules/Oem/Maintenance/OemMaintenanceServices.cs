@@ -907,8 +907,7 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
         var query = uow.Db.AuditLogs.AsNoTracking().Where(log => log.ActorRealm == AuditScopes.OemRealm
             || log.Action.StartsWith(AuditScopes.OemActionPrefix) || log.Action.StartsWith("OUTSOURCE_")
             || log.Action == "DEPT_LEADER_CHANGE");
-        var action = request.Query["action"].ToString().Trim();
-        if (action.Length > 0) query = query.Where(log => log.Action == action);
+        query = FilterAuditFields(query, request);
         var targetId = request.Query["targetId"].ToString().Trim();
         if (targetId.Length > 0) query = query.Where(log => log.TargetId == targetId);
         var keyword = request.Query["keyword"].ToString().Trim();
@@ -939,6 +938,32 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
                 row.Id, row.Action, row.actorRealm, row.actorId, row.EmployeeNo, row.TargetType, row.TargetId, row.Ip, row.CreatedAt,
                 ParseDetail(row.Detail))).ToArray(),
             total, page, size);
+    }
+
+    internal static IQueryable<Yf.Api.Infrastructure.Entities.AuditLog> FilterAuditFields(
+        IQueryable<Yf.Api.Infrastructure.Entities.AuditLog> query, HttpRequest request)
+    {
+        var action = request.Query["action"].ToString().Trim();
+        if (action == "OEM_SPEC") query = query.Where(log => log.Action.StartsWith("OEM_SPEC_"));
+        else if (action.Length > 0) query = query.Where(log => log.Action == action);
+        foreach (var field in new[] { "workOrderNo", "vendorName", "actorName" })
+        {
+            var value = request.Query[field].ToString().Trim();
+            if (value.Length == 0) continue;
+            var pattern = QueryValues.ContainsPattern(value);
+            // Pomelo translates JSON_EXTRACT only when the params array contains constant paths.
+            query = field switch
+            {
+                "workOrderNo" => query.Where(log => log.Detail != null && EF.Functions.Like(
+                    EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.workOrderNo")), pattern, QueryValues.LikeEscape)),
+                "vendorName" => query.Where(log => log.Detail != null && EF.Functions.Like(
+                    EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.vendorName")), pattern, QueryValues.LikeEscape)),
+                _ => query.Where(log => (log.EmployeeNo != null && EF.Functions.Like(log.EmployeeNo, pattern, QueryValues.LikeEscape)) ||
+                    (log.Detail != null && EF.Functions.Like(
+                        EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.actorName")), pattern, QueryValues.LikeEscape))),
+            };
+        }
+        return query;
     }
 
     /// <summary>Copies the stored detail out of a disposed document so pooled parser buffers are returned.</summary>

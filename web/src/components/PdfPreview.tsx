@@ -1,3 +1,4 @@
+import { usePreviewOutcome } from './previewOutcome'
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, InputNumber, Result, Select, Spin } from '@arco-design/web-react'
@@ -38,6 +39,8 @@ function PdfDocument({ fileId, loadContent, onRetry, toolbarContainer }: {
   const [zoom, setZoom] = useState('page')
   const [scale, setScale] = useState(1)
   const [ready, setReady] = useState(false)
+  const [rendered, setRendered] = useState(false)
+  usePreviewOutcome(error ? 'error' : rendered ? 'ready' : 'loading')
   const viewportRef = useRef<HTMLDivElement>(null)
   const viewerRef = useRef<PdfPreviewInstance | null>(null)
   const scaleRef = useRef(1)
@@ -84,6 +87,7 @@ function PdfDocument({ fileId, loadContent, onRetry, toolbarContainer }: {
               setScale(value)
             }
           },
+          onPageRendered: () => { if (active) setRendered(true) },
           onPageError: () => {
             if (active) setError('PDF 页面渲染失败，请重试。')
           },

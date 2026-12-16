@@ -11,6 +11,7 @@ type Change = ApiResponses['GET /outsource/items/{id}/changes'][number]
 const SOURCE: Record<string, { label: string; color: string }> = {
   EDIT: { label: '编辑', color: 'arcoblue' },
   IPMS_SCHEDULED: { label: '定时同步', color: 'green' },
+  IPMS_IMPORT: { label: '导入后同步', color: 'cyan' },
   IPMS_MANUAL: { label: '手动同步', color: 'cyan' },
   VENDOR: { label: '厂商填写', color: 'orange' },
   IMPORT: { label: '工令导入', color: 'gold' },

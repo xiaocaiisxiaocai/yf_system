@@ -1,3 +1,4 @@
+import { useAuth } from '../../store/auth'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Button, Card, Checkbox, Empty, Input, Message, Modal, Popconfirm, Space, Tabs, Tag, Tooltip,
@@ -115,6 +116,7 @@ export default function OutsourceListPage() {
 }
 
 function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
+  const administrator = useAuth(s => s.user?.isSystemAdmin === true)
   const canSync = permissions.has(OUTSOURCE_PERMISSIONS.sync)
   const canSend = permissions.has(OUTSOURCE_PERMISSIONS.send)
   const canImport = permissions.has(OUTSOURCE_PERMISSIONS.import)
@@ -269,6 +271,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   useClampPage(page, pageSize, setPage, loading || error ? undefined : { total, pageSize })
   const selectedItems = items.filter((item) => selected.includes(item.id))
   const openSelectedItems = selectedItems.filter((item) => !item.closed)
+  const syncIds = (administrator ? selectedItems : openSelectedItems).map(item => item.id)
   const openSelected = openSelectedItems.map((item) => item.id)
   // 外发类型分管：所选里有别人负责发送的类型时，发送相关按钮变灰（服务端同样会整批拒绝）。
   const sendBlockedTypes = [...new Set(selectedItems
@@ -312,7 +315,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     setSyncing(true)
     try {
       const response = await http.post<ApiResponses['POST /outsource/items/sync']>('/outsource/items/sync', {
-        itemIds: openSelected.length > 0 ? openSelected : null,
+        itemIds: syncIds.length > 0 ? syncIds : null,
       })
       setSyncStatus(response.data)
       Message.success(`已同步 ${response.data.lastProcessed} 条，${response.data.lastChanged} 条有变更`)
@@ -572,11 +575,12 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       width: 180,
       render: (_, item) => <FunctionSpecPopover name={item.functionSpec}
         loadSpec={async () => (await http.get<ApiResponses['GET /outsource/items/{id}/function-spec']>(`/outsource/items/${item.id}/function-spec`)).data}
-        loadBlob={async (fileId, signal, onProgress) => (await http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/content']>(
+        loadBlob={async (fileId, signal, onProgress) => http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/content']>(
           `/outsource/items/${item.id}/function-spec/files/${fileId}/content`, {
             responseType: 'blob', timeout: 0, signal,
             ...(onProgress ? { onDownloadProgress: (event) => onProgress(event.loaded) } : {}),
-          })).data as Blob} />,
+          })}
+        reportEvent={(fileId, event) => http.post<ApiResponses['POST /outsource/items/{id}/function-spec/files/{fileId}/events']>(`/outsource/items/${item.id}/function-spec/files/${fileId}/events`, event)} />,
     },
     outsourceDate: { dataIndex: 'outsourceDate', width: 120 },
     status: { width: 80, align: 'center', render: (_, item) => <Tag color={STATUS_TAG[item.status]?.color}>{STATUS_TAG[item.status]?.label ?? item.status}</Tag> },
@@ -697,8 +701,8 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       </Space>
       <Space wrap className="outsource-list-actions">
         {syncStatus && <SyncBadge status={syncStatus} />}
-        {canSync && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && openSelected.length === 0)}
-          onClick={() => void syncNow()}>{openSelected.length > 0 ? `同步所选 (${openSelected.length})` : '立即同步'}</Button>}
+        {canSync && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && syncIds.length === 0)}
+          onClick={() => void syncNow()}>{syncIds.length > 0 ? `同步所选 (${syncIds.length})` : '立即同步'}</Button>}
         {canExport && <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>}
         {canDateImport && <Button icon={<IconUpload />} onClick={() => setDateImportOpen(true)}>导入BOM/发图</Button>}
         {canImport && <Button type="primary" icon={<IconUpload />} onClick={() => void openImport()}>导入</Button>}

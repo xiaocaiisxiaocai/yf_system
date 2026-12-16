@@ -906,6 +906,28 @@ describe('外发工令页面', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/items/sync', { itemIds: [1] }))
   })
 
+  it.each([true, false])('已完成工令只允许管理员选中刷新，管理员 %s', async (isSystemAdmin) => {
+    const user = userEvent.setup()
+    setSession(['outsource:fill', 'outsource:sync', 'outsource:send'])
+    vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
+      data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
+          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
+    } as never))
+    useAuth.setState({ user: { ...useAuth.getState().user!, isSystemAdmin } })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: syncStatus } as never)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    const closedRow = (await screen.findByText('21089961')).closest('tr')!
+    await user.click(within(closedRow).getByRole('checkbox'))
+    if (isSystemAdmin) {
+      await user.click(screen.getByRole('button', { name: '同步所选 (1)' }))
+      expect(post).toHaveBeenCalledWith('/outsource/items/sync', { itemIds: [2] })
+    } else {
+      expect(screen.getByRole('button', { name: '立即同步' })).toBeDisabled()
+      expect(post).not.toHaveBeenCalled()
+    }
+  })
+
   it('同时勾选未出机与已出机记录时，批量操作只对未出机记录生效，批量修改按类型过滤厂商', async () => {
     const user = userEvent.setup()
     setSession(['outsource:fill', 'outsource:sync', 'outsource:send'])

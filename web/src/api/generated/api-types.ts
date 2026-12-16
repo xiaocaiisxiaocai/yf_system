@@ -2645,6 +2645,12 @@ export interface SmtpTestResponse {
   deliveryUncertain: boolean
 }
 
+export interface SpecEventRequest {
+  action: string
+  result: string
+  ticket: string
+}
+
 export interface StatusRequest {
   status: string
 }
@@ -3133,6 +3139,7 @@ export interface ApiResponses {
   "GET /oem/outsource-items/{id}/files": OutsourceItemFilesResponse
   "GET /oem/outsource-items/{id}/function-spec": OutsourceFunctionSpecResponse
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/content": Blob
+  "POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events": void
   "GET /oem/retention-template-options": Array<OemRetentionTemplateResponse>
   "GET /oem/retention-templates": Array<OemRetentionTemplateResponse>
   "POST /oem/retention-templates": OemRetentionTemplateResponse
@@ -3196,6 +3203,7 @@ export interface ApiResponses {
   "GET /outsource/items/{id}/files": OutsourceItemFilesResponse
   "GET /outsource/items/{id}/function-spec": OutsourceFunctionSpecResponse
   "GET /outsource/items/{id}/function-spec/files/{fileId}/content": Blob
+  "POST /outsource/items/{id}/function-spec/files/{fileId}/events": void
   "GET /outsource/mails": PageResponseOfOutsourceMailResponse
   "POST /outsource/mails/preview": OutsourceMailPreviewResponse
   "POST /outsource/mails/send": OutsourceMailSendResponse

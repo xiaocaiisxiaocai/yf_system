@@ -17,7 +17,8 @@ public sealed record OutsourceFunctionSpecResponse(string? Name, OutsourceFuncti
 public sealed record OutsourceFunctionSpecFileResponse(ulong Id, string Name, string Kind, long? SizeBytes);
 
 /// <summary>A file ready to stream: where it is cached, the name to give it and its media type.</summary>
-public sealed record OutsourceFunctionSpecContent(string Path, string FileName, string ContentType);
+public sealed record OutsourceFunctionSpecContent(string Path, string FileName, string ContentType,
+    string? Version = null, string? SpecificationName = null, string? WorkOrderNo = null, string? OriginalFileName = null);
 
 /// <summary>
 /// 生产任务单-研发 and 功能规范书 for outsourcing work orders (2026-12-15). The outsourcing IPMS sync first refreshes the
@@ -50,21 +51,19 @@ public sealed partial class OutsourceFunctionSpecService(
     /// Refreshes the tasks and specification listings of <paramref name="workOrderNos"/>. Returns null on success or when
     /// IPMS is not set up (development data); otherwise a message for the sync status. Data already fetched stays in use.
     /// </summary>
-    internal async Task<string?> SyncAsync(IReadOnlyCollection<string> workOrderNos, Func<Task> heartbeat, CancellationToken ct)
+    internal async Task<string?> SyncAsync(IReadOnlyCollection<string> workOrderNos, Func<Task> heartbeat, CancellationToken ct, bool force = false)
     {
         if (workOrderNos.Count == 0 || !await ipms.IsConfiguredAsync(ct)) return null;
         var failedSpecs = 0;
         foreach (var chunk in workOrderNos.Distinct(StringComparer.OrdinalIgnoreCase).Chunk(BatchSize))
         {
-            IReadOnlyList<IpmsProductionTask> tasks;
-            try { tasks = await ipms.FetchProductionTasksAsync(chunk, ct); }
-            catch (IpmsUnavailableException unavailable) { return $"生产任务单抓取失败：{unavailable.Message}"; }
+            var tasks = await ipms.FetchProductionTasksAsync(chunk, ct);
             await ReplaceTasksAsync(chunk, tasks, ct);
             await heartbeat();
             foreach (var (no, index) in chunk.Select((no, index) => (no, index)))
             {
                 if (index % 50 == 49) await heartbeat();
-                try { await SyncSpecAsync(no, tasks.Where(x => string.Equals(x.WorkOrderNo, no, StringComparison.OrdinalIgnoreCase)), ct); }
+                try { await SyncSpecAsync(no, tasks.Where(x => string.Equals(x.WorkOrderNo, no, StringComparison.OrdinalIgnoreCase)), force, ct); }
                 catch (IpmsUnavailableException unavailable)
                 {
                     failedSpecs++;
@@ -95,7 +94,7 @@ public sealed partial class OutsourceFunctionSpecService(
         await transaction.CommitAsync(ct);
     }
 
-    private async Task SyncSpecAsync(string workOrderNo, IEnumerable<IpmsProductionTask> tasks, CancellationToken ct)
+    private async Task SyncSpecAsync(string workOrderNo, IEnumerable<IpmsProductionTask> tasks, bool force, CancellationToken ct)
     {
         // Every task of a work order carries the same specification; prefer the 研发-机构 one.
         var source = tasks.Where(x => x.SpecificationId is not null && x.WorkId is not null)
@@ -110,7 +109,7 @@ public sealed partial class OutsourceFunctionSpecService(
         }
         var specId = source.SpecificationId!;
         var workId = source.WorkId!;
-        if (existing is not null && existing.SpecificationId == specId && existing.WorkId == workId
+        if (!force && existing is not null && existing.SpecificationId == specId && existing.WorkId == workId
             && existing.FetchedAt > now - SpecFreshFor) return;
 
         var detail = await ipms.FetchSpecAsync(specId, workId, ct);
@@ -123,6 +122,8 @@ public sealed partial class OutsourceFunctionSpecService(
 
         await using (var transaction = await context.Database.BeginTransactionAsync(ct))
         {
+            if (existing is not null && (!sameExport || stale.Length > 0))
+                Archive(context, existing, oldFiles, now);
             if (existing is null)
                 context.MesFunctionSpecs.Add(new MesFunctionSpec
                 {
@@ -153,8 +154,17 @@ public sealed partial class OutsourceFunctionSpecService(
             await context.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
         }
-        if (!sameExport && existing?.ExportPath is { } exportPath) DeleteCached(exportPath);
-        foreach (var file in stale) if (file.CachePath is { } path) DeleteCached(path);
+    }
+
+    // Cache files have immutable random names. Retain the old references and bytes in the same
+    // transaction as the current listing change, never exposing historical URLs in the vendor API.
+    private static void Archive(YfDbContext db, MesFunctionSpec spec, MesFunctionSpecFile[] files, DateTime now)
+    {
+        db.MesFunctionSpecRevisions.Add(new MesFunctionSpecRevision
+        {
+            WorkOrderNo = spec.WorkOrderNo, Fingerprint = spec.Fingerprint, ArchivedAt = now,
+            Snapshot = System.Text.Json.JsonSerializer.Serialize(new { Spec = spec, Files = files }),
+        });
     }
 
     private async Task RemoveSpecAsync(YfDbContext context, MesFunctionSpec spec, CancellationToken ct)
@@ -162,12 +172,12 @@ public sealed partial class OutsourceFunctionSpecService(
         var files = await context.MesFunctionSpecFiles.AsNoTracking().Where(x => x.WorkOrderNo == spec.WorkOrderNo).ToArrayAsync(ct);
         await using (var transaction = await context.Database.BeginTransactionAsync(ct))
         {
+            Archive(context, spec, files, await DbClock.UtcNowAsync(context, ct, 3));
+            await context.SaveChangesAsync(ct);
             await context.MesFunctionSpecFiles.Where(x => x.WorkOrderNo == spec.WorkOrderNo).ExecuteDeleteAsync(ct);
             await context.MesFunctionSpecs.Where(x => x.WorkOrderNo == spec.WorkOrderNo).ExecuteDeleteAsync(ct);
             await transaction.CommitAsync(ct);
         }
-        if (spec.ExportPath is { } exportPath) DeleteCached(exportPath);
-        foreach (var file in files) if (file.CachePath is { } path) DeleteCached(path);
     }
 
     // ---- API ----
@@ -205,7 +215,7 @@ public sealed partial class OutsourceFunctionSpecService(
                 try
                 {
                     await WarmGate.WaitAsync();
-                    try { await OpenAsync(workOrderNo, id, CancellationToken.None); }
+                    try { await OpenAsync(workOrderNo, id, CancellationToken.None, preparing: true); }
                     finally { WarmGate.Release(); }
                 }
                 catch (Exception error) when (error is ApiException or IpmsUnavailableException or IOException)
@@ -281,14 +291,22 @@ public sealed partial class OutsourceFunctionSpecService(
     /// The cached file, fetching it from IPMS first when it is not cached yet. Only one request per file downloads it;
     /// others wait for that download.
     /// </summary>
-    internal async Task<OutsourceFunctionSpecContent> OpenAsync(string workOrderNo, ulong fileId, CancellationToken ct)
+    internal async Task<OutsourceFunctionSpecContent> OpenAsync(string workOrderNo, ulong fileId, CancellationToken ct, bool preparing = false)
     {
         var key = fileId == ExportFileId ? $"export:{workOrderNo.ToUpperInvariant()}" : $"file:{fileId}";
         var gate = downloads.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            return fileId == ExportFileId ? await OpenExportAsync(workOrderNo, ct) : await OpenAttachmentAsync(workOrderNo, fileId, ct);
+            var content = fileId == ExportFileId ? await OpenExportAsync(workOrderNo, ct) : await OpenAttachmentAsync(workOrderNo, fileId, ct);
+            if (preparing) return content;
+            await using var context = await dbFactory.CreateDbContextAsync(ct);
+            var name = await context.MesFunctionSpecs.Where(x => x.WorkOrderNo == workOrderNo)
+                .Select(x => x.SpecificationName ?? x.SpecificationId).SingleOrDefaultAsync(ct);
+            // Identify exactly the bytes delivered, including converted previews.
+            await using var stream = File.OpenRead(content.Path);
+            var hash = await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct);
+            return content with { WorkOrderNo = workOrderNo, SpecificationName = name, Version = Convert.ToHexString(hash) };
         }
         finally { gate.Release(); }
     }
@@ -319,8 +337,8 @@ public sealed partial class OutsourceFunctionSpecService(
         var file = await context.MesFunctionSpecFiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == fileId && x.WorkOrderNo == workOrderNo, ct)
             ?? throw ApiException.NotFound("附件不存在或已更新，请重新打开功能规范书");
         if (file.CachePath is { } cached && storage.Exists(cached))
-            return IsWordDocument(file.FileName) ? Content(cached, Path.GetFileNameWithoutExtension(file.FileName) + ".pdf", "application/pdf")
-                : await PreviewAsync(cached, file.FileName, ct);
+            return (IsWordDocument(file.FileName) ? Content(cached, Path.GetFileNameWithoutExtension(file.FileName) + ".pdf", "application/pdf")
+                : await PreviewAsync(cached, file.FileName, ct)) with { OriginalFileName = file.FileName };
         // A legacy .doc is cached as the PDF IPMS's preview service makes of it (with its logo and layout), not as the original.
         var asPdf = IsWordDocument(file.FileName);
         var (relative, download) = asPdf
@@ -333,8 +351,8 @@ public sealed partial class OutsourceFunctionSpecService(
                 .SetProperty(x => x.CachedAt, now), ct);
         if (saved == 0) { DeleteCached(relative); throw ApiException.NotFound("附件不存在或已更新，请重新打开功能规范书"); }
         if (file.CachePath is { } replaced) DeleteCached(replaced);
-        return asPdf ? Content(relative, Path.GetFileNameWithoutExtension(file.FileName) + ".pdf", "application/pdf")
-            : await PreviewAsync(relative, file.FileName, ct);
+        return (asPdf ? Content(relative, Path.GetFileNameWithoutExtension(file.FileName) + ".pdf", "application/pdf")
+            : await PreviewAsync(relative, file.FileName, ct)) with { OriginalFileName = file.FileName };
     }
 
     private static bool IsWordDocument(string fileName) => string.Equals(Path.GetExtension(fileName), ".doc", StringComparison.OrdinalIgnoreCase);

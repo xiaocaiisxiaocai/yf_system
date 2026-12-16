@@ -1,3 +1,4 @@
+import { usePreviewOutcome } from './previewOutcome'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Result, Spin } from '@arco-design/web-react'
@@ -16,6 +17,7 @@ function ImageDocument({ fileId, contentUrl, sourceUrl, name, toolbarContainer, 
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   const [source, setSource] = useState(() => sourceUrl ?? '')
   const [status, setStatus] = useState<'loading' | 'ready' | 'error'>('loading')
+  usePreviewOutcome(status)
   const [attempt, setAttempt] = useState(0)
   const [natural, setNatural] = useState({ width: 0, height: 0 })
   const [size, setSize] = useState({ width: 0, height: 0 })

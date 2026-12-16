@@ -35,6 +35,7 @@ export type PdfPreviewOptions = {
   onDocumentLoaded?: (pageCount: number) => void
   onPageChange?: (pageNumber: number) => void
   onScaleChange?: (scale: number) => void
+  onPageRendered?: () => void
   onPageError?: (error: unknown, pageNumber: number) => void
 }
 
@@ -359,7 +360,10 @@ class JsPdfPreview {
       })
       active.task = task
       await task.promise
-      if (this.isCurrentRender(layout.pageNumber, active)) active.canvas.style.visibility = 'visible'
+      if (this.isCurrentRender(layout.pageNumber, active)) {
+        active.canvas.style.visibility = 'visible'
+        this.options.onPageRendered?.()
+      }
     } catch (error) {
       if (!this.isCurrentRender(layout.pageNumber, active) || isCancelled(error)) return
       active.canvas.style.visibility = 'hidden'

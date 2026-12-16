@@ -112,11 +112,20 @@ public static class OemModule
             (ulong id, HttpContext c, Outsource.OutsourceVendorViewService s, CancellationToken ct) =>
                 s.FilesAsync(OemActorAccessor.Get(c), id, ct));
         secured.MapGet("/outsource-items/{id:long}/function-spec",
-            (ulong id, HttpContext c, Outsource.OutsourceVendorViewService s, CancellationToken ct) =>
-                s.FunctionSpecAsync(OemActorAccessor.Get(c), id, ct));
+            (ulong id, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = OemActorAccessor.Get(c);
+                return audit.ListAsync(actor, id, () => s.FunctionSpecAsync(actor, id, ct), ct);
+            });
         secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/content",
-            async (ulong id, ulong fileId, HttpContext c, Outsource.OutsourceVendorViewService s, CancellationToken ct) =>
-                Outsource.OutsourceModule.SpecFile(await s.OpenFunctionSpecAsync(OemActorAccessor.Get(c), id, fileId, ct)));
+            (ulong id, ulong fileId, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = OemActorAccessor.Get(c);
+                return audit.OpenAsync(c, actor, id, fileId, () => s.OpenFunctionSpecAsync(actor, id, fileId, ct), ct);
+            });
+        secured.MapPost("/outsource-items/{id:long}/function-spec/files/{fileId:long}/events",
+            (ulong id, ulong fileId, Outsource.SpecEventRequest r, HttpContext c, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
+                audit.ReportAsync(OemActorAccessor.Get(c), id, fileId, r, ct));
         secured.MapPost("/outsource-items/{id:long}/electrical-handoff",
             (ulong id, Outsource.OutsourceElectricalHandoffRequest r, HttpContext c, Outsource.OutsourceVendorViewService s, CancellationToken ct) =>
                 s.SetElectricalHandoffAsync(OemActorAccessor.Get(c), id, r, ct));

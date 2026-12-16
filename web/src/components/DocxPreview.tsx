@@ -1,3 +1,4 @@
+import { usePreviewOutcome } from './previewOutcome'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Button, Result, Select, Spin } from '@arco-design/web-react'
@@ -31,6 +32,7 @@ function DocxDocument({ fileId, loadContent, toolbarContainer, onRetry }: {
   const loadContentRef = useRef(loadContent)
   const [channel] = useState(randomChannel)
   const [state, setState] = useState<PreviewState>('loading')
+  usePreviewOutcome(state)
   const [message, setMessage] = useState('')
   const [zoom, setZoom] = useState('fit')
   const [scale, setScale] = useState(1)

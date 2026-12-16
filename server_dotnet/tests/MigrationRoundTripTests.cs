@@ -31,7 +31,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261215160031_AddOutsourceProductionTasksAndFunctionSpecs";
+    private const string Latest = "20261216020254_ArchiveFunctionSpecsAndQueueImports";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -439,6 +439,11 @@ public sealed class MigrationRoundTripTests
 
         await migrator.MigrateAsync(BeforeElectricalHandoff, ct);
         var beforeElectricalHandoff = await SchemaAsync(database, ct);
+        foreach (var prefix in new[] { "table|mes_function_spec_revisions|", "column|outsource_items|ipms_refresh_token|" })
+        {
+            Assert.Contains(latestSchema, line => line.StartsWith(prefix, StringComparison.Ordinal));
+            Assert.DoesNotContain(beforeElectricalHandoff, line => line.StartsWith(prefix, StringComparison.Ordinal));
+        }
         foreach (var name in new[] { "announcements", "announcement_reads", "announcement_companies", "announcement_departments",
                      "announcement_assets", "announcement_asset_links" })
         {

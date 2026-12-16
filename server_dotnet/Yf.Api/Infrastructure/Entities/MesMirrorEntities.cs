@@ -132,6 +132,30 @@ public sealed class MesProductionTaskConfig : IEntityTypeConfiguration<MesProduc
     }
 }
 
+public sealed class MesFunctionSpecRevision
+{
+    public ulong Id { get; set; }
+    public required string WorkOrderNo { get; set; }
+    public required string Fingerprint { get; set; }
+    public required string Snapshot { get; set; }
+    public DateTime ArchivedAt { get; set; }
+}
+
+public sealed class MesFunctionSpecRevisionConfig : IEntityTypeConfiguration<MesFunctionSpecRevision>
+{
+    public void Configure(EntityTypeBuilder<MesFunctionSpecRevision> b)
+    {
+        b.ToTable("mes_function_spec_revisions");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).HasColumnName("id").ValueGeneratedOnAdd();
+        b.Property(x => x.WorkOrderNo).HasColumnName("work_order_no").HasMaxLength(64);
+        b.Property(x => x.Fingerprint).HasColumnName("fingerprint").HasMaxLength(64);
+        b.Property(x => x.Snapshot).HasColumnName("snapshot").HasColumnType("longtext");
+        b.Property(x => x.ArchivedAt).HasColumnName("archived_at").HasColumnType("datetime(3)");
+        b.HasIndex(x => new { x.WorkOrderNo, x.ArchivedAt }).HasDatabaseName("ix_spec_revisions_order_time");
+    }
+}
+
 public sealed class MesFunctionSpecConfig : IEntityTypeConfiguration<MesFunctionSpec>
 {
     public void Configure(EntityTypeBuilder<MesFunctionSpec> b)

@@ -1,3 +1,4 @@
+import { usePreviewOutcome } from './previewOutcome'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Result, Spin } from '@arco-design/web-react'
 import http, { type QuietRequestConfig } from '../api/client'
@@ -15,6 +16,7 @@ function ExcelDocument({ fileId, ext, loadContent, onRetry }: {
   const frame = useRef<HTMLIFrameElement>(null)
   const [channel] = useState(() => Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join(''))
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading')
+  usePreviewOutcome(state)
   const send = useRef<() => void>(() => {})
   const frameLoaded = useRef(false)
   const loadContentRef = useRef(loadContent)

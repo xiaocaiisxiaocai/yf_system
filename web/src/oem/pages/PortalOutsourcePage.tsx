@@ -116,6 +116,7 @@ export default function PortalOutsourcePage() {
       title: column.title, key: column.key, width: 180,
       render: (_, row) => <FunctionSpecPopover name={row.values.functionSpec}
         loadSpec={() => api.itemFunctionSpec(row.id)}
+        reportEvent={(fileId, event) => api.reportSpecEvent(row.id, fileId, event)}
         loadBlob={(fileId, signal, onProgress) => api.itemFunctionSpecBlob(row.id, fileId, signal, onProgress)} />,
     } : {
       title: column.title, key: column.key, width: WIDTHS[column.key] ?? 110, ellipsis: true,
