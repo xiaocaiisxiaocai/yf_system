@@ -114,7 +114,7 @@ export default function PortalOutsourcePage() {
         loadFiles={() => api.itemFiles(row.id)} />,
     } : column.key === 'functionSpec' ? {
       title: column.title, key: column.key, width: 180,
-      render: (_, row) => <FunctionSpecPopover name={row.values.functionSpec}
+      render: (_, row) => <FunctionSpecPopover itemId={row.id} name={row.values.functionSpec}
         loadSpec={() => api.itemFunctionSpec(row.id)}
         reportEvent={(fileId, event) => api.reportSpecEvent(row.id, fileId, event)}
         loadBlob={(fileId, signal, onProgress) => api.itemFunctionSpecBlob(row.id, fileId, signal, onProgress)} />,

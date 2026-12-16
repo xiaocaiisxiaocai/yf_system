@@ -383,6 +383,11 @@
           "Serilog": "2.10.0"
         }
       },
+      "SharpCompress": {
+        "type": "Transitive",
+        "resolved": "0.50.12",
+        "contentHash": "mWQN8nU4VTF0LMJSQsKLpMScgWzVuF9OE17r9y/kiXb6ssW2JIgWaCjWeNmD1Jt6N5u6Hs1aksJoRdLbb7jTcw=="
+      },
       "Swashbuckle.AspNetCore.Swagger": {
         "type": "Transitive",
         "resolved": "10.2.3",
@@ -561,6 +566,7 @@
           "Serilog.Extensions.Logging": "[8.0.0, )",
           "Serilog.Formatting.Compact": "[2.0.0, )",
           "Serilog.Sinks.File": "[5.0.0, )",
+          "SharpCompress": "[0.50.12, )",
           "System.Drawing.Common": "[8.0.10, )",
           "System.IdentityModel.Tokens.Jwt": "[8.23.0, )"
         }

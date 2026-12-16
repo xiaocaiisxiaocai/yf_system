@@ -1,0 +1,108 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using Yf.Api.Infrastructure;
+using Yf.Api.Modules.Outsource;
+
+namespace Yf.Api.Tests;
+
+public sealed class SpecArchiveTests
+{
+    private static OutsourceFunctionSpecContent Sample(string name)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "Fixtures", "SpecArchives", name);
+        return new(path, name, "application/octet-stream", Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))), "样本", "WO1");
+    }
+
+    [Theory]
+    [InlineData("sample.zip")]
+    [InlineData("sample.rar")]
+    [InlineData("sample.7z")]
+    public async Task ReadsOnlyTheSelectedMemberOfEachFormat(string name)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var archive = Sample(name);
+        var (_, listing) = await SpecArchiveService.ListAsync(archive, ct);
+        Assert.Equal(3, listing.Entries.Length);
+        var image = listing.Entries.Single(x => x.Path == "图纸/装配/样图.png");
+        Assert.Equal(502, image.SizeBytes);
+        Assert.False(image.Encrypted);
+        var file = await SpecArchiveService.OpenAsync(archive, image.Id, listing.Version, ct);
+        try
+        {
+            Assert.Equal("image/png", file.ContentType);
+            Assert.Equal("A864A6744112A1C4CC575DFF1E8129D9DB63DA986F70C0F301AA7564B3145EF2", file.Version);
+            Assert.Equal(listing.Version, file.ArchiveVersion);
+            Assert.Equal(image.Id, file.EntryId);
+            Assert.Equal(name + "/" + image.Path, file.OriginalFileName);
+            Assert.Single(Directory.EnumerateFiles(file.TemporaryDirectory!));
+        }
+        finally { SpecArchiveService.DeleteTemporary(file.TemporaryDirectory!); }
+        Assert.False(Directory.Exists(file.TemporaryDirectory));
+        var binary = listing.Entries.Single(x => x.Path.EndsWith(".bin", StringComparison.Ordinal));
+        Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(archive, binary.Id, listing.Version, ct))).Status);
+        Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(archive, 99, listing.Version, ct))).Status);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(archive, image.Id, "stale", ct))).Status);
+    }
+
+    [Fact]
+    public async Task ConvertsDwgAndRefusesOversizedAndNestedFiles()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var path = Path.GetTempFileName();
+        try
+        {
+            var drawing = new ACadSharp.CadDocument(ACadSharp.ACadVersion.AC1032);
+            drawing.Entities.Add(new ACadSharp.Entities.Line(new CSMath.XYZ(0, 0, 0), new CSMath.XYZ(100, 50, 0)));
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
+            {
+                using var dwg = new MemoryStream();
+                using (var writer = new ACadSharp.IO.DwgWriter(dwg, drawing)) writer.Write();
+                using (var target = zip.CreateEntry("图纸/大板.DWG").Open()) target.Write(dwg.ToArray());
+                zip.CreateEntry("内部.zip");
+                using var large = zip.CreateEntry("大文件.pdf").Open();
+                var block = new byte[1024 * 1024];
+                for (var i = 0; i < 51; i++) large.Write(block);
+            }
+            var parent = new OutsourceFunctionSpecContent(path, "图纸.ZIP", "application/zip", "test");
+            var preview = await SpecArchiveService.OpenAsync(parent, 1, "test", ct);
+            try
+            {
+                Assert.Equal(("大板.dxf", "application/dxf"), (preview.FileName, preview.ContentType));
+                Assert.Contains("LINE", await File.ReadAllTextAsync(preview.Path, ct));
+            }
+            finally { SpecArchiveService.DeleteTemporary(preview.TemporaryDirectory!); }
+            Assert.Contains("不支持", (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(parent, 2, "test", ct))).Message);
+            Assert.Contains("50 MB", (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(parent, 3, "test", ct))).Message);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public async Task RejectsEncryptedEntriesAndBrokenArchives()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var encrypted = Sample("encrypted.zip");
+        var (_, listing) = await SpecArchiveService.ListAsync(encrypted, ct);
+        Assert.True(Assert.Single(listing.Entries).Encrypted);
+        Assert.Contains("加密", (await Assert.ThrowsAsync<ApiException>(() =>
+            SpecArchiveService.OpenAsync(encrypted, 1, listing.Version, ct))).Message);
+        await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.ListAsync(Sample("broken.rar"), ct));
+    }
+
+    [Theory]
+    [InlineData("../danger.pdf")]
+    [InlineData("/root/file.png")]
+    [InlineData("C:\\folder\\secret.jpg")]
+    [InlineData("a\\..\\b.png")]
+    public async Task RejectsUnsafeMemberPaths(string key)
+    {
+        var path = Path.GetTempFileName();
+        try
+        {
+            using (var zip = ZipFile.Open(path, ZipArchiveMode.Update)) zip.CreateEntry(key);
+            var parent = new OutsourceFunctionSpecContent(path, "sample.zip", "application/zip", "test");
+            await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.ListAsync(parent, TestContext.Current.CancellationToken));
+        }
+        finally { File.Delete(path); }
+    }
+}

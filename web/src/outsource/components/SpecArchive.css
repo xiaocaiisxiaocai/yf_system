@@ -1,0 +1,17 @@
+.spec-archive .arco-modal-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 30px; }
+.spec-archive-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 12px; }
+.spec-archive-tools > :first-child { max-width: 340px; }
+.spec-archive-tools > span:last-child { white-space: nowrap; color: var(--color-text-3); }
+.spec-archive-scroll { max-height: 60vh; overflow: auto; border: 1px solid var(--color-border-2); border-radius: 4px; }
+.spec-archive-scroll table { width: 100%; min-width: 620px; table-layout: fixed; border-spacing: 0; text-align: left; }
+.spec-archive-scroll th { position: sticky; top: 0; z-index: 1; background: var(--color-fill-2); }
+.spec-archive-scroll th, .spec-archive-scroll td { padding: 6px 10px; height: 28px; overflow-wrap: anywhere; }
+.spec-archive-scroll tr + tr td { border-top: 1px solid var(--color-border-2); }
+.spec-archive-scroll tr:hover td { background: var(--color-fill-1); }
+.spec-archive-scroll th:nth-child(2) { width: 80px; }
+.spec-archive-scroll th:nth-child(3) { width: 90px; }
+.spec-archive-scroll th:nth-child(4) { width: 178px; }
+.spec-archive-scroll td:first-child button { font: inherit; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
+.spec-archive-scroll td:first-child svg { color: rgb(var(--primary-6)); vertical-align: middle; }
+.spec-archive-scroll td:first-child > div > svg { margin-left: 18px; color: var(--color-text-3); }
+.spec-archive .arco-pagination { margin-top: 12px; justify-content: flex-end; }

@@ -30,7 +30,7 @@ export function SpecReadTable({ rows, loading, total, page, pageSize, onPageChan
 }
 
 export function SpecReadDetails({ itemId, file, onClose }: {
-  itemId: number; file: { id: number; name: string }; onClose: () => void
+  itemId: number; file: { id: number; name: string; entryId?: number; archiveVersion?: string }; onClose: () => void
 }) {
   const { api } = useOem()
   const [page, setPage] = useState(1)
@@ -40,11 +40,11 @@ export function SpecReadDetails({ itemId, file, onClose }: {
   const [retry, setRetry] = useState(0)
   useEffect(() => {
     let active = true
-    void api.auditLogs({ action: 'OEM_SPEC', itemId, fileId: file.id, page, pageSize })
+    void api.auditLogs({ action: 'OEM_SPEC', itemId, fileId: file.id, entryId: file.entryId, archiveVersion: file.archiveVersion, page, pageSize })
       .then(result => { if (active) setData(result) })
       .catch(() => { if (active) setFailed(true) })
     return () => { active = false }
-  }, [api, itemId, file.id, page, pageSize, retry])
+  }, [api, itemId, file.id, file.entryId, file.archiveVersion, page, pageSize, retry])
   return <Modal visible title={'阅读明细 · ' + file.name} onCancel={onClose} footer={null} style={{ width: 'min(940px, 96vw)' }}>
     {failed ? <LoadError message="阅读明细加载失败" onRetry={() => { setFailed(false); setRetry(n => n + 1) }} /> :
       <SpecReadTable singleFile rows={data?.list ?? []} loading={!data} total={data?.total ?? 0} page={page} pageSize={pageSize}

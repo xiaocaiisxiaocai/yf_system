@@ -18,7 +18,8 @@ public sealed record OutsourceFunctionSpecFileResponse(ulong Id, string Name, st
 
 /// <summary>A file ready to stream: where it is cached, the name to give it and its media type.</summary>
 public sealed record OutsourceFunctionSpecContent(string Path, string FileName, string ContentType,
-    string? Version = null, string? SpecificationName = null, string? WorkOrderNo = null, string? OriginalFileName = null);
+    string? Version = null, string? SpecificationName = null, string? WorkOrderNo = null, string? OriginalFileName = null,
+    int? EntryId = null, string? ArchiveVersion = null, string? TemporaryDirectory = null);
 
 /// <summary>
 /// 生产任务单-研发 and 功能规范书 for outsourcing work orders (2026-12-15). The outsourcing IPMS sync first refreshes the

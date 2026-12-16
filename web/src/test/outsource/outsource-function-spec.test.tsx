@@ -37,6 +37,9 @@ function renderList(items: OutsourceItemResponse[]) {
   const fields = [{ key: 'workOrderNo', label: '工令', pinned: true }, { key: 'functionSpec', label: '功能规范书', pinned: false }]
     .map((field) => ({ ...field, category: 'FIXED', dataType: 'TEXT', options: [], vendorVisible: true, vendorEditable: false, canEdit: false }))
   return vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+    if (url === '/outsource/items/1/function-spec/files/41/archive') return { headers: {}, data: {
+      version: 'a'.repeat(64), entries: [{ id: 1, path: 'A/板.pdf', directory: false, encrypted: false, sizeBytes: 50 }],
+    } }
     if (url === '/oem/audit-logs') return { data: { list: [], total: 0 } }
     if (url === '/outsource/items/1/function-spec') return { data: spec }
         const data = url === '/outsource/items' ? { list: items, total: items.length, page: 1, pageSize: 20 }
@@ -64,13 +67,28 @@ describe('外发工令功能规范书', () => {
     expect(rows[0]).toHaveTextContent('Test-2026-1.pdf')
     expect(rows[0]).toHaveTextContent('规范书')
     expect(within(rows[0]).getByRole('button', { name: '预览 Test-2026-1.pdf' })).toBeEnabled()
-    expect(within(rows[1]).getByRole('button', { name: '预览 资料包.rar' })).toBeDisabled()
+    expect(within(rows[1]).getByRole('button', { name: '预览 资料包.rar' })).toBeEnabled()
     // The server converts drawings to DXF and legacy Word to DOCX, so both preview in the page.
     expect(within(rows[2]).getByRole('button', { name: '预览 载具图.dwg' })).toBeEnabled()
     expect(within(rows[3]).getByRole('button', { name: '预览 技术协议.doc' })).toBeEnabled()
 
     expect(screen.queryByRole('button', { name: /^下载/ })).toBeNull()
     expect(screen.queryByText('阅读明细')).toBeNull()
+  })
+
+  it('包内文件阅读明细按工令、压缩包版本及成员编号查询', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    const get = renderList([item(1, 'Test-2026-1')])
+    useAuth.setState({ permissions: ['outsource:view', 'oem:audit_view'] })
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: '功能规范书：Test-2026-1' }))
+    await user.click(await screen.findByRole('button', { name: '预览 资料包.rar' }))
+    const row = (await screen.findByText('板.pdf')).closest('tr')!
+    await user.click(within(row).getByText('阅读明细'))
+    expect(await screen.findByText('暂无阅读记录')).toBeInTheDocument()
+    expect(get).toHaveBeenCalledWith('/oem/audit-logs', expect.objectContaining({
+      params: expect.objectContaining({ action: 'OEM_SPEC', itemId: 1, fileId: 41, archiveVersion: 'a'.repeat(64), entryId: 1 }),
+    }))
   })
 
   it('有审计权限才能按当前工令和文件查看阅读明细，正文编号 0 也要传递', async () => {

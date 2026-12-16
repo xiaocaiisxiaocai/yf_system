@@ -126,6 +126,20 @@ public static class OutsourceModule
                 var actor = SpecAccessAudit.Internal(c);
                 return audit.ListAsync(actor, id, () => s.ForItemAsync(actor.User, id, ct), ct);
             });
+        items.MapGet("/{id:long}/function-spec/files/{fileId:long}/archive",
+            (ulong id, ulong fileId, HttpContext c, OutsourceFunctionSpecService s, SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = SpecAccessAudit.Internal(c);
+                return audit.ArchiveAsync(c, actor, id, fileId, async () =>
+                    await SpecArchiveService.ListAsync(await s.OpenForItemAsync(actor.User, id, fileId, ct), ct), ct);
+            });
+        items.MapGet("/{id:long}/function-spec/files/{fileId:long}/archive/{entryId:int}/content",
+            (ulong id, ulong fileId, int entryId, string version, HttpContext c, OutsourceFunctionSpecService s, SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = SpecAccessAudit.Internal(c);
+                return audit.OpenAsync(c, actor, id, fileId, async () =>
+                    await SpecArchiveService.OpenAsync(await s.OpenForItemAsync(actor.User, id, fileId, ct), entryId, version, ct), ct);
+            });
         items.MapGet("/{id:long}/function-spec/files/{fileId:long}/content",
             (ulong id, ulong fileId, HttpContext c, OutsourceFunctionSpecService s, SpecAccessAudit audit, CancellationToken ct) =>
             {

@@ -1,5 +1,7 @@
+import SpecArchive from './SpecArchive'
 import { SpecReadDetails } from './SpecReadDetails'
-import { useCallback, useLayoutEffect, useRef, useState } from 'react'
+import { useSpecReceipt, type ReportEvent, type LoadBlob } from './useSpecReceipt'
+import { useRef, useState } from 'react'
 import { Button, Empty, Popover, Space, Spin, Tag, Tooltip } from '@arco-design/web-react'
 import type { OutsourceFunctionSpecResponse } from '../../api/generated/api-types'
 import { requestErrorMessage } from '../../api/requestError'
@@ -12,8 +14,6 @@ import { useOem } from '../../oem/OemContext'
 import { extensionOf } from '../../utils/uploadExtensions'
 
 type SpecLoad = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; response: OutsourceFunctionSpecResponse }
-type LoadBlob = (fileId: number, signal: AbortSignal, onProgress?: (loaded: number) => void) => Promise<{ data: Blob; headers: Record<string, unknown> }>
-type ReportEvent = (fileId: number, event: { action: 'preview' | 'download'; result: 'success' | 'failure'; ticket: string }) => Promise<unknown>
 
 /** The server sends legacy Word as the PDF IPMS's preview service makes of it and AutoCAD drawings converted to DXF. */
 function specPreviewKind(ext: string): FilePreviewKind | null {
@@ -36,6 +36,7 @@ export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, 
   reportEvent: ReportEvent
 }) {
   const { realm, permissions } = useOem()
+  const [archive, setArchive] = useState<{ id: number; name: string } | null>(null)
   const [readerFile, setReaderFile] = useState<{ id: number; name: string } | null>(null)
   const canReadDetails = itemId != null && realm === 'internal' && permissions.has('oem:audit_view')
   const [visible, setVisible] = useState(false)
@@ -60,24 +61,7 @@ export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, 
     else request.current += 1
   }
 
-  const pending = useRef<{ fileId: number; ticket: string } | null>(null)
-  // Table refreshes recreate the per-row callbacks. Keep the open renderer and its receipt intact.
-  const actions = useRef({ loadBlob, reportEvent })
-  useLayoutEffect(() => { actions.current = { loadBlob, reportEvent } }, [loadBlob, reportEvent])
-  const previewBlob = useCallback(async (fileId: number, signal: AbortSignal, onProgress?: (loaded: number) => void) => {
-    pending.current = null
-    const { data, headers } = await actions.current.loadBlob(fileId, signal, onProgress)
-    const ticket = headers?.['x-spec-ticket']
-    if (!signal.aborted && typeof ticket === 'string' && ticket) pending.current = { fileId, ticket }
-    return data
-  }, [])
-  const report = useCallback((result: 'success' | 'failure') => {
-    const attempt = pending.current
-    if (!attempt) return
-    pending.current = null
-    // One receipt per delivered file, including retries. Reporting must not interrupt the preview.
-    void actions.current.reportEvent(attempt.fileId, { action: 'preview', result, ticket: attempt.ticket }).catch(() => {})
-  }, [])
+  const { previewBlob, report } = useSpecReceipt(loadBlob, reportEvent)
 
   if (!name) return <>-</>
   return <>
@@ -90,10 +74,12 @@ export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, 
             {load.response.files.map((file) => {
               const ext = extensionOf(file.name)
               const kind = specPreviewKind(ext)
-              const previewDisabledReason = !kind
+              const isArchive = itemId != null && ['zip', 'rar', '7z'].includes(ext)
+              const limit = isArchive ? 500 * 1024 * 1024 : OEM_PREVIEW_MAX_BYTES
+              const previewDisabledReason = !kind && !isArchive
                 ? '暂不支持在线预览该格式'
-                : (file.sizeBytes ?? 0) > OEM_PREVIEW_MAX_BYTES
-                  ? `文件超过 ${fmtSize(OEM_PREVIEW_MAX_BYTES)}，无法在线预览`
+                : (file.sizeBytes ?? 0) > limit
+                  ? `文件超过 ${fmtSize(limit)}，无法在线预览`
                   : undefined
               return <li key={file.id} className="outsource-files-row">
                 <div className="outsource-files-summary">
@@ -105,7 +91,10 @@ export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, 
                   <Space size={4} className="outsource-files-actions">
                     <Tooltip content={previewDisabledReason} disabled={!previewDisabledReason} trigger={['hover', 'click']}>
                       <Button type="text" size="mini" aria-label={`预览 ${file.name}`} disabled={Boolean(previewDisabledReason)}
-                        onClick={() => kind && setPreview({ id: file.id, originalName: file.name, ext, kind })}>预览</Button>
+                        onClick={() => {
+                          if (isArchive) { changeVisibility(false); setArchive(file) }
+                          else if (kind) setPreview({ id: file.id, originalName: file.name, ext, kind })
+                        }}>预览</Button>
                     </Tooltip>
                     {canReadDetails && <Button type="text" size="mini" onClick={() => { setVisible(false); setReaderFile(file) }}>阅读明细</Button>}
                   </Space>
@@ -118,6 +107,8 @@ export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, 
         <span className="table-cell-text">{name}</span>
       </Button>
     </Popover>
+    {archive && itemId != null && <SpecArchive itemId={itemId} file={archive} onClose={() => setArchive(null)}
+      reportEvent={reportEvent} canReadDetails={canReadDetails} />}
     {canReadDetails && readerFile && <SpecReadDetails itemId={itemId} file={readerFile} onClose={() => setReaderFile(null)} />}
     {preview && <PreviewOutcomeContext.Provider value={report}>
       <FileBlobPreview file={preview} kind={preview.kind} realm={realm} loadBlob={previewBlob} onClose={() => setPreview(null)} />

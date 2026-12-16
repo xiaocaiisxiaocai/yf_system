@@ -49,6 +49,7 @@ directory.
 | Mono.TextTemplating | 3.0.0 | Transitive | `licenses/dotnet-LICENSE.txt` |
 | MySqlConnector | 2.6.2 | Direct | `licenses/MySqlConnector-LICENSE.txt` |
 | Pomelo.EntityFrameworkCore.MySql | 9.0.0 | Direct | `licenses/Pomelo.EntityFrameworkCore.MySql-LICENSE.txt` |
+| SharpCompress | 0.50.12 | Direct | `licenses/SharpCompress-LICENSE.txt` |
 | System.CodeDom | 6.0.0 | Transitive | `licenses/dotnet-LICENSE.txt` |
 | System.Collections.Immutable | 7.0.0 | Transitive | `licenses/dotnet-LICENSE.txt` |
 | System.Composition | 7.0.0 | Transitive | `licenses/dotnet-LICENSE.txt` |

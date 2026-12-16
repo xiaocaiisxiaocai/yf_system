@@ -88,6 +88,26 @@ export class OemApi {
         responseType: 'blob', timeout: 0, signal,
         ...(onProgress ? { onDownloadProgress: (event) => onProgress(event.loaded) } : {}),
       })
+  specArchive = (realm: 'internal' | 'oem', id: number, fileId: number, signal: AbortSignal) => {
+    const options = { timeout: 0, signal }
+    return realm === 'internal'
+      ? this.http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/archive']>(
+        `/outsource/items/${id}/function-spec/files/${fileId}/archive`, options)
+      : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive']>(
+        `/oem/outsource-items/${id}/function-spec/files/${fileId}/archive`, options)
+  }
+  specArchiveBlob = (realm: 'internal' | 'oem', id: number, fileId: number, entryId: number,
+    version: string, signal: AbortSignal, onProgress?: (loaded: number) => void) => {
+    const options: AxiosRequestConfig = {
+      responseType: 'blob', timeout: 0, params: { version }, signal,
+      onDownloadProgress: onProgress && (event => onProgress(event.loaded)),
+    }
+    return realm === 'internal'
+      ? this.http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/content']>(
+        `/outsource/items/${id}/function-spec/files/${fileId}/archive/${entryId}/content`, options)
+      : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content']>(
+        `/oem/outsource-items/${id}/function-spec/files/${fileId}/archive/${entryId}/content`, options)
+  }
   reportSpecEvent = (id: number, fileId: number, event: { action: 'preview' | 'download'; result: 'success' | 'failure'; ticket: string }) =>
     this.http.post<ApiResponses['POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events']>(`/oem/outsource-items/${id}/function-spec/files/${fileId}/events`, event)
   setOutsourceElectricalHandoff = (id: number, body: Api.OutsourceElectricalHandoffRequest) =>
@@ -261,7 +281,7 @@ export class OemApi {
     : this.put<'PUT /oem/notify-policies', SettingItem[]>('/oem/notify-policies', { items } satisfies Api.OemSettingsUpdate)
 
   auditLogs = (params: { page: number; pageSize: number; keyword?: string; action?: string; start?: string; end?: string;
-    itemId?: number; fileId?: number; workOrderNo?: string; vendorName?: string; actorName?: string }) =>
+    itemId?: number; fileId?: number; archiveVersion?: string; entryId?: number; workOrderNo?: string; vendorName?: string; actorName?: string }) =>
     this.get<'GET /oem/audit-logs', Page<AuditRow>>('/oem/audit-logs', params)
 
   // Shared organisation data used by approval-template scopes.
