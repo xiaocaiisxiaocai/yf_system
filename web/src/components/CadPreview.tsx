@@ -5,6 +5,7 @@ import { Button, Result, Spin } from '@arco-design/web-react'
 import { Color } from 'three'
 import { DxfViewer } from 'dxf-viewer'
 import { createPreviewDeadline } from './previewDeadline'
+import { dxfAsUtf8 } from './dxfEncoding'
 
 export type CadContentLoader = (signal: AbortSignal, onProgress?: (loaded: number) => void) => Promise<ArrayBuffer>
 
@@ -73,7 +74,7 @@ export default function CadPreview({ fileId, loadContent, toolbarContainer }: {
         const buffer = await loadContent(controller.signal, (loaded) => deadline.progress(loaded))
         if (!active) return
         deadline.downloaded()
-        url = URL.createObjectURL(new Blob([buffer], { type: 'application/dxf' }))
+        url = URL.createObjectURL(new Blob([dxfAsUtf8(buffer)], { type: 'application/dxf' }))
         await instance.Load({
           url, fonts: FONTS, progressCbk: null,
           workerFactory: () => new Worker(new URL('./cadPreview.worker.ts', import.meta.url), { type: 'module' }),
