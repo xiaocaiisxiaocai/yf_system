@@ -151,6 +151,7 @@ public static class ApiApplication
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddSingleton(options).AddSingleton<AppDb>().AddSingleton<AccessService>().AddSingleton<AuditService>();
         builder.Services.AddHostedService<AppRunningLease>();
+        builder.Services.AddHostedService<LogRetentionWorker>();
         var efConnectionString = AppDb.BuildConnectionString(options);
         builder.Services.AddPooledDbContextFactory<YfDbContext>(db => db.UseMySql(
             efConnectionString, EfDb.ServerVersion)

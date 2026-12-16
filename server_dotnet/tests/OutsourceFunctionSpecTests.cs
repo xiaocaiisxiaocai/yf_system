@@ -17,6 +17,9 @@ public sealed class OutsourceFunctionSpecTests
         public List<string> Calls { get; } = [];
         public Dictionary<string, byte[]> Bytes { get; } = new(StringComparer.Ordinal);
         public bool Unavailable { get; set; }
+        public TimeSpan SpecDelay { get; set; }
+        public int MaxConcurrentSpecs;
+        private int specsNow;
 
         public Task<bool> IsConfiguredAsync(CancellationToken ct) => Task.FromResult(true);
 
@@ -27,11 +30,19 @@ public sealed class OutsourceFunctionSpecTests
             return Task.FromResult<IReadOnlyList<IpmsProductionTask>>(Tasks.Where(x => workOrderNos.Contains(x.WorkOrderNo)).ToArray());
         }
 
-        public Task<IpmsSpecDetail> FetchSpecAsync(string specificationId, string workId, CancellationToken ct)
+        public async Task<IpmsSpecDetail> FetchSpecAsync(string specificationId, string workId, CancellationToken ct)
         {
-            Calls.Add($"spec:{specificationId}/{workId}");
-            if (!Specs.TryGetValue(specificationId, out var spec)) throw new IpmsUnavailableException("IPMS 请求超时");
-            return Task.FromResult(spec);
+            lock (Calls) Calls.Add($"spec:{specificationId}/{workId}");
+            var now = Interlocked.Increment(ref specsNow);
+            int seen;
+            while ((seen = Volatile.Read(ref MaxConcurrentSpecs)) < now && Interlocked.CompareExchange(ref MaxConcurrentSpecs, now, seen) != seen) { }
+            try
+            {
+                if (SpecDelay > TimeSpan.Zero) await Task.Delay(SpecDelay, ct);
+                if (!Specs.TryGetValue(specificationId, out var spec)) throw new IpmsUnavailableException("IPMS 请求超时");
+                return spec;
+            }
+            finally { Interlocked.Decrement(ref specsNow); }
         }
 
         public async Task<IpmsDownload> DownloadSpecExportAsync(string specificationId, string workId, string labelJson, Stream destination,
@@ -171,6 +182,36 @@ public sealed class OutsourceFunctionSpecTests
                 Assert.Empty(db.MesFunctionSpecFiles);
                 Assert.Null((await OutsourceFunctionSpecService.ListAsync(db, "23000079", ct)).Name);
             }
+        }
+        finally
+        {
+            if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact(Timeout = 180_000)]
+    public async Task SpecificationsOfASyncAreReadSeveralAtOnceButWithinTheLimit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_spec_parallel", ct);
+        await database.InitializeAsync(ct);
+        var root = Path.Combine(Path.GetTempPath(), "yf-spec-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var ipms = new FakeTasks { SpecDelay = TimeSpan.FromMilliseconds(150) };
+            var service = new OutsourceFunctionSpecService(EfTestSupport.DbContextFactory(database.Options),
+                new OemStorage(new AppOptions { OemStorageRoot = root }), ipms, NullLogger<OutsourceFunctionSpecService>.Instance);
+            var orders = Enumerable.Range(1, 12).Select(i => "P" + i).ToArray();
+            foreach (var no in orders)
+            {
+                ipms.Tasks.Add(new("t" + no, no, "研发-机构", "何敏辉", null, "S" + no, "规范" + no, "W" + no));
+                ipms.Specs["S" + no] = Spec("v1", "a.pdf");
+            }
+            var progress = new OutsourceSyncProgress();
+            Assert.Null(await service.SyncAsync(orders, () => Task.CompletedTask, ct, progress: progress));
+            Assert.Equal(12, progress.Report().SpecsAdded);
+            Assert.InRange(ipms.MaxConcurrentSpecs, 2, 4);
+            await service.BackgroundIdle;
         }
         finally
         {

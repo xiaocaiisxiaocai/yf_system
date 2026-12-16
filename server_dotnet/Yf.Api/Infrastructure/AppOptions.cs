@@ -47,6 +47,8 @@ public sealed class AppOptions
     public int UploadChunkSize { get; set; } = 10 * 1024 * 1024;
     /// <summary>Audit log rows older than this many days are deleted by the retention worker.</summary>
     public int AuditRetentionDays { get; set; } = 30;
+    /// <summary>Application log files (<c>App:LogDirectory</c>) not written to for this many days are deleted.</summary>
+    public int LogRetentionDays { get; set; } = 30;
     /// <summary>Sent, failed and cancelled outbox rows older than this many days are deleted by the mail worker.</summary>
     public int MailRetentionDays { get; set; } = 90;
     /// <summary>Outbox rows still PENDING this many days after they were queued are cancelled instead of sent.</summary>
@@ -148,6 +150,7 @@ public sealed class AppOptions
         if (MaxActiveSessionsPerUser is < 1 or > 1000)
             throw new InvalidOperationException("App:MaxActiveSessionsPerUser must be between 1 and 1000.");
         if (AuditRetentionDays is < 1 or > 3650) throw new InvalidOperationException("App:AuditRetentionDays must be between 1 and 3650.");
+        if (LogRetentionDays is < 1 or > 3650) throw new InvalidOperationException("App:LogRetentionDays must be between 1 and 3650.");
         if (MailRetentionDays is < 1 or > 3650) throw new InvalidOperationException("App:MailRetentionDays must be between 1 and 3650.");
         if (MailPendingTtlDays is < 1 or > 365) throw new InvalidOperationException("App:MailPendingTtlDays must be between 1 and 365.");
         if (UploadSessionRetentionDays is < 30 or > 3650) throw new InvalidOperationException("App:UploadSessionRetentionDays must be between 30 and 3650.");

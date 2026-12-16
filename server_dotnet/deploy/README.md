@@ -56,7 +56,7 @@
 
 ### 日志
 
-在外部配置中设置 `App.LogDirectory`（站点、程序包、配置和存储目录之外的本地绝对路径，见 `appsettings.example.json`）后，应用除写入 IIS/事件日志外，还会在该目录按天滚动写入 compact JSON 格式的应用日志；旧文件由应用按保留份数和单文件大小上限自动清理（文件名 `yf-api-YYYYMMDD.clef`，每天一个，单文件超过 100 MiB 时按大小续写新文件，最多保留 31 个文件），无需计划任务。请求日志只记录方法、路径、状态码和耗时，**从不记录查询字符串**（SignalR 握手的 `access_token` 在查询字符串中）；IIS 日志字段同样由安装脚本去掉 `cs-uri-query`。未设置 `App.LogDirectory` 时不写文件日志。
+在外部配置中设置 `App.LogDirectory`（站点、程序包、配置和存储目录之外的本地绝对路径，见 `appsettings.example.json`）后，应用除写入 IIS/事件日志外，还会在该目录按天滚动写入纯文本应用日志（每行一条，记事本即可打开）；文件名 `yf-api-YYYYMMDD.log`，每天一个，单文件超过 100 MiB 时按大小续写新文件。应用在启动时和之后每 6 小时删除 `App.LogRetentionDays`（默认 30 天）内未再写入的日志文件，无需计划任务；旧版本留下的 `yf-api-*.clef` 也一并按天数清理，目录中其他文件不会被删除。请求日志只记录方法、路径、状态码和耗时，**从不记录查询字符串**（SignalR 握手的 `access_token` 在查询字符串中）；IIS 日志字段同样由安装脚本去掉 `cs-uri-query`。未设置 `App.LogDirectory` 时不写文件日志。
 
 安装时 `-LogRoot` 可省略，默认取外部配置中的 `App.LogDirectory`；安装脚本不改写外部配置，因此显式传入 `-LogRoot` 时必须与配置中的值一致，否则拒绝安装。目录不存在时会创建，并与业务存储使用同样的显式 ACL。Upgrade/Restore 对已有非空日志目录也在停池前执行递归 ACL 检查，通过后再规范根 ACL；不会只追加应用池权限并保留未知主体。日志可能包含账号、IP 和业务对象 ID，按内部运维数据保管，不要放在网站目录或共享给普通用户。
 

@@ -42,6 +42,7 @@ public sealed partial class OutsourceFunctionSpecService(
     private const long MaximumExportBytes = 50L * 1024 * 1024;
     private const long MaximumAttachmentBytes = 500L * 1024 * 1024;
     /// <summary>A specification read less than this long ago is not read again by the next sync (the daily run always refreshes it).</summary>
+    private const int SpecParallelism = 4;
     private static readonly TimeSpan SpecFreshFor = TimeSpan.FromHours(20);
     private static readonly FileExtensionContentTypeProvider ContentTypes = new();
     private readonly ConcurrentDictionary<string, SemaphoreSlim> downloads = new(StringComparer.Ordinal);
@@ -77,22 +78,26 @@ public sealed partial class OutsourceFunctionSpecService(
                 progress.Stage = "功能规范书";
             }
             await heartbeat();
-            foreach (var no in chunk)
+            // IPMS answers a specification in a few seconds; reading several at once makes a thousand work orders a matter of
+            // minutes. The heartbeat and the sync progress share one connection, so only one order reports at a time.
+            var beat = new SemaphoreSlim(1, 1);
+            await Parallel.ForEachAsync(chunk, new ParallelOptions { MaxDegreeOfParallelism = SpecParallelism, CancellationToken = ct }, async (no, token) =>
             {
                 if (progress != null) progress.CurrentOrder = no;
-                await heartbeat();
+                await beat.WaitAsync(token);
+                try { await heartbeat(); } finally { beat.Release(); }
                 try
                 {
-                    var result = await SyncSpecAsync(no, tasks.Where(x => string.Equals(x.WorkOrderNo, no, StringComparison.OrdinalIgnoreCase)), force, ct);
+                    var result = await SyncSpecAsync(no, tasks.Where(x => string.Equals(x.WorkOrderNo, no, StringComparison.OrdinalIgnoreCase)), force, token);
                     progress?.RecordSpec(result);
                 }
                 catch (IpmsUnavailableException unavailable)
                 {
-                    failedSpecs++;
+                    Interlocked.Increment(ref failedSpecs);
                     progress?.Fail(no, "功能规范书", unavailable.Message);
                     logger.LogInformation("Reading the function specification of work order {WorkOrderNo} failed: {Reason}", no, unavailable.Message);
                 }
-            }
+            });
         }
         await PrepareExportsAsync(workOrderNos, ct);
         if (failedSpecs == 0) return taskFailure;

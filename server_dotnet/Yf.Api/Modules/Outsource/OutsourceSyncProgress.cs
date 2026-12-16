@@ -10,14 +10,19 @@ internal sealed class OutsourceSyncProgress
     private readonly List<OutsourceSyncIssue> missing = [];
     private readonly HashSet<string> pending = new(StringComparer.OrdinalIgnoreCase);
     private int succeeded;
+    // Specification listings are read by several work orders at once while the live report is serialized.
+    private readonly object sync = new();
     internal int Total { get; set; }
     internal int TaskCount { get; set; }
-    internal int Failed => failures.Count;
+    internal int Failed { get { lock (sync) return failures.Count; } }
     internal string Stage { get; set; } = "生产任务单";
 
     internal string? CurrentOrder { get; set; }
-    internal OutsourceSyncLive Live() => new(Stage, CurrentOrder, succeeded + failures.Count + missing.Count,
-        Total, succeeded, failures.Count, missing.Count);
+    internal OutsourceSyncLive Live()
+    {
+        lock (sync)
+            return new(Stage, CurrentOrder, succeeded + failures.Count + missing.Count, Total, succeeded, failures.Count, missing.Count);
+    }
 
     internal void Restore(OutsourceSyncReport saved)
     {
@@ -39,13 +44,13 @@ internal sealed class OutsourceSyncProgress
 
     internal void BeginBatch(string[] numbers)
     {
-        pending.UnionWith(numbers);
+        lock (sync) pending.UnionWith(numbers);
         CurrentOrder = null;
         Stage = "生产任务单";
     }
 
-    internal void RecordSpec(SpecRefresh result) => specs[result] = specs.GetValueOrDefault(result) + 1;
-    internal bool HasFailed(string no) => failures.ContainsKey(no);
+    internal void RecordSpec(SpecRefresh result) { lock (sync) specs[result] = specs.GetValueOrDefault(result) + 1; }
+    internal bool HasFailed(string no) { lock (sync) return failures.ContainsKey(no); }
     internal void Fail(string no, string stage, string reason)
     {
         var suggestion = reason switch
@@ -58,23 +63,33 @@ internal sealed class OutsourceSyncProgress
             _ when reason.Contains("尚未从 IPMS") => "先在 IPMS 资料页抓取工令，再同步所选工令",
             _ => "重新同步所选工令，若仍失败请联系管理员",
         };
-        failures.TryAdd(no, new(no, stage, reason, suggestion));
+        lock (sync) failures.TryAdd(no, new(no, stage, reason, suggestion));
     }
 
     internal void Complete(string no, bool found)
     {
-        pending.Remove(no);
-        if (HasFailed(no)) return;
-        if (found) succeeded++;
-        else missing.Add(new(no, "工令匹配", "工令资料及研发任务单均未匹配", "核对工令编号和 IPMS 资料后重新同步"));
+        lock (sync)
+        {
+            pending.Remove(no);
+            if (failures.ContainsKey(no)) return;
+            if (found) succeeded++;
+            else missing.Add(new(no, "工令匹配", "工令资料及研发任务单均未匹配", "核对工令编号和 IPMS 资料后重新同步"));
+        }
     }
 
     internal void FailBatch(string reason)
     {
-        foreach (var no in pending) Fail(no, Stage, reason);
+        string[] open;
+        lock (sync) open = [.. pending];
+        foreach (var no in open) Fail(no, Stage, reason);
     }
 
     internal OutsourceSyncReport Report()
+    {
+        lock (sync) return Snapshot();
+    }
+
+    private OutsourceSyncReport Snapshot()
     {
         var attempted = succeeded + failures.Count + missing.Count;
         return new(Math.Max(Total, attempted), succeeded, failures.Count, Math.Max(0, Total - attempted), TaskCount,

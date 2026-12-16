@@ -144,7 +144,7 @@ public sealed partial class MesHttpSource
             if (response.StatusCode != HttpStatusCode.OK) throw new IpmsUnavailableException("IPMS 导出功能规范书失败");
             var length = await CopyLimitedAsync(response, destination, maximumBytes, token);
             return (false, new IpmsDownload(FileNameOf(response.Content.Headers.ContentDisposition), type, length));
-        }, ct);
+        }, ct, exports);
     }
 
     public async Task<IpmsDownload> DownloadAttachmentAsync(string url, Stream destination, long maximumBytes, CancellationToken ct)
