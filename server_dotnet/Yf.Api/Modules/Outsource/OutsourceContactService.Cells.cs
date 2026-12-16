@@ -27,7 +27,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         await RequireVendorAsync(context, vendorId, ct);
         var scope = await ScopeAsync(context, actor, ct);
 
@@ -138,7 +138,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var department = await LockDepartmentAsync(context, vendorId, departmentId, ct);
         (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         var count = await context.OutsourceVendorContactRows.CountAsync(r => r.VendorId == vendorId, ct);

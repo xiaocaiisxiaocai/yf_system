@@ -71,8 +71,13 @@ public sealed class AdminImportService(
         CurrentUser actor, ulong supplierId, SupplierAccountImportRequest request, CancellationToken ct)
     {
         var rows = RequireRows(request.Rows);
-        // Role options applies the supplier-account delegation ceiling and permission gate before lookup.
-        await suppliers.RoleOptionsAsync(actor, null, ct);
+        // Both permissions are required before duplicate checks and again in each row transaction.
+        await using (var context = await dbFactory.CreateDbContextAsync(ct))
+        {
+            await context.Database.OpenConnectionAsync(ct);
+            await ManagementAuthorization.PrecheckAsync(context, actor, "supplier:account", ct);
+            await ManagementAuthorization.PrecheckAsync(context, actor, "supplier:account_import", ct);
+        }
         var existing = await ExistingEmployeeNumbersAsync(rows.Select(row => row.EmployeeNo), ct);
         var duplicateRows = DuplicateRowIndexes(rows.Select(row => row.EmployeeNo));
         var results = new List<AdminImportRowResult>(rows.Length);

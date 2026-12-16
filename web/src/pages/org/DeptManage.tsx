@@ -27,6 +27,7 @@ interface DeptNode {
   parentId?: number | null
   sortNo: number
   status: 'ACTIVE' | 'DISABLED'
+  organizationVersion?: string
   leader?: DepartmentLeader | null
   children?: DeptNode[]
 }
@@ -49,6 +50,7 @@ interface DepartmentLeaderUpdate {
   id: number
   name: string
   kind: OrgKind
+  organizationVersion?: string
   leader: DepartmentLeader | null
 }
 
@@ -132,10 +134,20 @@ function findNode(nodes: DeptNode[], id: number): DeptNode | null {
   return null
 }
 
-function updateLeader(nodes: DeptNode[], id: number, leader: DepartmentLeader | null): DeptNode[] {
+function LeaderImpact({ target, next }: { target: DeptNode; next?: string }) {
+  const collect = (node: DeptNode): string[] => node.status === 'ACTIVE' ? [node.name, ...(node.children ?? []).flatMap(collect)] : []
+  const names = collect(target)
+  return <div className="dialog-note" role="status">
+    <div>主管　{target.leader?.realName ?? '未设置'} → {next ?? '未设置'}</div>
+    <div>项目与传递单按主管默认范围时，原主管回到「仅本人相关」，新主管增加所辖组织。个人或角色另有指定时按实际范围计算。已发起的审批不会自动改派。</div>
+    <details><summary>涉及 {names.length} 个启用组织</summary>{names.join('、')}</details>
+  </div>
+}
+
+function updateLeader(nodes: DeptNode[], id: number, leader: DepartmentLeader | null, organizationVersion?: string): DeptNode[] {
   return nodes.map((node) => node.id === id
-    ? { ...node, leader }
-    : { ...node, children: node.children ? updateLeader(node.children, id, leader) : node.children })
+    ? { ...node, leader, organizationVersion }
+    : { ...node, organizationVersion, children: node.children ? updateLeader(node.children, id, leader, organizationVersion) : node.children })
 }
 
 export default function DeptManage() {
@@ -291,14 +303,16 @@ export default function DeptManage() {
     leaderSaveInFlight.current = true
     setLeaderSaving(true)
     try {
-      const response = await http.put<DepartmentLeaderUpdate>(`/admin/departments/${target.id}/leader`, { leaderUserId })
+      const response = await http.put<DepartmentLeaderUpdate>(`/admin/departments/${target.id}/leader`, { leaderUserId,
+        ...(target.organizationVersion ? { expectedOrganizationVersion: target.organizationVersion } : {}),
+      })
       const nextLeader = response.data.leader
-      setTree((current) => updateLeader(current, target.id, nextLeader))
-      setSelected((current) => current?.id === target.id ? { ...current, leader: nextLeader } : current)
+      setTree((current) => updateLeader(current, target.id, nextLeader, response.data.organizationVersion))
+      setSelected((current) => current ? updateLeader([current], target.id, nextLeader, response.data.organizationVersion)[0] : current)
       Message.success(nextLeader ? '组织主管已更新' : '组织主管已清空')
       return true
     } catch (error) {
-      if (isVersionConflict(error)) load()
+      if (isVersionConflict(error)) { closeLeaderDialog(); load() }
       if (!isReportedByInterceptor(error)) Message.error('主管配置保存失败，请重试')
       return false
     } finally {
@@ -553,7 +567,7 @@ export default function DeptManage() {
                         const target = selected
                         Modal.confirm({
                           title: '清空组织主管',
-                          content: `确认清空“${target.name}”的组织主管？`,
+                          content: <><p>确认清空“{target.name}”的组织主管？</p><LeaderImpact target={target} /></>,
                           okText: '确认清空',
                           cancelText: '取消',
                           okButtonProps: { status: 'danger' },
@@ -660,7 +674,7 @@ export default function DeptManage() {
               ? <strong>{leaderDraft.realName}<small>{leaderDraft.employeeNo}</small></strong>
               : <Typography.Text type="secondary">请选择主管</Typography.Text>}
           </div>
-          <div className="dialog-note">更换主管只影响后续审批流转，已发起的审批不会自动改派。</div>
+          {leaderTarget && leaderDraft && <LeaderImpact target={leaderTarget} next={leaderDraft.realName} />}
         </div>
         <div className="org-view-leader-options" role="radiogroup" aria-label="主管候选">
           {leaderOptionsLoading ? <div className="org-view-leader-option-state"><Spin /> 正在查询候选人</div>

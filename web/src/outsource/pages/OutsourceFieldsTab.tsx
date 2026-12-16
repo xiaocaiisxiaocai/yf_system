@@ -10,6 +10,8 @@ import EnterSubmit from '../../components/EnterSubmit'
 import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
 import StatusTag from '../../components/StatusTag'
+import { useAuth } from '../../store/auth'
+import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
 
 type Settings = ApiResponses['GET /outsource/settings/fields']
 type Field = Settings['fields'][number]
@@ -18,7 +20,7 @@ const FIELD_TYPE_LABEL: Record<string, string> = {
   TEXT: '文字', BOOLEAN: '是/否', DATE: '日期', NUMBER: '数字', SELECT: '下拉选项',
 }
 const SCOPE_OPTIONS = [
-  { label: '有管理外发工令权限的人员', value: 'ALL' },
+  { label: '有填写栏位权限的人员', value: 'ALL' },
   { label: '指定角色', value: 'ROLES' },
   { label: '指定人员', value: 'USERS' },
   { label: '内部不填写', value: 'NONE' },
@@ -29,6 +31,7 @@ const SCOPE_OPTIONS = [
  * here: a new column arrives with a release.
  */
 export default function OutsourceFieldsTab() {
+  const canAccess = useAuth(state => state.hasPerm(OUTSOURCE_PERMISSIONS.fieldAccess))
   const [data, setData] = useState<Settings | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -93,14 +96,22 @@ export default function OutsourceFieldsTab() {
     {
       title: '厂商可见', width: 100, align: 'center',
       render: (_, field) => <Switch size="small" aria-label={`${field.label} 厂商可见`} checked={field.vendorVisible}
-        disabled={saving || field.vendorVisibleLocked} onChange={(value) => void update(field, { vendorVisible: value })} />,
+        disabled={!canAccess || saving || field.vendorVisibleLocked} onChange={(value) => Modal.confirm({
+          title: `${value ? '向厂商显示' : '向厂商隐藏'}“${field.label}”？`,
+          content: value ? '所有相关厂商都能查看此栏位的已有数据。' : '同时关闭此栏位的变更通知。没有其他待通知差异的记录将转为已发送，不会发邮件。',
+          onOk: async () => { await update(field, { vendorVisible: value }) },
+        })} />,
     },
     {
       title: <Tooltip content="已发送的工令，该栏位变更后标记为“有变更待通知”；未开启的栏位变更只记录履历，不提示通知。外发厂商栏位关闭后，换厂商不会提示通知，也不会自动撤回旧厂商。">
         <span>变更时通知</span></Tooltip>,
       width: 110, align: 'center',
       render: (_, field) => <Switch size="small" aria-label={`${field.label} 变更时通知`} checked={field.notifyOnChange ?? false}
-        disabled={saving || !field.notifyOnChangeAllowed} onChange={(value) => void update(field, { notifyOnChange: value })} />,
+        disabled={!canAccess || saving || !field.notifyOnChangeAllowed} onChange={(value) => Modal.confirm({
+          title: `${value ? '开启' : '关闭'}“${field.label}”变更通知？`,
+          content: value ? '已发送的工令以后变更此栏位将标记为待通知。' : '没有其他待通知差异的记录将转为已发送，不会发邮件。',
+          onOk: async () => { await update(field, { notifyOnChange: value }) },
+        })} />,
     },
     {
       title: '内部填写', width: 260, align: 'left', ellipsis: true,
@@ -119,14 +130,14 @@ export default function OutsourceFieldsTab() {
             disabled={saving || field.pinned || index <= 0} onClick={() => move(field, -1)} /></Tooltip>,
           <Tooltip key="down" content="下移"><Button type="text" size="mini" icon={<IconArrowDown />} aria-label={`${field.label} 下移`}
             disabled={saving || field.pinned || index < 0 || index >= movable.length - 1} onClick={() => move(field, 1)} /></Tooltip>,
-          <Button key="edit" type="text" size="mini" disabled={saving || (field.builtIn && !field.editorScopeAllowed)}
+          <Button key="edit" type="text" size="mini" disabled={saving || (field.builtIn && (!field.editorScopeAllowed || !canAccess))}
             onClick={() => setEditing(field)}>编辑</Button>,
           field.status === 'ACTIVE'
-            ? <DangerPopconfirm key="status" title={`确认停用栏位“${field.label}”？`} disabled={saving || field.builtIn}
+            ? <DangerPopconfirm key="status" title={`确认停用栏位“${field.label}”？${field.notifyOnChange ? '没有其他待通知差异的记录将转为已发送。' : ''}`} disabled={!canAccess || saving || field.builtIn}
               onOk={async () => { await toggleStatus(field) }}>
-              <Button type="text" size="mini" status="danger" disabled={saving || field.builtIn}>停用</Button>
+              <Button type="text" size="mini" status="danger" disabled={!canAccess || saving || field.builtIn}>停用</Button>
             </DangerPopconfirm>
-            : <Button key="status" type="text" size="mini" status="success" disabled={saving || field.builtIn}
+            : <Button key="status" type="text" size="mini" status="success" disabled={!canAccess || saving || field.builtIn}
               onClick={() => void toggleStatus(field)}>启用</Button>,
         ], 'outsource-field')
       },
@@ -138,7 +149,7 @@ export default function OutsourceFieldsTab() {
     <ResizableTable<Field> tableId="outsource-fields" className="page-table" rowKey="id" loading={loading} data={data?.fields ?? []}
       pagination={false} noDataElement={loading ? <span /> : <Empty description="暂无栏位" />}
       scroll={{ x: 1190, y: 'var(--page-table-scroll-y)' }} columns={columns} />
-    <FieldDialog field={editing} roles={data?.roles ?? []} users={data?.users ?? []}
+    <FieldDialog field={editing} canAccess={canAccess} roles={data?.roles ?? []} users={data?.users ?? []}
       onClose={() => setEditing(null)}
       onSave={async (field, body) => {
         if (await update(field, body)) { Message.success('栏位已保存'); setEditing(null) }
@@ -146,7 +157,8 @@ export default function OutsourceFieldsTab() {
   </>
 }
 
-function FieldDialog({ field, roles, users, saving, onClose, onSave }: {
+function FieldDialog({ field, roles, users, saving, onClose, onSave, canAccess }: {
+  canAccess: boolean
   field: Field | null; roles: Settings['roles']; users: NonNullable<Settings['users']>; saving: boolean
   onClose: () => void; onSave: (field: Field, body: Record<string, unknown>) => Promise<void>
 }) {
@@ -154,7 +166,7 @@ function FieldDialog({ field, roles, users, saving, onClose, onSave }: {
   const dataType = Form.useWatch('dataType', form) as string | undefined
   const scope = Form.useWatch('editorScope', form) as string | undefined
   const custom = field !== null && !field.builtIn
-  const scopeAllowed = field?.editorScopeAllowed === true
+  const scopeAllowed = canAccess && field?.editorScopeAllowed === true
   useEffect(() => {
     if (!field) return
     form.resetFields()
@@ -197,7 +209,7 @@ function FieldDialog({ field, roles, users, saving, onClose, onSave }: {
         </Form.Item>}
       </>}
       {scopeAllowed && <>
-        <Form.Item field="editorScope" label="内部填写">
+        <Form.Item field="editorScope" label="内部填写" extra="指定角色或人员仍须有填写栏位权限，保存后新范围立即生效。">
           <Radio.Group direction="vertical" options={SCOPE_OPTIONS} />
         </Form.Item>
         {scope === 'ROLES' && <Form.Item field="editorRoleIds" label="可填写的角色"

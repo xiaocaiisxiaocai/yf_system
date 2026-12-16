@@ -81,6 +81,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   const [uploadBySlot, setUploadBySlot] = useState<Record<string, BackgroundUploadItem[]>>({})
   const [draftId, setDraftId] = useState<number | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [retainedDraft, setRetainedDraft] = useState<number | null>(null)
   const [createOutcomeUnknown, setCreateOutcomeUnknown] = useState(false)
   const recipientChoices = useRecipientChoices()
   const choices = recipientChoices.data ?? []
@@ -207,11 +208,10 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   type CreateBody = Parameters<typeof api.createTransfer>[0]
   type SendOutcome = { status: 'sent'; id: number; message: string } | { status: 'left' } | { status: 'cancelled' } | { status: 'failed'; error: string }
 
-  /** One transfer: create the draft, upload every queued file, send. A failure removes the draft this call created. */
+  /** One transfer: create the draft, upload every queued file, send. Clean up failed drafts only when the current sender may delete them. */
   const sendOne = async (
     createBody: CreateBody, handle: OemUploaderHandle, leftoverDraftId: number | null, recipientUserIds?: number[], signerName?: string,
   ): Promise<SendOutcome> => {
-    // A draft created by this very call is removed again when anything fails, so a failed attempt leaves nothing behind.
     let createdHere: number | null = null
     try {
       let activeDraftId = leftoverDraftId
@@ -277,7 +277,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
   }
 
   const submit = async () => {
-    if (submitLocked.current || createOutcomeUnknown || !canChooseTarget || recipientsUnavailable) return
+    if (submitLocked.current || createOutcomeUnknown || retainedDraft !== null || !canChooseTarget || recipientsUnavailable) return
     submitLocked.current = true
     setSaving(true)
     setSubmitError(null)
@@ -349,6 +349,11 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
     try {
       const current = await api.transfer(id)
       if (transferClosedNotice(current.summary)) return false
+      if (!current.capabilities.canDelete) {
+        setRetainedDraft(id)
+        void queryClient.invalidateQueries({ queryKey: ['oem', ...queryScope, 'transfers'] })
+        return false
+      }
       await api.deleteDraft(id, current.summary.version)
       void queryClient.invalidateQueries({ queryKey: ['oem', ...queryScope, 'transfers'] })
       handle.resetForNewDraft()
@@ -381,7 +386,7 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
       okText={actionText}
       cancelText={busy ? '转入后台' : '取消'}
       confirmLoading={saving}
-      okButtonProps={{ disabled: filesMissing || createOutcomeUnknown || !canChooseTarget || recipientsUnavailable }}
+      okButtonProps={{ disabled: filesMissing || createOutcomeUnknown || retainedDraft !== null || !canChooseTarget || recipientsUnavailable }}
       unmountOnExit={!busy}
     >
       <Form onSubmit={() => void submit()} form={form} layout="vertical">
@@ -524,6 +529,10 @@ function CreateTransferModal({ visible, onClose }: { visible: boolean; onClose: 
           )}
         </Form.Item>
         {submitError && <Alert type="error" content={submitError} />}
+        {retainedDraft !== null && (
+          <Alert type="warning" style={{ marginTop: 12 }} content="没有删除草稿权限。已保留本次草稿，请打开后核对文件并继续提交。"
+            action={<Button size="small" onClick={() => { onClose(); navigate(`${base}/transfers/${retainedDraft}`) }}>打开草稿</Button>} />
+        )}
         {createOutcomeUnknown && (
           <Alert type="warning" style={{ marginTop: 12 }}
             content="提交结果未知。请关闭窗口并从列表确认，避免重复发送。" />

@@ -17,7 +17,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var department = await LockDepartmentAsync(context, vendorId, departmentId, ct);
         (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
@@ -54,7 +54,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var column = await context.OutsourceContactColumns.SingleOrDefaultAsync(c => c.Id == columnId, ct)
             ?? throw ApiException.NotFound("列不存在");
         var department = await LockDepartmentAsync(context, vendorId, column.DepartmentId, ct);
@@ -79,7 +79,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var department = await LockDepartmentAsync(context, vendorId, departmentId, ct);
         (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
         if (request.ExpectedVersion != department.Version) throw ApiException.VersionConflict(VersionConflictMessage);
@@ -101,7 +101,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var column = await context.OutsourceContactColumns.SingleOrDefaultAsync(c => c.Id == columnId, ct)
             ?? throw ApiException.NotFound("列不存在");
         var department = await LockDepartmentAsync(context, vendorId, column.DepartmentId, ct);

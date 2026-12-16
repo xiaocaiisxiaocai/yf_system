@@ -39,14 +39,23 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     // 1. READ & EXPORT
     // =========================================================================
 
-    /// <summary>Reading a sheet needs the outsourcing list (view) or the right to maintain sheets.</summary>
+    private static async Task<CurrentUser> AuthorizeSheetWriteAsync(
+        YfDbContext context, CurrentUser actor, ulong vendorId, CancellationToken ct)
+    {
+        var current = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct,
+            OutsourcePermissions.ContactView, OutsourcePermissions.ContactManage);
+        (await OutsourceVendorScope.LoadAsync(context, current.Id, ct)).Require(vendorId);
+        return current;
+    }
+
     internal static Task AuthorizeSheetReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct) =>
-        OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.ContactManage);
+        OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactView);
 
     public async Task<OutsourceVendorSheetResponse> GetSheetAsync(CurrentUser actor, ulong vendorId, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await AuthorizeSheetReadAsync(context, actor, ct);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).Require(vendorId);
         var codes = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
         var canManage = codes.Contains(OutsourcePermissions.ContactManage, StringComparer.Ordinal);
         return await LoadSheetAsync(context, actor, vendorId, canManage, ct);
@@ -71,14 +80,17 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await AuthorizeSheetReadAsync(context, actor, ct);
-        return await context.OemCompanies.AsNoTracking().OrderBy(v => v.SortNo).ThenBy(v => v.Id)
+        var allowed = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        return await context.OemCompanies.AsNoTracking().Where(v => allowed.All || allowed.VendorIds.Contains(v.Id))
+            .OrderBy(v => v.SortNo).ThenBy(v => v.Id)
             .Select(v => new OutsourceContactVendorOption(v.Id, v.Name, v.Status)).ToArrayAsync(ct);
     }
 
     public async Task<OutsourceExport> ExportAsync(CurrentUser actor, ulong vendorId, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeSheetReadAsync(context, actor, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.ContactView, OutsourcePermissions.ContactExport);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).Require(vendorId);
         var sheet = await LoadSheetAsync(context, actor, vendorId, false, ct);
         var bytes = OutsourceSheetExport.BuildDepartments(sheet);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd");
@@ -155,7 +167,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         (await ScopeAsync(context, actor, ct)).RequireAdministrator();
         await RequireVendorAsync(context, vendorId, ct);
 
@@ -194,7 +206,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         (await ScopeAsync(context, actor, ct)).RequireAdministrator();
         await RequireVendorAsync(context, vendorId, ct);
         await RequireVendorAsync(context, request.SourceVendorId, ct);
@@ -249,7 +261,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         (await ScopeAsync(context, actor, ct)).RequireAdministrator();
         await RequireVendorAsync(context, vendorId, ct);
 
@@ -282,7 +294,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
 
         var row = await LockRowAsync(context, vendorId, rowId, ct);
         (await ScopeAsync(context, actor, ct)).Require(await OrgOfRowAsync(context, row, ct));
@@ -314,7 +326,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var row = await LockRowAsync(context, vendorId, rowId, ct);
         (await ScopeAsync(context, actor, ct)).Require(await OrgOfRowAsync(context, row, ct));
         if (row.Version != expectedVersion) throw ApiException.VersionConflict(VersionConflictMessage);
@@ -331,7 +343,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var source = await LockRowAsync(context, vendorId, rowId, ct);
         (await ScopeAsync(context, actor, ct)).Require(await OrgOfRowAsync(context, source, ct));
         var rows = await context.OutsourceVendorContactRows
@@ -364,7 +376,7 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         (await ScopeAsync(context, actor, ct)).RequireAdministrator();
         var rows = await context.OutsourceVendorContactRows
             .FromSqlInterpolated($"SELECT * FROM outsource_vendor_contact_rows WHERE vendor_id={vendorId} FOR UPDATE")

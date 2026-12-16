@@ -61,6 +61,7 @@ describe('角色权限按页面配置', () => {
                 permissionIds: initialPermissions,
                 authorizationVersion: 'snapshot-A',
                 assignedUserCount: 8,
+                memberOverrides: [{ permissionId: 235, grants: 2, denials: 1 }],
                 canManage: true,
               },
             ],
@@ -151,7 +152,8 @@ describe('角色权限按页面配置', () => {
     expect(summary).toHaveTextContent('移除 Robot 项目 · 查看项目')
     fireEvent.click(box('编辑项目'))
     expect(summary).toHaveTextContent('新增 Robot 项目 · 编辑项目')
-    expect(within(nav).getByRole('button', { name: /^Robot 项目/ })).toHaveTextContent('2/3')
+    expect(box('查看项目')).not.toBeChecked()
+    expect(within(nav).getByRole('button', { name: /^Robot 项目/ })).toHaveTextContent('1/3')
   })
 
   it('解释收在问号里，不再直接铺在页面上', async () => {
@@ -172,7 +174,7 @@ describe('角色权限按页面配置', () => {
     expect(screen.queryByRole('checkbox', { name: '查看工令' })).not.toBeInTheDocument()
   })
 
-  it('勾选操作时补上它的前提，取消前提时一并取消依赖项，别的权限不受牵连', async () => {
+  it('勾选操作时显式选择前提，取消前提时一并取消依赖项，别的权限不受牵连', async () => {
     render(<MemoryRouter><RoleList /></MemoryRouter>)
     await openDrawer()
     openPage('外发工令设定')
@@ -180,10 +182,15 @@ describe('角色权限按页面配置', () => {
     openPage('外发工令 ')
     expect(box('查看工令')).not.toBeChecked()
     fireEvent.click(box('导出工令'))
+    expect(box('查看工令')).not.toBeChecked()
+    expect(screen.getByText('还需要：外发工令 · 查看工令')).toBeVisible()
+    fireEvent.click(box('查看工令'))
+    expect(screen.getByText(/1 人已个人扣减/)).toBeVisible()
     expect(box('查看工令')).toBeChecked()
     fireEvent.click(box('查看工令'))
     fireEvent.click(await screen.findByRole('button', { name: '确认移除' }))
     expect(box('导出工令')).not.toBeChecked()
+    fireEvent.click(box('查看工令'))
     fireEvent.click(box('发送邮件'))
     fireEvent.click(screen.getByRole('button', { name: '保存权限' }))
     await vi.waitFor(() => expect(mocks.put).toHaveBeenCalled())
@@ -231,15 +238,19 @@ describe('角色权限按页面配置', () => {
     expect(box('同步 IPMS')).toBeChecked()
   })
 
-  it('搜索时补选隐藏前提需要确认，重要前提只提示', async () => {
+  it('搜索时仅提示缺少的前提，不补选隐藏权限', async () => {
     render(<MemoryRouter><RoleList /></MemoryRouter>)
     await openDrawer()
     const filter = screen.getByPlaceholderText('筛选权限名称或标识')
     fireEvent.change(filter, { target: { value: 'outsource:export' } })
     fireEvent.click(box('导出工令'))
-    expect(await screen.findByText('外发工令 · 查看工令（未显示）')).toBeVisible()
-    expect(box('导出工令')).not.toBeChecked()
-    fireEvent.click(screen.getByRole('button', { name: '确认新增' }))
+    expect(screen.getByText('还需要：外发工令 · 查看工令')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '确认新增' })).not.toBeInTheDocument()
+    fireEvent.click(box('导出工令'))
+    fireEvent.change(filter, { target: { value: '外发工令' } })
+    expect(box('查看工令')).not.toBeChecked()
+    fireEvent.click(box('查看工令'))
+    fireEvent.click(box('导出工令'))
     expect(box('导出工令')).toBeChecked()
     fireEvent.change(filter, { target: { value: '角色与权限' } })
     fireEvent.click(box('分配角色权限'))
@@ -271,6 +282,7 @@ describe('角色权限按页面配置', () => {
     fireEvent.click(within(summary).getByText(/查看全部/))
     expect(summary).toHaveTextContent('外发工令 · 删除工令')
     expect(summary).not.toHaveTextContent('同步 IPMS')
+    expect(summary).toHaveTextContent('2 人保留个人授予')
   })
 
   it('未保存关闭要确认，授权冲突后不能用旧草稿再提交', async () => {

@@ -35,8 +35,8 @@ function ConfigurationTabs() {
   const canManageConfig = useAuth().hasPerm('config:manage')
   const canManageMail = useAuth().hasPerm('mail:manage')
   const state = useSystemConfig(http, { config: canManageConfig, mail: canManageMail })
-  const canManageStorage = useAuth().hasPerm('storage:manage')
-  const canManageBackup = useAuth().hasPerm('backup:manage')
+  const canViewStorage = useAuth().hasPerm('storage:view')
+  const canViewBackup = useAuth().hasPerm('backup:view')
   const canManageOemNotify = useAuth().hasPerm('oem:notify_manage')
   const [rulesBusiness, setRulesBusiness] = useState<'robot' | 'oem'>('robot')
   // Robot 邮件规则要读邮件状态（mail:manage），保存走系统参数接口（config:manage）；ODM/OEMA 规则另有权限。
@@ -46,11 +46,11 @@ function ConfigurationTabs() {
       system: canManageConfig,
       smtp: canManageMail,
       'mail-rules': robotRules || canManageOemNotify,
-      storage: canManageStorage,
-      backup: canManageBackup,
+      storage: canViewStorage,
+      backup: canViewBackup,
     }
     return CONFIG_TABS.filter((key) => allowed[key])
-  }, [canManageConfig, canManageMail, robotRules, canManageOemNotify, canManageStorage, canManageBackup])
+  }, [canManageConfig, canManageMail, robotRules, canManageOemNotify, canViewStorage, canViewBackup])
   const [tab, setTab] = useUrlTab(visibleTabs)
   const oemApi = useMemo(() => new OemApi(http), [])
 
@@ -106,10 +106,10 @@ function ConfigurationTabs() {
       {visibleTabs.includes('system') && <Tabs.TabPane key="system" title="系统参数">{systemPanel}</Tabs.TabPane>}
       {visibleTabs.includes('smtp') && <Tabs.TabPane key="smtp" title="SMTP 配置">{smtpPanel}</Tabs.TabPane>}
       {visibleTabs.includes('mail-rules') && <Tabs.TabPane key="mail-rules" title="邮件提醒规则">{reminderPanel}</Tabs.TabPane>}
-      {canManageStorage && (
+      {canViewStorage && (
         <Tabs.TabPane key="storage" title="存储位置"><StorageLocationsPanel /></Tabs.TabPane>
       )}
-      {canManageBackup && (
+      {canViewBackup && (
         <Tabs.TabPane key="backup" title="数据库备份"><DatabaseBackupPanel /></Tabs.TabPane>
       )}
     </Tabs>

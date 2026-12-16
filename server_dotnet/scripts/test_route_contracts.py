@@ -52,9 +52,62 @@ def run_anonymous_route_contracts(anonymous, check):
     check("all OpenAPI operations outside the public auth allowlist reject anonymous access", checked > 0)
 
 
+def _work_order_read_contracts(admin, Client, conn, check, section_id):
+    """Use one unprivileged session for grants, revocations and independent reads."""
+    role = _new_role(admin, ["outsource:view"])
+    _, reader = _new_internal(admin, Client, conn, role, "工令只读验收", section_id)
+    vendor = admin.call("POST", "/api/v1/oem/companies", {
+        "name": "工令只读验收厂商-" + secrets.token_hex(4),
+    })
+    sheet = f"/api/v1/outsource/contacts/vendors/{vendor['id']}"
+    actions = {p["code"]: p["id"] for p in admin.call("GET", "/api/v1/permissions")}
+
+    def grant(*codes):
+        admin.call("PUT", f"/api/v1/admin/roles/{role}/permissions", {
+            "permissionIds": [actions[code] for code in codes],
+        })
+        check("live permissions match " + (", ".join(codes) or "no grants"),
+              sorted(reader.call("GET", "/api/v1/auth/profile")["permissions"]) == sorted(codes))
+
+    profile = reader.call("GET", "/api/v1/auth/profile")
+    page = reader.call("GET", "/api/v1/outsource/items")
+    fields = reader.call("GET", "/api/v1/outsource/fields")["fields"]
+    keys = {field["key"] for field in fields}
+    check("view-only work orders expose a read-only list without file or spec columns",
+          profile["permissions"] == ["outsource:view"] and isinstance(page["list"], list)
+          and "workOrderNo" in keys and not keys.intersection({"files", "functionSpec"})
+          and all(field["canEdit"] is False for field in fields))
+    for path in ("/api/v1/announcements", "/api/v1/outsource/contacts/vendors", sheet + "/sheet",
+                 sheet + "/export", "/api/v1/outsource/items/export", "/api/v1/outsource/mails",
+                 "/api/v1/outsource/sync-status"):
+        reader.call("GET", path, expected=403)
+    reader.call("POST", "/api/v1/outsource/items/export", {}, expected=403)
+    check("work-order viewing grants no contacts, exports, announcements, mail or sync details", True)
+
+    grant("outsource:contact_view")
+    reader.call("GET", "/api/v1/outsource/items", expected=403)
+    read_only_sheet = reader.call("GET", sheet + "/sheet")
+    reader.call("GET", sheet + "/export", expected=403)
+    check("contact sheet reading is independent of work orders, export and maintenance",
+          read_only_sheet["vendorId"] == vendor["id"] and read_only_sheet["canManage"] is False)
+    grant("outsource:contact_view", "outsource:contact_export")
+    workbook, _ = reader.call("GET", sheet + "/export", raw=True)
+    check("explicit contact sheet export returns a workbook", workbook.startswith(b"PK"))
+    grant("announcement:view")
+    reader.call("GET", sheet + "/sheet", expected=403)
+    reader.call("GET", sheet + "/export", expected=403)
+    reader.call("GET", "/api/v1/announcements/manage", expected=403)
+    check("a reader can open addressed announcements without announcement management",
+          isinstance(reader.call("GET", "/api/v1/announcements")["list"], list))
+    grant()
+    reader.call("GET", "/api/v1/announcements", expected=403)
+    check("announcement read revocation takes effect in the same session", True)
+
+
 def run_recent_route_contracts(admin, Client, conn, check):
     suffix = secrets.token_hex(5)
     section_id = _section(admin, suffix)
+    _work_order_read_contracts(admin, Client, conn, check, section_id)
     role_id = _new_role(admin, ["project:view", "project:create", "message:create"])
     actor_user, actor = _new_internal(admin, Client, conn, role_id, "路由合同成员", section_id)
     transfer_role_id = _new_role(
@@ -153,6 +206,9 @@ def run_recent_route_contracts(admin, Client, conn, check):
     check("project message receipt summary is available to a project participant",
           len(receipts) == 1 and receipts[0]["id"] == message["id"])
 
+    actor.call("POST", f"/api/v1/projects/{project_id}/copy", {
+        "name": "复制独立授权检查-" + suffix, "idempotencyKey": secrets.token_hex(16),
+    }, expected=403)
     history = actor.call("GET", f"/api/v1/projects/{project_id}/copy-history")
     check("project copy history route returns an empty typed history for a new owned project",
           history["source"] is None and history["copies"] == [])
@@ -185,7 +241,7 @@ def run_recent_route_contracts(admin, Client, conn, check):
             "SELECT detail FROM audit_logs WHERE action='EMAIL_RETRY_NOW' ORDER BY id DESC LIMIT 1"
         )
         retry_audit = cursor.fetchone()
-    check("mail retry-now requires config management and is audited",
+    check("mail retry-now requires explicit mail retry permission and is audited",
           isinstance(retried.get("rescheduled"), int) and retried["rescheduled"] >= 0
           and retry_audit is not None
           and json.loads(retry_audit[0])["rescheduled"] == retried["rescheduled"])

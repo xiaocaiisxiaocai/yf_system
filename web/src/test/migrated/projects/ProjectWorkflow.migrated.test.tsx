@@ -47,7 +47,7 @@ async function confirmPopover() {
 describe('ProjectWorkflowPanel migrated behavior', () => {
   beforeEach(() => {
     mocks.auth.user = { id: 1, userType: 'INTERNAL' }
-    mocks.auth.permissions = []
+    mocks.auth.permissions = ['project:view', 'project:review']
     mocks.get.mockResolvedValue({ data: { total: 2, list: [{ originalName: 'cycle-motion.mp4' }] } })
     mocks.post.mockResolvedValue({ data: {} })
     mocks.put.mockResolvedValue({ data: {} })
@@ -66,6 +66,19 @@ describe('ProjectWorkflowPanel migrated behavior', () => {
 
     rerender(<ProjectWorkflowPanel project={completedProject()} onChanged={() => undefined} />)
     expect(screen.queryByRole('button', { name: '重开' })).not.toBeInTheDocument()
+  })
+
+  it('负责人只有查看权时不能确认、退回或重开，补授终止与重启也不生效', () => {
+    mocks.auth.permissions = ['project:view']
+    const { rerender } = render(<ProjectWorkflowPanel project={reviewProject()} onChanged={() => undefined} />)
+    expect(screen.getByText('资料待审核')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /资料确认 OK|退回资料/ })).not.toBeInTheDocument()
+    rerender(<ProjectWorkflowPanel project={completedProject()} onChanged={() => undefined} />)
+    expect(screen.queryByRole('button', { name: '重开' })).not.toBeInTheDocument()
+    mocks.auth.permissions.push('project:status')
+    rerender(<ProjectWorkflowPanel project={reviewProject()} onChanged={() => undefined} />)
+    expect(screen.getByRole('button', { name: '终止' })).toBeEnabled()
+    expect(screen.queryByRole('button', { name: /资料确认 OK|退回资料/ })).not.toBeInTheDocument()
   })
 
   it('project workflow status commands are limited to terminate and restart', async () => {
@@ -348,7 +361,7 @@ describe('ProjectWorkflowPanel migrated behavior', () => {
   })
 
   it('clicking the disabled terminate button while another workflow action is busy does not open DangerPopconfirm', async () => {
-    mocks.auth.permissions = ['project:status']
+    mocks.auth.permissions = ['project:view', 'project:review', 'project:status']
     const pending = deferred<{ data: unknown }>()
     mocks.post.mockImplementation(() => pending.promise)
     const user = userEvent.setup()

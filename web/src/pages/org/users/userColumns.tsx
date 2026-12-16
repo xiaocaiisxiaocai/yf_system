@@ -14,6 +14,9 @@ type Options = {
   currentUserId?: number
   /** 内置管理员只有系统管理员能维护，其他人看到的操作保留但不可用。 */
   viewerIsAdministrator?: boolean
+  compact?: boolean
+  onAccess?: (user: UserRow) => void
+  onVendorScope?: (user: UserRow) => void
   onEdit: (user: UserRow) => void
   onResetPassword: (user: UserRow) => void
   onToggleStatus: (user: UserRow) => Promise<void>
@@ -21,8 +24,8 @@ type Options = {
 }
 
 /** 用户表格的列；内置管理员和当前登录账号的停用/删除按钮保留但不可用，各行操作上下对齐。 */
-export function buildUserColumns({ canManage, canResetPassword, canStatus, canDelete, currentUserId, viewerIsAdministrator = false, onEdit, onResetPassword, onToggleStatus, onRemove }: Options): TableColumnProps<UserRow>[] {
-  return [
+export function buildUserColumns({ canManage, canResetPassword, canStatus, canDelete, currentUserId, viewerIsAdministrator = false, compact, onAccess, onVendorScope, onEdit, onResetPassword, onToggleStatus, onRemove }: Options): TableColumnProps<UserRow>[] {
+  const columns: TableColumnProps<UserRow>[] = [
     { title: '账号', dataIndex: 'employeeNo', width: 110, ellipsis: true },
     { title: '姓名', dataIndex: 'realName', width: 110, align: 'left' as const, ellipsis: true },
     {
@@ -55,7 +58,7 @@ export function buildUserColumns({ canManage, canResetPassword, canStatus, canDe
     { title: '最近登录', dataIndex: 'lastLoginAt', width: 160, render: fmtTime },
     {
       title: '操作',
-      width: 200,
+      width: (onVendorScope ? 280 : 200) + (onAccess ? 84 : 0),
       fixed: 'right' as const,
       render: (_: unknown, r: UserRow) => {
         const protectedAccount = r.employeeNo === 'admin' || r.id === currentUserId
@@ -65,6 +68,10 @@ export function buildUserColumns({ canManage, canResetPassword, canStatus, canDe
           canManage && (adminLocked
             ? <Tooltip key="edit" content={lockedTip}><Button size="mini" type="text" disabled>编辑</Button></Tooltip>
             : <Button key="edit" size="mini" type="text" onClick={() => onEdit(r)}>编辑</Button>),
+          onAccess && <Button key="access" type="text" size="mini" onClick={() => onAccess(r)}>查看权限</Button>,
+          onVendorScope && !protectedAccount && (
+            <Button key="vendors" size="mini" type="text" onClick={() => onVendorScope(r)}>厂商范围</Button>
+          ),
           canResetPassword && (adminLocked
             ? <Tooltip key="reset-password" content={lockedTip}><Button size="mini" type="text" disabled>重置密码</Button></Tooltip>
             : <Button key="reset-password" disabled={r.id === currentUserId} size="mini" type="text" onClick={() => onResetPassword(r)}>重置密码</Button>),
@@ -96,4 +103,5 @@ export function buildUserColumns({ canManage, canResetPassword, canStatus, canDe
       },
     },
   ]
+  return compact ? columns.filter(column => !column.dataIndex || ['employeeNo', 'realName', 'status'].includes(String(column.dataIndex))) : columns
 }

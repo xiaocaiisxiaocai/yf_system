@@ -206,6 +206,9 @@ public sealed class ProjectCopyTests
                 new { TargetId = targetId }, cancellationToken: ct));
             // Every internal account sees every project, so a colleague who owns neither side still sees the relation.
             var colleague = new CurrentUser(3, "copy-owner", "INTERNAL", null);
+            // Visibility and creation allow reading copy history but not duplicating the files.
+            Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
+                service.CopyAsync(conn, colleague, 7101, new() { Name = "缺少复制授权" }, null, ct))).Status);
             using (var visible = Json(await service.HistoryAsync(conn, colleague, 7101, ct)))
             {
                 Assert.Equal(1, visible.RootElement.GetProperty("copies").GetArrayLength());

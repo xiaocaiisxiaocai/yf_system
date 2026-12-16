@@ -1,5 +1,18 @@
 export const OUTSOURCE_PERMISSIONS = {
   view: 'outsource:view',
+  history: 'outsource:history',
+  specView: 'outsource:spec_view',
+  fileView: 'outsource:file_view',
+  fileDownload: 'outsource:file_download',
+  syncAll: 'outsource:sync_all',
+  skipNotice: 'outsource:skip_notice',
+  importUpdate: 'outsource:import_update',
+  fieldAccess: 'outsource:field_access',
+  contactView: 'outsource:contact_view',
+  contactExport: 'outsource:contact_export',
+  mailAttachment: 'outsource:mail_attachment',
+  vendorScope: 'outsource:vendor_scope',
+  recipientSettings: 'outsource:recipient_settings',
   export: 'outsource:export',
   import: 'outsource:import',
   delete: 'outsource:delete',
@@ -36,6 +49,7 @@ export const CONTACT_SHEET_PATH = '/outsource/contacts'
 
 export function outsourceHome(permissions: readonly string[]) {
   if (permissions.includes(OUTSOURCE_PERMISSIONS.view)) return OUTSOURCE_HOME
+  if (permissions.includes(OUTSOURCE_PERMISSIONS.contactView)) return CONTACT_SHEET_PATH
   if (permissions.includes(OUTSOURCE_PERMISSIONS.mailView)) return OEM_RECORDS_PATH
   if (OUTSOURCE_SETTINGS_PAGE_PERMISSIONS.some((code) => permissions.includes(code))) return '/outsource/settings'
   if (permissions.includes(OUTSOURCE_PERMISSIONS.ipmsView)) return '/outsource/ipms-data'

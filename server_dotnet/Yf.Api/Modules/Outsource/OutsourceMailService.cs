@@ -87,7 +87,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         if (await IsRepeatAsync())
         {
             await transaction.RollbackAsync(ct);
-            return new(await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
+            return new(await MailsAsync(context, actor.Id, VisibleMail(context, await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).Where(x => x.BatchKey == requestKey), ct));
         }
         var rows = new List<OutsourceItem>(ids.Length);
         foreach (var id in ids.Order())
@@ -99,7 +99,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         if (await IsRepeatAsync())
         {
             await transaction.RollbackAsync(ct);
-            return new(await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => x.BatchKey == requestKey), ct));
+            return new(await MailsAsync(context, actor.Id, VisibleMail(context, await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).Where(x => x.BatchKey == requestKey), ct));
         }
         var plan = await PlanAsync(context, actor, ids, rows, ct);
         if (!string.Equals(plan.Fingerprint, request.Fingerprint, StringComparison.Ordinal))
@@ -192,8 +192,20 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         return true;
     }
 
+    private static IQueryable<OutsourceMail> VisibleMail(YfDbContext context, OutsourceVendorScope scope)
+    {
+        var query = context.OutsourceMails.AsNoTracking();
+        return scope.All ? query : query.Where(x => scope.VendorIds.Contains(x.VendorId));
+    }
+
     private async Task<Plan> PlanAsync(YfDbContext context, CurrentUser actor, ulong[] ids, IReadOnlyCollection<OutsourceItem> rows, CancellationToken ct)
     {
+        var vendorScope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        foreach (var row in rows)
+        {
+            vendorScope.Require(row.VendorId);
+            if (row.NotifiedVendorId is { } previous) vendorScope.Require(previous);
+        }
         if (rows.Count != ids.Length) throw ApiException.NotFound("外协记录不存在或已被删除");
         // 外发类型分管: a sender mails only the types it is in charge of (a withdrawal counts as sending the item).
         (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).RequireSend(rows);
@@ -292,7 +304,8 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.MailView);
-        var query = context.OutsourceMails.AsNoTracking();
+        var scope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        var query = VisibleMail(context, scope);
         if (vendorId is { } vendor) query = query.Where(x => x.VendorId == vendor);
         if (!string.IsNullOrEmpty(status)) query = query.Where(x => x.Status == status);
         var total = (ulong)await query.LongCountAsync(ct);
@@ -310,10 +323,13 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             .FromSqlInterpolated($"SELECT * FROM outsource_mails WHERE id={id} FOR UPDATE")
             .AsNoTracking()
             .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
+        var vendorScope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        vendorScope.Require(mail.VendorId);
         if (mail.Status != OutsourceMailStatuses.Failed)
             throw ApiException.Conflict("只有发送失败的邮件可以重新发送");
         var mailItems = await context.OutsourceItems.AsNoTracking()
             .Where(item => context.OutsourceMailItems.Any(link => link.MailId == id && link.ItemId == item.Id)).ToArrayAsync(ct);
+        foreach (var item in mailItems) vendorScope.Require(item.VendorId);
         (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).RequireSend(mailItems);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         await context.OutsourceMails.Where(x => x.Id == id)
@@ -336,8 +352,9 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
     public async Task<(byte[] Content, string Name)> AttachmentAsync(CurrentUser actor, ulong id, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.MailView);
-        var row = await context.OutsourceMails.AsNoTracking().Where(x => x.Id == id)
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.MailView, OutsourcePermissions.MailAttachment);
+        var scope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        var row = await VisibleMail(context, scope).Where(x => x.Id == id)
             .Select(x => new { x.Attachment, x.AttachmentName }).SingleOrDefaultAsync(ct);
         if (row?.Attachment is null || row.AttachmentName is null) throw ApiException.NotFound("该邮件没有附件");
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);

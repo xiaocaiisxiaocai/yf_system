@@ -28,12 +28,15 @@ public sealed class SupplierContactService(IDbContextFactory<YfDbContext> dbFact
     }
 
     public async Task<SupplierContactResponse> CreateAsync(
-        CurrentUser actor, ulong supplierId, SupplierContactUpsert request, CancellationToken ct)
+        CurrentUser actor, ulong supplierId, SupplierContactUpsert request, CancellationToken ct, bool importing = false)
     {
         var input = Normalize(request);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await ManagementAuthorization.RequireAsync(context, actor, "supplier:manage", ct);
+        if (importing)
+            await AccessService.RequirePermissionAsync(context.Database.Connection(), context.Database.RequireTransaction(),
+                actor, "supplier:contact_import", ct);
         var supplier = await context.Suppliers.FromSqlInterpolated($"SELECT * FROM suppliers WHERE id={supplierId} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
         if (await context.SupplierContacts.CountAsync(x => x.SupplierId == supplierId, ct) >= MaximumPerSupplier)
@@ -66,6 +69,8 @@ public sealed class SupplierContactService(IDbContextFactory<YfDbContext> dbFact
             throw ApiException.BadRequest($"导入行数需为 1–{MaximumPerSupplier} 行");
 
         // Authenticate before reading existing names; the response must not disclose contact data to other vendors.
+        await using (var context = await dbFactory.CreateDbContextAsync(ct))
+            await ManagementAuthorization.PrecheckAsync(context, actor, "supplier:contact_import", ct);
         var existingRows = await ListAsync(actor, supplierId, ct);
         var existing = existingRows.Select(row => row.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var repeated = request.Rows.Select(row => row.Name?.Trim() ?? "").Select((name, index) => (name, index))
@@ -89,7 +94,7 @@ public sealed class SupplierContactService(IDbContextFactory<YfDbContext> dbFact
             }
             try
             {
-                await CreateAsync(actor, supplierId, new SupplierContactUpsert(name, row.Email ?? "", row.SortNo), ct);
+                await CreateAsync(actor, supplierId, new SupplierContactUpsert(name, row.Email ?? "", row.SortNo), ct, importing: true);
                 existing.Add(name);
                 results.Add(new(rowNumber, name, "CREATED", null));
             }

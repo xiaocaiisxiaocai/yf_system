@@ -50,6 +50,7 @@ function Recipients({ list, kind }: { list: Recipient[]; kind: 'TO' | 'CC' }) {
 
 /** Every vendor mail with its delivery state; failed mails can be sent again with the same content. */
 export default function OutsourceMailsPage() {
+  const canDownload = useAuth(state => state.permissions.includes(OUTSOURCE_PERMISSIONS.mailAttachment))
   const canRetry = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.mailView)
     && state.permissions.includes(OUTSOURCE_PERMISSIONS.mailRetry))
   const switcher = useHubSwitcher()
@@ -210,7 +211,7 @@ export default function OutsourceMailsPage() {
       title: '操作', width: 192, align: 'center', fixed: 'right',
       render: (_, mail) => actionSlots([
         <Button key="detail" type="text" size="mini" onClick={() => setViewing(mail)}>详情</Button>,
-        <Button key="attachment" type="text" size="mini"
+        canDownload && <Button key="attachment" type="text" size="mini"
           loading={busy?.id === mail.id && busy.kind === 'download'}
           disabled={!mail.attachmentName || (busy?.id === mail.id && busy.kind === 'retry')}
           onClick={() => void download(mail)}>附件</Button>,

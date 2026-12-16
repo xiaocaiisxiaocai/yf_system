@@ -22,6 +22,27 @@ public sealed class OemTransferWithdrawTests
     }
 
     [Fact(Timeout = 240_000)]
+    public async Task CreateAloneAllowsSubmissionButNeitherDraftDeletionNorWithdrawal()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        await host.CreateInternalUserAsync("submit_only", "OnlySubmit#2026", ["oem:transfer_create"], world.Org.Section, ct);
+        var sender = await host.LoginInternalAsync("submit_only", "OnlySubmit#2026", ct);
+        var draft = await sender.PostAsync(Transfers, new { outsourceItemId = world.OutsourceItemId }, ct).Ok();
+        var id = TransferId(draft);
+        Assert.True(draft["capabilities"]!["canSend"]!.GetValue<bool>());
+        Assert.False(draft["capabilities"]!["canDelete"]!.GetValue<bool>());
+        await sender.DeleteAsync($"{Transfers}/{id}?version={Version(draft)}", ct).Status(HttpStatusCode.Forbidden);
+        await host.UploadAsync(sender, id, "submit.pdf", OemTestHost.Pdf("submit"), ct);
+        var latest = await sender.GetAsync($"{Transfers}/{id}", ct).Ok();
+        var sent = await sender.PostAsync($"{Transfers}/{id}/send", new { version = Version(latest) }, ct).Ok();
+        Assert.Equal("SEALED", Lifecycle(sent));
+        Assert.False(sent["capabilities"]!["canWithdraw"]!.GetValue<bool>());
+        await sender.PostAsync($"{Transfers}/{id}/withdraw", new { version = Version(sent) }, ct).Status(HttpStatusCode.Forbidden);
+    }
+
+    [Fact(Timeout = 240_000)]
     public async Task SenderWithdrawsWhileFilesAreStillBeingChecked()
     {
         var ct = TestContext.Current.CancellationToken;

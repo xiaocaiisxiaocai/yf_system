@@ -1,3 +1,4 @@
+import { useAuth } from '../store/auth'
 import { StrictMode } from 'react'
 import axios from 'axios'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -17,6 +18,7 @@ const row = { id: 25, title: '包装要求', departmentName: '研发部', publis
 const body = '装箱时核对附件。'
 
 function testInbox(realm: Realm, direct = false, recording?: Promise<void>) {
+  useAuth.setState({ permissions: realm === 'internal' ? ['announcement:view'] : [] })
   const http = axios.create()
   const base = realm === 'oem' ? '/oem-portal' : '/oem'
   const endpoint = realm === 'oem' ? '/oem/announcements' : '/announcements'
@@ -55,6 +57,15 @@ function testInbox(realm: Realm, direct = false, recording?: Promise<void>) {
 }
 
 describe('公告读者端', () => {
+  it('仅拥有发布权限时不请求阅读详情或回执', () => {
+    const { get, post, mount } = testInbox('internal', true)
+    useAuth.setState({ permissions: ['announcement:publish'] })
+    mount()
+    expect(screen.getByText('此公告不可查看')).toBeVisible()
+    expect(get).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it.each(['internal', 'oem'] as const)('%s 列表显示摘要，主动在本页打开全文后才记录阅读', async (realm) => {
     const user = userEvent.setup()
     const { get, post, mount, endpoint } = testInbox(realm)

@@ -12,6 +12,8 @@ internal static class OemPolicyEndpoints
             s.ListAsync(OemActorAccessor.Get(c), ct)).Produces<IReadOnlyList<OemRetentionTemplateResponse>>();
         oem.MapGet("/retention-template-options", (HttpContext c, OemRetentionTemplateService s, CancellationToken ct) =>
             s.OptionsAsync(OemActorAccessor.Get(c), ct)).Produces<IReadOnlyList<OemRetentionTemplateResponse>>();
+        oem.MapPost("/retention-templates/impact", (RetentionTemplateCreate r, HttpContext c, OemRetentionTemplateService s, CancellationToken ct) =>
+            s.PreviewAsync(OemActorAccessor.Get(c), r, ct)).Produces<OemRetentionImpactResponse>();
         oem.MapPost("/retention-templates", (RetentionTemplateCreate r, HttpContext c, OemRetentionTemplateService s, CancellationToken ct) =>
             s.CreateAsync(OemActorAccessor.Get(c), r, ct)).Produces<OemRetentionTemplateResponse>();
         oem.MapPut("/retention-templates/{id:long}", (ulong id, RetentionTemplateUpdate r, HttpContext c, OemRetentionTemplateService s, CancellationToken ct) =>

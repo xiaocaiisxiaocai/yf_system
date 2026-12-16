@@ -12,6 +12,19 @@ namespace Yf.Api.Modules.Outsource;
 /// <summary>Internal work order permissions. Field assignments control edits to individual columns.</summary>
 internal static class OutsourcePermissions
 {
+    internal const string History = "outsource:history";
+    internal const string SpecView = "outsource:spec_view";
+    internal const string FileView = "outsource:file_view";
+    internal const string FileDownload = "outsource:file_download";
+    internal const string SyncAll = "outsource:sync_all";
+    internal const string SkipNotice = "outsource:skip_notice";
+    internal const string ImportUpdate = "outsource:import_update";
+    internal const string FieldAccess = "outsource:field_access";
+    internal const string ContactView = "outsource:contact_view";
+    internal const string ContactExport = "outsource:contact_export";
+    internal const string MailAttachment = "outsource:mail_attachment";
+    internal const string VendorScope = "outsource:vendor_scope";
+    internal const string RecipientSettings = "outsource:recipient_settings";
     internal const string View = "outsource:view";
     internal const string Export = "outsource:export";
     internal const string Import = "outsource:import";
@@ -72,8 +85,10 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings,
-            OutsourcePermissions.Send, OutsourcePermissions.MailView);
-        return await context.OemCompanies.AsNoTracking().OrderBy(x => x.SortNo).ThenBy(x => x.Id)
+            OutsourcePermissions.MailView);
+        var allowed = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        return await context.OemCompanies.AsNoTracking().Where(x => allowed.All || allowed.VendorIds.Contains(x.Id))
+            .OrderBy(x => x.SortNo).ThenBy(x => x.Id)
             .Select(x => new OutsourceVendorResponse(x.Id, x.Name, x.Status)).ToArrayAsync(ct);
     }
 
@@ -84,7 +99,9 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings);
         var types = await context.OutsourceTypes.AsNoTracking().OrderBy(x => x.SortNo).ThenBy(x => x.Id).ToArrayAsync(ct);
-        var mapping = (await context.OutsourceTypeVendors.AsNoTracking().ToArrayAsync(ct)).ToLookup(x => x.TypeId, x => x.VendorId);
+        var allowed = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        var mapping = (await context.OutsourceTypeVendors.AsNoTracking()
+            .Where(x => allowed.All || allowed.VendorIds.Contains(x.VendorId)).ToArrayAsync(ct)).ToLookup(x => x.TypeId, x => x.VendorId);
         var owners = await OutsourceTypeOwners.ForTypesAsync(context, null, ct);
         return types.Select(type => Json(type, mapping[type.Id], owners)).ToArray();
     }
@@ -315,6 +332,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.Settings);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).RequireAll();
         var known = (await context.OutsourceCustomerAliases.AsNoTracking().Select(x => x.FullName).ToArrayAsync(ct))
             .Select(CustomerKey).ToHashSet(StringComparer.Ordinal);
         var mes = await context.MesWorkOrders.AsNoTracking().Where(x => x.CustomerName != null && x.CustomerName != "")
@@ -397,12 +415,21 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
             StringComparer.Ordinal);
     }
 
+    private static async Task RequireRecipientReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct)
+    {
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
+        var grants = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
+        if (!(grants.Contains(OutsourcePermissions.View) && grants.Contains(OutsourcePermissions.Send))
+            && !(grants.Contains(OutsourcePermissions.Settings) && grants.Contains(OutsourcePermissions.RecipientSettings)))
+            throw ApiException.Forbidden();
+    }
+
     // ---- default copy list ----
 
     public async Task<OutsourceDefaultCcResponse[]> DefaultCcAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.Send, OutsourcePermissions.Settings);
+        await RequireRecipientReadAsync(context, actor, ct);
         return await ReadDefaultCcAsync(context, ct);
     }
 
@@ -467,7 +494,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     public async Task<OutsourceCcUserResponse[]> CcUserOptionsAsync(CurrentUser actor, string? keyword, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.Send, OutsourcePermissions.Settings);
+        await RequireRecipientReadAsync(context, actor, ct);
         var term = keyword?.Trim() ?? "";
         var query = context.Users.AsNoTracking().Where(x => x.UserType == UserTypes.Internal && x.Status == AccountStatuses.Active);
         if (term.Length > 0) query = query.Where(x => x.RealName.Contains(term) || x.EmployeeNo.Contains(term) || x.Email.Contains(term));
@@ -490,6 +517,9 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         else actor = await AccessService.LockActorAsync(connection, transaction, actor, ct);
         AccessService.RequireInternal(actor);
         await AccessService.RequirePermissionAsync(connection, transaction, actor, OutsourcePermissions.Settings, ct);
+        if (management)
+            await AccessService.RequirePermissionAsync(connection, transaction, actor, OutsourcePermissions.RecipientSettings, ct);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).RequireAll();
         return actor;
     }
 

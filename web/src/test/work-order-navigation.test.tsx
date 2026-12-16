@@ -18,7 +18,7 @@ const employee = {
   userType: 'INTERNAL' as const, supplierId: null, isSystemAdmin: false,
 }
 const allScreens = ['外发工令', '文件传递单', '审批', '对接联络表', '公告中心', '记录', 'IPMS 资料', '外协管理设定', '外发工令设定']
-const allGrants = ['outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:mail_view', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:ipms_view', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
+const allGrants = ['outsource:contact_view', 'outsource:view', 'oem:transfer_view', 'oem:flow_approve', 'outsource:send', 'outsource:mail_view', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:ipms_view', 'oem:notify_manage', 'oem:audit_view', 'announcement:publish']
 
 function Location() {
   const { pathname, search } = useLocation()
@@ -42,7 +42,7 @@ function renderWorkArea(initialPath = '/outsource/items') {
 }
 
 function menuLabels() {
-  return screen.getAllByRole('menuitem').map((item) => item.textContent)
+  return screen.queryAllByRole('menuitem').map((item) => item.textContent)
 }
 
 describe('工令协作模块导航', () => {
@@ -68,7 +68,7 @@ describe('工令协作模块导航', () => {
   it.each(['outsource:send', 'outsource:mail_retry'])('只有 %s 时拒绝记录直链', async (permission) => {
     useAuth.setState({ booted: true, permissions: [permission] })
     render(<MemoryRouter initialEntries={['/oem/records']}><App /></MemoryRouter>)
-    expect(await screen.findByText('无操作权限')).toBeVisible()
+    expect(await screen.findByText(/没有 ODM\/OEM工令协作 的可用功能/)).toBeVisible()
     expect(http.get).not.toHaveBeenCalled()
   })
 
@@ -91,24 +91,28 @@ describe('工令协作模块导航', () => {
   })
 
   it.each([
-    ['', ['公告中心']],
-    ['outsource:view', ['外发工令', '对接联络表', '公告中心']],
+    ['', []],
+    ['outsource:view', ['外发工令']],
     // 有厂商目录权限的人在「外协管理设定」里看联络表，不再多一个入口。
-    ['outsource:view,oem:directory_view', ['外发工令', '公告中心', '外协管理设定']],
-    ['outsource:fill', ['公告中心']],
-    ['outsource:send', ['公告中心']],
-    ['outsource:mail_retry', ['公告中心']],
-    ['outsource:mail_view', ['公告中心', '记录']],
-    ['outsource:settings,outsource:field_settings,outsource:ipms_settings', ['公告中心', '外协管理设定', '外发工令设定']],
+    ['outsource:view,outsource:contact_view,oem:directory_view', ['外发工令', '外协管理设定']],
+    ['outsource:fill', []],
+    ['outsource:send', []],
+    ['outsource:mail_retry', []],
+    ['outsource:mail_view', ['记录']],
+    ['outsource:settings,outsource:field_settings,outsource:ipms_settings', ['外协管理设定', '外发工令设定']],
     // 看 IPMS 资料与改连接设置各自授权。
-    ['outsource:ipms_view', ['公告中心', 'IPMS 资料']],
-    ['oem:company_manage', ['公告中心', '外协管理设定']],
-    ['oem:account_manage', ['公告中心', '外协管理设定']],
-    ['oem:directory_view', ['公告中心', '外协管理设定']],
-    ['oem:transfer_create', ['文件传递单', '公告中心']],
-    ['oem:approval_recover', ['审批', '公告中心']],
-    ['oem:file_policy_manage', ['审批', '公告中心']],
-    ['oem:audit_view', ['公告中心', '记录']],
+    ['outsource:ipms_view', ['IPMS 资料']],
+    ['oem:company_manage', ['外协管理设定']],
+    ['oem:account_manage', ['外协管理设定']],
+    ['oem:directory_view', ['外协管理设定']],
+    ['oem:transfer_create', ['文件传递单']],
+    ['oem:approval_recover', ['审批']],
+    ['oem:file_policy_manage', ['审批']],
+    ['oem:audit_view', ['记录']],
+    ['outsource:contact_view', ['对接联络表']],
+    ['outsource:contact_manage', []],
+    ['outsource:view,outsource:contact_view', ['外发工令', '对接联络表']],
+    ['announcement:view', ['公告中心']],
     ['announcement:reads', ['公告中心']],
   ] as [string, string[]][])('仅显示权限 %s 可用的菜单', (permission, expected) => {
     useAuth.setState({ permissions: permission ? permission.split(',') : [] })
@@ -122,7 +126,8 @@ describe('工令协作模块导航', () => {
     ['outsource:settings', '/outsource/settings'],
     ['outsource:ipms_view', '/outsource/ipms-data'],
     ['outsource:mail_view', '/oem/records'],
-    ['', '/oem/announcements'],
+    ['outsource:contact_view', '/outsource/contacts'],
+    ['announcement:view', '/oem/announcements'],
     ['outsource:view', '/outsource/items'],
   ])('切换栏按权限 %s 进入 %s', async (permission, path) => {
     const user = userEvent.setup()

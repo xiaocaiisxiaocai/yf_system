@@ -117,7 +117,8 @@ describe('ContactSheetPanel', () => {
     expect(Boolean(screen.queryByText('整份替换'))).toBe(isSystemAdmin)
   })
 
-  it('read-only users see the sheet without edit actions', async () => {
+  it('readers with export see the sheet without edit actions', async () => {
+    useAuth.setState({ permissions: ['outsource:contact_view', 'outsource:contact_export'] })
     mockGet()
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage={false} />)
     expect((await screen.findAllByText('串接说明')).length).toBeGreaterThan(0)

@@ -12,7 +12,7 @@ public sealed record UserScopePreviewRequest(
     IReadOnlyList<PermissionOverride>? PermissionOverrides = null);
 
 public sealed record UserScopePreviewResponse(
-    string Domain, string EffectiveScope, string EffectiveScopeLabel, string Source, string[] OrganizationNames);
+    string Domain, string EffectiveScope, string EffectiveScopeLabel, string Source, string[] OrganizationNames, string ScopeVersion);
 
 public sealed partial class UserService
 {
@@ -23,18 +23,21 @@ public sealed partial class UserService
         AccessService.RequireInternal(actor);
         await using var db = await dbFactory.CreateDbContextAsync(ct);
         await db.Database.OpenConnectionAsync(ct);
+        await using var snapshot = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         var connection = db.Database.Connection();
-        await AccessService.RequirePermissionAsync(connection, null, actor,
+        await AccessService.RequirePermissionAsync(connection, db.Database.RequireTransaction(), actor,
             request.UserId.HasValue ? "user:manage" : "user:create", ct);
         var id = request.UserId ?? 0;
         if (request.UserId.HasValue && !await db.Users.AnyAsync(u => u.Id == id && u.UserType == UserTypes.Internal, ct))
             throw ApiException.NotFound();
+        if (request.UserId.HasValue) await RequireUserReadAsync(db, actor, ct);
+        var version = await AuthorizationStamp.ScopeVersionAsync(db, request.RoleId, ct);
         var newRole = !request.UserId.HasValue || !await db.UserRoles.AnyAsync(x => x.UserId == id && x.RoleId == request.RoleId, ct);
         if ((newRole && request.UserId.HasValue) || request.Scopes is not null || request.PermissionOverrides is not null)
-            await AccessService.RequirePermissionAsync(connection, null, actor, "user:grant", ct);
+            await AccessService.RequirePermissionAsync(connection, db.Database.RequireTransaction(), actor, "user:grant", ct);
         if (newRole)
         {
-            if (!(await permissionCeiling.GetManageableRoleIdsAsync(connection, null, actor, [request.RoleId], ct)).Contains(request.RoleId))
+            if (!(await permissionCeiling.GetManageableRoleIdsAsync(connection, db.Database.RequireTransaction(), actor, [request.RoleId], ct)).Contains(request.RoleId))
                 throw ApiException.Forbidden();
             await EnsureRoleAssignableAsync(db, request.RoleId, ct);
         }
@@ -71,7 +74,7 @@ public sealed partial class UserService
                 : domain == DataScopeDomains.Announcement ? "公告权限默认" : "主管默认";
             var names = organizations.Where(x => range.OrgIds.Contains(x.Id)
                 && (domain != DataScopeDomains.Announcement || x.Kind == "DEPARTMENT")).Select(x => x.Name).ToArray();
-            return new UserScopePreviewResponse(domain, range.Scope, DataScopeValues.Label(scope), source, names);
+            return new UserScopePreviewResponse(domain, range.Scope, DataScopeValues.Label(scope), source, names, version);
         }).ToArray();
     }
 

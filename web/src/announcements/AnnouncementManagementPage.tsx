@@ -27,7 +27,7 @@ type Panel = DetailPanel | { mode: 'reads' | 'withdraw' | 'remove'; row: ManageR
 
 function ManagementPreview({ detail, onClose }: { detail: ManageDetail; onClose: () => void }) {
   const external = detail.externalScope === 'ALL' ? '全部 ODM/OEMA 公司'
-    : detail.externalScope === 'SELECTED' ? detail.companies.map(item => item.name).join('、') || '未选公司' : '未选择'
+    : detail.externalScope === 'SELECTED' ? detail.companies.map(item => item.name).join('、') || '未选公司' : '不对外发布'
   return <Modal className="announcement-dialog" visible title="管理预览" footer={null} onCancel={onClose} style={{ width: 'min(720px, 96vw)' }}>
     <h3 className="announcement-title">{detail.title}</h3>
     <dl className="announcement-metadata">

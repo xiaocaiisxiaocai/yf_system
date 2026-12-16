@@ -56,7 +56,7 @@ public sealed partial class AnnouncementManagementService
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         var access = await AuthorizeAsync(uow, actor, ct);
         if (!access.Publish) throw ApiException.Forbidden();
-        return await LoadOptionsAsync(uow.Db, access.ActorId, ct);
+        return await LoadOptionsAsync(uow.Db, access, ct);
     }
 
     public async Task<PageResponse<AnnouncementReadRow>> ReadsAsync(CurrentUser actor, ulong id, int? page,

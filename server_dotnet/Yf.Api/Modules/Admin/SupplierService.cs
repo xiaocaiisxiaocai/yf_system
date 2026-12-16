@@ -191,6 +191,9 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
             : await PasswordService.HashAsync(request.Password, ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await GateAsync(context, actor, "supplier:account", ct);
+        if (importedInitialPassword)
+            await AccessService.RequirePermissionAsync(context.Database.Connection(), context.Database.RequireTransaction(),
+                actor, "supplier:account_import", ct);
         var supplier = await FindAsync(context, supplierId, ct) ?? throw ApiException.NotFound();
         if (supplier.Status != AccountStatuses.Active) throw ApiException.BadRequest("供应商已被停用");
         var employeeNo = request.EmployeeNo.Trim();

@@ -23,7 +23,7 @@ public sealed record ActorFacts(
     string Realm, ulong Id, ulong? CompanyId, bool CanView, bool CanDownload, bool CanCreate,
     bool HasActiveReviewTask, bool HasAnyTask, bool CanRecover = false, bool SeesAll = false, bool IsNotified = false,
     bool InScope = false, bool CanUpdateDraft = false, bool CanDeleteDraft = false, bool HasOutsourceFileAccess = false,
-    bool CanPreview = false)
+    bool CanPreview = false, bool CanDownloadReference = false, bool CanWithdraw = false)
 {
     public static ActorFacts For(OemActor actor, IReadOnlySet<string> permissions, bool hasActiveReviewTask, bool hasAnyTask,
         bool seesAll = false, bool isNotified = false, bool inScope = false) => actor switch
@@ -33,11 +33,13 @@ public sealed record ActorFacts(
             permissions.Contains(OemPermissions.TransferView), permissions.Contains(OemPermissions.FileDownload),
             permissions.Contains(OemPermissions.TransferCreate), hasActiveReviewTask, hasAnyTask,
             permissions.Contains(OemPermissions.ApprovalRecover), seesAll, isNotified, inScope,
-            // Draft writes are independent grants: update, delete (create holders keep it for retries) and send.
+            // Draft writes are independent grants: update, delete and send.
             permissions.Contains(OemPermissions.TransferUpdate),
-            permissions.Contains(OemPermissions.TransferDelete) || permissions.Contains(OemPermissions.TransferCreate),
-            permissions.Contains(OemPermissions.OutsourceFileView),
-            permissions.Contains(OemPermissions.FilePreview)),
+            permissions.Contains(OemPermissions.TransferDelete),
+            permissions.Contains("outsource:view") && permissions.Contains(OemPermissions.OutsourceFileView),
+            permissions.Contains(OemPermissions.FilePreview),
+            permissions.Contains(OemPermissions.OutsourceFileDownload),
+            permissions.Contains(OemPermissions.TransferWithdraw)),
     };
 
     /// <summary>View permission over this transfer although it is not the actor's own: administrators and supervisors in scope.</summary>
@@ -48,7 +50,7 @@ public enum ContentPurpose { None, Recipient, Sender, Review, Reference }
 
 public sealed record TransferCapabilities(
     bool View, bool EditDraft, ContentPurpose DownloadAccess, ContentPurpose PreviewAccess, bool RecoveryOnly = false,
-    bool DeleteDraft = false, bool SendDraft = false)
+    bool DeleteDraft = false, bool SendDraft = false, bool CanWithdraw = false)
 {
     public bool CanDownload => DownloadAccess != ContentPurpose.None;
     public bool CanPreview => PreviewAccess != ContentPurpose.None;
@@ -102,7 +104,8 @@ public static class TransferAccess
         var reference = actor.Realm == OemRealms.Internal && actor.HasOutsourceFileAccess
             && transfer.BoundToOutsourceItem && transfer.Lifecycle == TransferLifecycle.Released
             ? ContentPurpose.Reference : ContentPurpose.None;
-        if (!view) return new(false, false, reference, reference);
+        var referenceDownload = actor.CanDownloadReference ? reference : ContentPurpose.None;
+        if (!view) return new(false, false, referenceDownload, reference);
         if (closedWithoutRelease) return new(true, false, ContentPurpose.None, ContentPurpose.None);
 
         var recoveryOnly = recoveryView && !isActualSender && !actor.ViewsAll && !actor.HasAnyTask;
@@ -113,19 +116,20 @@ public static class TransferAccess
             var content = isActualSender ? ContentPurpose.Sender
                 : outbound && !isOem && (actor.HasActiveReviewTask || actor.HasAnyTask) ? ContentPurpose.Review
                 : ContentPurpose.None;
-            return new(true, false, content, content, recoveryOnly);
+            return new(true, false, content, content, recoveryOnly,
+                CanWithdraw: !isOem && outbound && isActualSender && actor.CanCreate && actor.CanWithdraw);
         }
 
         // The sender, reviewers and vendor keep their workflow rights. For other viewers, evaluate
         // each action separately: reading via an outsourcing reference never produces a receipt.
-        ContentPurpose ReleasedAccess(bool granted)
+        ContentPurpose ReleasedAccess(bool granted, ContentPurpose fallback)
         {
             if (isOem) return outbound ? ContentPurpose.Recipient : ContentPurpose.Sender;
-            if (!outbound) return actor.CanView && granted ? ContentPurpose.Recipient : reference;
+            if (!outbound) return actor.CanView && granted ? ContentPurpose.Recipient : fallback;
             if (isActualSender) return ContentPurpose.Sender;
             if (actor.HasAnyTask) return ContentPurpose.Review;
-            return actor.ViewsAll && granted ? ContentPurpose.Sender : reference;
+            return actor.ViewsAll && granted ? ContentPurpose.Sender : fallback;
         }
-        return new(true, false, ReleasedAccess(actor.CanDownload), ReleasedAccess(actor.CanPreview), recoveryOnly);
+        return new(true, false, ReleasedAccess(actor.CanDownload, referenceDownload), ReleasedAccess(actor.CanPreview, reference), recoveryOnly);
     }
 }

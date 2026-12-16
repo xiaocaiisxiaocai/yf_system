@@ -8,6 +8,7 @@ namespace Yf.Api.Modules.Oem.Policies;
 
 public sealed record RetentionTemplateCreate(string Name, string Mode, uint? ReleaseTtlMinutes, uint? ReceiptGraceMinutes);
 public sealed record RetentionTemplateUpdate(string Name, string Mode, uint? ReleaseTtlMinutes, uint? ReceiptGraceMinutes, string Status, ulong? Version);
+public sealed record OemRetentionImpactResponse(int Transfers, int Files, int ImmediatelyDue);
 public sealed record OemSettingItem(string Key, string? Value);
 public sealed record OemSettingsUpdate(OemSettingItem[] Items);
 
@@ -39,6 +40,19 @@ public sealed class OemRetentionTemplateService(IDbContextFactory<YfDbContext> d
         return new[] { Json(template) };
     }
 
+    /// <summary>The editor changes the active policy in place. Use a read-only context and the same
+    /// expiry calculation as the eventual write. No audit, template or transfer mutation is persisted.</summary>
+    public async Task<OemRetentionImpactResponse> PreviewAsync(OemActor actor, RetentionTemplateCreate request, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
+        await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.RetentionTemplateManage, ct);
+        RetentionStrategies.For(request.Mode).Validate(request.ReleaseTtlMinutes, request.ReceiptGraceMinutes);
+        var currentId = await uow.Db.OemRetentionTemplates.AsNoTracking().Where(item => item.Status == OemStatus.Active)
+            .OrderBy(item => item.Id).Select(item => item.Id).FirstOrDefaultAsync(ct);
+        return await CalculateImpactAsync(uow, currentId,
+            new RetentionSnapshot(request.Mode, request.ReleaseTtlMinutes, request.ReceiptGraceMinutes), ct);
+    }
+
     public async Task<OemRetentionTemplateResponse> CreateAsync(OemActor actor, RetentionTemplateCreate request, CancellationToken ct)
     {
         var name = OemValidation.RequiredText(request.Name, "策略名称", 64);
@@ -57,7 +71,7 @@ public sealed class OemRetentionTemplateService(IDbContextFactory<YfDbContext> d
         await uow.Db.SaveChangesAsync(ct);
         var applied = await ApplyToExistingTransfersAsync(uow, ct);
         await audit.WriteAsync(uow, current, "OEM_RETENTION_TEMPLATE_CREATE", "oem_retention_template", template.Id,
-            new { targetName = name, template.Mode, template.ReleaseTtlMinutes, template.ReceiptGraceMinutes, deactivatedTemplateIds = deactivated, applied.Transfers, applied.Files }, ct);
+            new { targetName = name, template.Mode, template.ReleaseTtlMinutes, template.ReceiptGraceMinutes, deactivatedTemplateIds = deactivated, applied.Transfers, applied.Files, applied.ImmediatelyDue }, ct);
         await uow.CommitAsync(ct);
         return Json(template);
     }
@@ -103,7 +117,7 @@ public sealed class OemRetentionTemplateService(IDbContextFactory<YfDbContext> d
         await uow.Db.SaveChangesAsync(ct);
         var applied = await ApplyToExistingTransfersAsync(uow, ct);
         await audit.WriteAsync(uow, current, "OEM_RETENTION_TEMPLATE_UPDATE", "oem_retention_template", id,
-            new { targetName = name, changes, deactivatedTemplateIds = deactivated, applied.Transfers, applied.Files }, ct);
+            new { targetName = name, changes, deactivatedTemplateIds = deactivated, applied.Transfers, applied.Files, applied.ImmediatelyDue }, ct);
         await uow.CommitAsync(ct);
         return Json(template);
     }
@@ -120,20 +134,29 @@ public sealed class OemRetentionTemplateService(IDbContextFactory<YfDbContext> d
     /// overdue at once, and the purge worker then deletes them. Runs inside the management transaction, which already
     /// serialises with every OEM business transaction and the purge worker.
     /// </summary>
-    private static async Task<(int Transfers, int Files)> ApplyToExistingTransfersAsync(OemUnitOfWork uow, CancellationToken ct)
+    private static async Task<OemRetentionImpactResponse> ApplyToExistingTransfersAsync(OemUnitOfWork uow, CancellationToken ct)
     {
         var effective = await EffectiveActiveAsync(uow.Db, ct);
-        var transfers = await uow.Db.OemTransfers
+        var impact = await CalculateImpactAsync(uow, effective.Id,
+            new RetentionSnapshot(effective.Mode, effective.ReleaseTtlMinutes, effective.ReceiptGraceMinutes), ct);
+        await uow.Db.SaveChangesAsync(ct);
+        return impact;
+    }
+
+    private static async Task<OemRetentionImpactResponse> CalculateImpactAsync(
+        OemUnitOfWork uow, ulong templateId, RetentionSnapshot snapshot, CancellationToken ct)
+    {
+        // Detached entities in a preview allow the file calculation to use the projected transfer expiry.
+        var transfers = await (uow.IsWrite ? uow.Db.OemTransfers.AsQueryable() : uow.Db.OemTransfers.AsNoTracking())
             .Where(item => item.RetentionMode != null
                 && (item.LifecycleStatus == TransferLifecycle.Sealed || item.LifecycleStatus == TransferLifecycle.Released))
             .ToArrayAsync(ct);
-        var snapshot = new RetentionSnapshot(effective.Mode, effective.ReleaseTtlMinutes, effective.ReceiptGraceMinutes);
         var strategy = snapshot.Strategy;
         var released = transfers.Where(item => item.LifecycleStatus == TransferLifecycle.Released && item.ReleasedAt is not null)
             .ToDictionary(item => item.Id);
         string?[] reasons = [null, PurgeReasons.Retention];
         string[] stored = [PayloadStatuses.Quarantined, PayloadStatuses.Available];
-        var files = released.Count == 0 ? [] : await uow.Db.OemTransferFiles
+        var files = released.Count == 0 ? [] : await (uow.IsWrite ? uow.Db.OemTransferFiles.AsQueryable() : uow.Db.OemTransferFiles.AsNoTracking())
             .Where(file => stored.Contains(file.PayloadStatus) && reasons.Contains(file.PurgeReason)
                 && uow.Db.OemTransfers.Any(item => item.Id == file.TransferId && item.LifecycleStatus == TransferLifecycle.Released))
             .ToArrayAsync(ct);
@@ -142,10 +165,10 @@ public sealed class OemRetentionTemplateService(IDbContextFactory<YfDbContext> d
         {
             var expiresAt = transfer.LifecycleStatus == TransferLifecycle.Released && transfer.ReleasedAt is DateTime releasedAt
                 ? strategy.ExpiresAt(snapshot, releasedAt) : transfer.ExpiresAt;
-            if (transfer.RetentionTemplateId == effective.Id && transfer.RetentionMode == snapshot.Mode
+            if (transfer.RetentionTemplateId == templateId && transfer.RetentionMode == snapshot.Mode
                 && transfer.ReleaseTtlMinutes == snapshot.ReleaseTtlMinutes && transfer.ReceiptGraceMinutes == snapshot.ReceiptGraceMinutes
                 && transfer.ExpiresAt == expiresAt) continue;
-            transfer.RetentionTemplateId = effective.Id;
+            transfer.RetentionTemplateId = templateId;
             transfer.RetentionMode = snapshot.Mode;
             transfer.ReleaseTtlMinutes = snapshot.ReleaseTtlMinutes;
             transfer.ReceiptGraceMinutes = snapshot.ReceiptGraceMinutes;
@@ -155,6 +178,7 @@ public sealed class OemRetentionTemplateService(IDbContextFactory<YfDbContext> d
             changedTransfers++;
         }
         var changedFiles = 0;
+        var immediatelyDue = 0;
         foreach (var file in files)
         {
             if (!released.TryGetValue(file.TransferId, out var transfer)) continue;
@@ -163,14 +187,14 @@ public sealed class OemRetentionTemplateService(IDbContextFactory<YfDbContext> d
                 due = strategy.PurgeDueAfterFirstReceipt(snapshot, due, transfer.ExpiresAt, firstReceipt);
             var reason = due is null ? null : PurgeReasons.Retention;
             if (file.PurgeDueAt == due && file.PurgeReason == reason) continue;
+            if (due <= uow.Now && (file.PurgeDueAt is null || file.PurgeDueAt > uow.Now)) immediatelyDue++;
             file.PurgeDueAt = due;
             file.PurgeReason = reason;
             file.ConcurrencyVersion++;
             file.UpdatedAt = uow.Now;
             changedFiles++;
         }
-        await uow.Db.SaveChangesAsync(ct);
-        return (changedTransfers, changedFiles);
+        return new(changedTransfers, changedFiles, immediatelyDue);
     }
 
     private static Task<OemRetentionTemplate[]> LockAllAsync(OemUnitOfWork uow, CancellationToken ct) =>

@@ -25,18 +25,20 @@ public sealed class OemInspectionTests
     [Fact]
     public void DraftsArePrivateToTheirAuthor()
     {
-        // 草稿写操作各自独立授权：编辑要 update，删除要 delete（create 持有者保留重试能力）。
+        // 草稿写操作各自独立授权：编辑要 update，删除要 delete。
         Assert.True(TransferAccess.Evaluate(Outbound(TransferLifecycle.Draft), Staff(1, updateDraft: true)).EditDraft);
         Assert.True(TransferAccess.Evaluate(Outbound(TransferLifecycle.Draft), Staff(1, deleteDraft: true)).DeleteDraft);
-        // 只有创建权的发送者：生产映射把 create 同时视作"可删自有草稿"，但不隐含编辑权限。
+        // 只有创建权的发送者：创建不含删除、编辑或撤回。
         var creatorFacts = ActorFacts.For(
             new InternalOemActor(new CurrentUser(1, "draft-sender", "INTERNAL", null), "sid"),
             new HashSet<string>(StringComparer.Ordinal) { OemPermissions.TransferCreate }, false, false);
-        Assert.True(creatorFacts.CanDeleteDraft);
+        Assert.False(creatorFacts.CanDeleteDraft);
         Assert.False(creatorFacts.CanUpdateDraft);
         var creator = TransferAccess.Evaluate(Outbound(TransferLifecycle.Draft), creatorFacts);
         Assert.True(creator.SendDraft);
-        Assert.True(creator.DeleteDraft);
+        Assert.False(creator.DeleteDraft);
+        Assert.False(TransferAccess.Evaluate(Outbound(TransferLifecycle.Sealed), creatorFacts).CanWithdraw);
+        Assert.True(TransferAccess.Evaluate(Outbound(TransferLifecycle.Sealed), creatorFacts with { CanWithdraw = true }).CanWithdraw);
         Assert.False(creator.EditDraft);
         Assert.False(TransferAccess.Evaluate(Outbound(TransferLifecycle.Draft), Staff(1)).EditDraft);
         Assert.False(TransferAccess.Evaluate(Outbound(TransferLifecycle.Draft), Staff(2, view: true, download: true)).View);
@@ -63,7 +65,7 @@ public sealed class OemInspectionTests
         }
 
         var linked = Inbound(released) with { BoundToOutsourceItem = true };
-        var viaReference = TransferAccess.Evaluate(linked, previewer with { HasOutsourceFileAccess = true });
+        var viaReference = TransferAccess.Evaluate(linked, previewer with { HasOutsourceFileAccess = true, CanDownloadReference = true });
         Assert.Equal(ContentPurpose.Recipient, viaReference.PreviewAccess);
         Assert.Equal(ContentPurpose.Reference, viaReference.DownloadAccess);
         Assert.False(viaReference.IsRecipient);
@@ -114,6 +116,9 @@ public sealed class OemInspectionTests
             var capabilities = TransferAccess.Evaluate(transfer, reference);
             Assert.Equal(ContentPurpose.Reference, capabilities.ContentAccess);
             Assert.True(capabilities.CanReadContent);
+            Assert.True(capabilities.CanPreview);
+            Assert.False(capabilities.CanDownload);
+            Assert.True(TransferAccess.Evaluate(transfer, reference with { CanDownloadReference = true }).CanDownload);
             Assert.False(capabilities.View);
             Assert.False(capabilities.IsRecipient);
         }

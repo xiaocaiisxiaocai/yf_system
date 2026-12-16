@@ -68,6 +68,8 @@ const SUPPLIER_CONTACT_WORKBOOK: ExcelWorkbookSheet[] = [
 export default function SupplierList() {
   const canManageSuppliers = useAuth((state) => state.hasPerm('supplier:manage'))
   const canManageAccounts = useAuth((state) => state.hasPerm('supplier:account'))
+  const canImportAccounts = useAuth((state) => state.hasPerm('supplier:account') && state.hasPerm('supplier:account_import'))
+  const canImportContacts = useAuth((state) => state.hasPerm('supplier:manage') && state.hasPerm('supplier:contact_import'))
   const canResetPasswords = useAuth((state) => state.hasPerm('supplier:reset_password'))
   const canExportAccounts = useAuth((state) => state.hasPerm('supplier:account_export'))
   const canExportContacts = useAuth((state) => state.hasPerm('supplier:contact_export'))
@@ -378,8 +380,8 @@ export default function SupplierList() {
         </Space>
         <Space wrap>
           <ToolbarMenuButton label="导入" items={[
-            canManageAccounts && { key: 'accounts', label: '导入账号', onClick: () => setAccountImportOpen(true) },
-            canManageSuppliers && { key: 'contacts', label: '导入联络人', onClick: () => setContactImportOpen(true) },
+            canImportAccounts && { key: 'accounts', label: '导入账号', onClick: () => setAccountImportOpen(true) },
+            canImportContacts && { key: 'contacts', label: '导入联络人', onClick: () => setContactImportOpen(true) },
           ]} />
           <ToolbarMenuButton label="导出" items={[
             canExportAccounts && { key: 'accounts', label: '导出账号', loading: accountExporting, onClick: () => void exportSupplierAccounts() },
@@ -490,7 +492,7 @@ export default function SupplierList() {
                       </Button>
                       {selectedSupplier.status === 'ACTIVE' ? (
                         <DangerPopconfirm
-                          title="停用后其所有账号无法登录，确认？"
+                          title="停用后，该供应商的所有账号将退出且无法登录。确认停用？"
                           disabled={togglingSupplierIds.has(selectedSupplier.id)}
                           onOk={() => toggleStatus(selectedSupplier)}
                         >
@@ -521,7 +523,7 @@ export default function SupplierList() {
                       )}
                       {canDelete && (
                         <DangerPopconfirm
-                          title="删除后不可恢复；存在任何供应商账号或关联项目时无法删除。确认？"
+                          title="将同时删除该供应商的所有联络人，无法恢复。有关联项目、Robot 料号或账号时不能删除。确认删除？"
                           onOk={() => remove(selectedSupplier)}
                         >
                           <Button size="small" status="danger">删除</Button>
@@ -554,7 +556,7 @@ export default function SupplierList() {
 
       <SupplierEditModal
         editing={editing}
-        editOpen={editOpen}
+        editOpen={canManageSuppliers && editOpen}
         saving={saving}
         form={form}
         onOk={submit}
@@ -562,7 +564,7 @@ export default function SupplierList() {
       />
 
       <ExcelImportDialog<SupplierAccountWorkbookRow>
-        visible={accountImportOpen}
+        visible={canImportAccounts && accountImportOpen}
         title="导入 Robot 供应商账号"
         templateName="Robot供应商账号导入模板.xlsx"
         requiredHeaders={SUPPLIER_ACCOUNT_HEADERS}
@@ -575,7 +577,7 @@ export default function SupplierList() {
         onClose={() => setAccountImportOpen(false)}
       />
       <ExcelImportDialog<SupplierContactWorkbookRow>
-        visible={contactImportOpen}
+        visible={canImportContacts && contactImportOpen}
         title="导入 Robot 供应商联络人"
         templateName="Robot供应商联络人导入模板.xlsx"
         requiredHeaders={SUPPLIER_CONTACT_HEADERS}

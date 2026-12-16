@@ -98,7 +98,7 @@ describe('外协邮件发送', () => {
 
   it('发送记录显示状态与被拒地址，失败的邮件可重新发送', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:mail_view', 'outsource:mail_retry'])
+    setSession(['outsource:mail_view', 'outsource:mail_attachment', 'outsource:mail_retry'])
     const mail = {
       id: 5, batchKey: 'k', kind: 'NOTICE', vendorId: 1, vendorName: '鼎亚', subject: '【外发通知】鼎亚', status: 'FAILED',
       recipients: [
@@ -126,7 +126,7 @@ describe('外协邮件发送', () => {
   })
 
   it('查看记录及发送新邮件均不包含重试权限', async () => {
-    setSession(['outsource:view', 'outsource:send', 'outsource:mail_view'])
+    setSession(['outsource:view', 'outsource:send', 'outsource:mail_view', 'outsource:mail_attachment'])
     const mail = {
       id: 6, kind: 'NOTICE', vendorName: '鼎亚', subject: '查阅旧通知', status: 'FAILED',
       recipients: [], workOrderNos: ['A1'], attachmentName: '旧通知.xlsx', createdAt: '2026-11-10T01:00:00Z',
@@ -141,7 +141,7 @@ describe('外协邮件发送', () => {
   })
 
   it('邮件含有其他人员负责发送的外发类型时，重新发送变灰', async () => {
-    setSession(['outsource:mail_view', 'outsource:mail_retry'])
+    setSession(['outsource:mail_view', 'outsource:mail_attachment', 'outsource:mail_retry'])
     const mail = {
       id: 6, batchKey: 'k', kind: 'NOTICE', vendorId: 1, vendorName: '鼎亚', subject: '【外发通知】鼎亚', status: 'FAILED',
       recipients: [], workOrderNos: ['A1'], attachmentName: null, attempts: 1, lastError: '连线失败',
@@ -158,7 +158,7 @@ describe('外协邮件发送', () => {
 
   it('显示厂商发起的两种转迅得电控邮件，失败可重发', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:mail_view', 'outsource:mail_retry'])
+    setSession(['outsource:mail_view', 'outsource:mail_attachment', 'outsource:mail_retry'])
     const handoff = {
       id: 6, kind: 'ELECTRICAL_HANDOFF', vendorId: 1, vendorName: '鼎亚', subject: '【转迅得电控】鼎亚 工令 A1', status: 'SENT',
       recipients: [], workOrderNos: ['A1'], attachmentName: null, attempts: 1, lastError: null,
@@ -319,7 +319,7 @@ describe('外协邮件发送', () => {
 
   it('点击重新发送仅旋转重新发送按钮，不会误让附件按钮进入加载态', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:mail_view', 'outsource:mail_retry'])
+    setSession(['outsource:mail_view', 'outsource:mail_attachment', 'outsource:mail_retry'])
     const mail = {
       id: 11, batchKey: 'k11', kind: 'NOTICE', vendorId: 1, vendorName: '鼎亚', subject: '【外发通知】鼎亚重发测试', status: 'FAILED',
       recipients: [{ kind: 'TO', email: 'd1@vendor.test', name: null, source: 'VENDOR', rejected: true }],

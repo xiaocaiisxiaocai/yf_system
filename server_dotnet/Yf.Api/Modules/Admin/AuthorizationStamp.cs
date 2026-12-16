@@ -12,6 +12,9 @@ namespace Yf.Api.Modules.Admin;
 /// </summary>
 internal static class AuthorizationStamp
 {
+    internal static string OrganizationVersion(IEnumerable<Department> nodes) =>
+        Hash(nodes.OrderBy(d => d.Id).Select(d => new { d.Id, d.Name, d.ParentId, d.LeaderAccountId, d.Status, d.Kind }).ToArray());
+
     private static string Hash<T>(T value) => Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
 
     public static void Check(string? expected, string actual)
@@ -20,7 +23,20 @@ internal static class AuthorizationStamp
             throw ApiException.VersionConflict("资料或权限已被其他管理员修改，请重新打开后核对变更");
     }
 
-    public static async Task<Dictionary<ulong, string>> RolesAsync(YfDbContext db, ulong[] ids,
+    internal static async Task<string> ScopeVersionAsync(YfDbContext db, ulong roleId, CancellationToken ct)
+    {
+        var role = await db.Roles.Where(r => r.Id == roleId).Select(r => new { r.Id, r.Status, r.IsBuiltIn, r.Name }).SingleOrDefaultAsync(ct);
+        var grants = await db.RolePermissions.Where(p => p.RoleId == roleId).OrderBy(p => p.PermissionId).Select(p => p.PermissionId).ToArrayAsync(ct);
+        var defaults = await db.RoleDataScopes.Where(x => x.RoleId == roleId).OrderBy(x => x.Domain).Select(x => new { x.Domain, x.Scope }).ToArrayAsync(ct);
+        var orgs = await db.RoleDataScopeOrgs.Where(x => x.RoleId == roleId).OrderBy(x => x.Domain).ThenBy(x => x.OrgId).Select(x => new { x.Domain, x.OrgId }).ToArrayAsync(ct);
+        return Hash(new { role, grants, defaults, orgs, Tree = await OrganizationVersionAsync(db, ct) });
+    }
+
+    internal static async Task<string> OrganizationVersionAsync(YfDbContext db, CancellationToken ct) =>
+        Hash(await db.Departments.OrderBy(d => d.Id)
+            .Select(d => new { d.Id, d.Name, d.ParentId, d.LeaderAccountId, d.Status, d.Kind }).ToArrayAsync(ct));
+
+    public static async Task<Dictionary<ulong, (string Version, RoleOverrideCount[] Counts)>> RolesAsync(YfDbContext db, ulong[] ids,
         ILookup<ulong, ulong> permissions, CancellationToken ct)
     {
         if (ids.Length == 0) return [];
@@ -28,7 +44,20 @@ internal static class AuthorizationStamp
             .OrderBy(x => x.Domain).Select(x => new { x.RoleId, x.Domain, x.Scope }).ToArrayAsync(ct)).ToLookup(x => x.RoleId);
         var orgs = (await db.RoleDataScopeOrgs.AsNoTracking().Where(x => ids.Contains(x.RoleId))
             .OrderBy(x => x.Domain).ThenBy(x => x.OrgId).Select(x => new { x.RoleId, x.Domain, x.OrgId }).ToArrayAsync(ct)).ToLookup(x => x.RoleId);
-        return ids.ToDictionary(id => id, id => Hash(new { id, Permissions = permissions[id].Order(), Scopes = scopes[id], Orgs = orgs[id] }));
+        var members = (await db.UserRoles.Where(x => ids.Contains(x.RoleId))
+            .OrderBy(x => x.UserId).Select(x => new { x.UserId, x.RoleId }).ToArrayAsync(ct)).ToLookup(x => x.RoleId, x => x.UserId);
+        var exceptions = (await (from member in db.UserRoles
+                                join adjustment in db.UserPermissionOverrides on member.UserId equals adjustment.UserId
+                                where ids.Contains(member.RoleId)
+                                orderby member.UserId, adjustment.PermissionId
+                                select new { member.RoleId, member.UserId, adjustment.PermissionId, adjustment.Effect })
+            .ToArrayAsync(ct)).ToLookup(x => x.RoleId);
+        var tree = await OrganizationVersionAsync(db, ct);
+        return ids.ToDictionary(id => id, id => (
+            Hash(new { id, Permissions = permissions[id].Order(), Scopes = scopes[id], Orgs = orgs[id],
+                Members = members[id], Exceptions = exceptions[id], tree }),
+            exceptions[id].GroupBy(x => x.PermissionId).Select(group => new RoleOverrideCount(group.Key,
+                group.Count(x => x.Effect == PermissionEffects.Grant), group.Count(x => x.Effect == PermissionEffects.Deny))).ToArray()));
     }
 
     public static async Task<Dictionary<ulong, string>> UsersAsync(YfDbContext db, IReadOnlyList<User> users,

@@ -172,13 +172,7 @@ public sealed class OemTransferService(
         await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
         var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
         if (current is InternalOemActor)
-        {
-            // The sender's retry flow deletes its own failed draft first, so a create holder keeps that ability;
-            // the separate delete grant only widens who may remove a draft inside the sender's own scope.
-            var mayDelete = await OemAuthorizer.HasAsync(uow, current, OemPermissions.TransferDelete, ct)
-                || await OemAuthorizer.HasAsync(uow, current, OemPermissions.TransferCreate, ct);
-            if (!mayDelete) throw ApiException.Forbidden();
-        }
+            await OemAuthorizer.RequireAsync(uow, current, OemPermissions.TransferDelete, ct);
         var transfer = await LockOwnDraftAsync(uow, current, id, version, ct);
         await AbandonAsync(uow, transfer, current, "发送人删除草稿", PurgeReasons.DraftDeleted, ct);
         await dispatcher.CommitAsync(uow, ct);
@@ -300,6 +294,7 @@ public sealed class OemTransferService(
         var current = await OemAuthorizer.RecheckAsync(uow, actor, ct);
         if (current is not InternalOemActor) throw ApiException.Forbidden();
         await OemAuthorizer.RequireAsync(uow, current, OemPermissions.TransferCreate, ct);
+        await OemAuthorizer.RequireAsync(uow, current, OemPermissions.TransferWithdraw, ct);
         var transfer = await OemTransferProgression.LockTransferAsync(uow, id, ct);
         if (transfer.Direction != TransferDirections.InternalToOem || transfer.InternalSenderUserId != current.Id)
             throw ApiException.NotFound();

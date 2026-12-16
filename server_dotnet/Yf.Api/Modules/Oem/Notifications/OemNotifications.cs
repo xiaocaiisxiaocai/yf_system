@@ -59,7 +59,7 @@ internal static class OemRecipients
     }
 
     /// <summary>
-    /// Internal staff who can view and download ODM/OEMA files: by default on every vendor's notification list. System
+    /// Internal staff explicitly allowed to receive, view and download ODM/OEMA files are eligible for the notification list. System
     /// administrators are never on it: they already see every transfer and are not mailed about vendor files (leaders
     /// see their people's transfers without mail as well).
     /// </summary>
@@ -69,12 +69,12 @@ internal static class OemRecipients
             .Where(userRole => db.Roles.Any(role => role.Id == userRole.RoleId && role.Status == OemStatus.Active
                 && role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator))
             .Select(userRole => userRole.UserId).ToArrayAsync(ct)).ToHashSet();
-        return (await InternalWithAllAsync(db, ct, OemPermissions.TransferView, OemPermissions.FileDownload))
+        return (await InternalWithAllAsync(db, ct, OemPermissions.TransferView, OemPermissions.FileDownload, OemPermissions.Receive))
             .Where(holder => !admins.Contains(holder.Id)).ToArray();
     }
 
     /// <summary>
-    /// The list a vendor can choose from (one list for every vendor): every internal staff member with ODM/OEMA view + download,
+    /// The list a vendor can choose from (one list for every vendor): every internal staff member with ODM/OEMA view + download + receive,
     /// minus those an administrator removed. A person without an email can still be chosen and receives the transfer;
     /// they simply get no mail (<see cref="TransferInternalRecipientsAsync"/> keeps only those with an email).
     /// </summary>
@@ -86,7 +86,7 @@ internal static class OemRecipients
 
     /// <summary>
     /// The people the vendor chose to notify for this inbound transfer who are still on the list (not removed since,
-    /// still active with ODM/OEMA view + download) and have an email. Nobody else is mailed about the transfer.
+    /// still active with ODM/OEMA view + download + receive) and have an email. Nobody else is mailed about the transfer.
     /// </summary>
     public static async Task<MailRecipient[]> TransferInternalRecipientsAsync(YfDbContext db, ulong transferId, CancellationToken ct)
     {

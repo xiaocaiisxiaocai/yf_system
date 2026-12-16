@@ -22,7 +22,7 @@ function setSession() {
   useAuth.setState({
     token: 'internal-token',
     user: { id: 7, employeeNo: 'buyer', realName: '采购', email: 'buyer@example.test', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
-    permissions: ['outsource:settings'],
+    permissions: ['outsource:settings', 'outsource:recipient_settings'],
     
     mustChangePassword: false,
     booted: true,

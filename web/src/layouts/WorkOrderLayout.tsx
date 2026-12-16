@@ -1,3 +1,4 @@
+import { ANNOUNCEMENT_CENTER_PERMISSIONS } from '../announcements/announcementPermissions'
 import { Button, Result } from '@arco-design/web-react'
 import { IconBook, IconCheckCircle, IconEmail, IconFile, IconList, IconNotification, IconSettings, IconStorage, IconUserGroup } from '@arco-design/web-react/icon'
 import { useNavigate } from 'react-router-dom'
@@ -35,8 +36,8 @@ export default function WorkOrderLayout() {
     { path: '/oem/transfers', label: '文件传递单', icon: <IconFile />, visible: oem && (has('oem:transfer_create') || has('oem:transfer_view')) },
     { path: '/oem/approvals', label: '审批', icon: <IconCheckCircle />, visible: oem && (has('oem:flow_approve') || has('oem:approval_recover') || OEM_SETTINGS_PERMISSIONS.some(has)) },
     // 有厂商目录权限的人在「外协管理设定 → 厂商与账号」里看联络表，这里不再重复一个入口。
-    { path: CONTACT_SHEET_PATH, label: '对接联络表', icon: <IconBook />, visible: has(OUTSOURCE_PERMISSIONS.view) && !(oem && OEM_DIRECTORY_PERMISSIONS.some(has)) },
-    { path: '/oem/announcements', label: '公告中心', icon: <IconNotification />, visible: oem },
+    { path: CONTACT_SHEET_PATH, label: '对接联络表', icon: <IconBook />, visible: has(OUTSOURCE_PERMISSIONS.contactView) && !(oem && OEM_DIRECTORY_PERMISSIONS.some(has)) },
+    { path: '/oem/announcements', label: '公告中心', icon: <IconNotification />, visible: oem && ANNOUNCEMENT_CENTER_PERMISSIONS.some(has) },
     { path: '/oem/records', label: '记录', icon: <IconEmail />, visible: canViewMail || (oem && has('oem:audit_view')) },
     { path: '/outsource/ipms-data', label: 'IPMS 资料', icon: <IconStorage />, visible: has(OUTSOURCE_PERMISSIONS.ipmsView), admin: true },
     { path: OUTSOURCE_MANAGEMENT_PATH, label: '外协管理设定', icon: <IconUserGroup />, visible: oem && OUTSOURCE_MANAGEMENT_PERMISSIONS.some(has), admin: true },

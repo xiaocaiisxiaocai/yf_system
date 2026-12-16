@@ -169,8 +169,8 @@ function tokenExpiresSoon(token: string, minimumValiditySeconds = 60): boolean {
   }
 }
 
-/** 权限被管理员调整后，403 会触发一次资料刷新，让菜单和按钮及时收敛到服务端状态。 */
-async function refreshProfileAfterForbidden(): Promise<void> {
+/** 切回页面及收到权限拒绝时刷新资料，同一会话合并并发请求。 */
+export async function refreshSessionPermissions(): Promise<void> {
   const { token, generation } = useAuth.getState()
   if (!token) return
   const key = `${generation}:${token}`
@@ -404,7 +404,7 @@ http.interceptors.response.use(
     }
     if (status === 403 && biz !== 40303 && biz !== NETWORK_SCOPE_ERROR_CODE && !cfg?.url?.includes('/auth/profile')) {
       // 资料刷新放到后台（内部已去重并吞掉失败）：调用方立即拿到原始 403，不被最长 60 秒的资料请求拖住。
-      void refreshProfileAfterForbidden()
+      void refreshSessionPermissions()
     }
     const connectionMessage = error.code === 'ERR_NETWORK'
       ? '网络连接失败，请稍后重试'

@@ -8,7 +8,7 @@ namespace Yf.Api.Modules.Announcements;
 
 public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDbContext> dbFactory, AuditService audit)
 {
-    private sealed record ManagementAccess(ulong ActorId, bool Publish, bool Withdraw, bool Delete, bool Pin, bool Reads,
+    private sealed record ManagementAccess(ulong ActorId, bool Publish, bool External, bool Withdraw, bool Delete, bool Pin, bool Reads,
         DataScopeResolution Scope, bool IsAdmin)
     {
         public bool InScope(Announcement a) =>
@@ -23,7 +23,7 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
             var org = Scope.IsOrg;
             var self = Scope.IsSelf;
             return db.Announcements.AsNoTracking().Where(a => a.Status == "DRAFT"
-                ? Publish && a.CreatedBy == ActorId
+                ? Publish && a.CreatedBy == ActorId && (External || a.ExternalScope == null)
                 : (Withdraw && a.PublisherId == ActorId)
                     || (Delete && a.Status == "WITHDRAWN" && a.PublisherId == ActorId)
                     || ((Publish || Reads || Pin) &&
@@ -46,15 +46,16 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         if (!publish && !withdraw && !delete && !pin && !reads) throw ApiException.Forbidden();
         var scope = await DataScopeService.ResolveAsync(uow.Db, current.Id, DataScopeDomains.Announcement, ct);
         var admin = await AccessService.IsSystemAdminAsync(uow.Connection, uow.Transaction, current.Id, ct);
-        return new(current.Id, publish, withdraw, delete, pin, reads, scope, admin);
+        return new(current.Id, publish, publish && codes.Contains("announcement:external"), withdraw, delete, pin, reads, scope, admin);
     }
 
-    private static async Task<AnnouncementOptionsResponse> LoadOptionsAsync(YfDbContext db, ulong actorId, CancellationToken ct)
+    private static async Task<AnnouncementOptionsResponse> LoadOptionsAsync(YfDbContext db, ManagementAccess access, CancellationToken ct)
     {
-        var department = await AnnouncementOrganization.DepartmentAsync(db, actorId, ct);
+        var department = await AnnouncementOrganization.DepartmentAsync(db, access.ActorId, ct);
         var departments = await db.Departments.AsNoTracking()
             .Where(d => d.Status == AccountStatuses.Active && d.Kind == "DEPARTMENT")
             .OrderBy(d => d.Name).ThenBy(d => d.Id).Select(d => new AnnouncementOption(d.Id, d.Name)).ToArrayAsync(ct);
+        if (!access.External) return new(department?.Id, department?.Name, departments, []);
         var companies = await db.OemCompanies.AsNoTracking().Where(c => c.Status == OemStatus.Active)
             .OrderBy(c => c.SortNo).ThenBy(c => c.Id).Select(c => new AnnouncementCompanyOption(c.Id, c.Name,
                 db.OemAccounts.Count(a => a.Status == OemStatus.Active && a.OemCompanyId == c.Id))).ToArrayAsync(ct);
@@ -81,7 +82,8 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
     {
         await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
         var access = await AuthorizeAsync(uow, actor, ct);
-        if (!access.Publish) throw ApiException.Forbidden();
+        if (!access.Publish || (!access.External && (request.ExternalScope != null || request.CompanyIds is { Length: > 0 })))
+            throw ApiException.Forbidden();
         var db = uow.Db;
         var now = await OperationTimeAsync(db, ct);
         string? createKey = null;
@@ -111,7 +113,7 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         if (id.HasValue)
         {
             row = await LockedAsync(uow, id.Value, ct);
-            if (row.CreatedBy != actor.Id) throw ApiException.Forbidden();
+            if (row.CreatedBy != actor.Id || (row.ExternalScope != null && !access.External)) throw ApiException.Forbidden();
             if (row.Status != "DRAFT") throw ApiException.Conflict("仅草稿可编辑");
             if (request.Version != row.Version) throw ApiException.VersionConflict("草稿已变更，请刷新后再保存");
             row.Version++;
@@ -131,7 +133,7 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         if (internalScope is not ("OWN" or "ALL" or "SELECTED")
             || request.ExternalScope is not (null or "ALL" or "SELECTED"))
             throw ApiException.BadRequest("公告可见范围不正确");
-        var options = await LoadOptionsAsync(db, actor.Id, ct);
+        var options = await LoadOptionsAsync(db, access, ct);
         var departmentIds = internalScope == "SELECTED" ? (request.DepartmentIds ?? []).ToHashSet() : [];
         var companyIds = request.ExternalScope == "SELECTED" ? (request.CompanyIds ?? []).ToHashSet() : [];
         var departments = options.Departments.Where(d => departmentIds.Contains(d.Id)).ToArray();
@@ -169,7 +171,7 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         var access = await AuthorizeAsync(uow, actor, ct);
         if (!access.Publish) throw ApiException.Forbidden();
         var row = await LockedAsync(uow, id, ct);
-        if (row.CreatedBy != actor.Id) throw ApiException.Forbidden();
+        if (row.CreatedBy != actor.Id || (row.ExternalScope != null && !access.External)) throw ApiException.Forbidden();
         if (row.Status == "PUBLISHED" && row.PublisherId == actor.Id) return EmptyResponse.Instance;
         if (row.Status != "DRAFT") throw ApiException.Conflict("仅草稿可发布");
         if (version.HasValue && version != row.Version) throw ApiException.VersionConflict("草稿已变更，请重新预览后发布");
@@ -200,7 +202,7 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
                 x.Id == c.CompanyId && x.Status == OemStatus.Active), ct))
                 throw ApiException.BadRequest("请选择至少一家启用的 ODM/OEMA 公司，并移除已失效的公司");
         }
-        else throw ApiException.BadRequest("请选择外部可见范围");
+        else if (row.ExternalScope != null) throw ApiException.BadRequest("公告外部范围无效");
 
         await db.AnnouncementAssetLinks.Where(link => link.AnnouncementId == id && link.SortOrder == null)
             .ExecuteDeleteAsync(ct);

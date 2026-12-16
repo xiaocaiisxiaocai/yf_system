@@ -282,7 +282,7 @@ internal static class UploadActivity
         // otherwise block the material review until it expires.
         if (actor.IsInternal)
             return isResponsibleUser && projectStatus == ProjectStatuses.InProgress
-                && (actor.Id != uploaderId || canUpload);
+                && canUpload;
         if (actor.Id == uploaderId) return canUpload;
         return actor.UserType == UserTypes.Supplier
             && actor.SupplierId is ulong supplierId

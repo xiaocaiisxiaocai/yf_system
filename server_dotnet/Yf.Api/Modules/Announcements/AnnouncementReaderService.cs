@@ -115,6 +115,7 @@ public sealed class AnnouncementReaderService(IDbContextFactory<YfDbContext> dbF
             return published.Where(item => item.ExternalScope == "ALL" || (item.ExternalScope == "SELECTED" &&
                 db.AnnouncementCompanies.Any(target => target.AnnouncementId == item.Id && target.CompanyId == vendor.CompanyId)));
 
+        await OemAuthorizer.RequireAsync(uow, current, "announcement:view", ct);
         var department = await AnnouncementOrganization.DepartmentAsync(db, current.Id, ct);
         if (department is null) return published.Where(item => item.InternalScope == "ALL");
         var departmentId = department.Id;

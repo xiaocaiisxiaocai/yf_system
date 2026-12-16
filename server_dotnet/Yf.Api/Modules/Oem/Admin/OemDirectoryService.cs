@@ -61,7 +61,7 @@ public sealed record OemRecipientRemovalRequest(bool Removed);
 /// <summary>People to put back on the notification list (re-import).</summary>
 public sealed record OemRecipientRestoreRequest(ulong[]? UserIds);
 
-public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory, OemAuditWriter audit)
+public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory, OemAuditWriter audit)
 {
     internal const int MaximumCompanyImportRows = 500;
     internal const int MaximumAccountImportRows = 100;
@@ -78,6 +78,17 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         throw ApiException.Forbidden();
     }
 
+    // Resolve management and action permissions together, including personal overrides.
+    private static async Task<InternalOemActor> RequireDirectoryActionAsync(
+        OemUnitOfWork uow, OemActor actor, string manage, string? action, CancellationToken ct)
+    {
+        if (await OemAuthorizer.RecheckAsync(uow, actor, ct) is not InternalOemActor current)
+            throw ApiException.Forbidden("仅公司内部账号可以执行该操作");
+        var codes = await OemAuthorizer.InternalPermissionsAsync(uow, current.Id, ct);
+        if (!codes.Contains(manage) || (action is not null && !codes.Contains(action))) throw ApiException.Forbidden();
+        return current;
+    }
+
     public async Task<OemPageResponse<OemCompanyListItemResponse>> ListCompaniesAsync(OemActor actor, ulong page, uint size, ulong offset, string? keyword, string? status, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
@@ -88,17 +99,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         if (!codes.Contains(OemPermissions.CompanyManage) && !codes.Contains(OemPermissions.AccountManage)
             && !codes.Contains(OemPermissions.ContactManage) && !codes.Contains(OemPermissions.DirectoryView))
             throw ApiException.Forbidden();
-        var query = uow.Db.OemCompanies.AsNoTracking();
-        if (!string.IsNullOrWhiteSpace(keyword))
-        {
-            var pattern = QueryValues.ContainsPattern(keyword.Trim());
-            query = query.Where(company => EF.Functions.Like(company.Name, pattern, QueryValues.LikeEscape));
-        }
-        if (!string.IsNullOrWhiteSpace(status))
-        {
-            var normalized = OemStatus.Normalize(status);
-            query = query.Where(company => company.Status == normalized);
-        }
+        var query = FilterCompanies(uow, keyword, status);
         var total = (ulong)await query.LongCountAsync(ct);
         var rows = await query.OrderBy(company => company.SortNo).ThenBy(company => company.Id).Page(offset, size)
             .Select(company => new OemCompanyListItemResponse(
@@ -139,11 +140,11 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         return CompanyJson(company);
     }
 
-    public async Task<OemCompanyResponse> CreateCompanyAsync(OemActor actor, OemCompanyUpsert request, CancellationToken ct)
+    public async Task<OemCompanyResponse> CreateCompanyAsync(OemActor actor, OemCompanyUpsert request, CancellationToken ct, bool importing = false)
     {
         var input = ValidateCompany(request);
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        var current = await RequireDirectoryActionAsync(uow, actor, OemPermissions.CompanyManage, importing ? OemPermissions.CompanyImport : null, ct);
         if (await uow.Db.OemCompanies.AnyAsync(company => company.Name == input.Name, ct)) throw ApiException.Conflict("厂商名称已存在");
         var company = new OemCompany
         {
@@ -167,7 +168,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
 
         // Verify authority before exposing duplicate names in the preview/commit response.
         await using (var read = await OemUnitOfWork.ReadAsync(dbFactory, ct))
-            await OemAuthorizer.RequireInternalAsync(read, actor, OemPermissions.CompanyManage, ct);
+            await RequireDirectoryActionAsync(read, actor, OemPermissions.CompanyManage, OemPermissions.CompanyImport, ct);
 
         var normalized = new OemCompanyUpsert[request.Rows.Length];
         var validationErrors = new string?[request.Rows.Length];
@@ -194,7 +195,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         string[] existingNames;
         await using (var read = await OemUnitOfWork.ReadAsync(dbFactory, ct))
         {
-            await OemAuthorizer.RequireInternalAsync(read, actor, OemPermissions.CompanyManage, ct);
+            await RequireDirectoryActionAsync(read, actor, OemPermissions.CompanyManage, OemPermissions.CompanyImport, ct);
             var names = normalized.Select(item => item.Name).Where(name => name.Length > 0)
                 .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             existingNames = names.Length == 0 ? []
@@ -225,7 +226,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
             }
             try
             {
-                await CreateCompanyAsync(actor, normalized[index], ct);
+                await CreateCompanyAsync(actor, normalized[index], ct, importing: true);
                 results.Add(new(rowNumber, name, "CREATED", null));
             }
             catch (ApiException error) when (error.Status is 400 or 409)
@@ -420,11 +421,11 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     }
 
     public async Task<OemCompanyContactResponse> CreateCompanyContactAsync(
-        OemActor actor, ulong companyId, OemCompanyContactUpsert request, CancellationToken ct)
+        OemActor actor, ulong companyId, OemCompanyContactUpsert request, CancellationToken ct, bool importing = false)
     {
         var input = ValidateCompanyContact(request);
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
+        var current = await RequireDirectoryActionAsync(uow, actor, OemPermissions.ContactManage, importing ? OemPermissions.ContactImport : null, ct);
         var company = await LockCompanyAsync(uow, companyId, ct);
         if (company.Status != OemStatus.Active) throw ApiException.BadRequest("厂商已被停用，不能新增联络人");
         if (await uow.Db.OemCompanyContacts.LongCountAsync(contact => contact.OemCompanyId == companyId, ct) >= MaximumContactsPerCompany)
@@ -488,7 +489,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         HashSet<string> existing;
         await using (var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct))
         {
-            await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
+            await RequireDirectoryActionAsync(uow, actor, OemPermissions.ContactManage, OemPermissions.ContactImport, ct);
             companyName = await uow.Db.OemCompanies.AsNoTracking().Where(company => company.Id == companyId)
                 .Select(company => company.Name).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
             existing = (await uow.Db.OemCompanyContacts.AsNoTracking().Where(contact => contact.OemCompanyId == companyId)
@@ -522,7 +523,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
             try
             {
                 await CreateCompanyContactAsync(actor, companyId,
-                    new OemCompanyContactUpsert(name, row.Email, row.SortNo), ct);
+                    new OemCompanyContactUpsert(name, row.Email, row.SortNo), ct, importing: true);
                 existing.Add(name);
                 results.Add(new(rowNumber, name, "CREATED", null));
             }
@@ -587,7 +588,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         HashSet<string> existing;
         await using (var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct))
         {
-            await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.AccountManage, ct);
+            await RequireDirectoryActionAsync(uow, actor, OemPermissions.AccountManage, OemPermissions.AccountImport, ct);
             companyName = await uow.Db.OemCompanies.AsNoTracking().Where(company => company.Id == companyId)
                 .Select(company => company.Name).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
             existing = (await uow.Db.OemAccounts.AsNoTracking().Select(account => account.EmployeeNo).ToArrayAsync(ct))
@@ -657,12 +658,12 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     {
         var employeeNo = OemValidation.EmployeeNo(request.EmployeeNo);
         if (importedInitialPassword) PasswordService.ValidateInitial(request.Password); else PasswordService.Validate(request.Password);
-        await PrecheckAccountManageAsync(actor, ct);
+        await PrecheckAccountManageAsync(actor, importedInitialPassword ? OemPermissions.AccountImport : null, ct);
         var hash = importedInitialPassword
             ? await PasswordService.HashInitialAsync(request.Password, ct)
             : await PasswordService.HashAsync(request.Password, ct);
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.AccountManage, ct);
+        var current = await RequireDirectoryActionAsync(uow, actor, OemPermissions.AccountManage, importedInitialPassword ? OemPermissions.AccountImport : null, ct);
         var company = await LockCompanyAsync(uow, companyId, ct);
         if (company.Status != OemStatus.Active) throw ApiException.BadRequest("厂商已被停用");
         if (await uow.Db.OemAccounts.AnyAsync(account => account.EmployeeNo == employeeNo, ct)) throw ApiException.Conflict("登录账号已存在");
@@ -686,7 +687,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     {
         var target = OemStatus.Normalize(status);
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.AccountManage, ct);
+        var current = await RequireDirectoryActionAsync(uow, actor, OemPermissions.AccountManage, OemPermissions.AccountStatus, ct);
         var account = await LockAccountForCompanyChangeAsync(uow, id, ct);
         if (target == OemStatus.Disabled && account.Status == OemStatus.Active) await EnsureNotLastActiveAccountAsync(uow, account, ct);
         if (target == OemStatus.Active
@@ -712,10 +713,10 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     public async Task ResetAccountPasswordAsync(OemActor actor, ulong id, OemPasswordReset request, CancellationToken ct)
     {
         PasswordService.Validate(request.NewPassword);
-        await PrecheckAccountManageAsync(actor, ct);
+        await PrecheckAccountManageAsync(actor, OemPermissions.AccountReset, ct);
         var hash = await PasswordService.HashAsync(request.NewPassword, ct);
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.AccountManage, ct);
+        var current = await RequireDirectoryActionAsync(uow, actor, OemPermissions.AccountManage, OemPermissions.AccountReset, ct);
         var account = await LockAccountAsync(uow, id, ct);
         account.PasswordHash = hash;
         account.MustChangePassword = true;
@@ -759,10 +760,10 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     /// Rejects unauthorised callers before the Argon2 hash is computed, so they cannot
     /// occupy the hash slots shared with login. The write transaction re-checks.
     /// </summary>
-    private async Task PrecheckAccountManageAsync(OemActor actor, CancellationToken ct)
+    private async Task PrecheckAccountManageAsync(OemActor actor, string? action, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
-        await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.AccountManage, ct);
+        await RequireDirectoryActionAsync(uow, actor, OemPermissions.AccountManage, action, ct);
     }
 
     // The same rule applies to already stored drafts and to new drafts. A removed/purged
@@ -848,7 +849,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     }
 
     /// <summary>
-    /// Everyone who is by default on the notification list (the same for every vendor) (internal staff with ODM/OEMA view + download),
+    /// Everyone who is by default on the notification list (the same for every vendor) (internal staff with ODM/OEMA view + download + receive),
     /// with <c>Removed</c> set for those an administrator removed.
     /// </summary>
     public async Task<OemInternalRecipientResponse[]> ListAllInternalRecipientsAsync(OemActor actor, CancellationToken ct)
@@ -856,7 +857,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         // Stays an administration action: the list enumerates internal staff and their addresses, which the
         // read-only directory permission must not expose.
-        await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        await RequireDirectoryActionAsync(uow, actor, OemPermissions.CompanyManage, OemPermissions.RecipientManage, ct);
         var candidates = (await OemRecipients.InboundCandidatesAsync(uow.Db, ct)).Select(item => item.Id).ToArray();
         var removed = (await uow.Db.OemInternalRecipientExclusions.AsNoTracking().Select(item => item.UserId).ToArrayAsync(ct)).ToHashSet();
         return await InternalRecipientRowsAsync(uow.Db, candidates, removed, ct);
@@ -866,7 +867,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
     public async Task<OemInternalRecipientResponse[]> SetRemovedFromAllAsync(OemActor actor, ulong userId, OemRecipientRemovalRequest request, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        var current = await RequireDirectoryActionAsync(uow, actor, OemPermissions.CompanyManage, OemPermissions.RecipientManage, ct);
         var name = await RecipientNameAsync(uow.Db, userId, ct);
         var existing = await uow.Db.OemInternalRecipientExclusions.SingleOrDefaultAsync(item => item.UserId == userId, ct);
         if (request.Removed && existing is null)
@@ -893,7 +894,7 @@ public sealed class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory
         if (ids.Length == 0) throw ApiException.BadRequest("请选择要重新导入的人员");
         if (ids.Length > 500) throw ApiException.BadRequest("一次最多重新导入 500 人");
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
-        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
+        var current = await RequireDirectoryActionAsync(uow, actor, OemPermissions.CompanyManage, OemPermissions.RecipientManage, ct);
         var removed = await uow.Db.OemInternalRecipientExclusions.Where(item => Enumerable.Contains(ids, item.UserId)).ToArrayAsync(ct);
         if (removed.Length > 0)
         {

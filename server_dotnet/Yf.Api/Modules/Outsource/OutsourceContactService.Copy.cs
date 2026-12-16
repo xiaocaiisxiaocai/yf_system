@@ -21,9 +21,14 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         await RequireVendorAsync(context, vendorId, ct);
-        foreach (var target in targets) await RequireVendorAsync(context, target, ct);
+        var allowed = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        foreach (var target in targets)
+        {
+            allowed.Require(target);
+            await RequireVendorAsync(context, target, ct);
+        }
 
         // Replacing wipes the target sheet, other departments included; filling in missing departments only adds the caller's own.
         var scope = await ScopeAsync(context, actor, ct);

@@ -129,7 +129,9 @@ async function openReleasedFile(page, url, fileName) {
         await api(admin.context, 'PUT', '/admin/roles/' + created.id + '/permissions', { permissionIds: ids(codes) }, adminToken);
         return created.id;
       };
-      const senderRole = await role('ODM/OEMA发送人', ['oem:transfer_create', 'oem:transfer_view', 'oem:file_download']);
+      const senderRole = await role('ODM/OEMA发送人', [
+        'oem:transfer_create', 'oem:transfer_view', 'oem:transfer_withdraw', 'oem:file_download', 'oem:receive',
+      ]);
       const leaderRole = await role('ODM/OEMA课别主管', ['oem:flow_approve', 'oem:transfer_view']);
       const division = await json(admin.context, adminToken, 'POST', '/admin/departments', { name: 'ODM/OEMA事业部-' + marker, parentId: null, sortNo: 950 });
       const department = await json(admin.context, adminToken, 'POST', '/admin/departments', { name: 'ODM/OEMA部门-' + marker, parentId: division.id, sortNo: 951 });

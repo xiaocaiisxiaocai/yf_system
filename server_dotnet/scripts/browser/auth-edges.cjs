@@ -296,10 +296,8 @@ async function initializePassword(browser, user) {
     track(page, 'auth-edges-no-menu');
     const noMenuAuth = await login(page, noMenu.employeeNo, noMenu.password);
     await page.waitForURL(s.base + '/');
-    // An internal account without menus is redirected from / to the announcements page, which swaps the whole layout.
-    // Wait for that to settle: a click on the account menu before it would be lost when the header is replaced.
-    await page.waitForURL(s.base + '/oem/announcements');
-    await page.getByRole('heading', { name: '公告中心', exact: true }).waitFor();
+    await page.getByRole('heading', { name: '暂未开通功能权限', exact: true }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: '公告中心', exact: true }).count(), 0);
     await record('O07 无菜单账号仍可进入改密页并从账号菜单退出', async () => {
       assert.deepEqual(noMenuAuth.permissions, []);
       await page.getByRole('button', { name: '账号菜单：' + noMenu.realName, exact: true }).click();

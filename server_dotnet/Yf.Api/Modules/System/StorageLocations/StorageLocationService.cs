@@ -95,6 +95,7 @@ public sealed class StorageLocationService(
     LogDirectorySink? logSink = null)
 {
     internal const string Permission = "storage:manage";
+    internal const string ViewPermission = "storage:view";
 
     public async Task<StorageLocationsResponse> ListAsync(CancellationToken ct)
     {
@@ -240,6 +241,7 @@ public sealed class StorageLocationService(
             // file system calls below. The connection is released before the long file system work.
             var current = await AccessService.RecheckActorAsync(conn, null, actor, ct);
             AccessService.RequireInternal(current);
+            await AccessService.RequirePermissionAsync(conn, null, current, ViewPermission, ct);
             await AccessService.RequirePermissionAsync(conn, null, current, Permission, ct);
             await using var context = EfDb.Use(conn);
             rows = await context.StorageLocations.AsNoTracking().ToArrayAsync(ct);
@@ -292,6 +294,7 @@ public sealed class StorageLocationService(
         await AccessService.LockManagementAsync(conn, tx, ct);
         var current = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
         AccessService.RequireInternal(current);
+        await AccessService.RequirePermissionAsync(conn, tx, current, ViewPermission, ct);
         await AccessService.RequirePermissionAsync(conn, tx, current, Permission, ct);
         return current;
     }

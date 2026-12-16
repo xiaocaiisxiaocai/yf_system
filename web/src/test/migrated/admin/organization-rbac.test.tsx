@@ -531,7 +531,8 @@ describe('组织、角色与权限行为', () => {
     expect(screen.queryByRole('button', { name: '更换角色' })).not.toBeInTheDocument()
     await user.click(within(row).getByRole('button', { name: '编辑' }))
     await waitFor(() => expect(roleCombo()).toHaveClass('arco-select-disabled'))
-    expect(comboOf('可查看的项目').closest('.arco-select')).toHaveClass('arco-select-disabled')
+    expect(screen.queryByRole('combobox', { name: '可查看的项目' })).not.toBeInTheDocument()
+    expect(mocks.get).not.toHaveBeenCalledWith('/admin/users/9/data-scopes', expect.anything())
     view.unmount()
 
     mocks.permissions = ['user:manage', 'user:create', 'user:import', 'user:grant']

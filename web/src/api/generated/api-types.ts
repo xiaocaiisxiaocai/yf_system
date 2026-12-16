@@ -359,6 +359,7 @@ export interface DepartmentLeaderOption {
 
 export interface DepartmentLeaderRequest {
   leaderUserId?: number | null
+  expectedOrganizationVersion?: string | null
 }
 
 export interface DepartmentLeaderResponse {
@@ -366,6 +367,7 @@ export interface DepartmentLeaderResponse {
   name: string
   kind: string
   leader: DepartmentLeaderBrief | null
+  organizationVersion: string | null
 }
 
 export interface DepartmentResponse {
@@ -386,6 +388,7 @@ export interface DepartmentTreeNode {
   status: string
   leader: DepartmentLeaderBrief | null
   children: Array<DepartmentTreeNode>
+  organizationVersion?: string | null
 }
 
 export interface DepartmentUpsert {
@@ -808,6 +811,13 @@ export interface OemAccountCreate {
   password: string
 }
 
+export interface OemAccountExportRow {
+  companyName: string
+  employeeNo: string
+  status: string
+  lastLoginAt: string | null
+}
+
 export interface OemAccountImportRequest {
   rows: Array<OemAccountImportRow>
 }
@@ -911,6 +921,15 @@ export interface OemCompanyContactUpsert {
   sortNo?: number | null
 }
 
+export interface OemCompanyExportRow {
+  name: string
+  remark: string | null
+  status: string
+  accountCount: number
+  activeAccountCount: number
+  contactCount: number
+}
+
 export interface OemCompanyImportRequest {
   rows: Array<OemCompanyImportRow>
 }
@@ -964,6 +983,14 @@ export interface OemCompanyResponse {
 export interface OemCompanyUpsert {
   name: string
   remark?: string | null
+}
+
+export interface OemContactExportRow {
+  companyName: string
+  name: string
+  email: string | null
+  sortNo: number
+  status: string
 }
 
 export interface OemContactSheetResponse {
@@ -1164,6 +1191,12 @@ export interface OemRecipientRemovalRequest {
 
 export interface OemRecipientRestoreRequest {
   userIds?: Array<number> | null
+}
+
+export interface OemRetentionImpactResponse {
+  transfers: number
+  files: number
+  immediatelyDue: number
 }
 
 export interface OemRetentionTemplateResponse {
@@ -2083,6 +2116,7 @@ export interface OutsourceSyncStatusResponse {
   runId: string | null
   retryable: number
   live: OutsourceSyncLive | null
+  vendorRestricted: boolean
 }
 
 export interface OutsourceSyncTimeRequest {
@@ -2183,6 +2217,20 @@ export interface OutsourceVendorRow {
   values: Record<string, string | null>
   fileCount: number
   purgedFileCount: number
+}
+
+export interface OutsourceVendorScopeResponse {
+  version: number
+  all: boolean
+  vendorIds: Array<number>
+  vendors: Array<OutsourceVendorResponse>
+  canGrantAll: boolean
+}
+
+export interface OutsourceVendorScopeUpdate {
+  expectedVersion: number
+  all: boolean
+  vendorIds: Array<number>
 }
 
 export interface OutsourceVendorSheetResponse {
@@ -2618,6 +2666,12 @@ export interface RoleOption {
   name: string
 }
 
+export interface RoleOverrideCount {
+  permissionId: number
+  grants: number
+  denials: number
+}
+
 export interface RoleResponse {
   id: number
   name: string
@@ -2631,6 +2685,7 @@ export interface RoleResponse {
   permissionsFixed: boolean
   createdAt: string
   authorizationVersion: string
+  memberOverrides: Array<RoleOverrideCount>
 }
 
 export interface RoleUpsert {
@@ -2939,6 +2994,7 @@ export interface UserCreate {
   networkScope?: string | null
   outsourceImportTypeIds?: Array<number> | null
   outsourceSendTypeIds?: Array<number> | null
+  expectedScopeVersion?: string | null
 }
 
 export interface UserOutsourceTypesResponse {
@@ -2984,6 +3040,7 @@ export interface UserScopePreviewResponse {
   effectiveScopeLabel: string
   source: string
   organizationNames: Array<string>
+  scopeVersion: string
 }
 
 export interface UserUpdate {
@@ -3000,6 +3057,7 @@ export interface UserUpdate {
   expectedAuthorizationVersion?: string | null
   confirmedLastImportTypeIds?: Array<number> | null
   confirmedLastSendTypeIds?: Array<number> | null
+  expectedScopeVersion?: string | null
 }
 
 /** Success body of each endpoint, keyed by "METHOD path" relative to /api/v1 (the axios baseURL). */
@@ -3072,6 +3130,8 @@ export interface ApiResponses {
   "PUT /admin/users/{id}/password": EmptyResponse
   "PUT /admin/users/{id}/roles": EmptyResponse
   "PUT /admin/users/{id}/status": UserResponse
+  "GET /admin/users/{id}/vendor-scope": OutsourceVendorScopeResponse
+  "PUT /admin/users/{id}/vendor-scope": EmptyResponse
   "GET /announcements": AnnouncementReaderPageResponse
   "GET /announcements/manage": PageResponseOfAnnouncementManagementRow
   "POST /announcements/manage": AnnouncementManagementDetailResponse
@@ -3122,6 +3182,7 @@ export interface ApiResponses {
   "POST /messages/{id}/restore": EmptyResponse
   "POST /messages/{id}/withdraw": EmptyResponse
   "GET /messages/{messageId}/images/{imageId}": Blob
+  "GET /oem/accounts/export": Array<OemAccountExportRow>
   "DELETE /oem/accounts/{id}": EmptyResponse
   "GET /oem/accounts/{id}": OemAccountResponse
   "PUT /oem/accounts/{id}/password": EmptyResponse
@@ -3142,6 +3203,7 @@ export interface ApiResponses {
   "POST /oem/auth/refresh": OemTokenResponse
   "GET /oem/companies": OemPageResponseOfOemCompanyListItemResponse
   "POST /oem/companies": OemCompanyResponse
+  "GET /oem/companies/export": Array<OemCompanyExportRow>
   "POST /oem/companies/import": OemImportResponse
   "GET /oem/companies/order": Array<OemCompanyOrderItemResponse>
   "PUT /oem/companies/order": Array<OemCompanyOrderItemResponse>
@@ -3156,6 +3218,7 @@ export interface ApiResponses {
   "POST /oem/companies/{id}/contacts/import": OemImportResponse
   "PUT /oem/companies/{id}/electrical-handoff": OemCompanyResponse
   "PUT /oem/companies/{id}/status": OemCompanyResponse
+  "GET /oem/company-contacts/export": Array<OemContactExportRow>
   "PUT /oem/company-contacts/{id}": OemCompanyContactResponse
   "PUT /oem/company-contacts/{id}/status": OemCompanyContactResponse
   "GET /oem/company-options": Array<OemCompanyOptionResponse>
@@ -3197,6 +3260,7 @@ export interface ApiResponses {
   "GET /oem/retention-template-options": Array<OemRetentionTemplateResponse>
   "GET /oem/retention-templates": Array<OemRetentionTemplateResponse>
   "POST /oem/retention-templates": OemRetentionTemplateResponse
+  "POST /oem/retention-templates/impact": OemRetentionImpactResponse
   "PUT /oem/retention-templates/{id}": OemRetentionTemplateResponse
   "GET /oem/send-options": OemSendOptionsResponse
   "GET /oem/sendable-items": Array<OemSendableItemResponse>

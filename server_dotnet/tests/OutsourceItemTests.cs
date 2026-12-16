@@ -67,7 +67,7 @@ public sealed class OutsourceItemTests
         var noView = await host.LoginInternalAsync("oi_no_view", password, ct);
         var viewer = await host.LoginInternalAsync("oi_view_only", password, ct);
         const string prefix = "/api/v1/outsource";
-        string[] sharedReads = ["/items", "/fields", "/settings/vendors", "/settings/types", "/settings/customers", "/sync-status"];
+        string[] sharedReads = ["/items", "/fields", "/settings/vendors", "/settings/types", "/settings/customers"];
         foreach (var path in sharedReads)
         {
             await noView.GetAsync(prefix + path, ct).Status(HttpStatusCode.Forbidden);
@@ -90,7 +90,7 @@ public sealed class OutsourceItemTests
             await reader.PostAsync(prefix + "/items/batch-delete", deletion, ct).Status(HttpStatusCode.Forbidden);
             await reader.PostAsync(prefix + "/items/date-import/preview", dates, ct).Status(HttpStatusCode.Forbidden);
             await reader.PostAsync(prefix + "/items/date-import", dates, ct).Status(HttpStatusCode.Forbidden);
-            foreach (var path in new[] { "/send-queue", "/settings/customers/missing", "/settings/default-cc", "/settings/cc-user-options" })
+            foreach (var path in new[] { "/sync-status", "/items/1/changes", "/items/1/files", "/items/1/function-spec", "/contacts/vendors", "/send-queue", "/settings/customers/missing", "/settings/default-cc", "/settings/cc-user-options" })
                 await reader.GetAsync(prefix + path, ct).Status(HttpStatusCode.Forbidden);
         }
     }
@@ -108,9 +108,9 @@ public sealed class OutsourceItemTests
               (70,'生管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (71,'采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (72,'主管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource:view','outsource:import');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 70,id FROM permissions WHERE code IN ('outsource:view','outsource:import','outsource:import_update');
             INSERT INTO role_permissions(role_id,permission_id) SELECT 71,id FROM permissions WHERE code IN ('outsource:view','outsource:fill','outsource:sync','outsource:settings','outsource:field_settings','outsource:ipms_settings');
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 72,id FROM permissions WHERE code IN ('outsource:view','outsource:export');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 72,id FROM permissions WHERE code IN ('outsource:view','outsource:history','outsource:export');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9711,'oi_planner','unused','生管甲','planner@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
               (9712,'oi_buyer','unused','采购乙','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
@@ -438,6 +438,20 @@ public sealed class OutsourceItemTests
         Assert.Contains("WO-BETA-03", sheet, StringComparison.Ordinal);
         Assert.DoesNotContain("WO-GAMMA-04", sheet, StringComparison.Ordinal);
         Assert.DoesNotContain("WO-LITERAL", sheet, StringComparison.Ordinal);
+
+        // An explicit selection limits both totals and Excel, even when a filter names a different company.
+        await database.ExecuteAsync($"INSERT INTO outsource_vendor_scopes(user_id,vendor_ids,version) VALUES(9722,'[{beta.Id}]',1)", ct);
+        var limited = await service.ListAsync(viewer, multiple, 1, 20, 0, ct);
+        Assert.Equal(1UL, limited.Total);
+        Assert.Equal("WO-BETA-02", Assert.Single(limited.List).WorkOrderNo);
+        Assert.Empty(await Orders(combined));
+        using var scopedZip = new ZipArchive(new MemoryStream((await service.ExportAsync(viewer, multiple, ct)).Content));
+        using var scopedReader = new StreamReader(scopedZip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
+        var scopedSheet = await scopedReader.ReadToEndAsync(ct);
+        Assert.Contains("WO-BETA-02", scopedSheet, StringComparison.Ordinal);
+        Assert.DoesNotContain("WO-BETA-03", scopedSheet, StringComparison.Ordinal);
+        await database.ExecuteAsync("UPDATE outsource_vendor_scopes SET vendor_ids='[]' WHERE user_id=9722", ct);
+        Assert.Empty(await Orders(multiple));
     }
 
     private static OutsourceItemQuery Query(ulong? vendorId = null, ulong? typeId = null, string? keyword = null, bool includeClosed = false) =>

@@ -6,7 +6,6 @@ using MySqlConnector;
 using Yf.Api.Infrastructure;
 using Yf.Api.Infrastructure.Entities;
 using Yf.Api.Modules.Admin;
-using Yf.Api.Modules.Oem.Common;
 using Yf.Api.Modules.Outsource.Ipms;
 
 namespace Yf.Api.Modules.Outsource;
@@ -149,7 +148,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Import);
         var reference = await OutsourceReference.LoadAsync(context, ct);
-        var planned = await PlanImportAsync(context, reference, rows, ct);
+        var planned = await PlanImportAsync(context, actor.Id, reference, rows, ct);
         await CompleteImportRowsAsync(context, reference, actor, rows, planned, ct);
         return new(planned.Count(x => x.Status is "READY" or "READY_UPDATE"), planned.Count(x => x.Status == "SKIPPED"),
             planned.Count(x => x.Status == "INVALID"), planned.Select(x => x.Preview).ToArray());
@@ -162,7 +161,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Import);
         var initialReference = await OutsourceReference.LoadAsync(context, ct);
-        var planned = await PlanImportAsync(context, initialReference, rows, ct);
+        var planned = await PlanImportAsync(context, actor.Id, initialReference, rows, ct);
         await context.Database.CloseConnectionAsync();
 
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -247,9 +246,12 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         public AuditChange[] Changes { get; init; } = [];
     }
 
-    private async Task<List<PlannedRow>> PlanImportAsync(YfDbContext context, OutsourceReference reference, OutsourceImportRow[] rows, CancellationToken ct)
+    private async Task<List<PlannedRow>> PlanImportAsync(YfDbContext context, ulong actorId, OutsourceReference reference, OutsourceImportRow[] rows, CancellationToken ct)
     {
-        var vendorsByName = await context.OemCompanies.AsNoTracking()
+        var vendorScope = await OutsourceVendorScope.LoadAsync(context, actorId, ct);
+        var vendors = context.OemCompanies.AsNoTracking();
+        if (!vendorScope.All) vendors = vendors.Where(x => vendorScope.VendorIds.Contains(x.Id));
+        var vendorsByName = await vendors
             .Select(x => new { x.Id, x.Name, x.Status }).ToListAsync(ct);
         var vendorLookup = vendorsByName.ToDictionary(x => x.Name.Trim(), StringComparer.OrdinalIgnoreCase);
         var parsed = rows.Select((row, index) => new
@@ -362,42 +364,50 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         CurrentUser actor, OutsourceItemQuery query, ulong page, uint size, ulong offset, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
+        var grants = await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
+        RequireListFilters(query, grants);
         var reference = await OutsourceReference.LoadAsync(context, ct);
         var filtered = await FilterAsync(context, query, reference, actor.Id, ct);
         var total = (ulong)await filtered.LongCountAsync(ct);
         var rows = await ListOrder(context, filtered, query)
             .Page(offset, size).ToArrayAsync(ct);
-        return new(await reference.JsonMarkedAsync(context, rows, ct), total, page, size);
+        return new(await reference.JsonMarkedAsync(context, rows, grants, ct), total, page, size);
+    }
+
+    private static void RequireListFilters(OutsourceItemQuery query, string[] grants)
+    {
+        if (query.ColumnFilters?.Keys.Any(key => !OutsourceFieldLayout.CanRead(key, grants)) == true)
+            throw ApiException.Forbidden();
     }
 
     public async Task<OutsourceItemFilesResponse> FilesAsync(CurrentUser actor, ulong id, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
-        if (!await context.OutsourceItems.AnyAsync(x => x.Id == id, ct))
-            throw ApiException.NotFound("外协记录不存在或已被删除");
-        var canOpen = await AccessService.HasPermissionAsync(context.Database.Connection(), null, actor.Id, OemPermissions.OutsourceFileView, ct);
-        return new(canOpen, await OutsourceFiles.ListAsync(context, id, null, canOpen, ct));
+        await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.FileView);
+        var scope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        await scope.RequireItemAsync(context, id, ct);
+        return new(true, await OutsourceFiles.ListAsync(context, id, null, true, ct, scope.All ? null : scope.VendorIds));
     }
 
     public async Task<OutsourceExport> ExportAsync(CurrentUser actor, OutsourceItemQuery query, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Export);
+        var grants = await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Export);
+        RequireListFilters(query, grants);
         var reference = await OutsourceReference.LoadAsync(context, ct);
         var filtered = await FilterAsync(context, query, reference, actor.Id, ct);
         if (await filtered.CountAsync(ct) > MaximumExportRows)
             throw ApiException.BadRequest($"一次最多导出 {MaximumExportRows} 条，请缩小筛选范围");
         var rows = await ListOrder(context, filtered, query).ToArrayAsync(ct);
         // Cells that differ from the last mail are yellow, as in the list and the vendor attachment.
-        var responses = await reference.JsonMarkedAsync(context, rows, ct);
+        var responses = await reference.JsonMarkedAsync(context, rows, grants, ct);
         var changed = responses.Where(x => x.ChangedFields is { Length: > 0 })
             .ToDictionary(x => x.Id, x => (IReadOnlySet<string>)x.ChangedFields!.ToHashSet(StringComparer.Ordinal));
-        var content = OutsourceWorkbook.Build(responses, changed, reference.Layout.WorkbookFields(vendor: false).Select(field => field.Key == OutsourceBuiltInFields.ElectricalHandoffKey
+        var content = OutsourceWorkbook.Build(responses, changed, reference.Layout.WorkbookFields(vendor: false)
+            .Where(field => OutsourceFieldLayout.CanRead(field.Key, grants)).Select(field => field.Key == OutsourceBuiltInFields.ElectricalHandoffKey
                 ? field with { Value = item => item.ElectricalHandoff ? "是" : item.HandoffNotOpened ? "-" : "否" }
                 : field).ToArray());
-        var vendorPart = query.VendorId is { } vendorId && reference.VendorNames.TryGetValue(vendorId, out var name) ? "_" + name : "";
+        var vendorPart = query.VendorId is { } vendorId && rows.Length > 0 && reference.VendorNames.TryGetValue(vendorId, out var name) ? "_" + name : "";
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var fileName = $"外协清单{vendorPart}_{today}.xlsx";
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
@@ -449,6 +459,12 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         YfDbContext context, OutsourceItemQuery query, OutsourceReference reference, ulong? actorId, CancellationToken ct)
     {
         var items = context.OutsourceItems.AsNoTracking();
+        if (actorId is ulong viewer)
+        {
+            var scope = await OutsourceVendorScope.LoadAsync(context, viewer, ct);
+            items = scope.Items(items);
+            reference.RestrictArchives(scope);
+        }
         if (!query.IncludeClosed) items = items.Where(x => x.ClosedAt == null);
         else if (query.ShippedOnly) items = items.Where(x => x.ClosedAt != null);
         if (query.VendorId is { } vendorId) items = items.Where(x => x.VendorId == vendorId);
@@ -524,10 +540,12 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     public async Task<OutsourceItemChangeResponse[]> ChangesAsync(CurrentUser actor, ulong id, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
-        if (!await context.OutsourceItems.AnyAsync(x => x.Id == id, ct)) throw ApiException.NotFound("外协记录不存在或已被删除");
+        await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.History);
+        var vendorScope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        await vendorScope.RequireItemAsync(context, id, ct);
         var layout = await OutsourceFieldLayout.LoadAsync(context, ct);
         var rows = await context.OutsourceItemChanges.AsNoTracking().Where(x => x.ItemId == id)
+            .Where(x => vendorScope.All || x.Field != "vendor")
             // Backfilled lines carry their original time but a newer id, so time comes first.
             .OrderByDescending(x => x.ChangedAt).ThenByDescending(x => x.Id)
             .GroupJoin(context.Users, change => change.ActorUserId, user => (ulong?)user.Id, (change, users) => new { change, users })
@@ -571,7 +589,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Delete);
-        var locked = await LockAsync(context, versions, ct);
+        var locked = await LockAsync(context, actor.Id, versions, ct);
         var ids = locked.Select(x => x.Id).ToArray();
         var boundItemId = await context.OemTransferOutsourceItems.AsNoTracking()
             .Where(x => ids.Contains(x.OutsourceItemId))
@@ -608,7 +626,8 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Send);
-        var items = context.OutsourceItems.AsNoTracking().Where(x => x.ClosedAt == null
+        var vendorScope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        var items = vendorScope.Items(context.OutsourceItems.AsNoTracking()).Where(x => x.ClosedAt == null
             && (x.SendStatus == OutsourceSendStatuses.Unsent || x.SendStatus == OutsourceSendStatuses.PendingNotice));
         // Only the types this sender is in charge of (外发类型分管).
         var blocked = (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).BlockedCodes;
@@ -631,8 +650,8 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         var versions = ValidateBatch(request.Items);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Send);
-        var locked = await LockAsync(context, versions, ct);
+        actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Send, OutsourcePermissions.SkipNotice);
+        var locked = await LockAsync(context, actor.Id, versions, ct);
         if (locked.Any(x => x.ClosedAt is not null)) throw ApiException.Conflict("已完成的记录不需要通知");
         (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).RequireSend(locked);
         if (locked.FirstOrDefault(x => !OutsourceSendStatuses.AwaitsSender(x.SendStatus)) is { } other)
@@ -667,9 +686,11 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         var reference = await OutsourceReference.LoadAsync(context, ct);
         var ids = locked.Select(x => x.Id).ToArray();
         var updated = await context.OutsourceItems.AsNoTracking().Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
+        reference.RestrictArchives(await OutsourceVendorScope.LoadAsync(context, actor.Id, ct));
+        var grants = await AccessService.PermissionCodesAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct);
         await transaction.CommitAsync(ct);
         var order = versions.Select((x, index) => (x.Id, index)).ToDictionary(x => x.Id, x => x.index);
-        return new(await reference.JsonMarkedAsync(context, updated.OrderBy(x => order[x.Id]).ToArray(), ct));
+        return new(await reference.JsonMarkedAsync(context, updated.OrderBy(x => order[x.Id]).ToArray(), grants, ct));
     }
 
     private sealed record Change(DateOnly? Date, ulong? VendorId, ulong? TypeId, string? Remark, string? Status, DateOnly? LatestDue)
@@ -723,11 +744,11 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         // The account must see the list; field settings decide which changed columns it may write.
-        actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View);
+        actor = await AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Edit);
         var editor = await OutsourceEditor.LoadAsync(context, actor.Id, ct);
         if (!(await OutsourceFieldLayout.LoadAsync(context, ct)).Columns.Any(column => OutsourceFieldLayout.CanEdit(column, editor)))
             throw ApiException.Forbidden();
-        var locked = await LockAsync(context, versions, ct);
+        var locked = await LockAsync(context, actor.Id, versions, ct, change.VendorId);
         if (locked.Any(x => x.ClosedAt is not null)) throw ApiException.Conflict("已完成的记录不能修改");
         var reference = await OutsourceReference.LoadAsync(context, ct);
         if (change.VendorId is { } vendorId && !reference.ActiveVendorIds.Contains(vendorId)) throw ApiException.BadRequest("外发厂商不存在或已停用");
@@ -801,9 +822,11 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         var ids = locked.Select(x => x.Id).ToArray();
         var updated = await context.OutsourceItems.AsNoTracking().Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
         reference.ForgetValues(ids);
+        reference.RestrictArchives(await OutsourceVendorScope.LoadAsync(context, actor.Id, ct));
+        var grants = await AccessService.PermissionCodesAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct);
         await transaction.CommitAsync(ct);
         var order = versions.Select((x, index) => (x.Id, index)).ToDictionary(x => x.Id, x => x.index);
-        return new(await reference.JsonMarkedAsync(context, updated.OrderBy(x => order[x.Id]).ToArray(), ct));
+        return new(await reference.JsonMarkedAsync(context, updated.OrderBy(x => order[x.Id]).ToArray(), grants, ct));
     }
 
     /// <summary>The column key an audit change belongs to (the type is recorded as <c>typeCode</c>).</summary>
@@ -832,14 +855,18 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         newTypeCode is not null && OutsourceReference.Normalize(newTypeCode) != OutsourceReference.Normalize(item.TypeCode);
 
     /// <summary>Locks rows in id order (no deadlock between overlapping batches) and checks each client version.</summary>
-    private static async Task<List<OutsourceItem>> LockAsync(YfDbContext context, OutsourceItemVersion[] versions, CancellationToken ct)
+    private static async Task<List<OutsourceItem>> LockAsync(YfDbContext context, ulong actorId, OutsourceItemVersion[] versions,
+        CancellationToken ct, ulong? newVendorId = null)
     {
+        var vendorScope = await OutsourceVendorScope.LoadAsync(context, actorId, ct);
+        if (newVendorId is not null) vendorScope.Require(newVendorId);
         var locked = new List<OutsourceItem>(versions.Length);
         foreach (var version in versions.OrderBy(x => x.Id))
         {
             var id = version.Id;
             var row = await context.OutsourceItems.FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={id} FOR UPDATE")
                 .AsNoTracking().SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("外协记录不存在或已被删除");
+            vendorScope.Require(row.VendorId);
             if (Utc(row.UpdatedAt) != Utc(version.ExpectedUpdatedAt)) throw ApiException.VersionConflict(ChangedMessage);
             locked.Add(row);
         }
@@ -858,14 +885,14 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     // ---- authorization ----
 
     /// <summary>Rechecks the internal account and requires all supplied permissions.</summary>
-    internal static async Task AuthorizeReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct, params string[] permissions)
+    internal static async Task<string[]> AuthorizeReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct, params string[] permissions)
     {
         AccessService.RequireInternal(actor);
         await context.Database.OpenConnectionAsync(ct);
         var connection = context.Database.Connection();
         actor = await AccessService.ReadActorAsync(connection, null, actor, ct);
         AccessService.RequireInternal(actor);
-        await RequirePermissionsAsync(connection, null, actor, permissions, ct);
+        return await RequirePermissionsAsync(connection, null, actor, permissions, ct);
     }
 
     internal static async Task<CurrentUser> AuthorizeWriteAsync(YfDbContext context, CurrentUser actor, CancellationToken ct, params string[] permissions)
@@ -879,12 +906,13 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         return actor;
     }
 
-    private static async Task RequirePermissionsAsync(MySqlConnection connection, MySqlTransaction? transaction,
+    private static async Task<string[]> RequirePermissionsAsync(MySqlConnection connection, MySqlTransaction? transaction,
         CurrentUser actor, string[] permissions, CancellationToken ct)
     {
-        if (permissions.Length == 0) return;
+        if (permissions.Length == 0) return [];
         var granted = await AccessService.PermissionCodesAsync(connection, transaction, actor.Id, ct);
         if (!permissions.All(permission => granted.Contains(permission))) throw ApiException.Forbidden();
+        return granted;
     }
 
     internal static async Task AuthorizeAnyReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct,
@@ -901,6 +929,9 @@ internal sealed class OutsourceReference
 {
     private readonly Dictionary<string, (ulong Id, string Code, string Name)> types;
     private readonly HashSet<(ulong TypeId, ulong VendorId)> mapping;
+    // The current work order and the original transfer may belong to different vendors.
+    internal ulong[]? ArchiveVendors { get; private set; }
+    internal void RestrictArchives(OutsourceVendorScope scope) => ArchiveVendors = scope.All ? null : scope.VendorIds;
     public IReadOnlyDictionary<ulong, string> VendorNames { get; }
     public IReadOnlySet<ulong> ActiveVendorIds { get; }
     /// <summary>Active vendors an administrator switched 转迅得电控 on for.</summary>
@@ -1024,7 +1055,7 @@ internal sealed class OutsourceReference
     /// Responses for the list screens. An item never mailed to its current vendor has nothing to compare with, so the
     /// fields purchasing edited by hand are marked instead; once it is mailed, the comparison with that mail takes over.
     /// </summary>
-    public async Task<OutsourceItemResponse[]> JsonMarkedAsync(YfDbContext context, IReadOnlyList<OutsourceItem> items, CancellationToken ct)
+    public async Task<OutsourceItemResponse[]> JsonMarkedAsync(YfDbContext context, IReadOnlyList<OutsourceItem> items, string[] grants, CancellationToken ct)
     {
         await LoadValuesAsync(context, items, ct);
         var responses = items.Select(Json).ToArray();
@@ -1033,9 +1064,12 @@ internal sealed class OutsourceReference
         var names = userIds.Length == 0 ? [] : await context.Users.AsNoTracking().Where(x => userIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.RealName, ct);
         var byId = items.ToDictionary(x => x.Id);
-        var counts = await OutsourceFiles.CountsAsync(context, byId.Keys, null, ct, archiveTime);
+        var counts = grants.Contains(OutsourcePermissions.FileView)
+            ? await OutsourceFiles.CountsAsync(context, byId.Keys, null, ct, archiveTime, ArchiveVendors) : [];
+        var showSpec = grants.Contains(OutsourcePermissions.SpecView);
         responses = responses.Select(response => response with
         {
+            FunctionSpec = showSpec ? response.FunctionSpec : null,
             ImportedBy = byId[response.Id].CreatedBy is { } importer ? names.GetValueOrDefault(importer) : null,
             ModifiedBy = byId[response.Id].ModifiedBy is { } editor ? names.GetValueOrDefault(editor) : null,
             FileCount = counts.GetValueOrDefault(response.Id).FileCount,

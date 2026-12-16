@@ -915,6 +915,7 @@ public sealed class MailService
             actor = await AccessService.LockActorAsync(conn, tx, actor, ct);
             AccessService.RequireInternal(actor);
             await AccessService.RequirePermissionAsync(conn, tx, actor, "mail:manage", ct);
+            await AccessService.RequirePermissionAsync(conn, tx, actor, "mail:retry", ct);
             rescheduled = await BringWaitingMailForwardAsync(conn, tx, ct);
             await audit.WriteAsync(conn, tx, actor.Id, RetryNowAuditAction, "email_outbox", null,
                 new { rescheduled, breakerDelaySeconds = (int)CurrentBreakerDelay.TotalSeconds }, ip, ct);

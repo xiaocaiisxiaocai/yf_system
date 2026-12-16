@@ -174,7 +174,7 @@ describe('ODM/OEMA 前端入口与路由', () => {
     expect(await screen.findByRole('heading', { name: '组织架构' })).toBeInTheDocument()
     expect(screen.getByRole('status', { name: '当前地址' })).toHaveTextContent('/org/depts')
     expect(screen.queryByRole('button', { name: '新增事业部' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'ODM/OEM工令协作' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'ODM/OEM工令协作' })).not.toBeInTheDocument()
     await waitFor(() => expect(get).toHaveBeenCalledWith('/departments'))
   })
 

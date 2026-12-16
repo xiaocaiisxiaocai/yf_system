@@ -53,7 +53,8 @@ async function initializePassword(browser, user) {
     const baseRole = await makeRole('基础', ['project:view', 'outsource:view', 'user:view']);
     const orgRole = await makeRole('本组织', ['project:view']);
     await json('PUT', '/admin/roles/' + orgRole.id + '/data-scopes', { scopes: [{ domain: 'project', scope: 'ORG' }] });
-    const editorRole = await makeRole('主管', ['user:view', 'user:manage', 'user:grant', 'project:view', 'outsource:view', 'announcement:publish', 'announcement:withdraw']);
+    const editorRole = await makeRole('主管', ['user:view', 'user:manage', 'user:grant', 'project:view', 'outsource:view',
+      'announcement:view', 'announcement:publish', 'announcement:external', 'announcement:withdraw']);
     const makeUser = async (key, role, department = division) => {
       const employeeNo = 'pf_' + key + '_' + marker;
       const initialPassword = 'Flow!' + crypto.randomBytes(6).toString('base64url');

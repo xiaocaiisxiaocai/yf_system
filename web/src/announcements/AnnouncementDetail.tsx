@@ -5,6 +5,8 @@ import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { fmtTime } from '../api/types'
 import DetailBackButton from '../components/DetailBackButton'
 import LoadError from '../components/LoadError'
+import { useAuth } from '../store/auth'
+import { ANNOUNCEMENT_PERMISSIONS } from './announcementPermissions'
 import { useOem } from '../oem/OemContext'
 import { getAnnouncement, recordAnnouncementRead, type AnnouncementContent } from './announcementReaderApi'
 import AnnouncementRichBody from './AnnouncementRichBody'
@@ -75,12 +77,13 @@ export function OpenAnnouncement({ id, inDialog = false }: { id: string; inDialo
 
 export default function AnnouncementDetail() {
   const { id } = useParams()
-  const { base, queryScope } = useOem()
+  const { base, realm, queryScope } = useOem()
+  const view = useAuth(state => state.permissions.includes(ANNOUNCEMENT_PERMISSIONS.view))
   const location = useLocation()
   const navigate = useNavigate()
   return <Card className="page-card">
     <DetailBackButton label="返回公告中心" onClick={() => navigate(`${base}/announcements${location.search}`)} />
-    {id && /^[1-9]\d*$/.test(id)
+    {(realm === 'oem' || view) && id && /^[1-9]\d*$/.test(id)
       ? <OpenAnnouncement key={JSON.stringify([queryScope, id, location.key])} id={id} />
       : <div role="alert"><Result status="403" title="此公告不可查看" /></div>}
   </Card>

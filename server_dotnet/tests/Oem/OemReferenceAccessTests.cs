@@ -47,6 +47,29 @@ public sealed class OemReferenceAccessTests
             """, new { targetId = file.Id.ToString(System.Globalization.CultureInfo.InvariantCulture) });
         Assert.Equal(DownloadAuditActions, audits.Select(row => row.Action));
         Assert.All(audits, row => Assert.Equal("REFERENCE", row.Purpose));
+
+        await host.CreateInternalUserAsync("reference_preview", "Reference#2026",
+            ["outsource:view", OemPermissions.OutsourceFileView], null, ct);
+        var previewOnly = await host.LoginInternalAsync("reference_preview", "Reference#2026", ct);
+        using var content = await previewOnly.Http.GetAsync(FilePath(file.Id) + "/content", ct);
+        Assert.Equal(HttpStatusCode.OK, content.StatusCode);
+        await previewOnly.PostAsync(FilePath(file.Id) + "/download-sessions", null, ct).Status(HttpStatusCode.Forbidden);
+
+        // Changing vendor scope immediately changes the work order reference channel. A sender retains
+        // independent access to the released transfer even without a vendor scope.
+        await db.ExecuteAsync("""
+            INSERT INTO outsource_vendor_scopes(user_id, vendor_ids, version)
+            SELECT id, '[]', 1 FROM users WHERE employee_no IN ('reference_reader','zp_sender')
+            """);
+        await AssertForbiddenAsync(reference, file.Id, ct);
+        using var own = await world.Sender.Http.GetAsync(FilePath(file.Id) + "/content", ct);
+        Assert.Equal(HttpStatusCode.OK, own.StatusCode);
+        await db.ExecuteAsync("""
+            UPDATE outsource_vendor_scopes SET vendor_ids=@scope, version=version+1
+            WHERE user_id=(SELECT id FROM users WHERE employee_no='reference_reader')
+            """, new { scope = System.Text.Json.JsonSerializer.Serialize(new[] { world.CompanyId }) });
+        using var restored = await reference.Http.GetAsync(FilePath(file.Id) + "/content", ct);
+        Assert.Equal(HttpStatusCode.OK, restored.StatusCode);
     }
 
     [Fact(Timeout = 180_000)]
@@ -183,8 +206,8 @@ public sealed class OemReferenceAccessTests
         const string employeeNo = "reference_reader";
         const string password = "Reference#2026";
         string[] permissions = canViewTransfers
-            ? [OemPermissions.OutsourceFileView, OemPermissions.TransferView]
-            : [OemPermissions.OutsourceFileView];
+            ? ["outsource:view", OemPermissions.OutsourceFileView, OemPermissions.OutsourceFileDownload, OemPermissions.TransferView]
+            : ["outsource:view", OemPermissions.OutsourceFileView, OemPermissions.OutsourceFileDownload];
         await world.Host.CreateInternalUserAsync(employeeNo, password, permissions, null, ct);
         return await world.Host.LoginInternalAsync(employeeNo, password, ct);
     }

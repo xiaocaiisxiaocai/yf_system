@@ -85,7 +85,7 @@ describe('系统参数与 SMTP 生产界面', () => {
   it.each([
     { permission: 'config:manage', tab: '系统参数', requests: ['/admin/system/configs'] },
     { permission: 'mail:manage', tab: 'SMTP 配置', requests: ['/admin/system/mail-status', '/admin/system/mail-settings', '/admin/system/mail-logs'] },
-    { permission: 'backup:manage', tab: '数据库备份', requests: [] },
+    { permission: 'backup:view', tab: '数据库备份', requests: [] },
   ])('opens with only $permission and asks only for what that permission may read', async ({ permission, tab, requests }) => {
     useAuth.setState({ permissions: [permission] })
     // The server refuses every other system read, exactly as it would for this account.
@@ -229,6 +229,7 @@ describe('系统参数与 SMTP 生产界面', () => {
   })
 
   it('retry now resumes paused delivery from the failure alert and refreshes the queue', async () => {
+    mocks.post.mockClear()
     const failure = {
       id: 31, action: 'EMAIL_RETRY', targetType: 'email_outbox', targetId: '9', createdAt: '2026-11-08T02:37:10Z',
       detail: { failedStep: '连接与加密', diagnosis: '服务器中途断开连接（ConnectionReset）', reason: 'SMTP_UNAVAILABLE', reconnects: 2 },
@@ -249,10 +250,16 @@ describe('系统参数与 SMTP 生产界面', () => {
     await openSmtp(user)
 
     const log = document.querySelector<HTMLElement>('.system-mail-log')!
+    expect(await within(log).findByText(/11 封待发送/)).toBeVisible()
+    expect(within(log).queryByRole('button', { name: '立即重试' })).toBeNull()
+    act(() => useAuth.setState({ permissions: ['config:manage', 'mail:manage', 'mail:retry'] }))
     await user.click(await within(log).findByRole('button', { name: '立即重试' }))
+    expect(await screen.findByText(/Robot 和 ODM\/OEMA 全部业务/)).toBeVisible()
+    expect(mocks.post).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: '确认重试' }))
 
     expect(mocks.post).toHaveBeenCalledWith('/admin/system/mail-retry')
-    expect(success).toHaveBeenCalledWith('已恢复发送，11 封邮件正在重新发送')
+    await waitFor(() => expect(success).toHaveBeenCalledWith('已恢复发送，11 封邮件正在重新发送'))
     await waitFor(() => expect(within(log).queryByRole('button', { name: '立即重试' })).not.toBeInTheDocument())
     success.mockRestore()
   })

@@ -224,11 +224,7 @@ public sealed class OutsourceFilesTests
         var opener = await host.LoginInternalAsync("files_open", password, ct);
 
         var path = $"{Items}/{item}/files";
-        var listed = await reader.GetAsync(path, ct).Ok();
-        Assert.False(listed["canOpen"]!.GetValue<bool>());
-        var file = Assert.Single(listed["files"]!.AsArray())!.AsObject();
-        Assert.Equal("name", Assert.Single(file).Key);
-        Assert.Equal("reference.pdf", file["name"]!.GetValue<string>());
+        await reader.GetAsync(path, ct).Status(HttpStatusCode.Forbidden);
         var opened = await opener.GetAsync(path, ct).Ok();
         Assert.True(opened["canOpen"]!.GetValue<bool>());
         Assert.Equal(transfer, Assert.Single(opened["files"]!.AsArray())!.Id("transferId"));
@@ -256,6 +252,20 @@ public sealed class OutsourceFilesTests
         Assert.True(files["canOpen"]!.GetValue<bool>());
         Assert.Equal("own.pdf", Assert.Single(files["files"]!.AsArray())!["name"]!.GetValue<string>());
         Assert.Equal(2, (await RowAsync(admin, item, ct))["fileCount"]!.GetValue<int>());
+        var uid = await host.CreateInternalUserAsync("limited_reader", "Reader#2026", ["outsource:view", "outsource:file_view"], null, ct);
+        var limited = await host.LoginInternalAsync("limited_reader", "Reader#2026", ct);
+        var endpoint = $"/api/v1/admin/users/{uid}/vendor-scope";
+        await limited.GetAsync(endpoint, ct).Status(HttpStatusCode.Forbidden);
+        var current = await admin.GetAsync(endpoint, ct).Ok();
+        Assert.True(current["all"]!.GetValue<bool>());
+        var change = new { expectedVersion = 0, all = false, vendorIds = new[] { currentCompany } };
+        await admin.PutAsync(endpoint, change, ct).Status(HttpStatusCode.OK);
+        await admin.PutAsync(endpoint, change, ct).Status(HttpStatusCode.Conflict);
+        Assert.Equal(1, (await RowAsync(limited, item, ct))["fileCount"]!.GetValue<int>());
+        var allowed = await limited.GetAsync($"{Items}/{item}/files", ct).Ok();
+        Assert.Equal("own.pdf", Assert.Single(allowed["files"]!.AsArray())!["name"]!.GetValue<string>());
+        await admin.PutAsync(endpoint, new { expectedVersion = 1, all = false, vendorIds = Array.Empty<ulong>() }, ct).Status(HttpStatusCode.OK);
+        await limited.GetAsync($"{Items}/{item}/files", ct).Status(HttpStatusCode.NotFound);
     }
 
     [Fact(Timeout = 180_000)]

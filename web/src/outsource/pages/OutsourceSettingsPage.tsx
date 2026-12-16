@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUrlTab } from '../../hooks/useUrlTab'
 import {
-  Button, Card, Checkbox, Empty, Message, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
+  Button, Card, Checkbox, Empty, Message, Popconfirm, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
 } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconPlus, IconSync } from '@arco-design/web-react/icon'
@@ -42,7 +42,7 @@ const DEFAULT_CC_MODULES = [
 export default function OutsourceSettingsPage() {
   // Each tab has its own permission; the route guard only requires one of them.
   const permissions = useAuth((state) => state.permissions)
-  const allowed = useMemo(() => TAB_KEYS.filter((key) => permissions.includes(key === 'sync' ? OUTSOURCE_PERMISSIONS.ipmsSettings
+  const allowed = useMemo(() => TAB_KEYS.filter((key) => (key !== 'cc' && key !== 'emails' || permissions.includes(OUTSOURCE_PERMISSIONS.recipientSettings)) && permissions.includes(key === 'sync' ? OUTSOURCE_PERMISSIONS.ipmsSettings
     : key === 'fields' ? OUTSOURCE_PERMISSIONS.fieldSettings : OUTSOURCE_PERMISSIONS.settings)), [permissions])
   const visible = allowed.length > 0 ? allowed : TAB_KEYS
   const [tab, setTab] = useUrlTab(visible)
@@ -184,8 +184,8 @@ function SyncTab() {
   const [time, setTime] = useState<string>()
   const [error, setError] = useState(false)
   const { saving, run } = useOutsourceSaving()
-  // Manual sync of the open items is the list page's "立即同步" and needs the same permission.
-  const canSync = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.sync))
+  const canSync = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.sync)
+    && state.permissions.includes(OUTSOURCE_PERMISSIONS.syncAll)) && !status?.vendorRestricted
   const { saving: syncing, run: runSync } = useOutsourceSaving()
   const mounted = useRef(true)
   const refreshSeq = useRef(0)
@@ -256,17 +256,20 @@ function SyncTab() {
     <MesMirrorPanel />
     <section className="outsource-sync-section">
     <h2 className="outsource-sync-section__title">更新外发工令</h2>
+    {status.vendorRestricted && <p>当前账号限指定厂商。调整全局计划或同步全部工令需要全部厂商范围。</p>}
     <Space wrap>
       <span>每日同步时间</span>
-      <TimePicker aria-label="每日同步时间" format="HH:mm" value={time} allowClear={false} disabled={saving}
+      <TimePicker aria-label="每日同步时间" format="HH:mm" value={time} allowClear={false} disabled={saving || status.vendorRestricted}
         onChange={(value) => { setTime(value); if (value && value !== status.syncTime) void save(value) }} style={{ width: 120 }} />
       <span>定时同步</span>
-      <Switch aria-label="定时同步" checkedText="开启" uncheckedText="停止" checked={status.scheduleEnabled} disabled={saving}
+      <Switch aria-label="定时同步" checkedText="开启" uncheckedText="停止" checked={status.scheduleEnabled} disabled={saving || status.vendorRestricted}
         onChange={(value) => void setSchedule(value)} />
       {canSync && (
         <Tooltip content="IPMS 未配置，暂不可同步" disabled={Boolean(status.ipmsConfigured)}>
-          <Button icon={<IconSync />} loading={syncing || status.running} disabled={!status.ipmsConfigured}
-            onClick={() => void syncNow()}>立即同步</Button>
+          <Popconfirm title="同步所有厂商的全部未出机工令？" onOk={() => syncNow()}
+            disabled={syncing || status.running || !status.ipmsConfigured}>
+            <Button icon={<IconSync />} loading={syncing || status.running} disabled={!status.ipmsConfigured}>同步全部</Button>
+          </Popconfirm>
         </Tooltip>
       )}
     </Space>

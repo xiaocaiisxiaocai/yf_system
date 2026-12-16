@@ -180,16 +180,16 @@ export function useAccountsSection({ company, enabled, refreshVersion, onAccount
     { key: 'lastLoginAt', title: '最近登录', width: 168, render: (_: unknown, row: VendorAccount) => (row.lastLoginAt ? fmtTime(row.lastLoginAt) : '-') },
     {
       key: 'actions', title: '操作', width: 204,
-      render: (_: unknown, row: VendorAccount) => (can.manageAccounts ? (
+      render: (_: unknown, row: VendorAccount) => (can.resetAccounts || can.statusAccounts || can.deleteAccounts ? (
         <Space size={4}>
-          <Button size="mini" type="text" onClick={() => reset(row)}>重置密码</Button>
-          {row.status === 'ACTIVE' ? (
+          {can.resetAccounts && <Button size="mini" type="text" onClick={() => reset(row)}>重置密码</Button>}
+          {can.statusAccounts && (row.status === 'ACTIVE' ? (
             <DangerPopconfirm title="停用后该账号将立即退出登录，确定停用？" onOk={() => void toggleAccountStatus(row)}>
               <Button size="mini" type="text" status="danger">停用</Button>
             </DangerPopconfirm>
           ) : (
             <Button size="mini" type="text" status="success" onClick={() => void toggleAccountStatus(row)}>启用</Button>
-          )}
+          ))}
           {can.deleteAccounts && (
             <Button
               size="mini"

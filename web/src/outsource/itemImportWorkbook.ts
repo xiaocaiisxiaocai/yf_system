@@ -47,6 +47,7 @@ export function itemImportTemplate(layout: Field[], canImportDates: boolean) {
   const templateColumns = columns.filter(column => !['electricalHandoff', 'status', 'files'].includes(column.key))
   // Accept omitted columns in older workbooks, without adding their values to the import.
   const optionalHeaders = columns.filter(column => !requiredByKey.has(column.key)).map(column => column.label)
+  if (!labels.has('档案')) optionalHeaders.push('档案')
   optionalHeaders.push(...['发送状态', '导入人', '导入时间', '修改人', '修改时间'].map(systemLabel))
   const sheets: ExcelWorkbookSheet[] = [
     { name: '数据', headers: templateColumns.map(column => column.label), rows: [templateColumns.map(column => requiredByKey.get(column.key)?.example ?? '')] },

@@ -31,7 +31,8 @@ public static class SystemModule
                         ? "mail:manage" : "config:manage", context.HttpContext.RequestAborted);
             return await next(context);
         });
-        config.MapGet("/configs", (SystemService service, CancellationToken ct) => service.ListConfigsAsync(ct));
+        config.MapGet("/configs", (HttpContext ctx, SystemService service, CancellationToken ct) =>
+            service.ListConfigsAsync(ct, AccessService.GetCurrent(ctx)));
         config.MapPut("/configs", async (ConfigBatch body, HttpContext ctx, SystemService service, CancellationToken ct) =>
         {
             await service.UpdateConfigsAsync(body, AccessService.GetCurrent(ctx), ct,
@@ -86,7 +87,7 @@ public static class SystemModule
             AccessService.RequireInternal(AccessService.GetCurrent(context.HttpContext));
             await using (var conn = await db.OpenAsync(context.HttpContext.RequestAborted))
                 await AccessService.RequirePermissionAsync(conn, null, AccessService.GetCurrent(context.HttpContext),
-                    StorageLocationService.Permission, context.HttpContext.RequestAborted);
+                    StorageLocationService.ViewPermission, context.HttpContext.RequestAborted);
             return await next(context);
         });
         storage.MapGet("", ([FromServices] StorageLocationService service, CancellationToken ct) => service.ListAsync(ct));
@@ -103,7 +104,7 @@ public static class SystemModule
             AccessService.RequireInternal(AccessService.GetCurrent(context.HttpContext));
             await using (var conn = await db.OpenAsync(context.HttpContext.RequestAborted))
                 await AccessService.RequirePermissionAsync(conn, null, AccessService.GetCurrent(context.HttpContext),
-                    DatabaseBackupService.Permission, context.HttpContext.RequestAborted);
+                    DatabaseBackupService.ViewPermission, context.HttpContext.RequestAborted);
             return await next(context);
         });
         backup.MapGet("", ([FromServices] DatabaseBackupService service, CancellationToken ct) => service.StatusAsync(ct))
@@ -127,13 +128,15 @@ public sealed class SystemService(AppDb db, AuditService audit, AppOptions? opti
     internal const int MaximumReportedAuditTotal = 10_001;
     internal const int MaximumKeywordRangeDays = 31;
 
-    public async Task<SystemConfigResponse[]> ListConfigsAsync(CancellationToken ct)
+    public async Task<SystemConfigResponse[]> ListConfigsAsync(CancellationToken ct, CurrentUser? actor = null)
     {
         await using var conn = await db.OpenAsync(ct);
+        var includeMail = actor is not null && await AccessService.HasPermissionAsync(conn, null, actor.Id, "mail:manage", ct);
         await using var context = EfDb.Use(conn);
         var hidden = new[] { "security.management_lock", "security.identity_revision", "mail.smtp", "storage.warn_percent" };
         return await context.SystemConfigs.Where(config => !Enumerable.Contains(hidden, config.CfgKey)
-                && !config.CfgKey.StartsWith(AuditScopes.OemConfigPrefix))
+                && !config.CfgKey.StartsWith(AuditScopes.OemConfigPrefix)
+                && (includeMail || !config.CfgKey.StartsWith("notify.")))
             .OrderBy(config => config.CfgKey)
             .Select(config => new SystemConfigResponse(config.CfgKey, config.CfgValue, config.Description, config.UpdatedAt))
             .ToArrayAsync(ct);
@@ -200,6 +203,8 @@ public sealed class SystemService(AppDb db, AuditService audit, AppOptions? opti
         actor = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
         AccessService.RequireInternal(actor);
         await AccessService.RequirePermissionAsync(conn, tx, actor, "config:manage", ct);
+        if (normalized.Any(item => item.Key.StartsWith("notify.", StringComparison.Ordinal)))
+            await AccessService.RequirePermissionAsync(conn, tx, actor, "mail:manage", ct);
         await using var context = EfDb.Use(conn, tx);
         var updatedAt = await DbClock.UtcNowAsync(context, ct);
         var changes = new List<AuditChange>();

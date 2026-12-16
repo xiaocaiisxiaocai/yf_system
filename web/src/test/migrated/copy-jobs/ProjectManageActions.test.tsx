@@ -91,7 +91,7 @@ function setSession(generation = 1) {
       supplierId: null,
       isSystemAdmin: false,
     },
-    permissions: ['project:create'],
+    permissions: ['project:view', 'project:create', 'project:copy'],
     
     mustChangePassword: false,
     booted: true,
@@ -118,6 +118,15 @@ describe('ProjectManageActions copy jobs', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     useAuth.setState({ token: null, user: null, permissions: [], generation: 0 })
+  })
+
+  it.each(['project:create', 'project:copy'])('仅有查看和 %s 时不能复制项目或加载任务', (permission) => {
+    useAuth.setState({ permissions: ['project:view', permission] })
+    const get = vi.spyOn(http, 'get').mockResolvedValue({ data: { jobs: [] } } as never)
+    renderActions()
+    expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '复制任务' })).not.toBeInTheDocument()
+    expect(get).not.toHaveBeenCalled()
   })
 
   it('initial copy jobs failure exposes a retry button that unlocks copying on recovery', async () => {

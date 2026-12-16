@@ -15,6 +15,8 @@ import type { ApiResponses } from '../../api/types'
 import LoadError from '../../components/LoadError'
 import ExcelImportDialog, { type ImportBatchOutcome } from '../../components/ExcelImportDialog'
 import { BatchEditDialogs, BatchToolbar } from './users/BatchEditDialogs'
+import AccessDetails from './users/AccessDetails'
+import VendorScopeDialog from './users/VendorScopeDialog'
 import ResetPasswordDialog from './users/ResetPasswordDialog'
 import UserFormDialog from './users/UserFormDialog'
 import { buildUserColumns } from './users/userColumns'
@@ -43,6 +45,9 @@ export default function UserList() {
   const canDelete = canManageUsers && auth.permissions.includes('user:delete')
   const canImport = canCreate && auth.permissions.includes('user:import')
   const canGrant = canManageUsers && auth.permissions.includes('user:grant')
+  const fullList = canManageUsers || auth.permissions.includes('user:view')
+  const canSeeAccess = fullList && (auth.permissions.includes('user:access_view') || auth.permissions.includes('user:grant'))
+  const [accessTarget, setAccessTarget] = useState<UserRow | null>(null)
   const canBatch = canManageUsers || canStatus
   const needsOptions = canManageUsers || canCreate || canExport
   const [sessionUserId, sessionGeneration, sessionGrants] = createSessionQueryScope(auth)
@@ -66,6 +71,8 @@ export default function UserList() {
   const [exporting, setExporting] = useState(false)
   // 弹窗各自持有草稿，这里只记「打开了什么」。
   const [formTarget, setFormTarget] = useState<{ editing: UserRow | null } | null>(null)
+  const canAssignVendors = canGrant && auth.permissions.includes('outsource:vendor_scope')
+  const [vendorTarget, setVendorTarget] = useState<UserRow | null>(null)
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null)
   const usersQueryKey = useMemo(() => ['admin-users', sessionScope] as const, [sessionScope])
   const optionsQueryKey = useMemo(() => ['admin-user-options', sessionScope] as const, [sessionScope])
@@ -195,7 +202,7 @@ export default function UserList() {
         <Space wrap>
           <Input.Search
             allowClear
-            placeholder="账号 / 姓名 / 邮箱"
+            placeholder={fullList ? '账号 / 姓名 / 邮箱' : '账号 / 姓名'}
             style={{ width: 260 }}
             value={searchText}
             onChange={setSearchText}
@@ -324,6 +331,9 @@ export default function UserList() {
             canDelete,
             currentUserId: me?.id,
             viewerIsAdministrator: me?.isSystemAdmin === true,
+            compact: !fullList,
+            onAccess: canSeeAccess && !canGrant ? setAccessTarget : undefined,
+            onVendorScope: canAssignVendors ? setVendorTarget : undefined,
             onEdit: (user) => setFormTarget({ editing: user }),
             onResetPassword: setResetTarget,
             onToggleStatus: toggle,
@@ -371,6 +381,10 @@ export default function UserList() {
           onClose={() => setFormTarget(null)}
           onSaved={() => void invalidateUsers()}
         />
+      )}
+      {canSeeAccess && accessTarget && <AccessDetails key={accessTarget.id} user={accessTarget} onClose={() => setAccessTarget(null)} />}
+      {canAssignVendors && vendorTarget && (
+        <VendorScopeDialog key={vendorTarget.id} user={vendorTarget} onClose={() => setVendorTarget(null)} />
       )}
       {canResetPassword && resetTarget && (
         <ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} onDone={() => void invalidateUsers()} />

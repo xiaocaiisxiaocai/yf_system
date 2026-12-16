@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { canAutoGrant, conditionalRequirement, missingRequirements, PERMISSION_PAGES, permissionItem } from '../components/permissions/permissionCatalog'
+import { missingCondition, canAutoGrant, conditionalRequirement, missingRequirements, PERMISSION_PAGES, permissionItem } from '../components/permissions/permissionCatalog'
 import { pageEntry } from '../components/permissions/pageEntry'
 
 // 新库的权限目录以后端种子为准；界面登记表漏掉或多出任何一项都在这里失败。
@@ -10,6 +10,15 @@ const catalog = [...seed.matchAll(/\((\d+), "([^"]+)", "[^"]+", "(ACTION|MENU)",
 const actions = catalog.filter((row) => row.type === 'ACTION')
 
 describe('权限按页面登记', () => {
+  it('前提提示按完整依赖链判断，角色选择不自动扩大授权', () => {
+    expect(actions.every(action => !canAutoGrant(action.code))).toBe(true)
+    expect(missingCondition('outsource:sync_all', new Set(['outsource:sync']))).toContain('或')
+    expect(missingCondition('outsource:sync_all', new Set(['outsource:sync','outsource:view']))).toBeUndefined()
+    expect(missingCondition('outsource:file_download', new Set(['outsource:view']))).toContain('预览工令档案')
+    expect(pageEntry('contact-sheet', new Set(['outsource:view']))).toBe('无入口')
+    expect(pageEntry('announcement', new Set(['outsource:view']))).toBe('无入口')
+  })
+
   it('每个权限点恰好出现在一个页面上', () => {
     const placed = PERMISSION_PAGES.flatMap((page) => page.items.map((item) => item.code))
     expect(actions.length).toBeGreaterThan(60)

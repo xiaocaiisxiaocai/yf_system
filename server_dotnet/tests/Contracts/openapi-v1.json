@@ -271,6 +271,94 @@
         }
       }
     },
+    "/api/v1/admin/users/{id}/vendor-scope": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsourceVendorScopeResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceVendorScopeUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/outsource/fields": {
       "get": {
         "tags": [
@@ -5943,6 +6031,102 @@
         }
       }
     },
+    "/api/v1/oem/companies/export": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OemCompanyExportRow"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oem/accounts/export": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OemAccountExportRow"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oem/company-contacts/export": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OemContactExportRow"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/oem/company-options": {
       "get": {
         "tags": [
@@ -7115,6 +7299,45 @@
                   "items": {
                     "$ref": "#/components/schemas/OemRetentionTemplateResponse"
                   }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oem/retention-templates/impact": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetentionTemplateCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OemRetentionImpactResponse"
                 }
               }
             }
@@ -15374,6 +15597,7 @@
       },
       "DepartmentLeaderRequest": {
         "required": [
+          "expectedOrganizationVersion",
           "leaderUserId"
         ],
         "type": "object",
@@ -15381,6 +15605,10 @@
           "leaderUserId": {
             "type": "integer",
             "format": "int64",
+            "nullable": true
+          },
+          "expectedOrganizationVersion": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -15391,7 +15619,8 @@
           "id",
           "kind",
           "leader",
-          "name"
+          "name",
+          "organizationVersion"
         ],
         "type": "object",
         "properties": {
@@ -15411,6 +15640,10 @@
                 "$ref": "#/components/schemas/DepartmentLeaderBrief"
               }
             ],
+            "nullable": true
+          },
+          "organizationVersion": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -15500,6 +15733,10 @@
             "items": {
               "$ref": "#/components/schemas/DepartmentTreeNode"
             }
+          },
+          "organizationVersion": {
+            "type": "string",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -17219,6 +17456,32 @@
         },
         "additionalProperties": false
       },
+      "OemAccountExportRow": {
+        "required": [
+          "companyName",
+          "employeeNo",
+          "lastLoginAt",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "employeeNo": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
       "OemAccountImportRequest": {
         "required": [
           "rows"
@@ -17641,6 +17904,42 @@
         },
         "additionalProperties": false
       },
+      "OemCompanyExportRow": {
+        "required": [
+          "accountCount",
+          "activeAccountCount",
+          "contactCount",
+          "name",
+          "remark",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "remark": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          },
+          "accountCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "activeAccountCount": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "contactCount": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
       "OemCompanyImportRequest": {
         "required": [
           "rows"
@@ -17850,6 +18149,36 @@
           "remark": {
             "type": "string",
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OemContactExportRow": {
+        "required": [
+          "companyName",
+          "email",
+          "name",
+          "sortNo",
+          "status"
+        ],
+        "type": "object",
+        "properties": {
+          "companyName": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortNo": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "status": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -18627,6 +18956,29 @@
               "format": "int64"
             },
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OemRetentionImpactResponse": {
+        "required": [
+          "files",
+          "immediatelyDue",
+          "transfers"
+        ],
+        "type": "object",
+        "properties": {
+          "transfers": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "files": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "immediatelyDue": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
@@ -22474,6 +22826,7 @@
           "running",
           "scheduleEnabled",
           "syncTime",
+          "vendorRestricted",
           "workerEnabled"
         ],
         "type": "object",
@@ -22559,6 +22912,9 @@
               }
             ],
             "nullable": true
+          },
+          "vendorRestricted": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -22964,6 +23320,67 @@
           "purgedFileCount": {
             "type": "integer",
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceVendorScopeResponse": {
+        "required": [
+          "all",
+          "canGrantAll",
+          "vendorIds",
+          "vendors",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "vendorIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "vendors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceVendorResponse"
+            }
+          },
+          "canGrantAll": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceVendorScopeUpdate": {
+        "required": [
+          "all",
+          "expectedVersion",
+          "vendorIds"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "vendorIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         },
         "additionalProperties": false
@@ -24793,6 +25210,29 @@
         },
         "additionalProperties": false
       },
+      "RoleOverrideCount": {
+        "required": [
+          "denials",
+          "grants",
+          "permissionId"
+        ],
+        "type": "object",
+        "properties": {
+          "permissionId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "grants": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "denials": {
+            "type": "integer",
+            "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
       "RoleResponse": {
         "required": [
           "assignedUserCount",
@@ -24802,6 +25242,7 @@
           "description",
           "id",
           "isBuiltIn",
+          "memberOverrides",
           "name",
           "permissionIds",
           "permissionsFixed",
@@ -24853,6 +25294,12 @@
           },
           "authorizationVersion": {
             "type": "string"
+          },
+          "memberOverrides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RoleOverrideCount"
+            }
           }
         },
         "additionalProperties": false
@@ -26008,6 +26455,7 @@
           "departmentId",
           "email",
           "employeeNo",
+          "expectedScopeVersion",
           "outsourceImportTypeIds",
           "outsourceSendTypeIds",
           "password",
@@ -26073,6 +26521,10 @@
               "type": "integer",
               "format": "int64"
             },
+            "nullable": true
+          },
+          "expectedScopeVersion": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -26270,6 +26722,7 @@
           "effectiveScope",
           "effectiveScopeLabel",
           "organizationNames",
+          "scopeVersion",
           "source"
         ],
         "type": "object",
@@ -26291,6 +26744,9 @@
             "items": {
               "type": "string"
             }
+          },
+          "scopeVersion": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -26302,6 +26758,7 @@
           "departmentId",
           "email",
           "expectedAuthorizationVersion",
+          "expectedScopeVersion",
           "outsourceImportTypeIds",
           "outsourceSendTypeIds",
           "permissionOverrides",
@@ -26386,6 +26843,10 @@
               "type": "integer",
               "format": "int64"
             },
+            "nullable": true
+          },
+          "expectedScopeVersion": {
+            "type": "string",
             "nullable": true
           }
         },

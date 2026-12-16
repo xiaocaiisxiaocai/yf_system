@@ -38,7 +38,7 @@ afterEach(() => act(() => { useAuth.setState({ permissions: [] }) }))
 describe('厂商详情页签', () => {
   it('有联络表和账号两块权限时用页签，联络表默认显示，可切到账号与联络人', async () => {
     const user = userEvent.setup()
-    renderPage(['outsource:view'])
+    renderPage(['outsource:contact_view'])
 
     const sheetTab = await screen.findByRole('tab', { name: '对接联络表' })
     expect(sheetTab).toHaveAttribute('aria-selected', 'true')
@@ -51,8 +51,8 @@ describe('厂商详情页签', () => {
     expect(screen.queryByRole('region', { name: '对接联络表' })).toBeNull()
   })
 
-  it('没有联络表权限时不出页签，直接是账号与联络人', async () => {
-    renderPage([])
+  it.each([[], ['outsource:view'], ['outsource:contact_manage']].map(permissions => ({ permissions })))('没有联络表查看权限时不出页签 $permissions', async ({ permissions }) => {
+    renderPage(permissions)
     expect(await screen.findByRole('region', { name: '账号与联络人' })).toBeVisible()
     await waitFor(() => expect(screen.queryByRole('tab', { name: '对接联络表' })).toBeNull())
     expect(within(screen.getByRole('region', { name: '厂商信息' })).getByRole('heading', { name: '甲厂商' })).toBeVisible()

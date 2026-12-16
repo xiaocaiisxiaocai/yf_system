@@ -1,9 +1,10 @@
+import { ANNOUNCEMENT_CENTER_PERMISSIONS } from './announcements/announcementPermissions'
 import { lazy, Suspense, useEffect } from 'react'
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { Result, Spin } from '@arco-design/web-react'
 import SessionRecoveryScreen from './components/SessionRecoveryScreen'
 import { useAuth } from './store/auth'
-import { bootAuth, isOemPortalPath, isSafeLoginReturnPath, retryBootAuth } from './api/client'
+import { bootAuth, refreshSessionPermissions, isOemPortalPath, isSafeLoginReturnPath, retryBootAuth } from './api/client'
 import { OEM_SETTINGS_PERMISSIONS, OUTSOURCE_MANAGEMENT_PATH, OUTSOURCE_MANAGEMENT_PERMISSIONS } from './oem/oemNavigation'
 import { OUTSOURCE_PERMISSIONS, OUTSOURCE_SETTINGS_PAGE_PERMISSIONS } from './outsource/outsourceNavigation'
 import { OEM_UI_ENABLED } from './features'
@@ -132,8 +133,15 @@ export default function App() {
         useAuth.setState({ permissions: action.permissions, mustChangePassword: action.mustChangePassword })
       }
     }
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void refreshSessionPermissions()
+    }
+    document.addEventListener('visibilitychange', onReturn)
     window.addEventListener('storage', onStorage)
-    return () => window.removeEventListener('storage', onStorage)
+    return () => {
+      document.removeEventListener('visibilitychange', onReturn)
+      window.removeEventListener('storage', onStorage)
+    }
   }, [portalRoute])
 
   if (!portalRoute && !booted) {
@@ -158,8 +166,8 @@ export default function App() {
         {OEM_UI_ENABLED && <>
           <Route path="/oem" element={<Guard><OemInternalLayout /></Guard>}>
             <Route index element={<OemLanding />} />
-            <Route path="announcements" element={<AnnouncementCenter />} />
-            <Route path="announcements/:id" element={<AnnouncementDetail />} />
+            <Route path="announcements" element={<Guard anyPermission={[...ANNOUNCEMENT_CENTER_PERMISSIONS]}><AnnouncementCenter /></Guard>} />
+            <Route path="announcements/:id" element={<Guard permission="announcement:view"><AnnouncementDetail /></Guard>} />
             <Route path="transfers" element={<Guard anyPermission={['oem:transfer_view', 'oem:transfer_create']}><OemTransferList /></Guard>} />
             <Route path="transfers/:id" element={<Guard anyPermission={['oem:transfer_view', 'oem:transfer_create', 'oem:flow_approve', 'oem:approval_recover']}><OemTransferDetail /></Guard>} />
             <Route path="approvals" element={<Guard anyPermission={['oem:flow_approve', 'oem:approval_recover', ...OEM_SETTINGS_PERMISSIONS]}><OemApprovals /></Guard>} />
@@ -188,7 +196,7 @@ export default function App() {
         <Route path="/outsource" element={<Guard><OutsourceLayout /></Guard>}>
           <Route index element={<OutsourceLanding />} />
           <Route path="items" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><OutsourceList /></Guard>} />
-          <Route path="contacts" element={<Guard permission={OUTSOURCE_PERMISSIONS.view}><ContactSheetPage /></Guard>} />
+          <Route path="contacts" element={<Guard permission={OUTSOURCE_PERMISSIONS.contactView}><ContactSheetPage /></Guard>} />
           <Route path="ipms-data" element={<Guard permission={OUTSOURCE_PERMISSIONS.ipmsView}><OutsourceIpmsData /></Guard>} />
           <Route path="settings" element={<Guard anyPermission={OUTSOURCE_SETTINGS_PAGE_PERMISSIONS}><OutsourceSettings /></Guard>} />
         </Route>

@@ -49,11 +49,11 @@ public sealed class OutsourceTypeOwnerTests
               (83,'采购B',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (84,'外协设定',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (85,'主管',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 85,id FROM permissions WHERE code IN ('user:manage','outsource:settings','outsource:field_settings','outsource:ipms_settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 85,id FROM permissions WHERE code IN ('user:manage','outsource:settings','outsource:field_settings','outsource:field_access','outsource:ipms_settings');
             INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p
-              ON p.code IN ('outsource:view','outsource:import','outsource:date_import') WHERE r.id IN (80,81);
+              ON p.code IN ('outsource:view','outsource:import','outsource:import_update','outsource:date_import') WHERE r.id IN (80,81);
             INSERT INTO role_permissions(role_id,permission_id) SELECT r.id,p.id FROM roles r JOIN permissions p
-              ON p.code IN ('outsource:view','outsource:send','outsource:mail_view','outsource:mail_retry') WHERE r.id IN (82,83);
+              ON p.code IN ('outsource:view','outsource:send','outsource:skip_notice','outsource:mail_view','outsource:mail_retry') WHERE r.id IN (82,83);
             INSERT INTO role_permissions(role_id,permission_id) SELECT 84,id FROM permissions WHERE code LIKE 'outsource%';
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9800,'to_admin','unused','管理员','admin@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),

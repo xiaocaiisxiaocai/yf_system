@@ -11,9 +11,9 @@ public sealed partial class AnnouncementAcceptanceTests
         await w.EnsureAsync(Ct);
         const string account = "ann_delete_split";
         var author = await w.Staff(account, w.Department, ["announcement:publish"], Ct);
-        var draft = await author.PostAsync(Manage, Draft("Draft held by author", "OWN", "SELECTED", companies: [w.Company]), Ct).Ok();
+        var draft = await author.PostAsync(Manage, Draft("Draft held by author", "OWN", null), Ct).Ok();
         await author.DeleteAsync($"{Manage}/{draft.Id()}", Ct).Ok();
-        var id = await Publish(author, "Withdraw only", companies: [w.Company]);
+        var id = await Publish(author, "Withdraw only", externalScope: null);
         await w.SetGrant(account, "announcement:publish", false, Ct);
         await w.SetGrant(account, "announcement:withdraw", true, Ct);
         await author.PostAsync($"{Manage}/{id}/withdraw", null, Ct).Ok();

@@ -143,7 +143,7 @@ internal sealed partial class ProjectService
         }
         var reason = ValidateReviewReason(request.Reason, "重开原因");
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-        var (project, current) = await LockWorkflowProjectAsync(conn, tx, actor, projectId, "project:view", ct);
+        var (project, current) = await LockReviewProjectAsync(conn, tx, actor, projectId, ct);
         if (project.ResponsibleUserId != current.Id)
         {
             throw ApiException.Forbidden("重开项目仅限项目负责人");
@@ -183,16 +183,15 @@ internal sealed partial class ProjectService
         return result;
     }
 
-    private async Task<(ProjectRow Project, CurrentUser Current)> LockWorkflowProjectAsync(
+    private async Task<(ProjectRow Project, CurrentUser Current)> LockReviewProjectAsync(
         MySqlConnection conn,
         MySqlTransaction tx,
         CurrentUser actor,
         ulong projectId,
-        string permission,
         CancellationToken ct)
     {
         var current = await AccessService.LockActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, permission, ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:review", ct);
         // Only the responsible user reviews or reopens: checked before the row lock and again on the locked values.
         await ProjectAccessService.RequireViewForValidatedActorAsync(conn, tx, current, projectId, true, ct, ownerOnly: true);
         var project = await LoadProjectAsync(conn, tx, projectId, false, ct);

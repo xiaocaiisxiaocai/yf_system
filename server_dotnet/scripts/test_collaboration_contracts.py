@@ -246,7 +246,7 @@ def _read_count(conn, activity_id, user_id):
 def run_collaboration_checks(admin, Client, conn, check):
     section_id = _section(admin, secrets.token_hex(5))
     role_id = _role(admin, [
-        "project:view", "project:create", "message:create", "message:delete_any", "file:upload",
+        "project:view", "project:create", "project:review", "message:create", "message:delete_any", "file:upload",
     ])
     first_user, first = _internal(admin, Client, conn, role_id, "协作甲", section_id)
     second_user, second = _internal(admin, Client, conn, role_id, "协作乙", section_id)
