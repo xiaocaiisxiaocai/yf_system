@@ -112,7 +112,13 @@ internal static class OutsourceColumnFilters
                     };
                     break;
                 case "supervisor":
-                    break; // Resolve the displayed supervisor after other columns have narrowed the owner directory.
+                    items = items.Where(x => EF.Functions.Like(x.Supervisor!, pattern, QueryValues.LikeEscape));
+                    break;
+                case OutsourceBuiltInFields.FunctionSpecKey:
+                    var specs = db.MesFunctionSpecs.Where(x => EF.Functions.Like(x.SpecificationName!, pattern, QueryValues.LikeEscape))
+                        .Select(x => x.WorkOrderNo);
+                    items = items.Where(x => specs.Contains(x.WorkOrderNo));
+                    break;
                 default:
                     var field = reference.Layout.Find(key);
                     if (field is not { Active: true, BuiltIn: null }) throw Invalid(key);
@@ -134,13 +140,7 @@ internal static class OutsourceColumnFilters
                 items = items.Where(x => EF.Functions.Like(x.Customer!, pattern, QueryValues.LikeEscape) || matched.Contains(x.Customer!));
             }
         }
-        if (!filters.TryGetValue("supervisor", out var supervisor)) return items;
-        // Only the distinct spellings enter OpenCC; counting, ordering and paging still use the filtered SQL query.
-        var owners = await items.Where(x => x.MechanicalOwner != null)
-            .Select(x => EF.Functions.Collate(x.MechanicalOwner!, "utf8mb4_bin")).Distinct().ToArrayAsync(ct);
-        var directory = await MechanicalSupervisorDirectory.ResolveAsync(db, owners, ct);
-        var matches = directory.Where(x => x.Value.Contains(supervisor, StringComparison.OrdinalIgnoreCase)).Select(x => x.Key).ToArray();
-        return items.Where(x => matches.Contains(EF.Functions.Collate(x.MechanicalOwner!, "utf8mb4_bin")));
+        return items;
     }
 
     private static IQueryable<OutsourceItem> FilterCustom(YfDbContext db, IQueryable<OutsourceItem> items,

@@ -7,6 +7,9 @@ import { contentSecurityPolicyPlugin } from './csp.ts'
 const LARGE_CHUNK_BYTES = 600 * 1024
 const knownLargeChunks = [
   { name: /(?:^|\/)ExcelPreview-/, maximumBytes: 1900 * 1024 },
+  // AutoCAD drawing preview (dxf-viewer + three.js) and its DXF parsing worker; loaded only when a drawing is opened.
+  { name: /(?:^|\/)CadPreview-/, maximumBytes: 1500 * 1024 },
+  { name: /(?:^|\/)cadPreview\.worker-/, maximumBytes: 1500 * 1024 },
 ]
 
 function largeChunkPolicy(): Plugin {

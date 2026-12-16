@@ -10,6 +10,7 @@ directory.
 
 | Package | Version | Type | License and notice files |
 | --- | --- | --- | --- |
+| ACadSharp | 3.8.67 | Direct | `licenses/ACadSharp-LICENSE.txt` |
 | BouncyCastle.Cryptography | 2.6.2 | Transitive | `licenses/BouncyCastle-LICENSE.md` |
 | Humanizer.Core | 2.14.1 | Transitive | `licenses/dotnet-LICENSE.txt` |
 | Konscious.Security.Cryptography.Argon2 | 1.3.1 | Direct | `licenses/Konscious.Security.Cryptography-LICENSE.txt` |

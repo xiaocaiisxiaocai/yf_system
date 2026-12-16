@@ -318,6 +318,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     {
         item.Customer = Cut(order.Customer, 128);
         item.MachineModel = Cut(order.MachineModel, 128);
+        item.Supervisor = Cut(order.Supervisor, 64);
         item.MechanicalOwner = MechanicalOwnerOf(order);
         item.ElectricalOwner = Cut(order.ElectricalOwner, 64);
         item.WorkOrderIssuedOn = order.WorkOrderIssuedOn;
@@ -900,8 +901,10 @@ internal sealed class OutsourceReference
     private readonly Dictionary<string, string> customerFullNames;
     /// <summary>The configured columns (外协清单契约 → 栏位设定).</summary>
     public OutsourceFieldLayout Layout { get; }
-    /// <summary>Directory and custom values for the items loaded in this request.</summary>
-    private readonly Dictionary<ulong, (string? Supervisor, Dictionary<string, string?> Custom)> values = [];
+    /// <summary>Custom values for the items loaded in this request.</summary>
+    private readonly Dictionary<ulong, Dictionary<string, string?>> values = [];
+    /// <summary>功能规范书 names by work order for the items loaded in this request.</summary>
+    private readonly Dictionary<string, string> specNames = new(StringComparer.OrdinalIgnoreCase);
     private DateTime? archiveTime;
 
     // A retention deadline can pass between filtering, counting and rendering the archive indicator.
@@ -944,28 +947,21 @@ internal sealed class OutsourceReference
                 .ToDictionary(x => x.Key, x => (x.First().FullName, x.First().ShortName), StringComparer.Ordinal), layout);
     }
 
-    /// <summary>Batch-loads the current supervisor and stored custom fields for a set of items.</summary>
+    /// <summary>Batch-loads the stored custom fields for a set of items.</summary>
     public async Task LoadValuesAsync(YfDbContext context, IReadOnlyCollection<OutsourceItem> items, CancellationToken ct)
     {
         var missing = items.Where(item => !values.ContainsKey(item.Id)).ToArray();
         if (missing.Length == 0) return;
-        // The directory lookup is only needed while the column is on; a disabled column is never shown, mailed or compared.
-        var showsSupervisor = Layout.Everything.Any(column => column.Key == "supervisor" && column.Active);
-        var supervisors = showsSupervisor
-            ? await MechanicalSupervisorDirectory.ResolveAsync(context, missing.Select(item => item.MechanicalOwner), ct)
-            : new Dictionary<string, string>();
-        foreach (var item in missing)
-        {
-            var supervisor = item.MechanicalOwner is { } owner ? supervisors.GetValueOrDefault(owner) : null;
-            values[item.Id] = (supervisor, new Dictionary<string, string?>(StringComparer.Ordinal));
-        }
+        foreach (var item in missing) values[item.Id] = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var (workOrderNo, name) in await OutsourceFunctionSpecService.NamesAsync(context, missing.Select(x => x.WorkOrderNo), ct))
+            specNames[workOrderNo] = name;
         var keys = Layout.Everything.Where(x => x.BuiltIn is null).ToDictionary(x => x.Field.Id, x => x.Key);
         if (keys.Count == 0) return;
         var ids = missing.Select(item => item.Id).ToArray();
         var rows = await context.OutsourceItemValues.AsNoTracking().Where(x => ids.Contains(x.ItemId)).ToArrayAsync(ct);
         foreach (var row in rows)
         {
-            if (keys.TryGetValue(row.FieldId, out var key)) values[row.ItemId].Custom[key] = row.Value;
+            if (keys.TryGetValue(row.FieldId, out var key)) values[row.ItemId][key] = row.Value;
         }
     }
 
@@ -977,7 +973,7 @@ internal sealed class OutsourceReference
 
     /// <summary>The stored custom values of a loaded item by field key.</summary>
     public IReadOnlyDictionary<string, string?> ValuesOf(ulong itemId) =>
-        values.TryGetValue(itemId, out var found) ? found.Custom : new Dictionary<string, string?>(StringComparer.Ordinal);
+        values.TryGetValue(itemId, out var found) ? found : new Dictionary<string, string?>(StringComparer.Ordinal);
 
     /// <summary>The active custom values the list shows, by field key.</summary>
     private Dictionary<string, string?> ActiveValuesOf(ulong itemId)
@@ -1055,18 +1051,18 @@ internal sealed class OutsourceReference
     }
 
     public OutsourceItemResponse Json(OutsourceItem item) =>
-        Describe(item, values[item.Id].Supervisor, ActiveValuesOf(item.Id)).Marked(item, Layout);
+        Describe(item, ActiveValuesOf(item.Id)).Marked(item, Layout);
 
-    public OutsourceItemResponse Describe(OutsourceItem item, string? supervisor, IReadOnlyDictionary<string, string?> custom) => new(
+    public OutsourceItemResponse Describe(OutsourceItem item, IReadOnlyDictionary<string, string?> custom) => new(
         item.Id, item.SerialNo, item.WorkOrderNo, item.OutsourceDate, item.VendorId, VendorNames.GetValueOrDefault(item.VendorId) ?? "",
-        CustomerShown(item.Customer), item.MachineModel, supervisor, item.MechanicalOwner, item.ElectricalOwner,
+        CustomerShown(item.Customer), item.MachineModel, item.Supervisor, item.MechanicalOwner, item.ElectricalOwner,
         item.WorkOrderIssuedOn, item.BomOn, item.DrawingReleasedOn,
         item.TypeCode, Find(item.TypeCode)?.Id, Label(item.TypeCode), item.Quantity, item.OriginalDueDate, item.LatestDueDate,
         item.Remark, item.Status, item.SendStatus, Match(item.TypeCode, item.VendorId), item.ClosedAt is not null,
         item.IpmsSyncedAt, item.UpdatedAt, item.ElectricalHandoff,
         item.ElectricalHandoffAt is { } handoffAt ? DateTime.SpecifyKind(handoffAt, DateTimeKind.Utc) : null, item.ElectricalHandoffSigner,
         null, null, CreatedAtOf(item), null, item.ModifiedAt, item.Customer,
-        custom, HandoffNotOpened: !AllowsElectricalHandoff(item.VendorId));
+        custom, HandoffNotOpened: !AllowsElectricalHandoff(item.VendorId), FunctionSpec: specNames.GetValueOrDefault(item.WorkOrderNo));
 
     private static DateTime? CreatedAtOf(OutsourceItem item) => item.CreatedBy is null ? null : item.CreatedAt;
 }
@@ -1197,6 +1193,7 @@ internal static class OutsourceHistory
         ["latestDueDate"] = "最新交期", ["originalDueDate"] = "原始交期", ["ipmsDueDate"] = "IPMS客户交期", ["completed"] = "完成状态", ["sendStatus"] = "发送状态", ["imported"] = "导入",
         [OutsourceBuiltInFields.ElectricalHandoffKey] = OutsourceBuiltInFields.ElectricalHandoffLabel,
         [OutsourceBuiltInFields.FilesKey] = OutsourceBuiltInFields.FilesLabel,
+        [OutsourceBuiltInFields.FunctionSpecKey] = OutsourceBuiltInFields.FunctionSpecLabel,
     };
 
     internal static string Label(string field) => Labels.GetValueOrDefault(field, field);

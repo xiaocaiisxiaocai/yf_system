@@ -207,6 +207,19 @@
   width: min(440px, calc(100vw - 48px));
 }
 
+/* 功能规范书 cell: the name is the trigger and stays inside the column. */
+.outsource-spec-trigger {
+  max-width: 100%;
+  padding: 0 4px;
+}
+
+.outsource-spec-trigger .table-cell-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .outsource-files-list {
   max-height: min(360px, 55dvh);
   margin: 0;

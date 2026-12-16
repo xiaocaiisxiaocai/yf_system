@@ -9,6 +9,7 @@ import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
 import { DEFAULT_PAGE_SIZE, TABLE_PAGINATION } from '../../components/tablePagination'
 import ItemFilesPopover from '../../outsource/components/ItemFilesPopover'
+import FunctionSpecPopover from '../../outsource/components/FunctionSpecPopover'
 import { saveBlob } from '../../utils/saveBlob'
 import { useOem } from '../OemContext'
 import '../../outsource/pages/OutsourceListPage.css'
@@ -111,6 +112,11 @@ export default function PortalOutsourcePage() {
       title: column.title, key: column.key, width: 120, align: 'center',
       render: (_, row) => <ItemFilesPopover key={filesScope} fileCount={row.fileCount} purgedFileCount={row.purgedFileCount}
         loadFiles={() => api.itemFiles(row.id)} />,
+    } : column.key === 'functionSpec' ? {
+      title: column.title, key: column.key, width: 180,
+      render: (_, row) => <FunctionSpecPopover name={row.values.functionSpec}
+        loadSpec={() => api.itemFunctionSpec(row.id)}
+        loadBlob={(fileId, signal, onProgress) => api.itemFunctionSpecBlob(row.id, fileId, signal, onProgress)} />,
     } : {
       title: column.title, key: column.key, width: WIDTHS[column.key] ?? 110, ellipsis: true,
       fixed: FIXED.has(column.key) ? 'left' as const : undefined,

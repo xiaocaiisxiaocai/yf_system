@@ -269,13 +269,13 @@ public sealed class OutsourceFieldTests
         Assert.Equal(after.UpdatedAt, (await GetItem()).UpdatedAt);
         Assert.Equal(history.Length, (await f.Items.ChangesAsync(f.Buyer, before.Id, ct)).Length);
 
-        // The owner is hidden from vendors, but its derived supervisor is in their last signed-off snapshot.
-        Assert.Equal("管理员", after.Supervisor);
+        // 机构课别 comes from IPMS; while IPMS has none an import fills it, and a vendor-visible change waits for a notice.
+        Assert.Null(after.Supervisor);
         await scope.ExecuteAsync("""
-            UPDATE outsource_items SET send_status='SENT', notified_vendor_id=vendor_id, last_sent_snapshot='{"supervisor":"管理员"}'
+            UPDATE outsource_items SET send_status='SENT', notified_vendor_id=vendor_id, last_sent_snapshot='{"supervisor":null}'
             WHERE work_order_no='WO-KEEP';
             """, ct);
-        var reassign = update with { FieldValues = new() { ["mechanicalOwner"] = "机构丙" } };
+        var reassign = update with { FieldValues = new() { ["supervisor"] = "采购乙" } };
         var assignment = Assert.Single((await f.Items.PreviewImportAsync(f.Buyer, new([reassign]), ct)).Rows);
         Assert.Equal("采购乙", assignment.FieldValues!["supervisor"]);
         await f.Items.ImportAsync(f.Buyer, new([ConfirmUpdate(reassign, assignment)]), ct);
@@ -415,7 +415,7 @@ public sealed class OutsourceFieldTests
         await using var _ = f.Database;
 
         var settings = await f.Fields.SettingsAsync(f.Admin, ct);
-        Assert.Equal(["outsourceDate", "status", "workOrderNo", "files", "customer", "machineModel", "hasRobotV", "type", "vendor", "electricalHandoff",
+        Assert.Equal(["outsourceDate", "status", "workOrderNo", "files", "functionSpec", "customer", "machineModel", "hasRobotV", "type", "vendor", "electricalHandoff",
                 "supervisor", "mechanicalOwner", "electricalOwner", "workOrderIssuedOn", "bomOn", "drawingReleasedOn",
                 "originalDueDate", "latestDueDate", "quantity", "remark"],
             settings.Fields.Select(x => x.Key));

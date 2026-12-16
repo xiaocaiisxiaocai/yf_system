@@ -1702,6 +1702,18 @@ export interface OutsourceFieldUserOption {
   realName: string
 }
 
+export interface OutsourceFunctionSpecFileResponse {
+  id: number
+  name: string
+  kind: string
+  sizeBytes: number | null
+}
+
+export interface OutsourceFunctionSpecResponse {
+  name: string | null
+  files: Array<OutsourceFunctionSpecFileResponse>
+}
+
 export interface OutsourceImportPreviewResponse {
   ready: number
   skipped: number
@@ -1821,6 +1833,7 @@ export interface OutsourceItemResponse {
   fileCount: number
   purgedFileCount: number
   handoffNotOpened: boolean
+  functionSpec: string | null
 }
 
 export interface OutsourceItemUpdate {
@@ -3118,6 +3131,8 @@ export interface ApiResponses {
   "GET /oem/outsource-items/export": Blob
   "POST /oem/outsource-items/{id}/electrical-handoff": OutsourceVendorRow
   "GET /oem/outsource-items/{id}/files": OutsourceItemFilesResponse
+  "GET /oem/outsource-items/{id}/function-spec": OutsourceFunctionSpecResponse
+  "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/content": Blob
   "GET /oem/retention-template-options": Array<OemRetentionTemplateResponse>
   "GET /oem/retention-templates": Array<OemRetentionTemplateResponse>
   "POST /oem/retention-templates": OemRetentionTemplateResponse
@@ -3179,6 +3194,8 @@ export interface ApiResponses {
   "PUT /outsource/items/{id}": OutsourceItemResponse
   "GET /outsource/items/{id}/changes": Array<OutsourceItemChangeResponse>
   "GET /outsource/items/{id}/files": OutsourceItemFilesResponse
+  "GET /outsource/items/{id}/function-spec": OutsourceFunctionSpecResponse
+  "GET /outsource/items/{id}/function-spec/files/{fileId}/content": Blob
   "GET /outsource/mails": PageResponseOfOutsourceMailResponse
   "POST /outsource/mails/preview": OutsourceMailPreviewResponse
   "POST /outsource/mails/send": OutsourceMailSendResponse

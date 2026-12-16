@@ -15,6 +15,7 @@ import { useInternalOem } from '../../oem/useInternalOem'
 import type { ExcelImportRow, ExcelWorkbookSheet } from '../../utils/excelWorkbook'
 import ItemHeaderFilter, { type HeaderFilterProps, type FilterControl, type FilterOption } from '../components/ItemHeaderFilter'
 import ItemFilesPopover from '../components/ItemFilesPopover'
+import FunctionSpecPopover from '../components/FunctionSpecPopover'
 import { filterTerms } from '../filterTerms'
 import { exportOutsourceItems, listOutsourceItems } from '../itemRequests'
 import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
@@ -566,6 +567,16 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       width: 120, align: 'center',
       render: (_, item) => <ItemFilesPopover fileCount={item.fileCount} purgedFileCount={item.purgedFileCount}
         loadFiles={async () => (await http.get<ApiResponses['GET /outsource/items/{id}/files']>(`/outsource/items/${item.id}/files`)).data} />,
+    },
+    functionSpec: {
+      width: 180,
+      render: (_, item) => <FunctionSpecPopover name={item.functionSpec}
+        loadSpec={async () => (await http.get<ApiResponses['GET /outsource/items/{id}/function-spec']>(`/outsource/items/${item.id}/function-spec`)).data}
+        loadBlob={async (fileId, signal, onProgress) => (await http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/content']>(
+          `/outsource/items/${item.id}/function-spec/files/${fileId}/content`, {
+            responseType: 'blob', timeout: 0, signal,
+            ...(onProgress ? { onDownloadProgress: (event) => onProgress(event.loaded) } : {}),
+          })).data as Blob} />,
     },
     outsourceDate: { dataIndex: 'outsourceDate', width: 120 },
     status: { width: 80, align: 'center', render: (_, item) => <Tag color={STATUS_TAG[item.status]?.color}>{STATUS_TAG[item.status]?.label ?? item.status}</Tag> },

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
+using Yf.Api.Infrastructure.Entities;
 
 namespace Yf.Api.Modules.Outsource.Ipms.Mes;
 
@@ -35,7 +36,10 @@ public sealed class MesMirrorIpmsClient(IDbContextFactory<YfDbContext> dbFactory
                 throw new IpmsUnavailableException("尚未从 IPMS 抓取资料，请先在设定页抓取");
             var rows = await context.MesWorkOrders.AsNoTracking().Where(x => wanted.Contains(x.WorkOrderNo))
                 .Select(x => new { x.WorkOrderNo, x.RawJson }).ToArrayAsync(ct);
-            foreach (var row in rows) result[row.WorkOrderNo] = Map(row.WorkOrderNo, row.RawJson);
+            var found = rows.Select(x => x.WorkOrderNo).ToArray();
+            var tasks = (await context.MesProductionTasks.AsNoTracking().Where(x => found.Contains(x.WorkOrderNo)).ToArrayAsync(ct))
+                .ToLookup(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
+            foreach (var row in rows) result[row.WorkOrderNo] = WithTasks(Map(row.WorkOrderNo, row.RawJson), tasks[row.WorkOrderNo]);
         }
         catch (Exception error) when (error is DbUpdateException or InvalidOperationException or MySqlConnector.MySqlException)
         {
@@ -59,6 +63,31 @@ public sealed class MesMirrorIpmsClient(IDbContextFactory<YfDbContext> dbFactory
         return new(workOrderNo, Text(root, "customerName"), Text(root, "deviceModels"), Text(root, "bomChargeUser"), null,
             Date(root, "applyEndTime"),
             Quantity(root, "deviceNum"), Date(root, "customerEndDate"), Shipped(root));
+    }
+
+    /// <summary>
+    /// 生产任务单-研发 (2026-12-15): 机构课别 ← 研发-机构 任务负责人 (empty without that task), 机构执行人 ← 研发-机构 作业事项责任人
+    /// (the MES bomChargeUser while none is assigned), 电控执行人 ← 研发-电控 作业事项责任人. Several tasks of one process list
+    /// every distinct name, joined with 「、」.
+    /// </summary>
+    internal static IpmsWorkOrder WithTasks(IpmsWorkOrder order, IEnumerable<MesProductionTask> tasks)
+    {
+        var ordered = tasks.OrderBy(x => x.TaskId.Length).ThenBy(x => x.TaskId, StringComparer.Ordinal).ToArray();
+        var mechanical = ordered.Where(x => x.ProcessNode == MesHttpSource.MechanicalProcess).ToArray();
+        var electrical = ordered.Where(x => x.ProcessNode == MesHttpSource.ElectricalProcess).ToArray();
+        return order with
+        {
+            Supervisor = Names(mechanical.Select(x => x.ChargeUser)),
+            MechanicalOwner = Names(mechanical.Select(x => x.DetailPerson)) ?? order.MechanicalOwner,
+            ElectricalOwner = Names(electrical.Select(x => x.DetailPerson)) ?? order.ElectricalOwner,
+        };
+    }
+
+    /// <summary>Distinct names in order, joined with 「、」 and cut to the 64-character columns they land in.</summary>
+    internal static string? Names(IEnumerable<string?> names)
+    {
+        var joined = string.Join("、", names.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x!.Trim()).Distinct(StringComparer.Ordinal));
+        return joined.Length == 0 ? null : joined.Length > 64 ? joined[..64] : joined;
     }
 
     /// <summary>MES codes the shipping state as 0 未出机 / 1 已出机, as a string or a number.</summary>

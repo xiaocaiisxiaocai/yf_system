@@ -97,6 +97,8 @@ public sealed class OutsourceItem
     public ulong VendorId { get; set; }
     public string? Customer { get; set; }
     public string? MachineModel { get; set; }
+    /// <summary>机构课别: the 任务负责人 of the work order's IPMS 研发-机构 task (2026-12-15; before that it was derived from the directory).</summary>
+    public string? Supervisor { get; set; }
     public string? MechanicalOwner { get; set; }
     public string? ElectricalOwner { get; set; }
     public DateOnly? WorkOrderIssuedOn { get; set; }
@@ -419,6 +421,7 @@ public sealed class OutsourceItemConfig : IEntityTypeConfiguration<OutsourceItem
         b.Property(x => x.VendorId).HasColumnName("vendor_id");
         b.Property(x => x.Customer).HasColumnName("customer").HasMaxLength(128);
         b.Property(x => x.MachineModel).HasColumnName("machine_model").HasMaxLength(128);
+        b.Property(x => x.Supervisor).HasColumnName("supervisor").HasMaxLength(64);
         b.Property(x => x.MechanicalOwner).HasColumnName("mechanical_owner").HasMaxLength(64);
         b.Property(x => x.ElectricalOwner).HasColumnName("electrical_owner").HasMaxLength(64);
         b.Property(x => x.WorkOrderIssuedOn).HasColumnName("work_order_issued_on").HasColumnType("date");

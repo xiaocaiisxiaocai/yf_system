@@ -1031,6 +1031,128 @@ namespace Yf.Api.Infrastructure.Migrations
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
 
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.MesFunctionSpec", b =>
+                {
+                    b.Property<string>("WorkOrderNo")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("work_order_no");
+
+                    b.Property<bool>("Approved")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("approved");
+
+                    b.Property<DateTime?>("ExportCachedAt")
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("export_cached_at");
+
+                    b.Property<string>("ExportFileName")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)")
+                        .HasColumnName("export_file_name");
+
+                    b.Property<string>("ExportPath")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)")
+                        .HasColumnName("export_path");
+
+                    b.Property<long?>("ExportSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("export_size");
+
+                    b.Property<DateTime>("FetchedAt")
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("fetched_at");
+
+                    b.Property<string>("Fingerprint")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("fingerprint");
+
+                    b.Property<string>("LabelJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("label_json");
+
+                    b.Property<string>("SpecificationId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("specification_id");
+
+                    b.Property<string>("SpecificationName")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)")
+                        .HasColumnName("specification_name");
+
+                    b.Property<string>("WorkId")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("work_id");
+
+                    b.HasKey("WorkOrderNo");
+
+                    b.ToTable("mes_function_specs", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.MesFunctionSpecFile", b =>
+                {
+                    b.Property<ulong>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint unsigned")
+                        .HasColumnName("id");
+
+                    MySqlPropertyBuilderExtensions.UseMySqlIdentityColumn(b.Property<ulong>("Id"));
+
+                    b.Property<string>("CachePath")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)")
+                        .HasColumnName("cache_path");
+
+                    b.Property<long?>("CacheSize")
+                        .HasColumnType("bigint")
+                        .HasColumnName("cache_size");
+
+                    b.Property<DateTime?>("CachedAt")
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("cached_at");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)")
+                        .HasColumnName("file_name");
+
+                    b.Property<int>("Sort")
+                        .HasColumnType("int")
+                        .HasColumnName("sort");
+
+                    b.Property<string>("Url")
+                        .IsRequired()
+                        .HasMaxLength(1024)
+                        .HasColumnType("varchar(1024)")
+                        .HasColumnName("url");
+
+                    b.Property<string>("WorkOrderNo")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("work_order_no");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkOrderNo", "Sort")
+                        .HasDatabaseName("idx_mes_function_spec_files_work_order");
+
+                    b.ToTable("mes_function_spec_files", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
             modelBuilder.Entity("Yf.Api.Infrastructure.Entities.MesMirrorState", b =>
                 {
                     b.Property<byte>("Id")
@@ -1102,6 +1224,64 @@ namespace Yf.Api.Infrastructure.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("mes_mirror_state", (string)null);
+
+                    MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
+                });
+
+            modelBuilder.Entity("Yf.Api.Infrastructure.Entities.MesProductionTask", b =>
+                {
+                    b.Property<string>("TaskId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("task_id");
+
+                    b.Property<string>("ChargeUser")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("charge_user");
+
+                    b.Property<string>("DetailPerson")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("detail_person");
+
+                    b.Property<DateTime>("FetchedAt")
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("fetched_at");
+
+                    b.Property<string>("ProcessNode")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("process_node");
+
+                    b.Property<string>("SpecificationId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("specification_id");
+
+                    b.Property<string>("SpecificationName")
+                        .HasMaxLength(256)
+                        .HasColumnType("varchar(256)")
+                        .HasColumnName("specification_name");
+
+                    b.Property<string>("WorkId")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
+                        .HasColumnName("work_id");
+
+                    b.Property<string>("WorkOrderNo")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("work_order_no");
+
+                    b.HasKey("TaskId");
+
+                    b.HasIndex("WorkOrderNo")
+                        .HasDatabaseName("idx_mes_production_tasks_work_order");
+
+                    b.ToTable("mes_production_tasks", (string)null);
 
                     MySqlEntityTypeBuilderExtensions.UseCollation(b, "utf8mb4_unicode_ci");
                 });
@@ -1908,6 +2088,11 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("varchar(16)")
                         .HasDefaultValue("NORMAL")
                         .HasColumnName("status");
+
+                    b.Property<string>("Supervisor")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("supervisor");
 
                     b.Property<string>("TypeCode")
                         .HasMaxLength(64)

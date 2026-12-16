@@ -23,7 +23,8 @@ public sealed record OutsourceElectricalHandoffRequest(
 /// <summary>
 /// The outsourcing list and electrical handoff action in the ODM/OEMA portal. Vendors access records assigned to their company.
 /// </summary>
-public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> dbFactory, OemAuditWriter audit, OutsourceMailSignal mailSignal)
+public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> dbFactory, OemAuditWriter audit, OutsourceMailSignal mailSignal,
+    OutsourceFunctionSpecService functionSpecs)
 {
     internal const string SerialKey = "serialNo";
 
@@ -49,6 +50,29 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
         if (!await db.OutsourceItems.AnyAsync(x => x.Id == id && x.VendorId == account.CompanyId, ct))
             throw ApiException.NotFound("外协记录不存在或已被删除");
         return new(true, await OutsourceFiles.ListAsync(db, id, account.CompanyId, canOpen: true, ct));
+    }
+
+    /// <summary>The 功能规范书 of one of the vendor's records (外协清单契约 → 功能规范书: vendors see it like internal staff).</summary>
+    public async Task<OutsourceFunctionSpecResponse> FunctionSpecAsync(OemActor actor, ulong id, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
+        var workOrderNo = await VendorWorkOrderAsync(uow, actor, id, ct);
+        return functionSpecs.WarmUp(workOrderNo, await OutsourceFunctionSpecService.ListAsync(uow.Db, workOrderNo, ct));
+    }
+
+    public async Task<OutsourceFunctionSpecContent> OpenFunctionSpecAsync(OemActor actor, ulong id, ulong fileId, CancellationToken ct)
+    {
+        string workOrderNo;
+        await using (var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct))
+            workOrderNo = await VendorWorkOrderAsync(uow, actor, id, ct);
+        return await functionSpecs.OpenAsync(workOrderNo, fileId, ct);
+    }
+
+    private static async Task<string> VendorWorkOrderAsync(OemUnitOfWork uow, OemActor actor, ulong id, CancellationToken ct)
+    {
+        var account = await RequireVendorAsync(uow, actor, ct);
+        return await uow.Db.OutsourceItems.AsNoTracking().Where(x => x.Id == id && x.VendorId == account.CompanyId)
+            .Select(x => x.WorkOrderNo).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("外协记录不存在或已被删除");
     }
 
     /// <summary>

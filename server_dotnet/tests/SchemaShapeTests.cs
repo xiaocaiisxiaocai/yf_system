@@ -125,6 +125,7 @@ public sealed class SchemaShapeTests
         "20261215035535_TrackDatabaseBackupDirectory",
         "20261215080000_RetireOutsourceCompletePermission",
         "20261215115344_AddContactCellMergeLeft",
+        "20261215160031_AddOutsourceProductionTasksAndFunctionSpecs",
     ];
 
     [Fact]

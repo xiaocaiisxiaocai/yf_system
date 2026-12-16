@@ -51,6 +51,7 @@ public sealed partial class OutsourceItemService
         // A blank spreadsheet cell must not undo a value supplied by IPMS (including zero).
         next.Customer ??= before.Customer;
         next.MachineModel ??= before.MachineModel;
+        next.Supervisor ??= before.Supervisor;
         next.MechanicalOwner ??= before.MechanicalOwner;
         next.ElectricalOwner ??= before.ElectricalOwner;
         next.WorkOrderIssuedOn ??= before.WorkOrderIssuedOn;
@@ -115,6 +116,7 @@ public sealed partial class OutsourceItemService
         Add("remark", before.Remark, next.Remark);
         Add("customer", before.Customer, next.Customer);
         Add("machineModel", before.MachineModel, next.MachineModel);
+        Add("supervisor", before.Supervisor, next.Supervisor);
         Add("mechanicalOwner", before.MechanicalOwner, next.MechanicalOwner);
         Add("electricalOwner", before.ElectricalOwner, next.ElectricalOwner);
         Add("quantity", before.Quantity, next.Quantity);
@@ -153,6 +155,7 @@ public sealed partial class OutsourceItemService
             .SetProperty(x => x.OutsourceDate, next.OutsourceDate).SetProperty(x => x.VendorId, next.VendorId)
             .SetProperty(x => x.TypeCode, next.TypeCode).SetProperty(x => x.Status, next.Status).SetProperty(x => x.Remark, next.Remark)
             .SetProperty(x => x.Customer, next.Customer).SetProperty(x => x.MachineModel, next.MachineModel)
+            .SetProperty(x => x.Supervisor, next.Supervisor)
             .SetProperty(x => x.MechanicalOwner, next.MechanicalOwner).SetProperty(x => x.ElectricalOwner, next.ElectricalOwner)
             .SetProperty(x => x.Quantity, next.Quantity).SetProperty(x => x.WorkOrderIssuedOn, next.WorkOrderIssuedOn)
             .SetProperty(x => x.OriginalDueDate, next.OriginalDueDate).SetProperty(x => x.LatestDueDate, next.LatestDueDate)

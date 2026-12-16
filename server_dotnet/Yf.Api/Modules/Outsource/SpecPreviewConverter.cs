@@ -1,0 +1,35 @@
+using ACadSharp.IO;
+
+namespace Yf.Api.Modules.Outsource;
+
+/// <summary>
+/// Server-side conversion for a format the browser cannot render (2026-12-15): AutoCAD .dwg → ASCII .dxf with ACadSharp (MIT)
+/// for the drawing viewer, in process; no external program is installed or started. (Legacy .doc is not converted here:
+/// IPMS's own preview service makes the PDF, see <see cref="OutsourceFunctionSpecService"/>.)
+/// </summary>
+internal static class SpecPreviewConverter
+{
+    internal sealed record Conversion(string Suffix, string Extension, string ContentType, Action<string, string> Convert);
+
+    private static readonly Dictionary<string, Conversion> ByExtension = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".dwg"] = new(".preview.dxf", ".dxf", "application/dxf", ConvertDwg),
+    };
+
+    /// <summary>The derived files that may sit next to a cached original.</summary>
+    internal static IEnumerable<string> Suffixes => ByExtension.Values.Select(x => x.Suffix);
+
+    internal static Conversion? For(string fileName) => ByExtension.GetValueOrDefault(Path.GetExtension(fileName));
+
+    static SpecPreviewConverter() =>
+        // ACadSharp reads text in the drawing's own legacy code page (Big5, GBK, …).
+        System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
+
+    private static void ConvertDwg(string source, string target)
+    {
+        ACadSharp.CadDocument drawing;
+        using (var reader = new DwgReader(source)) drawing = reader.Read();
+        using var writer = new DxfWriter(target, drawing, false);
+        writer.Write();
+    }
+}
