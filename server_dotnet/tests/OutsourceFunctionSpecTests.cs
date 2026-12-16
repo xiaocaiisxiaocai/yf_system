@@ -81,7 +81,9 @@ public sealed class OutsourceFunctionSpecTests
             ipms.Specs["S1"] = Spec("v1", "a.rar", "b.pdf");
 
             Assert.Null(await service.SyncAsync(["23000079", "NO-SPEC"], () => Task.CompletedTask, ct));
-            Assert.Equal(["tasks:23000079,NO-SPEC", "spec:S1/W1"], ipms.Calls);
+            await service.BackgroundIdle;
+            // The sync also generates the specification export in the background, so the first opener does not wait for IPMS.
+            Assert.Equal(["tasks:23000079,NO-SPEC", "spec:S1/W1", "export:S1"], ipms.Calls);
             await using (var db = await factory.CreateDbContextAsync(ct))
             {
                 Assert.Equal(3, db.MesProductionTasks.Count());
@@ -99,7 +101,7 @@ public sealed class OutsourceFunctionSpecTests
             Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
             Assert.Equal(["tasks:23000079"], ipms.Calls);
 
-            // First open fetches from IPMS, later opens use the cache.
+            // The export was prepared by the sync; attachments are fetched on first open and cached.
             ipms.Calls.Clear();
             var export = await service.OpenAsync("23000079", OutsourceFunctionSpecService.ExportFileId, ct);
             Assert.Equal(("Test-2026-1.pdf", "application/pdf", "%PDF export"), (export.FileName, export.ContentType, await File.ReadAllTextAsync(export.Path, ct)));
@@ -113,7 +115,7 @@ public sealed class OutsourceFunctionSpecTests
                 Assert.Equal(first.Path, again.Path);
                 Assert.StartsWith(Path.Combine(Path.GetFullPath(root), OutsourceFunctionSpecService.CacheArea), first.Path, StringComparison.OrdinalIgnoreCase);
                 await service.OpenAsync("23000079", OutsourceFunctionSpecService.ExportFileId, ct);
-                Assert.Equal(["export:S1", "file:http://ipms.invalid:6015/2026/04/16/a.rar"], ipms.Calls);
+                Assert.Equal(["file:http://ipms.invalid:6015/2026/04/16/a.rar"], ipms.Calls);
                 // Another work order's file id is not found through this one.
                 Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => service.OpenAsync("NO-SPEC", dwg.Id, ct))).Status);
 
@@ -121,13 +123,14 @@ public sealed class OutsourceFunctionSpecTests
                 await database.ExecuteAsync("UPDATE mes_function_specs SET fetched_at=UTC_TIMESTAMP(3) - INTERVAL 1 DAY", ct);
                 ipms.Specs["S1"] = Spec("v2", "b.pdf", "c.xlsx");
                 Assert.Null(await service.SyncAsync(["23000079"], () => Task.CompletedTask, ct));
+                await service.BackgroundIdle; // the new version's export is generated again in the background
                 Assert.False(File.Exists(export.Path));
                 Assert.False(File.Exists(first.Path));
             }
             await using (var db = await factory.CreateDbContextAsync(ct))
             {
                 var listed = await OutsourceFunctionSpecService.ListAsync(db, "23000079", ct);
-                Assert.Equal([("Test-2026-1.pdf", (long?)null), ("b.pdf", null), ("c.xlsx", null)], listed.Files.Select(x => (x.Name, x.SizeBytes)));
+                Assert.Equal([("Test-2026-1.pdf", (long?)11), ("b.pdf", null), ("c.xlsx", null)], listed.Files.Select(x => (x.Name, x.SizeBytes)));
             }
 
             // IPMS down: what was fetched stays, the sync reports why.
