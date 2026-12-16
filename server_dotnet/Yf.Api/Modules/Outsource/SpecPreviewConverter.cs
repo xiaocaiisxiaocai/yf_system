@@ -13,11 +13,14 @@ internal static class SpecPreviewConverter
 
     private static readonly Dictionary<string, Conversion> ByExtension = new(StringComparer.OrdinalIgnoreCase)
     {
-        [".dwg"] = new(".preview.dxf", ".dxf", "application/dxf", ConvertDwg),
+        // The number is the conversion's version: 2 writes UTF-8 DXF (version 1 lost Chinese text in R2000/R2004 drawings), so the
+        // previews made before that are never served again and are made anew on the next open.
+        [".dwg"] = new(".preview2.dxf", ".dxf", "application/dxf", ConvertDwg),
     };
 
     /// <summary>The derived files that may sit next to a cached original.</summary>
-    internal static IEnumerable<string> Suffixes => ByExtension.Values.Select(x => x.Suffix).Append(ModelMeshService.SidecarSuffix);
+    internal static IEnumerable<string> Suffixes =>
+        ByExtension.Values.Select(x => x.Suffix).Append(ModelMeshService.SidecarSuffix).Append(".preview.dxf" /* version 1 */);
 
     internal static Conversion? For(string fileName) => ByExtension.GetValueOrDefault(Path.GetExtension(fileName));
 

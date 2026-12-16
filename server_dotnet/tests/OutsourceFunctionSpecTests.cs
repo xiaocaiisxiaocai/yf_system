@@ -252,13 +252,20 @@ public sealed class OutsourceFunctionSpecTests
             var dwgId = files.Single(x => x.Name == "图纸.dwg").Id;
             var preview = await service.OpenAsync("W-CAD", dwgId, ct);
             Assert.Equal(("图纸.dxf", "application/dxf"), (preview.FileName, preview.ContentType));
-            Assert.EndsWith(".dwg.preview.dxf", preview.Path, StringComparison.Ordinal);
+            Assert.EndsWith(".dwg.preview2.dxf", preview.Path, StringComparison.Ordinal);
             var dxf = await File.ReadAllTextAsync(preview.Path, ct);
             Assert.Contains("LINE", dxf, StringComparison.Ordinal);
             Assert.Contains("放板机", dxf, StringComparison.Ordinal);
             // The second open reuses both the original and its conversion.
             Assert.Equal(preview.Path, (await service.OpenAsync("W-CAD", dwgId, ct)).Path);
             Assert.Single(ipms.Calls, call => call.EndsWith("图纸.dwg", StringComparison.Ordinal));
+            // A preview made by the first conversion version (lossy for Chinese text) is never served: it is made anew.
+            var original = preview.Path[..^".preview2.dxf".Length];
+            await File.WriteAllTextAsync(original + ".preview.dxf", "STALE", ct);
+            File.Delete(preview.Path);
+            var remade = await service.OpenAsync("W-CAD", dwgId, ct);
+            Assert.Contains("放板机", await File.ReadAllTextAsync(remade.Path, ct), StringComparison.Ordinal);
+            Assert.EndsWith(".preview2.dxf", remade.Path, StringComparison.Ordinal);
 
             // A legacy Word file is cached as the PDF IPMS's preview service makes of it; the original is never fetched.
             var docId = files.Single(x => x.Name == "协议.doc").Id;
@@ -288,7 +295,7 @@ public sealed class OutsourceFunctionSpecTests
             var broken = await Assert.ThrowsAsync<ApiException>(() => service.OpenAsync("W-CAD", files.Single(x => x.Name == "坏图.dwg").Id, ct));
             Assert.Equal((400, "该文件无法转换为在线预览格式"), (broken.Status, broken.Message));
             Assert.DoesNotContain(Directory.EnumerateFiles(Path.Combine(root, OutsourceFunctionSpecService.CacheArea)),
-                path => path.EndsWith(".part", StringComparison.Ordinal) || path.EndsWith("坏图.dwg.preview.dxf", StringComparison.Ordinal));
+                path => path.EndsWith(".part", StringComparison.Ordinal) || path.EndsWith("坏图.dwg.preview2.dxf", StringComparison.Ordinal));
 
             // Previous revisions retain the converted preview even after the drawing leaves the current listing.
             await database.ExecuteAsync("UPDATE mes_function_specs SET fetched_at=UTC_TIMESTAMP(3) - INTERVAL 1 DAY", ct);

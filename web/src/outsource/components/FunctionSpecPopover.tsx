@@ -21,8 +21,10 @@ type SpecLoad = { status: 'loading' } | { status: 'error'; message: string } | {
  * exports it and its attachments. The server fetches each file from IPMS the first time it is opened, so the first
  * preview can take a while. Files are only previewed in the page, never offered for download.
  */
-export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, reportEvent }: {
+export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpec, loadBlob, reportEvent }: {
   itemId?: number
+  /** Shown in the title, so the list stays identifiable while a file (or its preview) is open. */
+  workOrderNo?: string | null
   name: string | null | undefined
   loadSpec: () => Promise<OutsourceFunctionSpecResponse>
   loadBlob: LoadBlob
@@ -49,6 +51,8 @@ export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, 
   }
 
   const changeVisibility = (next: boolean) => {
+    // A preview, archive or read-detail window is outside the popover: clicking in it must not close the list behind it.
+    if (!next && (preview || archive || readerFile)) return
     setVisible(next)
     if (next) void fetchSpec()
     else request.current += 1
@@ -58,7 +62,7 @@ export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, 
 
   if (!name) return <>-</>
   return <>
-    <Popover trigger="click" position="bottom" title="功能规范书" popupVisible={visible} onVisibleChange={changeVisibility}
+    <Popover trigger="click" position="bottom" title={workOrderNo ? `功能规范书 · 工令 ${workOrderNo}` : '功能规范书'} popupVisible={visible} onVisibleChange={changeVisibility}
       triggerProps={{ escToClose: true }} style={{ maxWidth: 'none' }} content={<div className="outsource-files-popover">
         {load.status === 'loading' && <div role="status" aria-label="正在加载功能规范书"><Spin /></div>}
         {load.status === 'error' && <LoadError message={load.message} onRetry={() => void fetchSpec()} />}
@@ -85,11 +89,11 @@ export default function FunctionSpecPopover({ itemId, name, loadSpec, loadBlob, 
                     <Tooltip content={previewDisabledReason} disabled={!previewDisabledReason} trigger={['hover', 'click']}>
                       <Button type="text" size="mini" aria-label={`预览 ${file.name}`} disabled={Boolean(previewDisabledReason)}
                         onClick={() => {
-                          if (isArchive) { changeVisibility(false); setArchive(file) }
+                          if (isArchive) setArchive(file)
                           else if (kind) setPreview({ id: file.id, originalName: file.name, ext, kind })
                         }}>预览</Button>
                     </Tooltip>
-                    {canReadDetails && <Button type="text" size="mini" onClick={() => { setVisible(false); setReaderFile(file) }}>阅读明细</Button>}
+                    {canReadDetails && <Button type="text" size="mini" onClick={() => setReaderFile(file)}>阅读明细</Button>}
                   </Space>
                 </div>
               </li>

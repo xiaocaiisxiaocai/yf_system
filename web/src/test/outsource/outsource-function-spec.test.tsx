@@ -76,6 +76,21 @@ describe('外发工令功能规范书', () => {
     expect(screen.queryByText('阅读明细')).toBeNull()
   })
 
+  it('标题显示工令号，打开并关闭压缩包目录后列表仍在，才知道刚才看的是哪个', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    renderList([item(1, 'Test-2026-1')])
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: '功能规范书：Test-2026-1' }))
+    expect(await screen.findByText('功能规范书 · 工令 工令1')).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: '预览 资料包.rar' }))
+    expect(await screen.findByText(/压缩包目录/)).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await vi.waitFor(() => expect(screen.queryByText(/压缩包目录/)).toBeNull())
+    expect(screen.getByText('功能规范书 · 工令 工令1')).toBeVisible()
+    expect(screen.getByRole('button', { name: '预览 资料包.rar' })).toBeVisible()
+  })
+
   it('包内文件阅读明细按工令、压缩包版本及成员编号查询', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     const get = renderList([item(1, 'Test-2026-1')])
