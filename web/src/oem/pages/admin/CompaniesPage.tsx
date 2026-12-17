@@ -20,6 +20,7 @@ import StatusTag from '../../../components/StatusTag'
 import DirectoryPanel from './companies/DirectoryPanel'
 import CompanyFormDialog from './companies/CompanyFormDialog'
 import ContactSheetPanel from '../../../outsource/contactSheet/ContactSheetPanel'
+import { confirmUnsavedLeave } from '../../../components/unsavedChanges'
 import InternalRecipientsDrawer from './companies/InternalRecipientsDrawer'
 import VendorListPanel from './companies/VendorListPanel'
 import VendorOrderDialog from './companies/VendorOrderDialog'
@@ -85,6 +86,11 @@ export default function CompaniesPage() {
   }
   // 停用、启用、删除失败的红字只属于当时选中的那家厂商。
   const selectedCompany = rows.find((item) => item.id === selectedCompanyId) ?? rows[0] ?? null
+  /** 用户换厂商：对接联络表还在编辑且有未保存的修改时先确认。 */
+  const pickCompany = (id: number) => {
+    if (id === selectedCompany?.id) return
+    confirmUnsavedLeave(() => selectCompany(id))
+  }
 
   // Arco renders static confirmations outside this page. Revoke their callbacks with the current scope.
   const companyConfirm = useRef<ReturnType<typeof Modal.confirm> | null>(null)
@@ -310,7 +316,7 @@ export default function CompaniesPage() {
           pageSize={pageSize}
           loading={listLoading}
           selectedId={selectedCompany?.id}
-          onSelect={selectCompany}
+          onSelect={pickCompany}
           problemsOf={problemsOf}
           onPageChange={(nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize) }}
         />}
@@ -332,7 +338,7 @@ export default function CompaniesPage() {
                     <StatusTag status={selectedCompany.status} />
                     {listCollapsed && rows.length > 1 && (
                       <Select size="small" aria-label="切换厂商" placeholder="切换厂商" style={{ width: 200 }} value={undefined}
-                        onChange={(id: number) => selectCompany(id)}>
+                        onChange={(id: number) => pickCompany(id)}>
                         {rows.filter((row) => row.id !== selectedCompany.id).map((row) => <Select.Option key={row.id} value={row.id}>{row.name}</Select.Option>)}
                       </Select>
                     )}

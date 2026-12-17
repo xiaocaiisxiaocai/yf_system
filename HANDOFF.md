@@ -1,5 +1,12 @@
 # 项目踩坑记录
 
+## 联络表一次保存里删部门返回 500：ExecuteDelete 后的子行仍被追踪（2026-12-17）
+
+- 现象：`POST /outsource/contacts/vendors/{id}/save` 的步骤里有 `deleteDepartment`（或先改格子再 `deleteColumn`）时返回 500，日志是 `DbUpdateConcurrencyException`（预期影响 1 行，实际 0 行）。单项删除接口没有这个问题。
+- 根因：批量保存开头用 `FOR UPDATE` 锁住并追踪了整张表的行，前面的步骤还会追踪格子。删部门时行、列、格子先用 `ExecuteDelete` 删掉，但这些实体仍在追踪里；随后 `Remove(department)` 让 EF 对追踪中的子行级联再发 DELETE，影响 0 行就报并发异常。
+- 修复：在 EF `Remove` 父实体之前，把已用 `ExecuteDelete` 删掉的子实体从追踪里拿掉（`ForgetDeleted` / `ForgetCells`，`OutsourceContactService.Save.cs`）。
+- 规避：同一个 DbContext 里先 `ExecuteDelete` 子表、再 `Remove` 父实体时，先 detach 已追踪的子实体；只在「上下文里没追踪子实体」的单项接口里测过的写法，放进多步事务前要重新验证。
+
 ## 带版本指纹保存角色授权返回 500：同一主键先追踪读取再删除重插（2026-12-14）
 
 - 现象：`PUT /admin/roles/{id}/authorization` 带 `expectedAuthorizationVersion` 保存时返回 500（`RolePermission … cannot be tracked`）；后端单测、HTTP 合约都过，浏览器 `management` 步骤的“分配权限保存”才暴露。

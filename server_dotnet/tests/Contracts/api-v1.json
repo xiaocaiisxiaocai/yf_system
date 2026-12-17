@@ -318,6 +318,7 @@
   "GET /api/v1/outsource/contacts/vendors/{}/export",
   "PUT /api/v1/outsource/contacts/vendors/{}/header-note",
   "POST /api/v1/outsource/contacts/vendors/{}/cells",
+  "POST /api/v1/outsource/contacts/vendors/{}/save",
   "POST /api/v1/outsource/contacts/vendors/{}/copy",
   "POST /api/v1/outsource/contacts/vendors/{}/copy-to",
   "POST /api/v1/outsource/contacts/vendors/{}/departments",

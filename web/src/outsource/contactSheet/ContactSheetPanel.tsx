@@ -22,6 +22,8 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
   const [loading, setLoading] = useState(true)
   const [dialog, setDialog] = useState<DialogKind | null>(null)
   const [busy, setBusy] = useState(false)
+  /** 联络表编辑中：导入、复制到其他厂商会整表改写，先保存或取消再用。 */
+  const [editing, setEditing] = useState(false)
   const latest = useRef(0)
 
   const load = useCallback(async () => {
@@ -110,15 +112,16 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
           <Typography.Text type="secondary">共 {projectCount} 个项目</Typography.Text>
         </div>
         <Space size={8} wrap>
-          {canCopyTo && <Button size="small" onClick={() => setDialog('copyTo')}>复制到其他厂商</Button>}
-          {canManage && <Button size="small" onClick={() => setDialog('import')}>导入联络表</Button>}
+          {canCopyTo && <Button size="small" disabled={editing} title={editing ? '请先保存或取消编辑' : undefined} onClick={() => setDialog('copyTo')}>复制到其他厂商</Button>}
+          {canManage && <Button size="small" disabled={editing} title={editing ? '请先保存或取消编辑' : undefined} onClick={() => setDialog('import')}>导入联络表</Button>}
           {canExport && <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName).catch(() => undefined)}>导出联络表</Button>}
         </Space>
       </div>
       <div className="oem-subpanel-body">
         {error && <Alert type="error" style={{ marginBottom: 12 }} content={error} action={<Button size="small" loading={loading} onClick={() => void load()}>重试</Button>} />}
         {sheet && departments && (
-          <ContactSheetSides vendorId={vendorId} vendorName={vendorName} departments={departments} sheetVersion={sheet.version} canManage={canManage} onReload={load} />
+          <ContactSheetSides vendorId={vendorId} vendorName={vendorName} departments={departments} sheetVersion={sheet.version} canManage={canManage}
+            onReload={load} onSaved={(next) => { setSheet(next); setError('') }} onEditingChange={setEditing} />
         )}
         {sheet && !departments && (
           <ContactSheetTable rows={rows} headerNote={sheet.headerNote} vendorHeaderNote={sheet.vendorHeaderNote} vendorName={vendorName}

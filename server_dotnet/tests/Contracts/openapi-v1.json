@@ -12490,6 +12490,56 @@
         }
       }
     },
+    "/api/v1/outsource/contacts/vendors/{vendorId}/save": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "vendorId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceSheetSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsourceVendorSheetResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/outsource/contacts/vendors/{vendorId}/copy": {
       "post": {
         "tags": [
@@ -22664,6 +22714,199 @@
           "handoff": {
             "type": "string",
             "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSheetSaveCell": {
+        "required": [
+          "columnId",
+          "merge",
+          "mergeLeft",
+          "rowId",
+          "text"
+        ],
+        "type": "object",
+        "properties": {
+          "rowId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "columnId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "text": {
+            "type": "string",
+            "nullable": true
+          },
+          "merge": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "mergeLeft": {
+            "type": "boolean",
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSheetSaveOperation": {
+        "required": [
+          "cells",
+          "columnId",
+          "departmentId",
+          "headerNote",
+          "internalTitle",
+          "kind",
+          "name",
+          "newColumnIds",
+          "newId",
+          "order",
+          "orgId",
+          "project",
+          "rowId",
+          "side",
+          "vendorHeaderNote",
+          "vendorTitle"
+        ],
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "nullable": true
+          },
+          "departmentId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "columnId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "rowId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "newId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "newColumnIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "orgId": {
+            "type": "integer",
+            "format": "int64",
+            "nullable": true
+          },
+          "side": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "project": {
+            "type": "string",
+            "nullable": true
+          },
+          "order": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "nullable": true
+          },
+          "internalTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "vendorTitle": {
+            "type": "string",
+            "nullable": true
+          },
+          "headerNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "vendorHeaderNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceSheetSaveCell"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSheetSaveRequest": {
+        "required": [
+          "departments",
+          "expectedSheetVersion",
+          "operations",
+          "rows"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedSheetVersion": {
+            "type": "integer",
+            "format": "int32",
+            "nullable": true
+          },
+          "departments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceSheetSaveVersion"
+            },
+            "nullable": true
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceSheetSaveVersion"
+            },
+            "nullable": true
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceSheetSaveOperation"
+            },
+            "nullable": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceSheetSaveVersion": {
+        "required": [
+          "id",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
           }
         },
         "additionalProperties": false
