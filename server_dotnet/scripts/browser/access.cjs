@@ -231,7 +231,8 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
       await sidebar.getByRole('menuitem', { name: '外发工令', exact: true }).waitFor();
       assert.equal(await sidebar.getByRole('menuitem').count(), 1);
       assert.equal(await page.getByRole('columnheader', { name: /档案|功能规范书/ }).count(), 0);
-      assert.equal(await page.getByRole('button', { name: /导出|导入|编辑工令|变更履历|同步|删除/ }).count(), 0);
+      // 列筛选按钮的名字含「导入人 / 导入时间」，不能把它们算成导入操作。
+      assert.equal(await page.getByRole('button', { name: /^(导出|导入|导入BOM\/发图|删除)$|同步所选|同步全部|编辑工令|变更履历/ }).count(), 0);
       assert.deepEqual(unexpected, []);
       await page.screenshot({ path: OUT + '/access-orders-only.png', fullPage: true });
     });

@@ -339,5 +339,12 @@
   "GET /api/v1/oem/contacts",
   "PUT /api/v1/oem/contacts/header-note",
   "PUT /api/v1/oem/contacts/vendor-projects",
-  "GET /api/v1/oem/contacts/export"
+  "GET /api/v1/oem/contacts/export",
+  "GET /api/v1/admin/users/{}/vendor-scope",
+  "PUT /api/v1/admin/users/{}/vendor-scope",
+  "GET /api/v1/outsource/sync-control",
+  "GET /api/v1/oem/companies/export",
+  "GET /api/v1/oem/accounts/export",
+  "GET /api/v1/oem/company-contacts/export",
+  "POST /api/v1/oem/retention-templates/impact"
 ]

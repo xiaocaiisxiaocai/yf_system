@@ -202,7 +202,8 @@ public sealed class OemDirectoryVisibilityTests
 
         var junOutsourceItemId = await host.CreateOutsourceItemAsync(jun, "WO-JUN", ct);
         var org = await host.CreateOrgPathAsync("删除验收", ct);
-        await host.CreateInternalUserAsync("draft_author", "Sender#2026x", ["oem:transfer_create"], org.Section, ct);
+        // Deleting one's own draft is a separate grant since SplitPermissionBoundaries.
+        await host.CreateInternalUserAsync("draft_author", "Sender#2026x", ["oem:transfer_create", "oem:transfer_delete"], org.Section, ct);
         return new(admin, await host.LoginInternalAsync("draft_author", "Sender#2026x", ct),
             yuanVendor, jun, yuan, yuanAccount, junOutsourceItemId);
     }
