@@ -14,23 +14,33 @@ public sealed partial class OutsourceContactService
     /// Saves cell changes from the spreadsheet view in one transaction. Every cell takes the text as typed (the people cells hold
     /// one block per person). Every row involved needs its current version.
     /// </summary>
-    public async Task<OutsourceVendorSheetResponse> ApplyCellsAsync(
+    public Task<OutsourceVendorSheetResponse> ApplyCellsAsync(
         CurrentUser actor, ulong vendorId, OutsourceCellEditRequest request, CancellationToken ct)
     {
-        var edits = request.Edits ?? [];
+        var edits = ValidateCellEdits(request.Edits);
+        return WriteSheetAsync(actor, vendorId, (context, current, scope) =>
+            ApplyCellsCoreAsync(context, current, scope, vendorId, edits, true, ct), ct);
+    }
+
+    private static OutsourceCellEdit[] ValidateCellEdits(OutsourceCellEdit[]? requested)
+    {
+        var edits = requested ?? [];
         if (edits.Length == 0) throw ApiException.BadRequest("没有要保存的修改");
         if (edits.Length > MaximumCellEdits) throw ApiException.BadRequest($"一次最多修改 {MaximumCellEdits} 个单元格");
         foreach (var edit in edits) ValidateCellEdit(edit);
         if (edits.GroupBy(e => (e.RowId, e.ColumnId, e.Field)).Any(g => g.Count() > 1))
             throw ApiException.BadRequest("同一个单元格不能在一次保存中修改两次");
+        return edits;
+    }
 
-        await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
-        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
+    /// <summary>
+    /// Applies validated cell edits inside the caller's transaction. Without <paramref name="checkVersions"/> (a batch save that
+    /// already compared its base versions) the rows' <see cref="OutsourceCellEdit.ExpectedVersion"/> is ignored.
+    /// </summary>
+    private async Task ApplyCellsCoreAsync(
+        YfDbContext context, CurrentUser actor, ContactScope scope, ulong vendorId, OutsourceCellEdit[] edits, bool checkVersions, CancellationToken ct)
+    {
         await RequireVendorAsync(context, vendorId, ct);
-        var scope = await ScopeAsync(context, actor, ct);
-
         var rows = await context.OutsourceVendorContactRows
             .FromSqlInterpolated($"SELECT * FROM outsource_vendor_contact_rows WHERE vendor_id={vendorId} ORDER BY sort_no, id FOR UPDATE")
             .ToListAsync(ct);
@@ -42,6 +52,7 @@ public sealed partial class OutsourceContactService
         {
             if (!byId.TryGetValue(edit.RowId, out var row)) throw ApiException.VersionConflict(VersionConflictMessage);
             scope.Require(row.DepartmentId is ulong rowDepartment ? departmentOrg.GetValueOrDefault(rowDepartment) : null);
+            if (!checkVersions) { expected[edit.RowId] = row.Version; continue; }
             if (expected.TryGetValue(edit.RowId, out var seen) && seen != edit.ExpectedVersion)
                 throw ApiException.BadRequest("同一行的修改必须使用同一个行版本");
             expected[edit.RowId] = edit.ExpectedVersion;
@@ -127,20 +138,21 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_ROW_EDIT", "oem_company", vendorId,
             new { targetName = "联络表单元格", operation = "CELLS", rows = expected.Count, cells = edits.Length }, ct);
-        await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, actor, vendorId, true, ct);
     }
 
-    public async Task<OutsourceVendorSheetResponse> CreateDepartmentRowAsync(
+    public Task<OutsourceVendorSheetResponse> CreateDepartmentRowAsync(
         CurrentUser actor, ulong vendorId, ulong departmentId, OutsourceDepartmentRowCreate request, CancellationToken ct)
     {
         var project = ValidateProject(request.Project ?? "");
-        await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await using var writeLock = await LockContactWritesAsync(context, actor, ct);
-        await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
+        return WriteSheetAsync(actor, vendorId, (context, current, scope) =>
+            CreateDepartmentRowCoreAsync(context, current, scope, vendorId, departmentId, project, ct), ct);
+    }
+
+    private async Task<OutsourceVendorContactRow> CreateDepartmentRowCoreAsync(
+        YfDbContext context, CurrentUser actor, ContactScope scope, ulong vendorId, ulong departmentId, string project, CancellationToken ct)
+    {
         var department = await LockDepartmentAsync(context, vendorId, departmentId, ct);
-        (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
+        scope.Require(department.OrgId);
         var count = await context.OutsourceVendorContactRows.CountAsync(r => r.VendorId == vendorId, ct);
         if (count >= MaximumRowsPerSheet) throw ApiException.BadRequest($"每家厂商最多 {MaximumRowsPerSheet} 行联络行");
         var now = await DbClock.UtcNowAsync(context, ct, 3);
@@ -165,8 +177,7 @@ public sealed partial class OutsourceContactService
         await context.SaveChangesAsync(ct);
         await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_ROW_EDIT", "oem_company", vendorId,
             new { departmentId, rowId = row.Id, operation = "CREATE" }, ct);
-        await tx.CommitAsync(ct);
-        return await LoadSheetAsync(context, actor, vendorId, true, ct);
+        return row;
     }
 
     private static async Task<List<OutsourceContactColumn>> SideColumnsAsync(

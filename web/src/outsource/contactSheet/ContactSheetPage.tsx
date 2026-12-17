@@ -7,6 +7,7 @@ import { useLoadEffect } from '../../oem/useLoadEffect'
 import { useUrlOptional } from '../../hooks/useUrlStates'
 import { useAuth } from '../../store/auth'
 import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
+import { confirmUnsavedLeave } from '../../components/unsavedChanges'
 import ContactSheetPanel from './ContactSheetPanel'
 import { sheetApi } from './sheetApi'
 
@@ -43,7 +44,7 @@ export default function ContactSheetPage() {
         <Space className="page-toolbar">
           <Select showSearch aria-label="厂商" style={{ width: 260 }} value={selected.id}
             filterOption={(input, option) => String(option?.props?.children ?? '').toLowerCase().includes(input.toLowerCase())}
-            onChange={(id: number) => setVendorRaw(String(id))}>
+            onChange={(id: number) => confirmUnsavedLeave(() => setVendorRaw(String(id)))}>
             {shown.map((vendor) => <Select.Option key={vendor.id} value={vendor.id}>{vendor.name}</Select.Option>)}
           </Select>
           {selected.status !== 'ACTIVE' && <StatusTag status={selected.status} />}

@@ -1,5 +1,8 @@
-import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent } from 'react'
-import { Button, Dropdown, Menu, Message, Modal, Select, Space } from '@arco-design/web-react'
+import { useEffect, useMemo, useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { Alert, Button, Dropdown, Menu, Message, Modal, Select, Space } from '@arco-design/web-react'
+import { isVersionConflict } from '../../api/versionConflict'
+import { confirmDiscard } from '../../hooks/useDiscardGuard'
+import { useUnsavedChanges } from '../../components/unsavedChanges'
 import { parseClipboardText, parsePeople, stripExcelQuotes, toClipboardText } from './sheetMerge'
 import { growToContent } from './growTextarea'
 import { blockAt, blockTextEdits, expandRange, isCovered, isSingleBlock, mergeBlockEdits, splitBlockEdits, type BlockEdit, type BlockGrid } from './sheetBlocks'
@@ -7,10 +10,13 @@ import PeopleEditDialog from './PeopleEditDialog'
 import { lockTextSelectionWhileRangeDragging } from './rangeDrag'
 import {
   sheetApi,
-  type ContactColumn, type ContactDepartment, type ContactDepartmentRow,
+  type ContactColumn, type ContactDepartment, type ContactDepartmentRow, type VendorSheet,
 } from './sheetApi'
+import {
+  deletionSummary, MAX_COLUMN_NAME_LENGTH, MAX_COLUMNS_PER_SIDE, MAX_DEPARTMENTS, MAX_ROWS_PER_SHEET, MAX_SAVE_OPERATIONS,
+  PROJECT_CLEAR_HINT, PROJECT_RULE, replayOps, saveRequestOf, STANDARD_COLUMNS, validProject, type SheetOp, type SideName,
+} from './sheetDraft'
 
-type SideName = 'INTERNAL' | 'VENDOR'
 type LayoutName = 'row' | 'column'
 const LAYOUT_KEY = 'yf:contact-sheet-layout'
 const WIDTHS_KEY = 'yf:contact-sheet-column-widths'
@@ -64,7 +70,7 @@ function People({ text }: { text: string }) {
 }
 
 /** 新增部门：只能从组织架构里已有的部门中选（成员只看得到自己的部门）。 */
-function AddDepartment({ existing, onAdd }: { existing: ContactDepartment[]; onAdd: (orgId: number) => void }) {
+function AddDepartment({ existing, onAdd }: { existing: ContactDepartment[]; onAdd: (option: { id: number; name: string }) => void }) {
   const [options, setOptions] = useState<{ id: number; name: string }[]>([])
   const [picking, setPicking] = useState(false)
   const [orgId, setOrgId] = useState<number | undefined>()
@@ -81,7 +87,13 @@ function AddDepartment({ existing, onAdd }: { existing: ContactDepartment[]; onA
     <Space size={4}>
       <Select size="mini" aria-label="选择部门" placeholder="选择部门" value={orgId} onChange={(value: number) => setOrgId(value)} style={{ width: 160 }}
         options={free.map((item) => ({ label: item.name, value: item.id }))} />
-      <Button size="mini" type="primary" disabled={orgId === undefined} onClick={() => { if (orgId === undefined) return; setPicking(false); setOrgId(undefined); onAdd(orgId) }}>添加</Button>
+      <Button size="mini" type="primary" disabled={orgId === undefined} onClick={() => {
+        const option = free.find((item) => item.id === orgId)
+        if (!option) return
+        setPicking(false)
+        setOrgId(undefined)
+        onAdd(option)
+      }}>添加</Button>
       <Button size="mini" type="text" onClick={() => { setPicking(false); setOrgId(undefined) }}>取消</Button>
     </Space>
   )
@@ -96,32 +108,131 @@ interface SheetProps {
   /** 厂商门户：窗口格只读，只能改本侧说明和厂商项目名。 */
   vendorMode?: boolean
   onReload?: () => Promise<void>
+  /** 保存成功后用返回的整张表直接刷新，避免先闪回旧内容。 */
+  onSaved?: (sheet: VendorSheet) => void
+  /** 进入、退出编辑时通知外层（编辑中停用导入、复制到其他厂商这类整表改写）。 */
+  onEditingChange?: (editing: boolean) => void
   onSaveVendorNote?: (departmentId: number, expectedVersion: number, text: string) => Promise<void>
   onEditVendorProjects?: (edits: DepartmentCellEdit[]) => Promise<void>
 }
 
-/** 刷新时保留当前页签；选区、编辑框和右键菜单只属于原来的行列顺序。 */
+type SelectedDepartment = { id?: number; orgId?: number | null }
+type GridEditing = {
+  /** 正在编辑：格子、表头、列、行和部门的改动都只记在页面上，点「保存」才一起提交。 */
+  editing: boolean
+  record: (...ops: SheetOp[]) => boolean
+  newId: () => number
+  editBar: ReactNode
+  notice: ReactNode
+}
+
+/**
+ * 刷新时保留当前页签；选区、编辑框和右键菜单只属于原来的行列顺序。
+ * 有维护权限的人先点「编辑」：之后的改动只记在页面上（草稿 = 读到的联络表 + 依次重放的操作），
+ * 点「保存」一次提交；别人先保存时载入最新内容并重放自己的修改，请用户检查后再保存。
+ */
 export default function ContactSheetSides(props: SheetProps) {
-  const [departmentId, setDepartmentId] = useState(props.departments[0]?.id)
+  const { vendorId, vendorName, departments: saved, sheetVersion, canManage = false, vendorMode = false, onReload, onSaved, onEditingChange } = props
+  const sheetManage = canManage && !vendorMode && vendorId !== undefined
+  const [selected, setSelected] = useState<SelectedDepartment>(() => ({ id: saved[0]?.id, orgId: saved[0]?.orgId }))
   const [layout, setLayoutState] = useState<LayoutName>(readLayout)
   const setLayout = (next: LayoutName) => {
     setLayoutState(next)
     try { window.localStorage.setItem(LAYOUT_KEY, next) } catch { /* 存不下就只在本次有效 */ }
   }
-  const department = props.departments.find((item) => item.id === departmentId) ?? props.departments[0]
-  const gridKey = JSON.stringify([props.vendorId, department?.id, department?.rows.map(row => row.id),
+  const [editing, setEditing] = useState(false)
+  const [ops, setOps] = useState<SheetOp[]>([])
+  const [saving, setSaving] = useState(false)
+  const [conflict, setConflict] = useState(false)
+  const nextId = useRef(-1)
+  const replayed = useMemo(() => replayOps(saved, ops, vendorName), [saved, ops, vendorName])
+  const departments = editing ? replayed.departments : saved
+  const dirty = editing && replayed.ops.length > 0
+  useUnsavedChanges(dirty)
+  useEffect(() => { onEditingChange?.(editing) }, [editing, onEditingChange])
+
+  const department = departments.find((item) => item.id === selected.id)
+    ?? (selected.orgId == null ? undefined : departments.find((item) => item.orgId === selected.orgId))
+    ?? departments[0]
+  const record = (...next: SheetOp[]) => {
+    if (replayed.ops.length + next.length > MAX_SAVE_OPERATIONS) {
+      Message.warning('改动太多，请先保存一次再继续')
+      return false
+    }
+    setOps((current) => [...current, ...next])
+    return true
+  }
+  const newId = () => {
+    const id = nextId.current
+    nextId.current -= 1
+    return id
+  }
+  const leave = () => {
+    setOps([])
+    setEditing(false)
+    setConflict(false)
+  }
+  const save = () => {
+    if (vendorId === undefined || saving) return
+    if (!dirty) { leave(); return }
+    const body = saveRequestOf(saved, replayed.ops, sheetVersion ?? 0)
+    const submit = async () => {
+      setSaving(true)
+      try {
+        const next = await sheetApi.saveSheet(vendorId, body)
+        // 新建的部门保存后才有正式编号：按组织部门找回当前页签。
+        if (department) setSelected({ id: department.id > 0 ? department.id : undefined, orgId: department.orgId })
+        if (onSaved) onSaved(next)
+        else await onReload?.()
+        leave()
+        Message.success('已保存')
+      } catch (failure) {
+        // 请求层已提示原因。版本冲突时载入最新内容，修改在新内容上重放后继续编辑；其他失败保留草稿，改正后再保存。
+        if (isVersionConflict(failure)) {
+          setConflict(true)
+          await onReload?.()
+        }
+      } finally {
+        setSaving(false)
+      }
+    }
+    const deletions = deletionSummary(saved, replayed.departments)
+    if (!deletions) { void submit(); return }
+    Modal.confirm({ title: '保存修改', content: deletions, okText: '保存', okButtonProps: { status: 'danger' }, onOk: submit })
+  }
+
+  const editBar = !sheetManage ? null : editing ? (
+    <span className="contact-sheet-edit-bar">
+      <span className="contact-sheet-edit-state">{dirty ? '有未保存的修改' : '编辑中'}</span>
+      <Button size="mini" disabled={saving} onClick={() => confirmDiscard(dirty, leave)}>取消</Button>
+      <Button size="mini" type="primary" loading={saving} disabled={!dirty} onClick={save}>保存</Button>
+    </span>
+  ) : (
+    <span className="contact-sheet-edit-bar">
+      <Button size="mini" type="primary" onClick={() => setEditing(true)}>编辑</Button>
+    </span>
+  )
+  const notice = editing && conflict ? (
+    <Alert type="warning" closable onClose={() => setConflict(false)} style={{ marginBottom: 8 }}
+      content="联络表已被他人修改：已载入最新内容并保留你的修改，请检查后再保存。" />
+  ) : null
+
+  const gridKey = JSON.stringify([vendorId, department?.id, department?.rows.map(row => row.id),
     department?.internalColumns.map(col => col.id), department?.vendorColumns.map(col => col.id)])
-  return <DepartmentGrid key={gridKey} {...props} department={department} layout={layout} setLayout={setLayout} setDepartmentId={setDepartmentId} />
+  return <DepartmentGrid key={gridKey} {...props} departments={departments} department={department} layout={layout} setLayout={setLayout}
+    selectDepartment={(item) => setSelected({ id: item.id, orgId: item.orgId })}
+    editing={editing} record={record} newId={newId} editBar={editBar} notice={notice} />
 }
 
 function DepartmentGrid({
-  vendorId, vendorName, departments, sheetVersion, canManage = false, vendorMode = false, onReload,
-  onSaveVendorNote, onEditVendorProjects, department, layout, setLayout, setDepartmentId,
-}: SheetProps & {
+  vendorId, vendorName, departments, canManage = false, vendorMode = false,
+  onSaveVendorNote, onEditVendorProjects, department, layout, setLayout, selectDepartment,
+  editing, record, newId, editBar, notice,
+}: SheetProps & GridEditing & {
   department: ContactDepartment | undefined
   layout: LayoutName
   setLayout: (layout: LayoutName) => void
-  setDepartmentId: (id: number) => void
+  selectDepartment: (department: SelectedDepartment & { id: number }) => void
 }) {
   const [draft, setDraft] = useState<{ key: string; value: string } | null>(null)
   // 列宽按列保存在本浏览器里（拖表头右边缘调整，双击恢复默认）。
@@ -156,16 +267,23 @@ function DepartmentGrid({
   const [menu, setMenu] = useState<{ x: number; y: number; side: SideName } | null>(null)
   const [project, setProject] = useState('')
   const sheetManage = canManage && !vendorMode && vendorId !== undefined
-  /** 只有自己部门的那一页可编辑；别的部门只读。 */
-  const manage = sheetManage && department?.canManage === true
-  const reload = async (task: () => Promise<unknown>) => {
-    try { await task() } catch { /* 请求层已提示，重读服务端的版本与内容。 */ } finally { await onReload?.() }
+  /** 编辑中才能改；只有自己部门的那一页可编辑，别的部门只读。 */
+  const editSheet = sheetManage && editing
+  const manage = editSheet && department?.canManage === true
+  const addDepartment = (option: { id: number; name: string }) => {
+    if (departments.length >= MAX_DEPARTMENTS) { Message.warning(`每家厂商最多 ${MAX_DEPARTMENTS} 个部门`); return }
+    const id = newId()
+    if (record({ kind: 'addDepartment', orgId: option.id, name: option.name, newId: id, newColumnIds: STANDARD_COLUMNS.map(() => newId()) }))
+      selectDepartment({ id, orgId: option.id })
   }
   if (!department) {
     return (
       <div className="contact-sheet-departments">
+        {notice}
         <div className="contact-sheet-tabs" role="tablist" aria-label="部门">
-          {sheetManage && <AddDepartment existing={departments} onAdd={(orgId) => void reload(() => sheetApi.createDepartment(vendorId!, orgId, sheetVersion ?? 0))} />}
+          {editSheet && <AddDepartment existing={departments} onAdd={addDepartment} />}
+          {sheetManage && !editing && <span className="contact-sheet-muted-inline">还没有部门，点「编辑」后新增</span>}
+          <span className="contact-sheet-tab-tools">{editBar}</span>
         </div>
       </div>
     )
@@ -212,12 +330,27 @@ function DepartmentGrid({
       void onEditVendorProjects?.(edits)
       return
     }
-    if (vendorId === undefined || !manage) return
-    void reload(() => sheetApi.saveColumnCells(vendorId, edits))
+    if (!manage) return
+    record({
+      kind: 'cells',
+      cells: edits.map(({ rowId, columnId, text, merge, mergeLeft }) => ({
+        rowId, columnId, text, ...(merge === undefined ? {} : { merge }), ...(mergeLeft === undefined ? {} : { mergeLeft }),
+      })),
+    })
   }
+  const updateDepartment = (patch: Partial<Pick<ContactDepartment, 'internalTitle' | 'vendorTitle' | 'headerNote' | 'vendorHeaderNote'>>) => {
+    record({
+      kind: 'updateDepartment', departmentId: department.id,
+      internalTitle: patch.internalTitle ?? department.internalTitle, vendorTitle: patch.vendorTitle ?? department.vendorTitle,
+      headerNote: patch.headerNote ?? department.headerNote, vendorHeaderNote: patch.vendorHeaderNote ?? department.vendorHeaderNote,
+    })
+  }
+  const hintEdit = () => { if (sheetManage && !editing) Message.info('请先点「编辑」，改完再点「保存」') }
   // 合并只影响显示。导出逐行取值，编辑、粘贴和清空都要写整个合并组，包含隐藏行的版本。
+  // 项目名是这一行的身份：清空、剪切、粘贴空值都跳过项目格（删除整行用右键「删除此行」）。
   const writeText = (targets: TextTarget[]) => {
     const blocks = new Map<string, { side: SideName; r: number; c: number; text: string }>()
+    let skippedProject = false
     for (const { rowIndex, column, text: raw } of targets) {
       if (!editable(column)) continue
       const side: SideName = department.internalColumns.includes(column) ? 'INTERNAL' : 'VENDOR'
@@ -225,6 +358,10 @@ function DepartmentGrid({
       const block = blockAt(grids[side], rowIndex, columnIndex)
       const key = `${side}:${block.r}:${block.c}`
       const text = stripExcelQuotes(raw).trim()
+      if (column.kind === 'project') {
+        if (text === '') { skippedProject = true; continue }
+        if (!validProject(text)) { Message.warning(PROJECT_RULE); return }
+      }
       const previous = blocks.get(key)
       if (previous && text === '') continue // Excel 合并格里被盖住的格子可能是空的。
       if (previous?.text && previous.text !== text) {
@@ -238,6 +375,10 @@ function DepartmentGrid({
       const cellEdits = blockTextEdits(grids[side], r, c, text)
       if (cellEdits.every((edit) => grids[side][edit.r][edit.c]?.text === text)) continue
       edits.push(...toCellEdits(side, cellEdits))
+    }
+    if (edits.length === 0) {
+      if (skippedProject) Message.warning(PROJECT_CLEAR_HINT)
+      return
     }
     writeEdits(edits)
   }
@@ -340,7 +481,38 @@ function DepartmentGrid({
     if (next < 0 || next >= columns.length) return
     const columnIds = columns.map((column) => column.id)
     ;[columnIds[index], columnIds[next]] = [columnIds[next], columnIds[index]]
-    void reload(() => sheetApi.orderColumns(vendorId!, department.id, side, columnIds, department.version))
+    record({ kind: 'orderColumns', departmentId: department.id, side, order: columnIds })
+  }
+  const renameColumn = (columns: ContactColumn[], column: ContactColumn, raw: string) => {
+    const name = raw.trim()
+    if (!name || name === column.name) return
+    if (name.length > MAX_COLUMN_NAME_LENGTH) { Message.warning(`列名需为 1 到 ${MAX_COLUMN_NAME_LENGTH} 个字`); return }
+    if (columns.some((item) => item.id !== column.id && item.name === name)) { Message.warning('已有同名列'); return }
+    record({ kind: 'renameColumn', columnId: column.id, name })
+  }
+  const saveTitle = (side: SideName, raw: string, title: string) => {
+    const value = raw.trim()
+    if (!value || value === title) return
+    if (value.length > 64) { Message.warning('表头需为 1 到 64 个字'); return }
+    updateDepartment(side === 'INTERNAL' ? { internalTitle: value } : { vendorTitle: value })
+  }
+  const addColumn = (side: SideName) => {
+    if (sideColumns(side).length >= MAX_COLUMNS_PER_SIDE) { Message.warning(`每一侧最多 ${MAX_COLUMNS_PER_SIDE} 列`); return }
+    record({ kind: 'addColumn', departmentId: department.id, side, newId: newId() })
+  }
+  const addRow = (raw: string) => {
+    const name = validProject(raw)
+    if (!name) { Message.warning(PROJECT_RULE); return false }
+    if (departments.reduce((count, item) => count + item.rows.length, 0) >= MAX_ROWS_PER_SHEET) {
+      Message.warning(`每家厂商最多 ${MAX_ROWS_PER_SHEET} 行联络行`)
+      return false
+    }
+    return record({ kind: 'addRow', departmentId: department.id, project: name, newId: newId() })
+  }
+  const moveDepartment = (index: number, delta: number) => {
+    const ids = departments.map((entry) => entry.id)
+    ;[ids[index + delta], ids[index]] = [ids[index], ids[index + delta]]
+    record({ kind: 'orderDepartments', order: ids })
   }
 
   const sideTable = (side: SideName) => {
@@ -359,19 +531,19 @@ function DepartmentGrid({
           <thead>
             <tr>
               <th colSpan={columns.length + (showAdd ? 1 : 0)} className={side === 'INTERNAL' ? 'contact-sheet-group-internal' : 'contact-sheet-group-vendor'}
-                onDoubleClick={() => { if (manage) setDraft({ key: `title:${side}`, value: title }) }}>
+                onDoubleClick={() => { if (manage) setDraft({ key: `title:${side}`, value: title }); else hintEdit() }}>
                 {draft?.key === `title:${side}` ? (
                   <input className="contact-sheet-new-input" aria-label="侧标题" value={draft.value} autoFocus
                     onChange={(event) => setDraft({ key: draft.key, value: event.target.value })}
-                    onBlur={() => { const value = draft.value.trim(); setDraft(null); if (value && value !== title) void reload(() => sheetApi.updateDepartment(vendorId!, department, side === 'INTERNAL' ? { internalTitle: value } : { vendorTitle: value })) }} />
+                    onBlur={() => { const value = draft.value; setDraft(null); saveTitle(side, value, title) }} />
                 ) : (title || (side === 'INTERNAL' ? `迅得${department.name}窗口` : `${vendorName}窗口`))}
               </th>
             </tr>
             <tr className="contact-sheet-note-row">
               <td colSpan={columns.length + (showAdd ? 1 : 0)}
                 onDoubleClick={() => {
-                  if (side === 'VENDOR' && (vendorMode || manage)) setDraft({ key: noteKey, value: note })
-                  if (side === 'INTERNAL' && manage) setDraft({ key: noteKey, value: note })
+                  if (vendorMode ? side === 'VENDOR' : manage) setDraft({ key: noteKey, value: note })
+                  else hintEdit()
                 }}>
                 {draft?.key === noteKey ? (
                   <textarea className="contact-sheet-editor" ref={growToContent} aria-label="表头说明" value={draft.value} autoFocus rows={3}
@@ -381,9 +553,9 @@ function DepartmentGrid({
                       setDraft(null)
                       if (value === note.trim()) return
                       if (vendorMode) { void onSaveVendorNote?.(department.id, department.version, value); return }
-                      void reload(() => sheetApi.updateDepartment(vendorId!, department, side === 'INTERNAL' ? { headerNote: value } : { vendorHeaderNote: value }))
+                      updateDepartment(side === 'INTERNAL' ? { headerNote: value } : { vendorHeaderNote: value })
                     }} />
-                ) : (note || <span className="contact-sheet-muted-inline">双击填写（如网址、部门主管）</span>)}
+                ) : (note || ((vendorMode ? side === 'VENDOR' : manage) ? <span className="contact-sheet-muted-inline">双击填写（如网址、部门主管）</span> : null))}
               </td>
             </tr>
             <tr className="contact-sheet-head-row">
@@ -394,7 +566,7 @@ function DepartmentGrid({
                   {draft?.key === `column:${column.id}` ? (
                     <input className="contact-sheet-new-input" aria-label="列名" value={draft.value} autoFocus
                       onChange={(event) => setDraft({ key: draft.key, value: event.target.value })}
-                      onBlur={() => { const value = draft.value.trim(); setDraft(null); if (value && value !== column.name) void reload(() => sheetApi.renameColumn(vendorId!, column.id, value, department.version)) }} />
+                      onBlur={() => { const value = draft.value; setDraft(null); renameColumn(columns, column, value) }} />
                   ) : column.name}
                   {manage && (
                     <Dropdown trigger="click" droplist={(
@@ -402,10 +574,7 @@ function DepartmentGrid({
                         <Menu.Item key="rename" onClick={() => setDraft({ key: `column:${column.id}`, value: column.name })}>改名</Menu.Item>
                         <Menu.Item key="left" disabled={columnIndex === 0} onClick={() => moveColumn(side, columnIndex, -1)}>左移</Menu.Item>
                         <Menu.Item key="right" disabled={columnIndex === columns.length - 1} onClick={() => moveColumn(side, columnIndex, 1)}>右移</Menu.Item>
-                        <Menu.Item key="delete" disabled={column.kind === 'project'} onClick={() => Modal.confirm({
-                          title: `删除列「${column.name}」`, content: '这一列里的内容会一起删除。', okText: '删除', okButtonProps: { status: 'danger' },
-                          onOk: () => sheetApi.deleteColumn(vendorId!, column.id, department.version).then(() => onReload?.()),
-                        })}>删除</Menu.Item>
+                        <Menu.Item key="delete" disabled={column.kind === 'project'} onClick={() => record({ kind: 'deleteColumn', columnId: column.id })}>删除</Menu.Item>
                       </Menu>
                     )}>
                       <button type="button" className="contact-sheet-icon-button" aria-label={`${column.name}列操作`}>···</button>
@@ -422,7 +591,7 @@ function DepartmentGrid({
               ))}
               {showAdd && (
                 <th className="contact-sheet-add-col">
-                  <button type="button" aria-label="新增列" onClick={() => void reload(() => sheetApi.createColumn(vendorId!, department.id, side, department.version))}>+</button>
+                  <button type="button" aria-label="新增列" onClick={() => addColumn(side)}>+</button>
                 </th>
               )}
             </tr>
@@ -454,7 +623,7 @@ function DepartmentGrid({
                         if (anchor.side === side) setFocus({ side, r: index, c: columnIndex })
                       }}
                       onDoubleClick={() => {
-                        if (!editable(column)) return
+                        if (!editable(column)) { hintEdit(); return }
                         if (column.kind === 'people') setPeopleEdit({ rowIndex: index, column, text })
                         else setDraft({ key: `edit:${row.id}:${column.id}`, value: text })
                       }}
@@ -476,11 +645,8 @@ function DepartmentGrid({
                   <input className="contact-sheet-new-input" aria-label="新增项目" value={project} placeholder="输入项目名后回车"
                     onChange={(event) => setProject(event.target.value)}
                     onKeyDown={(event) => {
-                      if (event.key !== 'Enter') return
-                      const name = project.trim()
-                      if (!name) return
-                      setProject('')
-                      void reload(() => sheetApi.createDepartmentRow(vendorId!, department.id, name))
+                      if (event.key !== 'Enter' || !project.trim()) return
+                      if (addRow(project)) setProject('')
                     }} />
                 </td>
               </tr>
@@ -493,6 +659,7 @@ function DepartmentGrid({
 
   return (
     <div className="contact-sheet-departments">
+      {notice}
       {peopleEdit && (
         <PeopleEditDialog title={peopleEdit.column.name} value={peopleEdit.text} seed={peopleEdit.seed} onCancel={() => setPeopleEdit(null)}
           onSave={(text) => { const target = peopleEdit; setPeopleEdit(null); writeText([{ rowIndex: target.rowIndex, column: target.column, text }]) }} />
@@ -500,39 +667,29 @@ function DepartmentGrid({
       <div className="contact-sheet-tabs" role="tablist" aria-label="部门">
         {departments.map((item, index) => (
           <span key={item.id} className="contact-sheet-tab">
-            <button type="button" role="tab" aria-selected={item.id === department.id} onClick={() => setDepartmentId(item.id)}
+            <button type="button" role="tab" aria-selected={item.id === department.id} onClick={() => selectDepartment(item)}
               >
               {item.name}
             </button>
-            {sheetManage && departments.some((entry) => entry.canManage) && departments.length > 1 && item.id === department.id && (
+            {editSheet && departments.some((entry) => entry.canManage) && departments.length > 1 && item.id === department.id && (
               <span className="contact-sheet-tab-actions">
-                <button type="button" aria-label="部门上移" title="部门前移一位" disabled={index === 0} onClick={() => {
-                  const ids = departments.map((entry) => entry.id)
-                  ;[ids[index - 1], ids[index]] = [ids[index], ids[index - 1]]
-                  void reload(() => sheetApi.orderDepartments(vendorId!, ids))
-                }}>←</button>
-                <button type="button" aria-label="部门下移" title="部门后移一位" disabled={index === departments.length - 1} onClick={() => {
-                  const ids = departments.map((entry) => entry.id)
-                  ;[ids[index + 1], ids[index]] = [ids[index], ids[index + 1]]
-                  void reload(() => sheetApi.orderDepartments(vendorId!, ids))
-                }}>→</button>
+                <button type="button" aria-label="部门上移" title="部门前移一位" disabled={index === 0} onClick={() => moveDepartment(index, -1)}>←</button>
+                <button type="button" aria-label="部门下移" title="部门后移一位" disabled={index === departments.length - 1} onClick={() => moveDepartment(index, 1)}>→</button>
               </span>
             )}
           </span>
         ))}
-        {sheetManage && <AddDepartment existing={departments} onAdd={(orgId) => void reload(() => sheetApi.createDepartment(vendorId!, orgId, sheetVersion ?? 0))} />}
-        <span className="contact-sheet-layout-switch" role="group" aria-label="迅得与外包的排列">
-          <button type="button" aria-pressed={layout === 'row'} title="左右排列" onClick={() => setLayout('row')}>左右</button>
-          <button type="button" aria-pressed={layout === 'column'} title="上下排列" onClick={() => setLayout('column')}>上下</button>
+        {editSheet && <AddDepartment existing={departments} onAdd={addDepartment} />}
+        <span className="contact-sheet-tab-tools">
+          <span className="contact-sheet-layout-switch" role="group" aria-label="迅得与外包的排列">
+            <button type="button" aria-pressed={layout === 'row'} title="左右排列" onClick={() => setLayout('row')}>左右</button>
+            <button type="button" aria-pressed={layout === 'column'} title="上下排列" onClick={() => setLayout('column')}>上下</button>
+          </span>
+          {manage && (
+            <Button size="mini" type="text" status="danger" onClick={() => record({ kind: 'deleteDepartment', departmentId: department.id })}>删除部门</Button>
+          )}
+          {editBar}
         </span>
-        {manage && (
-          <Button size="mini" type="text" status="danger" onClick={() => Modal.confirm({
-            title: `删除部门「${department.name}」`,
-            content: department.rows.length > 0 ? '该部门还有联络行，确认后会一并删除。' : '删除后不可恢复。',
-            okText: '删除', okButtonProps: { status: 'danger' },
-            onOk: () => sheetApi.deleteDepartment(vendorId!, department.id, department.version, department.rows.length > 0).then(() => onReload?.()),
-          })}>删除部门</Button>
-        )}
       </div>
       <div className={`contact-sheet-pair${layout === 'column' ? ' is-stacked' : ''}`}>
         {sideTable('INTERNAL')}
@@ -559,6 +716,11 @@ function DepartmentGrid({
     const splits = splitBlockEdits(grid, range)
     if (splits.length > 0) items.push({ key: 'split', label: '拆分单元格', run: () => writeEdits(toCellEdits(side, splits)) })
     items.push({ key: 'clear', label: '清空内容', run: () => clearRange(side) })
+    const rowIds = department.rows.slice(range.r0, range.r1 + 1).map((row) => row.id)
+    items.push({
+      key: 'deleteRows', label: rowIds.length > 1 ? `删除这 ${rowIds.length} 行` : '删除此行',
+      run: () => { if (record(...rowIds.map((rowId): SheetOp => ({ kind: 'deleteRow', rowId })))) { setAnchor(null); setFocus(null) } },
+    })
     return items
   }
 }

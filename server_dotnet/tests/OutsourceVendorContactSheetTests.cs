@@ -18,7 +18,7 @@ public sealed class OutsourceVendorContactSheetTests
     private const string Base = "/api/v1/outsource/contacts";
 
     /// <summary>The organisation department (kind DEPARTMENT) with this name; created under a test division when it does not exist yet.</summary>
-    private static async Task<ulong> OrgDepartmentAsync(OemTestHost host, string name, CancellationToken ct)
+    internal static async Task<ulong> OrgDepartmentAsync(OemTestHost host, string name, CancellationToken ct)
     {
         await using var conn = await host.OpenAsync(ct);
         var existing = await conn.ExecuteScalarAsync<ulong?>("SELECT id FROM departments WHERE kind = 'DEPARTMENT' AND name = @name", new { name });
@@ -32,7 +32,7 @@ public sealed class OutsourceVendorContactSheetTests
     }
 
     /// <summary>Adds the organisation department to the vendor's sheet (when it is not there yet) and returns the sheet.</summary>
-    private static async Task<JsonNode> EnsureDepartmentAsync(OemTestHost host, ApiClient client, ulong company, string name, CancellationToken ct)
+    internal static async Task<JsonNode> EnsureDepartmentAsync(OemTestHost host, ApiClient client, ulong company, string name, CancellationToken ct)
     {
         var sheet = await client.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
         if (sheet["departments"]!.AsArray().Any(d => d!["name"]!.GetValue<string>() == name)) return sheet;

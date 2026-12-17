@@ -120,6 +120,49 @@ public sealed record OutsourceCellEdit(
 
 public sealed record OutsourceDepartmentRowCreate(string? Project);
 
+/// <summary>
+/// 编辑 → 保存: every change of one editing session, replayed in order in one transaction. Existing departments, columns and rows are
+/// referred to by their id; new ones by the negative temporary id the step that creates them gives in
+/// <see cref="OutsourceSheetSaveOperation.NewId"/> (or <see cref="OutsourceSheetSaveOperation.NewColumnIds"/> for a new department's
+/// standard columns). <paramref name="Departments"/> and <paramref name="Rows"/> are the versions the page started from; every existing
+/// department or row a versioned step changes must be listed. <paramref name="ExpectedSheetVersion"/> is required when a department is added.
+/// </summary>
+public sealed record OutsourceSheetSaveRequest(
+    uint? ExpectedSheetVersion,
+    OutsourceSheetSaveVersion[]? Departments,
+    OutsourceSheetSaveVersion[]? Rows,
+    OutsourceSheetSaveOperation[]? Operations);
+
+/// <summary>The version a department or row had when the page started editing.</summary>
+public sealed record OutsourceSheetSaveVersion(ulong Id, uint Version);
+
+/// <summary>
+/// One step of a save. <paramref name="Kind"/>: addDepartment (OrgId, NewId, NewColumnIds), updateDepartment (DepartmentId, the two
+/// titles and notes), orderDepartments (Order), deleteDepartment (DepartmentId), addColumn (DepartmentId, Side, NewId), renameColumn
+/// (ColumnId, Name), orderColumns (DepartmentId, Side, Order), deleteColumn (ColumnId), addRow (DepartmentId, Project, NewId),
+/// deleteRow (RowId) or cells (Cells).
+/// </summary>
+public sealed record OutsourceSheetSaveOperation(
+    string? Kind,
+    long? DepartmentId = null,
+    long? ColumnId = null,
+    long? RowId = null,
+    long? NewId = null,
+    long[]? NewColumnIds = null,
+    ulong? OrgId = null,
+    string? Side = null,
+    string? Name = null,
+    string? Project = null,
+    long[]? Order = null,
+    string? InternalTitle = null,
+    string? VendorTitle = null,
+    string? HeaderNote = null,
+    string? VendorHeaderNote = null,
+    OutsourceSheetSaveCell[]? Cells = null);
+
+/// <summary>One cell of a <c>cells</c> step: the same text and merge marks as <see cref="OutsourceCellEdit"/>, by row and column id.</summary>
+public sealed record OutsourceSheetSaveCell(long RowId, long ColumnId, string? Text = null, bool? Merge = null, bool? MergeLeft = null);
+
 public sealed record OutsourceCellEditRequest(OutsourceCellEdit[]? Edits);
 
 public sealed record OutsourceSheetRowOrderRequest(ulong[]? RowIds);

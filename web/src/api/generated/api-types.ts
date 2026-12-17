@@ -2056,6 +2056,45 @@ export interface OutsourceSheetRowUpsert {
   handoff?: string | null
 }
 
+export interface OutsourceSheetSaveCell {
+  rowId: number
+  columnId: number
+  text?: string | null
+  merge?: boolean | null
+  mergeLeft?: boolean | null
+}
+
+export interface OutsourceSheetSaveOperation {
+  kind?: string | null
+  departmentId?: number | null
+  columnId?: number | null
+  rowId?: number | null
+  newId?: number | null
+  newColumnIds?: Array<number> | null
+  orgId?: number | null
+  side?: string | null
+  name?: string | null
+  project?: string | null
+  order?: Array<number> | null
+  internalTitle?: string | null
+  vendorTitle?: string | null
+  headerNote?: string | null
+  vendorHeaderNote?: string | null
+  cells?: Array<OutsourceSheetSaveCell> | null
+}
+
+export interface OutsourceSheetSaveRequest {
+  expectedSheetVersion?: number | null
+  departments?: Array<OutsourceSheetSaveVersion> | null
+  rows?: Array<OutsourceSheetSaveVersion> | null
+  operations?: Array<OutsourceSheetSaveOperation> | null
+}
+
+export interface OutsourceSheetSaveVersion {
+  id: number
+  version: number
+}
+
 export interface OutsourceSkipNoticeRequest {
   items?: Array<OutsourceItemVersion> | null
 }
@@ -3306,6 +3345,7 @@ export interface ApiResponses {
   "DELETE /outsource/contacts/vendors/{vendorId}/rows/{id}": EmptyResponse
   "PUT /outsource/contacts/vendors/{vendorId}/rows/{id}": OutsourceSheetRowResponse
   "POST /outsource/contacts/vendors/{vendorId}/rows/{id}/duplicate": OutsourceSheetRowResponse
+  "POST /outsource/contacts/vendors/{vendorId}/save": OutsourceVendorSheetResponse
   "GET /outsource/contacts/vendors/{vendorId}/sheet": OutsourceVendorSheetResponse
   "GET /outsource/fields": OutsourceFieldLayoutResponse
   "GET /outsource/items": PageResponseOfOutsourceItemResponse

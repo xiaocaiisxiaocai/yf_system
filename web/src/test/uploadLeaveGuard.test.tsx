@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import UploadLeaveGuard, { UPLOAD_LEAVE_MESSAGE } from '../components/UploadLeaveGuard'
 import { hasActiveUpload, retainActiveUpload } from '../components/uploadActivity'
+import { confirmUnsavedLeave, retainUnsavedChanges, UNSAVED_LEAVE_CONTENT } from '../components/unsavedChanges'
 
 describe('upload leave guard', () => {
   const releases: Array<() => void> = []
@@ -54,5 +55,33 @@ describe('upload leave guard', () => {
     const after = new Event('beforeunload', { cancelable: true })
     window.dispatchEvent(after)
     expect(after.defaultPrevented).toBe(false)
+  })
+
+  it('also warns before unload while a page holds unsaved changes', async () => {
+    render(<UploadLeaveGuard />)
+    let release!: () => void
+    await act(async () => { release = retainUnsavedChanges() })
+    releases.push(release)
+    const leaving = new Event('beforeunload', { cancelable: true })
+    const returnValues: unknown[] = []
+    Object.defineProperty(leaving, 'returnValue', {
+      configurable: true,
+      get: () => returnValues.at(-1),
+      set: (value) => { returnValues.push(value) },
+    })
+    window.dispatchEvent(leaving)
+    expect(leaving.defaultPrevented).toBe(true)
+    expect(returnValues).toContain(UNSAVED_LEAVE_CONTENT)
+
+    await act(async () => { release() })
+    const after = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(after)
+    expect(after.defaultPrevented).toBe(false)
+  })
+
+  it('lets an in-site leave through at once when nothing is unsaved', () => {
+    let left = false
+    confirmUnsavedLeave(() => { left = true })
+    expect(left).toBe(true)
   })
 })

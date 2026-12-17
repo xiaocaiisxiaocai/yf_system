@@ -2,6 +2,7 @@ import http from '../../api/client'
 import type { ApiResponses } from '../../api/types'
 import { saveBlob } from '../../utils/saveBlob'
 import type { CellEdit } from './sheetMerge'
+import type { saveRequestOf } from './sheetDraft'
 
 export type VendorSheet = ApiResponses['GET /outsource/contacts/vendors/{vendorId}/sheet']
 export type VendorSheetRow = VendorSheet['rows'][number]
@@ -86,6 +87,9 @@ export const sheetApi = {
     (await http.delete<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/columns/${columnId}`, { data: { expectedVersion, confirm: true } })).data,
   createDepartmentRow: async (vendorId: number, departmentId: number, project: string) =>
     (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments/${departmentId}/rows`, { project })).data,
+  /** 编辑 → 保存：一次提交整个编辑期间的修改（服务端一个事务内按顺序重放，任一步失败则全部不写）。 */
+  saveSheet: async (vendorId: number, body: ReturnType<typeof saveRequestOf>) =>
+    (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/save']>(`/outsource/contacts/vendors/${vendorId}/save`, body)).data,
   saveColumnCells: async (vendorId: number, edits: { rowId: number; columnId: number; expectedVersion: number; text?: string; merge?: boolean }[]) =>
     (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/cells`, { edits })).data,
   copyTo: async (vendorId: number, targetVendorIds: number[], mode: 'replace' | 'fillMissing') =>

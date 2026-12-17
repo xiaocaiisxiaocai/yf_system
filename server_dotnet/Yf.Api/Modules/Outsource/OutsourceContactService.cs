@@ -327,14 +327,23 @@ public sealed partial class OutsourceContactService(IDbContextFactory<YfDbContex
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
-        var row = await LockRowAsync(context, vendorId, rowId, ct);
-        (await ScopeAsync(context, actor, ct)).Require(await OrgOfRowAsync(context, row, ct));
-        if (row.Version != expectedVersion) throw ApiException.VersionConflict(VersionConflictMessage);
-        await context.OutsourceVendorContactRows.Where(x => x.Id == rowId).ExecuteDeleteAsync(ct);
-        await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_ROW_EDIT", "outsource_vendor_contact_row", rowId,
-            new { targetName = row.Project, operation = "DELETE", vendorId }, ct);
+        await DeleteRowCoreAsync(context, actor, await ScopeAsync(context, actor, ct), vendorId, rowId, Checked(expectedVersion), ct);
         await tx.CommitAsync(ct);
         return EmptyResponse.Instance;
+    }
+
+    private async Task DeleteRowCoreAsync(
+        YfDbContext context, CurrentUser actor, ContactScope scope, ulong vendorId, ulong rowId, ExpectedVersion expectedVersion, CancellationToken ct)
+    {
+        var row = await LockRowAsync(context, vendorId, rowId, ct);
+        scope.Require(await OrgOfRowAsync(context, row, ct));
+        expectedVersion.Require(row.Version);
+        // A department row has one cell per column, and cells reference their row without cascading.
+        await context.OutsourceContactCells.Where(c => c.RowId == rowId).ExecuteDeleteAsync(ct);
+        await context.OutsourceVendorContactRows.Where(x => x.Id == rowId).ExecuteDeleteAsync(ct);
+        ForgetDeleted(context, [rowId], []);
+        await WriteAuditAsync(context, actor.Id, "OUTSOURCE_CONTACT_ROW_EDIT", "outsource_vendor_contact_row", rowId,
+            new { targetName = row.Project, operation = "DELETE", vendorId }, ct);
     }
 
     public async Task<OutsourceSheetRowResponse> DuplicateRowAsync(

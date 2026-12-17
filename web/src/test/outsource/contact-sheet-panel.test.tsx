@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import http from '../../api/client'
@@ -27,6 +27,11 @@ function sideSheet() {
   }
 }
 
+const SAVE = '/outsource/contacts/vendors/7/save'
+const startEditing = () => fireEvent.click(screen.getByRole('button', { name: '编辑' }))
+const saveDraft = () => fireEvent.click(screen.getByRole('button', { name: '保存' }))
+const versionConflict = () => Object.assign(new Error('conflict'), { isAxiosError: true, response: { status: 409, data: { code: 40903 } } })
+
 function mockGet(rows = [row(1, '电控'), row(2, '机构')]) {
   vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
     if (url.endsWith('/sheet')) return { data: sheet(rows) }
@@ -37,12 +42,13 @@ function mockGet(rows = [row(1, '电控'), row(2, '机构')]) {
 describe('ContactSheetPanel', () => {
   afterEach(() => { vi.restoreAllMocks(); useAuth.setState({ user: null }) })
 
-  it.each(['编辑', '粘贴', '清空'])('合并格%s时把所有成员的版本和相同内容放入一次请求', async (action) => {
+  it.each(['编辑', '粘贴', '清空'])('合并格%s时写整个合并块，保存时连同各行的版本一次提交', async (action) => {
     const { departments } = sideSheet()
     departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true, mergeLeft: false }
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
     vi.spyOn(http, 'get').mockResolvedValue({ data: [] })
-    render(<ContactSheetSides vendorId={7} vendorName="甲厂商" departments={departments} canManage />)
+    render(<ContactSheetSides vendorId={7} vendorName="甲厂商" departments={departments} sheetVersion={1} canManage />)
+    startEditing()
     const cell = screen.getByText('甲群')
     const grid = cell.closest('.contact-sheet-scroll')!
     const text = action === '清空' ? '' : '新群'
@@ -57,30 +63,35 @@ describe('ContactSheetPanel', () => {
     } else {
       fireEvent.keyDown(grid, { key: 'Delete' })
     }
-    expect(post).toHaveBeenCalledTimes(1)
-    expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', { edits: [
-      { rowId: 11, expectedVersion: 3, columnId: 2, text, merge: false },
-      { rowId: 12, expectedVersion: 4, columnId: 2, text, merge: true },
-    ] })
+    expect(post).not.toHaveBeenCalled()
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }, { id: 12, version: 4 }],
+      operations: [{ kind: 'cells', cells: [{ rowId: 11, columnId: 2, text, merge: false }, { rowId: 12, columnId: 2, text, merge: true }] }],
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument())
   })
 
-  it('拒绝把不同值静默写入同一合并格，重复值只发送一次', () => {
+  it('拒绝把不同值静默写入同一合并格，重复值只记一次', async () => {
     const { departments } = sideSheet()
     departments[0].rows[1].cells[1] = { columnId: 2, text: '甲群', mergeUp: true, mergeLeft: false }
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
     vi.spyOn(http, 'get').mockResolvedValue({ data: [] })
-    render(<ContactSheetSides vendorId={7} vendorName="甲厂商" departments={departments} canManage />)
+    render(<ContactSheetSides vendorId={7} vendorName="甲厂商" departments={departments} sheetVersion={1} canManage />)
+    startEditing()
     const cell = screen.getByText('甲群')
     const grid = cell.closest('.contact-sheet-scroll')!
     fireEvent.mouseDown(cell, { button: 0 })
     fireEvent.paste(grid, { clipboardData: { getData: () => '新群\n不同群' } })
-    expect(post).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
     fireEvent.paste(grid, { clipboardData: { getData: () => '新群\n新群' } })
-    expect(post).toHaveBeenCalledTimes(1)
-    expect(post.mock.calls[0][1]).toEqual({ edits: [
-      { rowId: 11, expectedVersion: 3, columnId: 2, text: '新群', merge: false },
-      { rowId: 12, expectedVersion: 4, columnId: 2, text: '新群', merge: true },
-    ] })
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1))
+    expect(post.mock.calls[0][1]).toMatchObject({ operations: [{ kind: 'cells', cells: [
+      { rowId: 11, columnId: 2, text: '新群', merge: false },
+      { rowId: 12, columnId: 2, text: '新群', merge: true },
+    ] }] })
   })
 
   it('切部门和删行后，原选区不能用于复制、粘贴或清除', () => {
@@ -90,6 +101,7 @@ describe('ContactSheetPanel', () => {
     vi.spyOn(http, 'get').mockResolvedValue({ data: [] })
     const show = (dept: typeof first) => <ContactSheetSides vendorId={7} vendorName="甲厂商" departments={[dept, second]} canManage />
     const { rerender } = render(show(first))
+    startEditing()
     const checkEmpty = () => {
       const grid = screen.getByText('BOM').closest('.contact-sheet-scroll')!
       const setData = vi.fn()
@@ -97,6 +109,7 @@ describe('ContactSheetPanel', () => {
       fireEvent.paste(grid, { clipboardData: { getData: () => '误改' } })
       fireEvent.keyDown(grid, { key: 'Delete' })
       expect(setData).not.toHaveBeenCalled()
+      expect(screen.getByRole('button', { name: '保存' })).toBeDisabled()
       expect(post).not.toHaveBeenCalled()
     }
     fireEvent.mouseDown(screen.getByText('乙群'), { button: 0 })
@@ -237,7 +250,7 @@ describe('ContactSheetPanel', () => {
     }))
   })
 
-  it('starts empty until a department is added', async () => {
+  it('starts empty until a department is added in edit mode', async () => {
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
       if (url.endsWith('/sheet')) return { data: {
         vendorId: 7, vendorName: '甲厂商', version: 0, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [], departments: [],
@@ -246,10 +259,14 @@ describe('ContactSheetPanel', () => {
       return { data: [] }
     })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
+    expect(await screen.findByText('还没有部门，点「编辑」后新增')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '新增部门' })).not.toBeInTheDocument()
+    startEditing()
     expect(await screen.findByRole('button', { name: '新增部门' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '电控' })).not.toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
     expect(screen.getByText('共 0 个项目')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '导入联络表' })).toBeDisabled()
   })
 
   it('shows a department as two side tables and switches their layout', async () => {
@@ -287,32 +304,45 @@ describe('ContactSheetPanel', () => {
     expect(JSON.parse(window.localStorage.getItem('yf:contact-sheet-column-widths')!)).toEqual({ 9: 200 })
     fireEvent.doubleClick(handle)
     expect(handle.closest('th')).not.toHaveStyle({ width: '200px' })
+    // 查看时只读：没有新增列、新增项目，双击格子不打开编辑框。
+    expect(screen.queryByRole('button', { name: '新增列' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: '新增项目' })).not.toBeInTheDocument()
+    fireEvent.doubleClick(screen.getByText('BOM'))
+    expect(screen.queryByRole('textbox', { name: '项目' })).not.toBeInTheDocument()
+    startEditing()
     const headers = screen.getByRole('table', { name: '迅得联络表' }).querySelectorAll('th')
     expect(headers[headers.length - 1].querySelector('button')).toHaveAccessibleName('新增列')
+    expect(screen.getByRole('textbox', { name: '新增项目' })).toBeInTheDocument()
   })
 
-  it('moves a column within its own side', async () => {
-    vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
-      if (url.endsWith('/sheet')) return { data: {
-        vendorId: 7, vendorName: '甲厂商', version: 1, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [],
-        departments: [{
-          id: 3, orgId: 30, canManage: true, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
-          internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
-          vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
-          rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false, mergeLeft: false }] }],
-        }],
-      } }
-      return { data: [{ id: 7, name: '甲厂商', status: 'ACTIVE' }] }
-    })
-    const put = vi.spyOn(http, 'put').mockResolvedValue({ data: {} })
+  it('moves a column within its own side and saves the new order', async () => {
+    const data = {
+      vendorId: 7, vendorName: '甲厂商', version: 1, headerNote: '', vendorHeaderNote: '', canManage: true, rows: [],
+      departments: [{
+        id: 3, orgId: 30, canManage: true, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '', vendorHeaderNote: '',
+        internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }],
+        vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
+        rows: [{ id: 11, version: 1, cells: [{ columnId: 1, text: 'BOM', mergeUp: false, mergeLeft: false }] }],
+      }],
+    }
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({ data: url.endsWith('/sheet') ? data : [{ id: 7, name: '甲厂商', status: 'ACTIVE' }] }))
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data })
+    const put = vi.spyOn(http, 'put')
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
     await screen.findByRole('table', { name: '迅得联络表' })
+    expect(screen.queryByRole('button', { name: '窗口列操作' })).not.toBeInTheDocument()
+    startEditing()
     await user.click(screen.getByRole('button', { name: '窗口列操作' }))
     await user.click(await screen.findByRole('menuitem', { name: '左移' }))
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/contacts/vendors/7/departments/3/columns/order', {
-      side: 'INTERNAL', columnIds: [2, 1], expectedVersion: 4,
+    const headers = [...screen.getByRole('table', { name: '迅得联络表' }).querySelectorAll('.contact-sheet-head-row th')].map((th) => th.textContent)
+    expect(headers[0]).toContain('窗口')
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [{ id: 3, version: 4 }], rows: [],
+      operations: [{ kind: 'orderColumns', departmentId: 3, side: 'INTERNAL', order: [2, 1] }],
     }))
+    expect(put).not.toHaveBeenCalled()
   })
 
   it('saves a cell on the department sheet by column', async () => {
@@ -328,16 +358,22 @@ describe('ContactSheetPanel', () => {
       } }
       return { data: [] }
     })
-    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: sideSheet() })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
-    await user.dblClick(await screen.findByText('BOM'))
+    await screen.findByText('BOM')
+    startEditing()
+    await user.dblClick(screen.getByText('BOM'))
     const editor = screen.getByRole('textbox', { name: '项目' })
     await user.clear(editor)
     await user.type(editor, '电控二期{Enter}')
     fireEvent.blur(editor)
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', {
-      edits: [{ rowId: 11, columnId: 1, expectedVersion: 3, text: '电控二期' }],
+    expect(screen.getByText('电控二期')).toBeInTheDocument()
+    expect(post).not.toHaveBeenCalled()
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }],
+      operations: [{ kind: 'cells', cells: [{ rowId: 11, columnId: 1, text: '电控二期' }] }],
     }))
   })
 
@@ -346,10 +382,11 @@ describe('ContactSheetPanel', () => {
       if (url.endsWith('/sheet')) return { data: sideSheet() }
       return { data: [] }
     })
-    const put = vi.spyOn(http, 'put').mockResolvedValue({ data: {} })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: sideSheet() })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
     await screen.findByRole('table', { name: '迅得联络表' })
+    startEditing()
     await user.click(screen.getByRole('button', { name: '群聊名列操作' }))
     await user.click(await screen.findByRole('menuitem', { name: '改名' }))
     const name = screen.getByRole('textbox', { name: '列名' })
@@ -357,10 +394,13 @@ describe('ContactSheetPanel', () => {
     await user.clear(name)
     await user.type(name, '群名')
     fireEvent.blur(name)
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/contacts/vendors/7/columns/2', {
-      name: '群名', expectedVersion: 4,
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [{ id: 3, version: 4 }], rows: [],
+      operations: [{ kind: 'renameColumn', columnId: 2, name: '群名' }],
     }))
 
+    await screen.findByRole('button', { name: '编辑' })
     await user.click(screen.getByText('BOM'))
     expect(screen.getByText('BOM').closest('td')).toHaveClass('is-active')
     fireEvent.keyDown(screen.getByText('BOM').closest('.contact-sheet-scroll')!, { key: 'ArrowRight' })
@@ -368,34 +408,56 @@ describe('ContactSheetPanel', () => {
     expect(screen.getByText('BOM').closest('td')).not.toHaveClass('is-active')
   })
 
-  it('copies, cuts, merges and splits the selected department cells', async () => {
+  it('copies while viewing and cuts only while editing', async () => {
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
       if (url.endsWith('/sheet')) return { data: sideSheet() }
       return { data: [] }
     })
-    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: sideSheet() })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
     await screen.findByRole('table', { name: '迅得联络表' })
     await user.click(screen.getByText('甲群'))
     const scroll = screen.getByText('甲群').closest('.contact-sheet-scroll')!
     const copied = new Map<string, string>()
-    fireEvent.copy(scroll, { clipboardData: { setData: (type: string, value: string) => copied.set(type, value), getData: (type: string) => copied.get(type) ?? '' } })
+    const clipboardData = { setData: (type: string, value: string) => copied.set(type, value), getData: (type: string) => copied.get(type) ?? '' }
+    fireEvent.copy(scroll, { clipboardData })
     expect(copied.get('text/plain')).toBe('甲群')
+    fireEvent.cut(scroll, { clipboardData })
+    expect(screen.getByText('甲群')).toBeInTheDocument()
 
-    fireEvent.cut(scroll, { clipboardData: { setData: (type: string, value: string) => copied.set(type, value), getData: (type: string) => copied.get(type) ?? '' } })
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', {
-      edits: [{ rowId: 11, columnId: 2, expectedVersion: 3, text: '' }],
+    startEditing()
+    fireEvent.cut(scroll, { clipboardData })
+    expect(screen.queryByText('甲群')).not.toBeInTheDocument()
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }],
+      operations: [{ kind: 'cells', cells: [{ rowId: 11, columnId: 2, text: '' }] }],
     }))
+  })
 
+  it('merges the selected department cells', async () => {
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/sheet')) return { data: sideSheet() }
+      return { data: [] }
+    })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: sideSheet() })
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
+    await screen.findByRole('table', { name: '迅得联络表' })
+    startEditing()
     await user.click(screen.getByText('甲群'))
     await user.keyboard('{Shift>}')
     await user.click(screen.getByText('乙群'))
     await user.keyboard('{/Shift}')
     fireEvent.contextMenu(screen.getByText('乙群'))
     await user.click(await screen.findByRole('menuitem', { name: '合并单元格' }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', {
-      edits: [{ rowId: 12, columnId: 2, expectedVersion: 4, text: '甲群', merge: true }],
+    expect(screen.queryByText('乙群')).not.toBeInTheDocument()
+    expect(screen.getByText('甲群').closest('td')).toHaveAttribute('rowspan', '2')
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [], rows: [{ id: 12, version: 4 }],
+      operations: [{ kind: 'cells', cells: [{ rowId: 12, columnId: 2, text: '甲群', merge: true }] }],
     }))
   })
 
@@ -412,22 +474,25 @@ describe('ContactSheetPanel', () => {
       if (url.endsWith('/sheet')) return { data }
       return { data: [] }
     })
-    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
     await screen.findByRole('table', { name: '迅得联络表' })
+    startEditing()
     await user.click(screen.getByText('甲一'))
     await user.keyboard('{Shift>}')
     await user.click(screen.getByText('乙二'))
     await user.keyboard('{/Shift}')
     fireEvent.contextMenu(screen.getByText('乙二'))
     await user.click(await screen.findByRole('menuitem', { name: '合并单元格' }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', {
-      edits: [
-        { rowId: 11, columnId: 3, expectedVersion: 3, text: '甲一', merge: false, mergeLeft: true },
-        { rowId: 12, columnId: 2, expectedVersion: 4, text: '甲一', merge: true, mergeLeft: false },
-        { rowId: 12, columnId: 3, expectedVersion: 4, text: '甲一', merge: true, mergeLeft: true },
-      ],
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }, { id: 12, version: 4 }],
+      operations: [{ kind: 'cells', cells: [
+        { rowId: 11, columnId: 3, text: '甲一', merge: false, mergeLeft: true },
+        { rowId: 12, columnId: 2, text: '甲一', merge: true, mergeLeft: false },
+        { rowId: 12, columnId: 3, text: '甲一', merge: true, mergeLeft: true },
+      ] }],
     }))
   })
 
@@ -438,15 +503,113 @@ describe('ContactSheetPanel', () => {
       if (url.endsWith('/sheet')) return { data: merged }
       return { data: [] }
     })
-    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: merged })
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
     await screen.findByRole('table', { name: '迅得联络表' })
     fireEvent.contextMenu(screen.getByText('甲群'))
+    expect(screen.queryByRole('menuitem', { name: '拆分单元格' })).not.toBeInTheDocument()
+    startEditing()
+    fireEvent.contextMenu(screen.getByText('甲群'))
     await user.click(await screen.findByRole('menuitem', { name: '拆分单元格' }))
-    await waitFor(() => expect(post).toHaveBeenCalledWith('/outsource/contacts/vendors/7/cells', {
-      edits: [{ rowId: 12, columnId: 2, expectedVersion: 4, text: '甲群', merge: false }],
+    expect(screen.getAllByText('甲群')).toHaveLength(2)
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [], rows: [{ id: 12, version: 4 }],
+      operations: [{ kind: 'cells', cells: [{ rowId: 12, columnId: 2, text: '甲群', merge: false }] }],
     }))
+  })
+
+  it('keeps project names when clearing and deletes rows from the context menu after a confirmation', async () => {
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/sheet')) return { data: sideSheet() }
+      return { data: [] }
+    })
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: sideSheet() })
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
+    await screen.findByRole('table', { name: '迅得联络表' })
+    startEditing()
+    const grid = screen.getByText('BOM').closest('.contact-sheet-scroll')!
+    await user.click(screen.getByText('BOM'))
+    await user.keyboard('{Shift>}')
+    await user.click(screen.getByText('甲群'))
+    await user.keyboard('{/Shift}')
+    fireEvent.keyDown(grid, { key: 'Delete' })
+    expect(screen.getByText('BOM')).toBeInTheDocument()
+    expect(screen.queryByText('甲群')).not.toBeInTheDocument()
+
+    await user.click(screen.getByText('机构'))
+    fireEvent.keyDown(grid, { key: 'Delete' })
+    expect(await screen.findByText('项目名不能清空；要删除这一行，请右键「删除此行」')).toBeInTheDocument()
+    expect(screen.getByText('机构')).toBeInTheDocument()
+
+    fireEvent.contextMenu(screen.getByText('BOM'))
+    await user.click(await screen.findByRole('menuitem', { name: '删除此行' }))
+    expect(screen.queryByText('BOM')).not.toBeInTheDocument()
+    saveDraft()
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('将删除：1 行。保存后不可恢复。')).toBeInTheDocument()
+    expect(post).not.toHaveBeenCalled()
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
+      expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }],
+      operations: [{ kind: 'cells', cells: [{ rowId: 11, columnId: 2, text: '' }] }, { kind: 'deleteRow', rowId: 11 }],
+    }))
+  })
+
+  it('reloads after someone else saved first and keeps the draft for another save', async () => {
+    const latest = sideSheet()
+    latest.departments[0].rows[0] = { ...latest.departments[0].rows[0], version: 5 }
+    latest.departments[0].rows[0].cells[1] = { columnId: 2, text: '别人改的群', mergeUp: false, mergeLeft: false }
+    let loads = 0
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/sheet')) { loads += 1; return { data: loads === 1 ? sideSheet() : latest } }
+      return { data: [] }
+    })
+    const post = vi.spyOn(http, 'post').mockRejectedValueOnce(versionConflict()).mockResolvedValue({ data: latest })
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
+    await screen.findByRole('table', { name: '迅得联络表' })
+    startEditing()
+    await user.dblClick(screen.getByText('乙群'))
+    const editor = screen.getByRole('textbox', { name: '群聊名' })
+    await user.clear(editor)
+    await user.type(editor, '我的群')
+    fireEvent.blur(editor)
+    saveDraft()
+    expect(await screen.findByText('联络表已被他人修改：已载入最新内容并保留你的修改，请检查后再保存。')).toBeInTheDocument()
+    expect(screen.getByText('别人改的群')).toBeInTheDocument()
+    expect(screen.getByText('我的群')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
+    saveDraft()
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2))
+    expect(post.mock.calls[1][1]).toEqual({
+      expectedSheetVersion: 1, departments: [], rows: [{ id: 12, version: 4 }],
+      operations: [{ kind: 'cells', cells: [{ rowId: 12, columnId: 2, text: '我的群' }] }],
+    })
+  })
+
+  it('asks before cancelling unsaved edits', async () => {
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => {
+      if (url.endsWith('/sheet')) return { data: sideSheet() }
+      return { data: [] }
+    })
+    const post = vi.spyOn(http, 'post')
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
+    await screen.findByRole('table', { name: '迅得联络表' })
+    startEditing()
+    expect(screen.getByRole('button', { name: '复制到其他厂商' })).toBeDisabled()
+    await user.type(screen.getByRole('textbox', { name: '新增项目' }), '新项目{Enter}')
+    expect(screen.getByText('新项目')).toBeInTheDocument()
+    expect(screen.getByText('有未保存的修改')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: '取消' }))
+    await user.click(await screen.findByRole('button', { name: '放弃并关闭' }))
+    await waitFor(() => expect(screen.queryByText('新项目')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '复制到其他厂商' })).toBeEnabled()
+    expect(post).not.toHaveBeenCalled()
   })
 
   it('drops the quotes Excel puts around multi-line cells when pasting into selected cells', async () => {
