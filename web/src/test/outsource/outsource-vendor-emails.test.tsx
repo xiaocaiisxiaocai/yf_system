@@ -1,8 +1,9 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import http from '../../api/client'
+import OutsourceManagementPage from '../../oem/pages/admin/OutsourceManagementPage'
 import OutsourceSettingsPage from '../../outsource/pages/OutsourceSettingsPage'
 import { useAuth } from '../../store/auth'
 import { createExcelWorkbook } from '../../utils/excelWorkbook'
@@ -36,26 +37,30 @@ function mockApi() {
   } as never))
 }
 
+function CurrentAddress() {
+  const { pathname, search } = useLocation()
+  return <output aria-label="当前地址">{pathname}{search}</output>
+}
+
 async function openTab(user: ReturnType<typeof userEvent.setup>) {
-  render(<MemoryRouter><OutsourceSettingsPage /></MemoryRouter>)
+  render(<MemoryRouter initialEntries={['/oem/admin/outsource-settings']}><OutsourceManagementPage /></MemoryRouter>)
   await user.click(await screen.findByRole('tab', { name: '外协邮箱' }))
   await screen.findByText('a@vendor.test')
 }
 
-describe('外发工令设定 → 外协邮箱', () => {
+describe('外协管理设定 → 外协邮箱', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     useAuth.setState({ token: null, user: null, permissions: [], })
   })
 
-  it('与默认抄送并排，表格第一列是厂商、第二列是邮箱，并提示还没有邮箱的启用厂商', async () => {
+  it('排在外发类型之后，表格第一列是厂商、第二列是邮箱，并提示还没有邮箱的启用厂商', async () => {
     const user = userEvent.setup()
     setSession()
     mockApi()
     await openTab(user)
 
-    const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabs.indexOf('外协邮箱')).toBe(tabs.indexOf('默认抄送') + 1)
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['外发类型', '外协邮箱'])
     const headers = screen.getAllByRole('columnheader').map((header) => header.textContent)
     expect(headers.slice(0, 2)).toEqual(['厂商', '邮箱'])
     const first = screen.getByText('a@vendor.test').closest('tr')!
@@ -70,6 +75,24 @@ describe('外发工令设定 → 外协邮箱', () => {
     expect(warning).toHaveTextContent('元控')
     expect(warning).not.toHaveTextContent('鼎亚')
     expect(warning).not.toHaveTextContent('停用厂')
+  })
+
+  it('外发工令设定不再有外协邮箱分页，旧书签转到外协管理设定', async () => {
+    setSession()
+    const get = mockApi()
+    const view = render(<MemoryRouter><OutsourceSettingsPage /></MemoryRouter>)
+    expect(await screen.findByRole('tab', { name: '默认抄送' })).toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '外协邮箱' })).not.toBeInTheDocument()
+    expect(get).not.toHaveBeenCalledWith('/outsource/settings/vendors')
+    view.unmount()
+
+    render(<MemoryRouter initialEntries={['/outsource/settings?tab=emails']}>
+      <Routes>
+        <Route path="/outsource/settings" element={<OutsourceSettingsPage />} />
+        <Route path="*" element={<CurrentAddress />} />
+      </Routes>
+    </MemoryRouter>)
+    expect(await screen.findByLabelText('当前地址')).toHaveTextContent('/oem/admin/outsource-settings?tab=emails')
   })
 
   it('选择厂商并填写邮箱后加入；邮箱格式不对时不提交', async () => {

@@ -556,7 +556,9 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         }
       },
     }
-    return { sorter: true, sortOrder: order === 'asc' ? 'ascend' : order === 'desc' ? 'descend' : undefined, onHeaderCell: () => header }
+    // Arco reports the column key as the sort field; without it ResizableTable keys the column by its title,
+    // which the server rejects (请求参数错误: sortField). A sortable column is therefore always keyed by its field.
+    return { key, sorter: true, sortOrder: order === 'asc' ? 'ascend' : order === 'desc' ? 'descend' : undefined, onHeaderCell: () => header }
   }
 
   const fieldFilter = (field: FieldColumn) => {
@@ -782,7 +784,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         onChange={(_, sorter, __, extra) => {
           if (extra.action !== 'sort') return
           const one = Array.isArray(sorter) ? sorter[0] : sorter
-          const key = one?.direction && typeof one.field === 'string' ? one.field : undefined
+          const key = one?.direction && typeof one.field === 'string' && isOutsourceSortable(one.field) ? one.field : undefined
           setSort(key, key ? (one.direction === 'ascend' ? 'asc' : 'desc') : undefined)
         }}
         rowSelection={canSync || canDelete || canSend || editable.length > 0 ? {

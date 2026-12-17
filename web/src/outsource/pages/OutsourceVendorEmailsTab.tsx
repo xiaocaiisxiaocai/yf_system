@@ -32,8 +32,12 @@ const WORKBOOK: ExcelWorkbookSheet[] = [
   ] },
 ]
 
-/** Each vendor's outsourcing mail addresses (外协清单契约 → 外协邮箱); the vendors are the ODM/OEMA companies. */
-export default function OutsourceVendorEmailsTab({ vendors }: { vendors: Vendor[] }) {
+/**
+ * Each vendor's outsourcing mail addresses (外协清单契约 → 外协邮箱), a tab of 外协管理设定 since 2026-12-16;
+ * the vendors are the ODM/OEMA companies, loaded together with the addresses.
+ */
+export default function OutsourceVendorEmailsTab() {
+  const [vendors, setVendors] = useState<Vendor[]>([])
   const [rows, setRows] = useState<VendorEmail[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -52,8 +56,11 @@ export default function OutsourceVendorEmailsTab({ vendors }: { vendors: Vendor[
     const seq = ++sequence.current
     setLoading(true); setError(false)
     try {
-      const response = await http.get<ApiResponses['GET /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails')
-      if (seq === sequence.current) setRows(response.data)
+      const [emailResponse, vendorResponse] = await Promise.all([
+        http.get<ApiResponses['GET /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails'),
+        http.get<ApiResponses['GET /outsource/settings/vendors']>('/outsource/settings/vendors'),
+      ])
+      if (seq === sequence.current) { setRows(emailResponse.data); setVendors(vendorResponse.data) }
     } catch {
       if (seq === sequence.current) setError(true)
     } finally {

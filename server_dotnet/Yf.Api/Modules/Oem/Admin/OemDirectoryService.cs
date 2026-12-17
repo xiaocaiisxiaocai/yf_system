@@ -108,8 +108,20 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
                 uow.Db.OemAccounts.LongCount(account => account.OemCompanyId == company.Id),
                 uow.Db.OemAccounts.LongCount(account => account.OemCompanyId == company.Id && account.Status == OemStatus.Active),
                 uow.Db.OemCompanyContacts.LongCount(contact => contact.OemCompanyId == company.Id),
-                company.AllowElectricalHandoff))
+                company.AllowElectricalHandoff,
+                null))
             .ToArrayAsync(ct);
+        // Account names follow the account-list rule; contact-only managers keep seeing counts only.
+        if (rows.Length > 0 && (codes.Contains(OemPermissions.DirectoryView) || codes.Contains(OemPermissions.AccountManage)))
+        {
+            var ids = rows.Select(row => row.Id).ToArray();
+            var accounts = await uow.Db.OemAccounts.AsNoTracking().Where(account => ids.Contains(account.OemCompanyId))
+                .OrderBy(account => account.Id).Select(account => new { account.OemCompanyId, account.EmployeeNo })
+                .ToArrayAsync(ct);
+            var names = accounts.GroupBy(account => account.OemCompanyId)
+                .ToDictionary(group => group.Key, group => group.Select(account => account.EmployeeNo).ToArray());
+            rows = rows.Select(row => row with { AccountNames = names.GetValueOrDefault(row.Id, []) }).ToArray();
+        }
         return new OemPageResponse<OemCompanyListItemResponse>(rows, total, page, size);
     }
 

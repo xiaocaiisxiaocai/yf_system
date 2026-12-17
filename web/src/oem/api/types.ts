@@ -69,9 +69,9 @@ export type SendableItem = Api.OemSendableItemResponse
 
 export type RetentionTemplate = Narrow<Api.OemRetentionTemplateResponse, { mode: RetentionMode; status: ActiveStatus }>
 
-/** Single-company responses (create/update/status) carry no account counts; list rows do. */
+/** Single-company responses (create/update/status) carry no account counts; list rows do (account names only for account readers). */
 export type Company = Narrow<Api.OemCompanyResponse, { status: ActiveStatus }>
-  & Partial<Pick<Api.OemCompanyListItemResponse, 'accountCount' | 'activeAccountCount' | 'contactCount'>>
+  & Partial<Pick<Api.OemCompanyListItemResponse, 'accountCount' | 'activeAccountCount' | 'contactCount' | 'accountNames'>>
 
 export type CompanyOrderItem = Narrow<Api.OemCompanyOrderItemResponse, { status: ActiveStatus }>
 

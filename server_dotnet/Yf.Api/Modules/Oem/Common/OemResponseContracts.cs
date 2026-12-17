@@ -11,6 +11,10 @@ public sealed record OemCompanyOptionResponse(ulong Id, string Name, bool CanRec
 
 public sealed record OemSendableItemResponse(ulong Id, string WorkOrderNo, string? Customer, string VendorName, string? DisabledReason);
 
+/// <summary>
+/// A vendor row of the directory list. <c>AccountNames</c> lists the vendor's login accounts (oldest first) and is
+/// present only for callers allowed to read accounts (<c>oem:directory_view</c> or <c>oem:account_manage</c>).
+/// </summary>
 public sealed record OemCompanyListItemResponse(
     ulong Id,
     string Name,
@@ -21,7 +25,8 @@ public sealed record OemCompanyListItemResponse(
     long AccountCount,
     long ActiveAccountCount,
     long ContactCount,
-    bool AllowElectricalHandoff);
+    bool AllowElectricalHandoff,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? AccountNames = null);
 
 /// <summary>A person a vendor may choose to notify when sending files: name only, no employee number.</summary>
 public sealed record OemRecipientChoiceResponse(ulong UserId, string RealName);

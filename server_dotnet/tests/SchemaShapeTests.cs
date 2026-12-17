@@ -132,6 +132,7 @@ public sealed class SchemaShapeTests
         "20261216090000_SplitPermissionBoundaries",
         "20261216090100_AddOutsourceVendorScopes",
         "20261216090200_AddOutsourceSyncView",
+        "20261217083845_AddOutsourceTypeVendorSpecVisibility",
     ];
 
     [Fact]

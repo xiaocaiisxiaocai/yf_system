@@ -462,5 +462,117 @@ public sealed class OemOutsourceViewTests
         return await reader.ReadToEndAsync(ct);
     }
 
+    /// <summary>
+    /// 外协清单契约 → 功能规范书按外发类型对厂商开放: a type switched off keeps the specification from its vendors only. A vendor
+    /// with both kinds of types loses it per work order; a vendor whose every type is off loses the column. Staff are unaffected.
+    /// </summary>
+    [Fact(Timeout = 180_000)]
+    public async Task TypesThatHideTheSpecificationHideItFromVendorsOnly()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        var mixed = await host.CreateVendorAsync(admin, "两种类型厂商", "spec_mixed", ct);
+        var mixedCompany = await host.CompanyIdOfAsync("spec_mixed", ct);
+        var hiddenOnly = await host.CreateVendorAsync(admin, "只做不可看厂商", "spec_hidden_only", ct);
+        var hiddenOnlyCompany = await host.CompanyIdOfAsync("spec_hidden_only", ct);
+        const string typesPath = "/api/v1/outsource/settings/types";
+        var shown = await admin.PostAsync(typesPath, new { code = "SPECSHOWN", name = "可看类型", sortNo = 1, vendorIds = new[] { mixedCompany } }, ct).Ok();
+        var hidden = await admin.PostAsync(typesPath, new
+        {
+            code = "SPECHIDDEN", name = "不可看类型", sortNo = 2, vendorIds = new[] { mixedCompany, hiddenOnlyCompany }, vendorSpecVisible = false,
+        }, ct).Ok();
+        Assert.True(shown["vendorSpecVisible"]!.GetValue<bool>());
+        Assert.False(hidden["vendorSpecVisible"]!.GetValue<bool>());
+        var hiddenId = hidden.Id();
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO outsource_items(work_order_no,serial_no,outsource_date,vendor_id,type_code,status,created_by) VALUES
+                  ('SPEC-SHOWN',1,'2026-12-01',@mixed,'SPECSHOWN','NORMAL',1),
+                  ('SPEC-HIDDEN',2,'2026-12-01',@mixed,'spechidden【旧名称】','NORMAL',1),
+                  ('SPEC-NOTYPE',3,'2026-12-01',@mixed,NULL,'NORMAL',1),
+                  ('SPEC-PLAIN',4,'2026-12-01',@mixed,'SPECSHOWN','NORMAL',1),
+                  ('SPEC-HIDDEN-EMPTY',5,'2026-12-01',@mixed,'SPECHIDDEN','NORMAL',1),
+                  ('SPEC-ONLY-HIDDEN',6,'2026-12-01',@hiddenOnly,'SPECHIDDEN','NORMAL',1),
+                  ('SPEC-ONLY-NOTYPE',7,'2026-12-01',@hiddenOnly,NULL,'NORMAL',1);
+                INSERT INTO mes_function_specs(work_order_no,specification_id,specification_name,work_id,label_json,approved,fingerprint,fetched_at) VALUES
+                  ('SPEC-SHOWN','1','规范-甲','2','{}',0,'f',UTC_TIMESTAMP(3)),
+                  ('SPEC-HIDDEN','3','规范-乙','4','{}',0,'f',UTC_TIMESTAMP(3)),
+                  ('SPEC-NOTYPE','5','规范-丙','6','{}',0,'f',UTC_TIMESTAMP(3)),
+                  ('SPEC-ONLY-HIDDEN','7','规范-丁','8','{}',0,'f',UTC_TIMESTAMP(3));
+                """, new { mixed = mixedCompany, hiddenOnly = hiddenOnlyCompany });
+
+        async Task<Dictionary<string, (ulong Id, string? Spec)>> InternalAsync(string query = "")
+        {
+            var page = await admin.GetAsync("/api/v1/outsource/items?pageSize=100" + query, ct).Ok();
+            return page["list"]!.AsArray().ToDictionary(row => row!["workOrderNo"]!.GetValue<string>(),
+                row => (row!["id"]!.GetValue<ulong>(), row["functionSpec"]?.GetValue<string>()));
+        }
+        async Task<(bool Column, Dictionary<string, string?> Specs)> PortalAsync(ApiClient client)
+        {
+            var page = await client.GetAsync("/api/v1/oem/outsource-items", ct).Ok();
+            var column = page["columns"]!.AsArray().Any(x => x!["key"]!.GetValue<string>() == OutsourceBuiltInFields.FunctionSpecKey);
+            var rows = page["list"]!.AsArray();
+            // Without the column no row carries the value either.
+            if (!column) Assert.All(rows, row => Assert.False(row!["values"]!.AsObject().ContainsKey(OutsourceBuiltInFields.FunctionSpecKey)));
+            return (column, rows.ToDictionary(row => row!["values"]!["workOrderNo"]!.GetValue<string>(),
+                row => row!["values"]![OutsourceBuiltInFields.FunctionSpecKey]?.GetValue<string>()));
+        }
+
+        // Internal staff with outsource:spec_view see every specification, whatever the type, and the name filter finds them all.
+        var items = await InternalAsync();
+        Assert.Equal(("规范-甲", "规范-乙", "规范-丙", "规范-丁"),
+            (items["SPEC-SHOWN"].Spec, items["SPEC-HIDDEN"].Spec, items["SPEC-NOTYPE"].Spec, items["SPEC-ONLY-HIDDEN"].Spec));
+        var filter = "&columnFilters=" + Uri.EscapeDataString("""{"functionSpec":"规范-"}""");
+        Assert.Equal(["SPEC-HIDDEN", "SPEC-NOTYPE", "SPEC-ONLY-HIDDEN", "SPEC-SHOWN"], (await InternalAsync(filter)).Keys.Order(StringComparer.Ordinal));
+        Assert.Null((await admin.GetAsync($"/api/v1/outsource/items/{items["SPEC-HIDDEN-EMPTY"].Id}/function-spec", ct).Ok())["name"]?.GetValue<string>());
+
+        // A vendor with both kinds keeps the column and loses the specification of the hidden type's work orders only.
+        var portal = await PortalAsync(mixed);
+        Assert.True(portal.Column);
+        Assert.Equal(("规范-甲", null, "规范-丙"), (portal.Specs["SPEC-SHOWN"], portal.Specs["SPEC-HIDDEN"], portal.Specs["SPEC-NOTYPE"]));
+        var refused = await mixed.GetAsync($"/api/v1/oem/outsource-items/{items["SPEC-HIDDEN"].Id}/function-spec", ct).Status(HttpStatusCode.Forbidden);
+        Assert.Equal(OutsourceVendorSpecRule.HiddenMessage, refused.Json?["message"]?.GetValue<string>());
+        await mixed.GetAsync($"/api/v1/oem/outsource-items/{items["SPEC-HIDDEN-EMPTY"].Id}/function-spec/files/{OutsourceFunctionSpecService.ExportFileId}/content", ct)
+            .Status(HttpStatusCode.Forbidden);
+        // A visible type passes the gate (this work order simply has no specification yet).
+        Assert.Null((await mixed.GetAsync($"/api/v1/oem/outsource-items/{items["SPEC-PLAIN"].Id}/function-spec", ct).Ok())["name"]?.GetValue<string>());
+        var mixedSheet = await SheetAsync(await mixed.Http.GetAsync("/api/v1/oem/outsource-items/export", ct), ct);
+        Assert.Contains(Cell(OutsourceBuiltInFields.FunctionSpecLabel), mixedSheet, StringComparison.Ordinal);
+        Assert.Contains(Cell("规范-甲"), mixedSheet, StringComparison.Ordinal);
+        Assert.DoesNotContain("规范-乙", mixedSheet, StringComparison.Ordinal);
+
+        // A vendor whose every type is hidden has no column, in the list or the export, and no route, even for a work order without a type.
+        var only = await PortalAsync(hiddenOnly);
+        Assert.False(only.Column);
+        Assert.Equal(["SPEC-ONLY-HIDDEN", "SPEC-ONLY-NOTYPE"], only.Specs.Keys.Order(StringComparer.Ordinal));
+        await hiddenOnly.GetAsync($"/api/v1/oem/outsource-items/{items["SPEC-ONLY-NOTYPE"].Id}/function-spec", ct).Status(HttpStatusCode.Forbidden);
+        var onlySheet = await SheetAsync(await hiddenOnly.Http.GetAsync("/api/v1/oem/outsource-items/export", ct), ct);
+        Assert.DoesNotContain(Cell(OutsourceBuiltInFields.FunctionSpecLabel), onlySheet, StringComparison.Ordinal);
+        Assert.DoesNotContain("规范-丁", onlySheet, StringComparison.Ordinal);
+
+        // Leaving the switch out keeps it; disabling the type keeps hiding the specification from its vendors.
+        var kept = await admin.PutAsync($"{typesPath}/{hiddenId}", new { code = "SPECHIDDEN", name = "不可看类型", sortNo = 2, status = "DISABLED" }, ct).Ok();
+        Assert.Equal(("DISABLED", false), (kept["status"]!.GetValue<string>(), kept["vendorSpecVisible"]!.GetValue<bool>()));
+        Assert.Null((await PortalAsync(mixed)).Specs["SPEC-HIDDEN"]);
+        Assert.False((await PortalAsync(hiddenOnly)).Column);
+
+        var opened = await admin.PutAsync($"{typesPath}/{hiddenId}", new { code = "SPECHIDDEN", name = "不可看类型", sortNo = 2, vendorSpecVisible = true }, ct).Ok();
+        Assert.True(opened["vendorSpecVisible"]!.GetValue<bool>());
+        Assert.Equal("规范-乙", (await PortalAsync(mixed)).Specs["SPEC-HIDDEN"]);
+        var reopened = await PortalAsync(hiddenOnly);
+        Assert.True(reopened.Column);
+        Assert.Equal("规范-丁", reopened.Specs["SPEC-ONLY-HIDDEN"]);
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            var detail = await conn.ExecuteScalarAsync<string>("""
+                SELECT detail FROM audit_logs WHERE action='OUTSOURCE_TYPE_UPDATE' AND target_id=@id ORDER BY id DESC LIMIT 1
+                """, new { id = hiddenId.ToString(System.Globalization.CultureInfo.InvariantCulture) });
+            var change = Assert.Single(JsonNode.Parse(detail!)!["changes"]!.AsArray(), item => item!["field"]!.GetValue<string>() == "vendorSpecVisible")!;
+            Assert.Equal((OutsourceSettingsService.VendorSpecTitle, "不可看", "可看"),
+                (change["label"]!.GetValue<string>(), change["before"]!.GetValue<string>(), change["after"]!.GetValue<string>()));
+        }
+    }
+
     private static string Cell(string text) => $"<t xml:space=\"preserve\">{text}</t>";
 }
