@@ -26,6 +26,8 @@ export type QuietRequestConfig = AxiosRequestConfig & {
   quietNetworkError?: boolean
   /** 调用方自行汇总展示业务拒绝（400/403/404/413/422）时抑制逐条提示；鉴权、会话冲突仍正常处理。 */
   quietClientError?: boolean
+  /** 调用方自行处理 409/40903（载入最新内容后保留用户修改）时抑制提示；其他 409 仍正常提示。 */
+  quietVersionConflict?: boolean
   /** 发出请求时期望的登录代际。缺省时拦截器写入当前代际；与当前代际不一致则拒绝发送。 */
   authGeneration?: number
 }

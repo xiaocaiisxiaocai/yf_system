@@ -28,6 +28,8 @@ function sideSheet() {
 }
 
 const SAVE = '/outsource/contacts/vendors/7/save'
+/** 批量保存带的请求配置：版本冲突由页面说明，不弹全局提示。 */
+const QUIET = { quietVersionConflict: true }
 const startEditing = () => fireEvent.click(screen.getByRole('button', { name: '编辑' }))
 const saveDraft = () => fireEvent.click(screen.getByRole('button', { name: '保存' }))
 const versionConflict = () => Object.assign(new Error('conflict'), { isAxiosError: true, response: { status: 409, data: { code: 40903 } } })
@@ -69,7 +71,7 @@ describe('ContactSheetPanel', () => {
     expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }, { id: 12, version: 4 }],
       operations: [{ kind: 'cells', cells: [{ rowId: 11, columnId: 2, text, merge: false }, { rowId: 12, columnId: 2, text, merge: true }] }],
-    })
+    }, QUIET)
     await waitFor(() => expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument())
   })
 
@@ -341,7 +343,7 @@ describe('ContactSheetPanel', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [{ id: 3, version: 4 }], rows: [],
       operations: [{ kind: 'orderColumns', departmentId: 3, side: 'INTERNAL', order: [2, 1] }],
-    }))
+    }, QUIET))
     expect(put).not.toHaveBeenCalled()
   })
 
@@ -374,7 +376,7 @@ describe('ContactSheetPanel', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }],
       operations: [{ kind: 'cells', cells: [{ rowId: 11, columnId: 1, text: '电控二期' }] }],
-    }))
+    }, QUIET))
   })
 
   it('renames a column from its header menu and moves the selection with the arrow keys', async () => {
@@ -398,7 +400,7 @@ describe('ContactSheetPanel', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [{ id: 3, version: 4 }], rows: [],
       operations: [{ kind: 'renameColumn', columnId: 2, name: '群名' }],
-    }))
+    }, QUIET))
 
     await screen.findByRole('button', { name: '编辑' })
     await user.click(screen.getByText('BOM'))
@@ -433,7 +435,7 @@ describe('ContactSheetPanel', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }],
       operations: [{ kind: 'cells', cells: [{ rowId: 11, columnId: 2, text: '' }] }],
-    }))
+    }, QUIET))
   })
 
   it('merges the selected department cells', async () => {
@@ -458,7 +460,7 @@ describe('ContactSheetPanel', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [], rows: [{ id: 12, version: 4 }],
       operations: [{ kind: 'cells', cells: [{ rowId: 12, columnId: 2, text: '甲群', merge: true }] }],
-    }))
+    }, QUIET))
   })
 
   it('merges a selection that spans two columns and two rows into one block', async () => {
@@ -493,7 +495,7 @@ describe('ContactSheetPanel', () => {
         { rowId: 12, columnId: 2, text: '甲一', merge: true, mergeLeft: false },
         { rowId: 12, columnId: 3, text: '甲一', merge: true, mergeLeft: true },
       ] }],
-    }))
+    }, QUIET))
   })
 
   it('splits a merged department cell from the context menu', async () => {
@@ -517,7 +519,7 @@ describe('ContactSheetPanel', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [], rows: [{ id: 12, version: 4 }],
       operations: [{ kind: 'cells', cells: [{ rowId: 12, columnId: 2, text: '甲群', merge: false }] }],
-    }))
+    }, QUIET))
   })
 
   it('keeps project names when clearing and deletes rows from the context menu after a confirmation', async () => {
@@ -530,6 +532,7 @@ describe('ContactSheetPanel', () => {
     render(<ContactSheetPanel vendorId={7} vendorName="甲厂商" canManage />)
     await screen.findByRole('table', { name: '迅得联络表' })
     startEditing()
+    expect(screen.getByText('共 2 个项目')).toBeInTheDocument()
     const grid = screen.getByText('BOM').closest('.contact-sheet-scroll')!
     await user.click(screen.getByText('BOM'))
     await user.keyboard('{Shift>}')
@@ -547,6 +550,7 @@ describe('ContactSheetPanel', () => {
     fireEvent.contextMenu(screen.getByText('BOM'))
     await user.click(await screen.findByRole('menuitem', { name: '删除此行' }))
     expect(screen.queryByText('BOM')).not.toBeInTheDocument()
+    expect(screen.getByText('共 1 个项目')).toBeInTheDocument()
     saveDraft()
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('将删除：1 行。保存后不可恢复。')).toBeInTheDocument()
@@ -555,7 +559,7 @@ describe('ContactSheetPanel', () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [], rows: [{ id: 11, version: 3 }],
       operations: [{ kind: 'cells', cells: [{ rowId: 11, columnId: 2, text: '' }] }, { kind: 'deleteRow', rowId: 11 }],
-    }))
+    }, QUIET))
   })
 
   it('reloads after someone else saved first and keeps the draft for another save', async () => {
@@ -579,6 +583,8 @@ describe('ContactSheetPanel', () => {
     fireEvent.blur(editor)
     saveDraft()
     expect(await screen.findByText('联络表已被他人修改：已载入最新内容并保留你的修改，请检查后再保存。')).toBeInTheDocument()
+    // 冲突由页面说明，请求层不再另弹「请刷新后重试」。
+    expect(post.mock.calls[0][2]).toEqual(QUIET)
     expect(screen.getByText('别人改的群')).toBeInTheDocument()
     expect(screen.getByText('我的群')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '保存' })).toBeEnabled()
@@ -604,9 +610,14 @@ describe('ContactSheetPanel', () => {
     await user.type(screen.getByRole('textbox', { name: '新增项目' }), '新项目{Enter}')
     expect(screen.getByText('新项目')).toBeInTheDocument()
     expect(screen.getByText('有未保存的修改')).toBeInTheDocument()
+    expect(screen.getByText('共 3 个项目')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '取消' }))
-    await user.click(await screen.findByRole('button', { name: '放弃并关闭' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('放弃未保存的修改？')).toBeInTheDocument()
+    expect(within(dialog).getByText('本次编辑还没保存的修改都会丢失。')).toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '放弃修改' }))
     await waitFor(() => expect(screen.queryByText('新项目')).not.toBeInTheDocument())
+    expect(screen.getByText('共 2 个项目')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '编辑' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '复制到其他厂商' })).toBeEnabled()
     expect(post).not.toHaveBeenCalled()
