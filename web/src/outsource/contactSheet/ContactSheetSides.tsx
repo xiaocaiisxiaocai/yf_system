@@ -112,9 +112,14 @@ interface SheetProps {
   onSaved?: (sheet: VendorSheet) => void
   /** 进入、退出编辑时通知外层（编辑中停用导入、复制到其他厂商这类整表改写）。 */
   onEditingChange?: (editing: boolean) => void
+  /** 编辑中草稿的项目数，退出编辑时为 null：外层的「共 N 个项目」跟着草稿变。 */
+  onDraftRowCountChange?: (count: number | null) => void
   onSaveVendorNote?: (departmentId: number, expectedVersion: number, text: string) => Promise<void>
   onEditVendorProjects?: (edits: DepartmentCellEdit[]) => Promise<void>
 }
+
+/** 「取消」退出的是整张表的编辑状态，不是关闭弹窗。 */
+const DISCARD_EDITS = { title: '放弃未保存的修改？', content: '本次编辑还没保存的修改都会丢失。', okText: '放弃修改' }
 
 type SelectedDepartment = { id?: number; orgId?: number | null }
 type GridEditing = {
@@ -132,7 +137,7 @@ type GridEditing = {
  * 点「保存」一次提交；别人先保存时载入最新内容并重放自己的修改，请用户检查后再保存。
  */
 export default function ContactSheetSides(props: SheetProps) {
-  const { vendorId, vendorName, departments: saved, sheetVersion, canManage = false, vendorMode = false, onReload, onSaved, onEditingChange } = props
+  const { vendorId, vendorName, departments: saved, sheetVersion, canManage = false, vendorMode = false, onReload, onSaved, onEditingChange, onDraftRowCountChange } = props
   const sheetManage = canManage && !vendorMode && vendorId !== undefined
   const [selected, setSelected] = useState<SelectedDepartment>(() => ({ id: saved[0]?.id, orgId: saved[0]?.orgId }))
   const [layout, setLayoutState] = useState<LayoutName>(readLayout)
@@ -150,6 +155,8 @@ export default function ContactSheetSides(props: SheetProps) {
   const dirty = editing && replayed.ops.length > 0
   useUnsavedChanges(dirty)
   useEffect(() => { onEditingChange?.(editing) }, [editing, onEditingChange])
+  const draftRowCount = editing ? departments.reduce((count, item) => count + item.rows.length, 0) : null
+  useEffect(() => { onDraftRowCountChange?.(draftRowCount) }, [draftRowCount, onDraftRowCountChange])
 
   const department = departments.find((item) => item.id === selected.id)
     ?? (selected.orgId == null ? undefined : departments.find((item) => item.orgId === selected.orgId))
@@ -187,7 +194,8 @@ export default function ContactSheetSides(props: SheetProps) {
         leave()
         Message.success('已保存')
       } catch (failure) {
-        // 请求层已提示原因。版本冲突时载入最新内容，修改在新内容上重放后继续编辑；其他失败保留草稿，改正后再保存。
+        // 版本冲突不弹全局提示（见 sheetApi.saveSheet）：载入最新内容，修改在新内容上重放后继续编辑，由下方说明告知。
+        // 其他失败由请求层提示原因，保留草稿，改正后再保存。
         if (isVersionConflict(failure)) {
           setConflict(true)
           await onReload?.()
@@ -204,7 +212,7 @@ export default function ContactSheetSides(props: SheetProps) {
   const editBar = !sheetManage ? null : editing ? (
     <span className="contact-sheet-edit-bar">
       <span className="contact-sheet-edit-state">{dirty ? '有未保存的修改' : '编辑中'}</span>
-      <Button size="mini" disabled={saving} onClick={() => confirmDiscard(dirty, leave)}>取消</Button>
+      <Button size="mini" disabled={saving} onClick={() => confirmDiscard(dirty, leave, DISCARD_EDITS)}>取消</Button>
       <Button size="mini" type="primary" loading={saving} disabled={!dirty} onClick={save}>保存</Button>
     </span>
   ) : (

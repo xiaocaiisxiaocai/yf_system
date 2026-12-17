@@ -1,4 +1,4 @@
-import http from '../../api/client'
+import http, { type QuietRequestConfig } from '../../api/client'
 import type { ApiResponses } from '../../api/types'
 import { saveBlob } from '../../utils/saveBlob'
 import type { CellEdit } from './sheetMerge'
@@ -41,6 +41,9 @@ export const departmentsOf = (sheet: object | null | undefined): ContactDepartme
   const value = (sheet as { departments?: ContactDepartment[] }).departments
   return Array.isArray(value) ? value : null
 }
+
+/** 保存冲突由页面自己载入最新内容并说明，不需要全局错误提示。 */
+const quietVersionConflict: QuietRequestConfig = { quietVersionConflict: true }
 
 export const sheetApi = {
   get: async (vendorId: number, signal?: AbortSignal) =>
@@ -87,9 +90,13 @@ export const sheetApi = {
     (await http.delete<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/columns/${columnId}`, { data: { expectedVersion, confirm: true } })).data,
   createDepartmentRow: async (vendorId: number, departmentId: number, project: string) =>
     (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/departments/${departmentId}/rows`, { project })).data,
-  /** 编辑 → 保存：一次提交整个编辑期间的修改（服务端一个事务内按顺序重放，任一步失败则全部不写）。 */
+  /**
+   * 编辑 → 保存：一次提交整个编辑期间的修改（服务端一个事务内按顺序重放，任一步失败则全部不写）。
+   * 版本冲突不弹全局提示：页面会载入最新内容、重放修改并给出自己的说明。
+   */
   saveSheet: async (vendorId: number, body: ReturnType<typeof saveRequestOf>) =>
-    (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/save']>(`/outsource/contacts/vendors/${vendorId}/save`, body)).data,
+    (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/save']>(`/outsource/contacts/vendors/${vendorId}/save`, body,
+      quietVersionConflict)).data,
   saveColumnCells: async (vendorId: number, edits: { rowId: number; columnId: number; expectedVersion: number; text?: string; merge?: boolean }[]) =>
     (await http.post<VendorSheet>(`/outsource/contacts/vendors/${vendorId}/cells`, { edits })).data,
   copyTo: async (vendorId: number, targetVendorIds: number[], mode: 'replace' | 'fillMissing') =>

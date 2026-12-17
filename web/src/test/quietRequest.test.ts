@@ -20,6 +20,17 @@ describe('isQuietRequestError', () => {
     for (const status of [401, 409, 429, 500]) expect(isQuietRequestError(failure(quiet, status))).toBe(false)
   })
 
+  it('quietVersionConflict covers 409/40903 only, not other conflicts', () => {
+    const quiet = { quietVersionConflict: true }
+    const conflict = (code?: number) => ({ config: quiet, response: { status: 409, data: { code } } })
+    expect(isQuietRequestError(conflict(40903))).toBe(true)
+    expect(isQuietRequestError(conflict(40901))).toBe(false)
+    expect(isQuietRequestError(conflict(40902))).toBe(false)
+    expect(isQuietRequestError(conflict())).toBe(false)
+    for (const status of [400, 403, 500]) expect(isQuietRequestError(failure(quiet, status))).toBe(false)
+    expect(isQuietRequestError({ config: {}, response: { status: 409, data: { code: 40903 } } })).toBe(false)
+  })
+
   it('requests without a quiet flag or without a config still report', () => {
     expect(isQuietRequestError(failure({}, 500))).toBe(false)
     expect(isQuietRequestError(failure(undefined, 500))).toBe(false)

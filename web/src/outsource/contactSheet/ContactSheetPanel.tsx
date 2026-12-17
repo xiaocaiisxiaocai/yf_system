@@ -24,6 +24,8 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
   const [busy, setBusy] = useState(false)
   /** 联络表编辑中：导入、复制到其他厂商会整表改写，先保存或取消再用。 */
   const [editing, setEditing] = useState(false)
+  /** 编辑中按草稿计数（删行、加行立即反映），退出编辑后回到已保存的数量。 */
+  const [draftRowCount, setDraftRowCount] = useState<number | null>(null)
   const latest = useRef(0)
 
   const load = useCallback(async () => {
@@ -109,7 +111,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
       <div className="oem-subpanel-head">
         <div className="oem-subpanel-title">
           {!embedded && <h3>对接联络表</h3>}
-          <Typography.Text type="secondary">共 {projectCount} 个项目</Typography.Text>
+          <Typography.Text type="secondary">共 {draftRowCount ?? projectCount} 个项目</Typography.Text>
         </div>
         <Space size={8} wrap>
           {canCopyTo && <Button size="small" disabled={editing} title={editing ? '请先保存或取消编辑' : undefined} onClick={() => setDialog('copyTo')}>复制到其他厂商</Button>}
@@ -121,7 +123,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
         {error && <Alert type="error" style={{ marginBottom: 12 }} content={error} action={<Button size="small" loading={loading} onClick={() => void load()}>重试</Button>} />}
         {sheet && departments && (
           <ContactSheetSides vendorId={vendorId} vendorName={vendorName} departments={departments} sheetVersion={sheet.version} canManage={canManage}
-            onReload={load} onSaved={(next) => { setSheet(next); setError('') }} onEditingChange={setEditing} />
+            onReload={load} onSaved={(next) => { setSheet(next); setError('') }} onEditingChange={setEditing} onDraftRowCountChange={setDraftRowCount} />
         )}
         {sheet && !departments && (
           <ContactSheetTable rows={rows} headerNote={sheet.headerNote} vendorHeaderNote={sheet.vendorHeaderNote} vendorName={vendorName}
