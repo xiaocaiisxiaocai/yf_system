@@ -37,9 +37,11 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
         var rows = await items.OrderBy(x => x.SerialNo).ThenBy(x => x.Id).Page(offset, size).ToArrayAsync(ct);
         await reference.LoadValuesAsync(db, rows, ct);
         var counts = await OutsourceFiles.CountsAsync(db, rows.Select(x => x.Id).ToArray(), companyId, ct);
-        OutsourceVendorColumn[] columns =
-            [new(SerialKey, "序号"), .. reference.Layout.VendorColumns.Select(column => new OutsourceVendorColumn(column.Key, column.Label))];
-        return new(columns, rows.Select(item => Row(reference, reference.Json(item), counts.GetValueOrDefault(item.Id))).ToArray(), total, page, size);
+        var spec = await OutsourceVendorSpecRule.LoadAsync(db, companyId, ct);
+        var shown = ShownColumns(reference, spec);
+        OutsourceVendorColumn[] columns = [new(SerialKey, "序号"), .. shown.Select(column => new OutsourceVendorColumn(column.Key, column.Label))];
+        return new(columns, rows.Select(item => Row(reference, spec, shown, reference.Json(item), counts.GetValueOrDefault(item.Id))).ToArray(),
+            total, page, size);
     }
 
     public async Task<OutsourceItemFilesResponse> FilesAsync(OemActor actor, ulong id, CancellationToken ct)
@@ -52,7 +54,9 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
         return new(true, await OutsourceFiles.ListAsync(db, id, account.CompanyId, canOpen: true, ct));
     }
 
-    /// <summary>The 功能规范书 of one of the vendor's records (外协清单契约 → 功能规范书: vendors see it like internal staff).</summary>
+    /// <summary>
+    /// The 功能规范书 of one of the vendor's records, unless its 外发类型 keeps it from vendors (<see cref="OutsourceVendorSpecRule"/>).
+    /// </summary>
     public async Task<OutsourceFunctionSpecResponse> FunctionSpecAsync(OemActor actor, ulong id, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
@@ -71,8 +75,11 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
     private static async Task<string> VendorWorkOrderAsync(OemUnitOfWork uow, OemActor actor, ulong id, CancellationToken ct)
     {
         var account = await RequireVendorAsync(uow, actor, ct);
-        return await uow.Db.OutsourceItems.AsNoTracking().Where(x => x.Id == id && x.VendorId == account.CompanyId)
-            .Select(x => x.WorkOrderNo).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("外协记录不存在或已被删除");
+        var item = await uow.Db.OutsourceItems.AsNoTracking().Where(x => x.Id == id && x.VendorId == account.CompanyId)
+            .Select(x => new { x.WorkOrderNo, x.TypeCode }).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("外协记录不存在或已被删除");
+        if (!(await OutsourceVendorSpecRule.LoadAsync(uow.Db, account.CompanyId, ct)).Shows(item.TypeCode))
+            throw ApiException.Forbidden(OutsourceVendorSpecRule.HiddenMessage);
+        return item.WorkOrderNo;
     }
 
     /// <summary>
@@ -87,10 +94,16 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
             throw ApiException.BadRequest($"一次最多导出 {OutsourceItemService.MaximumExportRows} 条，请缩小筛选范围");
         var rows = await items.OrderBy(x => x.SerialNo).ThenBy(x => x.Id).ToArrayAsync(ct);
         await reference.LoadValuesAsync(db, rows, ct);
+        var spec = await OutsourceVendorSpecRule.LoadAsync(db, companyId, ct);
         var content = OutsourceWorkbook.Build(rows.Select(reference.Json).ToArray(), null,
-            reference.Layout.WorkbookFields(vendor: true).Select(field => field.Key == OutsourceBuiltInFields.ElectricalHandoffKey
-                ? field with { Value = item => HandoffAvailable(reference, item) ? field.Value(item) : null }
-                : field).ToArray(), OutsourceWorkbook.Purpose.VendorExport);
+            reference.Layout.WorkbookFields(vendor: true)
+                .Where(field => spec.ColumnShown || field.Key != OutsourceBuiltInFields.FunctionSpecKey)
+                .Select(field => field.Key switch
+                {
+                    OutsourceBuiltInFields.ElectricalHandoffKey => field with { Value = item => HandoffAvailable(reference, item) ? field.Value(item) : null },
+                    OutsourceBuiltInFields.FunctionSpecKey => field with { Value = item => spec.Shows(item.TypeCode) ? field.Value(item) : null },
+                    _ => field,
+                }).ToArray(), OutsourceWorkbook.Purpose.VendorExport);
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(8)).ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         var fileName = $"外协清单_{today}.xlsx";
         await audit.WriteAsync(uow, actor, "OUTSOURCE_EXPORT", "oem_company", companyId,
@@ -134,7 +147,8 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
         await reference.LoadValuesAsync(db, [item], ct);
         var updated = reference.Json(item);
         var counts = await OutsourceFiles.CountsAsync(db, [item.Id], account.CompanyId, ct);
-        var response = Row(reference, updated, counts.GetValueOrDefault(item.Id));
+        var spec = await OutsourceVendorSpecRule.LoadAsync(db, account.CompanyId, ct);
+        var response = Row(reference, spec, ShownColumns(reference, spec), updated, counts.GetValueOrDefault(item.Id));
         var mailQueued = await OutsourceMailService.QueueElectricalHandoffAsync(db, updated, account.AccountId, signer, now, ct);
         await audit.WriteAsync(uow, account,
             request.Handoff ? "OUTSOURCE_ELECTRICAL_HANDOFF" : "OUTSOURCE_ELECTRICAL_HANDOFF_WITHDRAW",
@@ -175,14 +189,60 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
     private static bool HandoffAvailable(OutsourceReference reference, OutsourceItemResponse item) =>
         item.ElectricalHandoff || reference.AllowsElectricalHandoff(item.VendorId);
 
-    private static OutsourceVendorRow Row(OutsourceReference reference, OutsourceItemResponse item, (int FileCount, int PurgedFileCount) counts)
+    /// <summary>The vendor-visible columns, without 功能规范书 for a vendor whose every type keeps it from vendors.</summary>
+    private static OutsourceFieldLayout.Column[] ShownColumns(OutsourceReference reference, OutsourceVendorSpecRule spec) =>
+        reference.Layout.VendorColumns.Where(column => spec.ColumnShown || column.Key != OutsourceBuiltInFields.FunctionSpecKey).ToArray();
+
+    private static OutsourceVendorRow Row(OutsourceReference reference, OutsourceVendorSpecRule spec, IEnumerable<OutsourceFieldLayout.Column> columns,
+        OutsourceItemResponse item, (int FileCount, int PurgedFileCount) counts)
     {
         var handoffAvailable = HandoffAvailable(reference, item);
         var values = new Dictionary<string, string?>(StringComparer.Ordinal)
             { [SerialKey] = item.SerialNo.ToString(CultureInfo.InvariantCulture) };
-        foreach (var column in reference.Layout.VendorColumns)
-            values[column.Key] = column.Key == OutsourceBuiltInFields.ElectricalHandoffKey && !handoffAvailable ? null : column.Value(item);
+        foreach (var column in columns)
+            values[column.Key] = column.Key switch
+            {
+                OutsourceBuiltInFields.ElectricalHandoffKey when !handoffAvailable => null,
+                OutsourceBuiltInFields.FunctionSpecKey when !spec.Shows(item.TypeCode) => null,
+                _ => column.Value(item),
+            };
         return new(item.Id, item.Status, item.Closed, item.ElectricalHandoff, !item.Closed && handoffAvailable,
             values, counts.FileCount, counts.PurgedFileCount);
+    }
+}
+
+/// <summary>
+/// What the 外发类型 switch 厂商看功能规范书 (<see cref="OutsourceType.VendorSpecVisible"/>) leaves one vendor (外协清单契约 →
+/// 功能规范书按外发类型对厂商开放): a work order whose type has it off shows no 功能规范书 and refuses its routes, disabled types
+/// included; a vendor whose every assigned type has it off gets no 功能规范书 column at all. Internal staff are governed by
+/// outsource:spec_view alone, and the IPMS sync still fetches every specification.
+/// </summary>
+internal sealed class OutsourceVendorSpecRule
+{
+    internal const string HiddenMessage = "该工令的功能规范书不对厂商开放";
+
+    private readonly HashSet<string> hiddenCodes;
+
+    private OutsourceVendorSpecRule(HashSet<string> hiddenCodes, bool columnShown)
+    {
+        this.hiddenCodes = hiddenCodes;
+        ColumnShown = columnShown;
+    }
+
+    /// <summary>False when the vendor is assigned to at least one type and every one of them keeps the specification from vendors.</summary>
+    public bool ColumnShown { get; }
+
+    /// <summary>Whether a work order of <paramref name="rawType"/> shows its specification to this vendor; an unknown type shows it.</summary>
+    public bool Shows(string? rawType) =>
+        ColumnShown && !(OutsourceReference.Normalize(rawType) is { } code && hiddenCodes.Contains(code));
+
+    public static async Task<OutsourceVendorSpecRule> LoadAsync(YfDbContext db, ulong vendorId, CancellationToken ct)
+    {
+        var types = await db.OutsourceTypes.AsNoTracking().Select(x => new { x.Id, x.Code, x.VendorSpecVisible }).ToArrayAsync(ct);
+        var assigned = (await db.OutsourceTypeVendors.AsNoTracking().Where(x => x.VendorId == vendorId).Select(x => x.TypeId)
+            .ToArrayAsync(ct)).ToHashSet();
+        var own = types.Where(x => assigned.Contains(x.Id)).ToArray();
+        return new(types.Where(x => !x.VendorSpecVisible).Select(x => OutsourceReference.Normalize(x.Code)!).ToHashSet(StringComparer.Ordinal),
+            own.Length == 0 || own.Any(x => x.VendorSpecVisible));
     }
 }

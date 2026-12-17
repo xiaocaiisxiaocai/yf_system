@@ -21,6 +21,7 @@ interface TypeForm {
   name: string
   vendorIds?: number[]
   enabled: boolean
+  vendorSpecVisible: boolean
 }
 
 const ACTIVE = 'ACTIVE'
@@ -84,6 +85,7 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
       name: type?.name ?? '',
       vendorIds: type?.vendorIds ?? [],
       enabled: !type || type.status === ACTIVE,
+      vendorSpecVisible: type?.vendorSpecVisible ?? true,
     })
     setOpen(true)
   }
@@ -119,11 +121,13 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
         ...body,
         vendorIds: vendorsChanged ? vendorIds : null,
         status: statusChanged ? status : null,
+        vendorSpecVisible: values.vendorSpecVisible !== editing.vendorSpecVisible ? values.vendorSpecVisible : null,
       } satisfies OutsourceTypeUpsert)
     } else {
       await http.post<ApiResponses['POST /outsource/settings/types']>('/outsource/settings/types', {
         ...body,
         vendorIds: values.vendorIds ?? [],
+        vendorSpecVisible: values.vendorSpecVisible,
       } satisfies OutsourceTypeCreate)
     }
     if (seq !== sequence.current) return
@@ -150,6 +154,11 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
     },
     { title: '导入人员', width: 180, align: 'left', ellipsis: true, render: (_, type) => ownersCell(type, 'importOwners') },
     { title: '发送人员', width: 180, align: 'left', ellipsis: true, render: (_, type) => ownersCell(type, 'sendOwners') },
+    {
+      title: '厂商看规范书', width: 120, align: 'center', render: (_, type) => type.vendorSpecVisible
+        ? <Tag color="green">可看</Tag>
+        : <Tag color="gray" title="厂商门户不显示这个类型工令的功能规范书">不可看</Tag>,
+    },
     { title: '状态', width: 90, align: 'center', render: (_, type) => <StatusTag status={type.status} /> },
     {
       title: '操作', width: 100, align: 'center', render: (_, type) => actionSlots([
@@ -165,7 +174,7 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
       <Button type="primary" icon={<IconPlus />} disabled={loading} onClick={() => startEdit()}>新增外发类型</Button>
     </div>
     <ResizableTable<OutsourceType> tableId="outsource-types" className="page-table" rowKey="id" loading={loading} data={types} pagination={false}
-      noDataElement={loading ? <span /> : <Empty description="暂无外发类型" />} scroll={{ x: 1170, y: 'var(--page-table-scroll-y)' }}
+      noDataElement={loading ? <span /> : <Empty description="暂无外发类型" />} scroll={{ x: 1290, y: 'var(--page-table-scroll-y)' }}
       columns={columns} />
     <Modal className="form-dialog" title={editing ? '编辑外发类型' : '新增外发类型'} visible={open} onOk={save}
       onCancel={() => { if (!saving) confirmDiscard(() => setOpen(false)) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
@@ -190,6 +199,10 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
             <span>请先新增外协厂商</span>
             {onAddVendors && <Button size="small" onClick={() => { setOpen(false); onAddVendors() }}>去添加厂商</Button>}
           </Space>} /></Form.Item>}
+        <Form.Item field="vendorSpecVisible" label="厂商看功能规范书" triggerPropName="checked"
+          extra="关闭后，厂商门户不显示这个类型工令的功能规范书，也打不开；厂商所属的类型都关闭时，整列不显示。内部人员能否查看由「预览功能规范书」权限决定，功能规范书仍照常从 IPMS 抓取。">
+          <Switch aria-label="厂商看功能规范书" checkedText="可看" uncheckedText="不可看" />
+        </Form.Item>
         {editing && <Form.Item field="enabled" label="状态" triggerPropName="checked">
           <Switch aria-label="状态" checkedText="启用" uncheckedText="停用" />
         </Form.Item>}

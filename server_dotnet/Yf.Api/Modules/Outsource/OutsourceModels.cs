@@ -5,11 +5,13 @@ namespace Yf.Api.Modules.Outsource;
 
 
 
+/// <param name="VendorSpecVisible">Whether the vendor portal shows the 功能规范书 of this type's work orders; missing means it does.</param>
 public sealed record OutsourceTypeCreate(string? Code, string? Name, int? SortNo,
-    ulong[]? VendorIds = null);
+    ulong[]? VendorIds = null, bool? VendorSpecVisible = null);
 
+/// <param name="VendorSpecVisible">Whether the vendor portal shows the 功能规范书 of this type's work orders; missing leaves it unchanged.</param>
 public sealed record OutsourceTypeUpsert(string? Code, string? Name, int? SortNo,
-    ulong[]? VendorIds = null, string? Status = null);
+    ulong[]? VendorIds = null, string? Status = null, bool? VendorSpecVisible = null);
 
 public sealed record OutsourceDefaultCcEntry(ulong UserId, IReadOnlyList<string>? Modules);
 public sealed record OutsourceDefaultCcRequest(IReadOnlyList<OutsourceDefaultCcEntry>? Entries);
@@ -40,8 +42,11 @@ public sealed record OutsourceVendorResponse(ulong Id, string Name, string Statu
 /// <summary>An account that owns an action for an outsourcing type (maintained on the account, shown read-only on the type).</summary>
 public sealed record OutsourceTypeOwnerResponse(ulong UserId, string RealName, string Status);
 
+/// <param name="VendorSpecVisible">
+/// Whether the vendor portal shows the 功能规范书 of this type's work orders. Internal staff are governed by outsource:spec_view alone.
+/// </param>
 public sealed record OutsourceTypeResponse(ulong Id, string Code, string Name, string Status, int SortNo, ulong[] VendorIds,
-    OutsourceTypeOwnerResponse[] ImportOwners, OutsourceTypeOwnerResponse[] SendOwners);
+    OutsourceTypeOwnerResponse[] ImportOwners, OutsourceTypeOwnerResponse[] SendOwners, bool VendorSpecVisible);
 
 /// <summary>The outsourcing types one account owns for importing / sending, with the types to pick from.</summary>
 public sealed record UserOutsourceTypesResponse(OutsourceTypeOptionResponse[] Options, ulong[] ImportTypeIds, ulong[] SendTypeIds,

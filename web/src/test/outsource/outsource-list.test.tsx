@@ -458,6 +458,23 @@ describe('外发工令页面', () => {
     }))
   })
 
+  it('单击导入时间、修改时间的排序按字段名请求，不把列标题当作排序字段', async () => {
+    const user = userEvent.setup()
+    setSession([])
+    const get = mockApi(readOnlyLayout)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    await screen.findByText('21089901')
+    for (const [title, field] of [['导入时间', 'importedAt'], ['修改时间', 'modifiedAt']] as const) {
+      get.mockClear()
+      const header = screen.getByRole('columnheader', { name: new RegExp(title) })
+      await user.click(header.querySelector<HTMLElement>('.arco-table-cell-with-sorter')!)
+      await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
+        params: expect.objectContaining({ sortField: field, sortOrder: 'asc', page: 1 }),
+      })))
+      expect(header).toHaveAttribute('aria-sort', 'ascending')
+    }
+  })
+
   it('勾选后出现已选记录栏，操作集中在栏内，可一键取消选择', async () => {
     const user = userEvent.setup()
     setSession(['outsource:fill', 'outsource:sync'])

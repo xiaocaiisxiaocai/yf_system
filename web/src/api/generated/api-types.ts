@@ -951,6 +951,7 @@ export interface OemCompanyListItemResponse {
   activeAccountCount: number
   contactCount: number
   allowElectricalHandoff: boolean
+  accountNames?: Array<string> | null
 }
 
 export interface OemCompanyOptionResponse {
@@ -2128,6 +2129,7 @@ export interface OutsourceTypeCreate {
   name?: string | null
   sortNo?: number | null
   vendorIds?: Array<number> | null
+  vendorSpecVisible?: boolean | null
 }
 
 export interface OutsourceTypeOptionResponse {
@@ -2152,6 +2154,7 @@ export interface OutsourceTypeResponse {
   vendorIds: Array<number>
   importOwners: Array<OutsourceTypeOwnerResponse>
   sendOwners: Array<OutsourceTypeOwnerResponse>
+  vendorSpecVisible: boolean
 }
 
 export interface OutsourceTypeUpsert {
@@ -2160,6 +2163,7 @@ export interface OutsourceTypeUpsert {
   sortNo?: number | null
   vendorIds?: Array<number> | null
   status?: string | null
+  vendorSpecVisible?: boolean | null
 }
 
 export interface OutsourceVendorColumn {

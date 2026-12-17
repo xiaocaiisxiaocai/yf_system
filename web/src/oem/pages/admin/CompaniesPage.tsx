@@ -263,6 +263,7 @@ export default function CompaniesPage() {
       ...row,
       accountCount: Math.max(0, (row.accountCount ?? 0) - 1),
       activeAccountCount: Math.max(0, (row.activeAccountCount ?? 0) - (account.status === 'ACTIVE' ? 1 : 0)),
+      accountNames: row.accountNames?.filter((name) => name !== account.employeeNo),
     } : row))
     await load()
   }, [load])

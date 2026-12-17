@@ -100,13 +100,13 @@ export default function AnnouncementCenter() {
       </Space>
     </div>
     {inbox.isError ? <LoadError message="公告列表加载失败" onRetry={() => void inbox.refetch()} />
-      : <ResizableTable<AnnouncementInbox['list'][number]> tableId={`announcements-${realm}`} growKey="title"
+      : <ResizableTable<AnnouncementInbox['list'][number]> tableId={`announcements-${realm}`} growKey="preview"
           rowKey="id" className="page-table" data={data?.list ?? []} loading={inbox.isLoading}
           noDataElement={inbox.isLoading ? <span /> : <div><Empty description={filtered ? (unreadOnly && !keyword && !department && !publishedFrom ? '暂无未读公告' : '没有符合条件的公告') : '暂无公告'} />
             {canPublish && !filtered && <div style={{ textAlign: 'center' }}><Button type="primary" onClick={() => setComposing(true)}>发布第一条公告</Button></div>}</div>}
           scroll={{ x: 900, y: 'var(--page-table-scroll-y)' }}
           columns={[
-            { title: '标题', key: 'title', width: 300, render: (_, row) => <Space>
+            { title: '标题', key: 'title', width: 220, render: (_, row) => <Space>
               {row.pinnedAt && <Tag color="orange">置顶</Tag>}
               <Link className="table-link" to={`${base}/announcements/${row.id}${location.search}`}><SearchHighlight text={row.title} keyword={keyword} /></Link>
             </Space> },

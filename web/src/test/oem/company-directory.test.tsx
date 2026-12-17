@@ -473,6 +473,25 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(within(accountsWithDelete).getByRole('button', { name: '删除' })).toBeVisible()
   })
 
+  it('左侧厂商列表显示登录账号名称，没有账号时提示，只管联络人的人仍只看到联络人数量', async () => {
+    const rows = [
+      company({ id: 7, name: '甲厂商', accountNames: ['jia_vendor', 'jia_backup'], contactCount: 2 }),
+      company({ id: 8, name: '乙厂商', accountCount: 0, activeAccountCount: 0, accountNames: [] }),
+    ]
+    const view = renderDirectory(baseApi({ companies: vi.fn().mockResolvedValue(page(rows)) }), ['oem:directory_view', 'oem:contact_manage'])
+    const summary = await within(vendorPanel()).findByText('账号 jia_vendor、jia_backup · 联络人 2')
+    expect(summary).toBeVisible()
+    expect(summary).toHaveAttribute('title', '账号 jia_vendor、jia_backup · 联络人 2')
+    expect(within(vendorPanel()).getByText('暂无账号 · 联络人 1')).toBeVisible()
+    view.unmount()
+
+    // Contact-only managers get no account data from the server and see no account part at all.
+    const contactRows = [company({ id: 7, name: '甲厂商', contactCount: 2 })]
+    renderDirectory(baseApi({ companies: vi.fn().mockResolvedValue(page(contactRows)) }), ['oem:contact_manage'])
+    expect(await within(vendorPanel()).findByText('联络人 2')).toBeVisible()
+    expect(within(vendorPanel()).queryByText(/账号/)).toBeNull()
+  })
+
   it('账号删除失败保留行并显示服务端原因，成功后刷新账号与厂商计数', async () => {
     const user = userEvent.setup()
     const backendReason = '该账号已有图纸传输历史，请停用账号'

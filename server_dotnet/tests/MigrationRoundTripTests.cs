@@ -31,7 +31,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261216090200_AddOutsourceSyncView";
+    private const string Latest = "20261217083845_AddOutsourceTypeVendorSpecVisibility";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -475,7 +475,8 @@ public sealed class MigrationRoundTripTests
         await migrator.MigrateAsync(BeforeElectricalHandoff, ct);
         var beforeElectricalHandoff = await SchemaAsync(database, ct);
         foreach (var prefix in new[] { "table|outsource_vendor_scopes|", "table|mes_function_spec_revisions|", "column|outsource_items|ipms_refresh_token|",
-                     "column|outsource_sync_state|last_report_json|", "column|outsource_sync_state|manual_job_json|" })
+                     "column|outsource_sync_state|last_report_json|", "column|outsource_sync_state|manual_job_json|",
+                     "column|outsource_types|vendor_spec_visible|" })
         {
             Assert.Contains(latestSchema, line => line.StartsWith(prefix, StringComparison.Ordinal));
             Assert.DoesNotContain(beforeElectricalHandoff, line => line.StartsWith(prefix, StringComparison.Ordinal));
@@ -556,10 +557,12 @@ public sealed class MigrationRoundTripTests
         // + AddContactCellMergeLeft (Down drops outsource_contact_cells.merge_left).
         // + AddOutsourceProductionTasksAndFunctionSpecs (Down drops the three mes_ task/specification tables,
         //   outsource_items.supervisor and the functionSpec column row).
+        // + AddOutsourceTypeVendorSpecVisibility (Down drops outsource_types.vendor_spec_visible).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_contact_cells|merge_left|", StringComparison.Ordinal));
+        Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_types|vendor_spec_visible|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|mes_production_tasks", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|mes_function_spec", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|oem_flow_tasks|activated_at|", StringComparison.Ordinal));

@@ -116,6 +116,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         var type = new OutsourceType
         {
             Code = input.Code, Name = input.Name, SortNo = input.SortNo, Status = AccountStatuses.Active,
+            VendorSpecVisible = request.VendorSpecVisible ?? true,
         };
         context.OutsourceTypes.Add(type);
         await SaveUniqueAsync(context, "已有相同代码的外发类型", ct);
@@ -123,6 +124,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         {
             new("code", "类型代码", null, type.Code),
             new("name", "中文名称", null, type.Name),
+            new("vendorSpecVisible", VendorSpecTitle, null, VendorSpecLabel(type.VendorSpecVisible)),
         };
         if (request.VendorIds is { } vendorIds && await ApplyTypeVendorsAsync(context, type.Id, vendorIds, ct) is { } vendorsChange)
             changes.Add(vendorsChange);
@@ -148,9 +150,10 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
             throw ApiException.Conflict("已有相同代码的外发类型");
         try
         {
+            var vendorSpecVisible = request.VendorSpecVisible ?? before.VendorSpecVisible;
             await context.OutsourceTypes.Where(x => x.Id == id).ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.Code, input.Code).SetProperty(x => x.Name, input.Name)
-                .SetProperty(x => x.SortNo, input.SortNo), ct);
+                .SetProperty(x => x.SortNo, input.SortNo).SetProperty(x => x.VendorSpecVisible, vendorSpecVisible), ct);
         }
         catch (MySqlException error) when (error.Number == 1062) { throw ApiException.Conflict("已有相同代码的外发类型"); }
         var changes = new List<AuditChange>
@@ -158,6 +161,8 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
             new("code", "类型代码", before.Code, input.Code),
             new("name", "中文名称", before.Name, input.Name),
             new("sortNo", "排序", before.SortNo, input.SortNo),
+            new("vendorSpecVisible", VendorSpecTitle, VendorSpecLabel(before.VendorSpecVisible),
+                VendorSpecLabel(request.VendorSpecVisible ?? before.VendorSpecVisible)),
         };
         if (status is not null && await ApplyTypeStatusAsync(context, before, status, ct) is { } statusChange)
             changes.Add(statusChange);
@@ -564,7 +569,11 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
 
     private static OutsourceTypeResponse Json(OutsourceType type, IEnumerable<ulong> vendorIds, OutsourceTypeOwners.Lookup owners) =>
         new(type.Id, type.Code, type.Name, type.Status, type.SortNo, vendorIds.Order().ToArray(),
-            owners.Of(type.Id, OutsourceTypeActions.Import), owners.Of(type.Id, OutsourceTypeActions.Send));
+            owners.Of(type.Id, OutsourceTypeActions.Import), owners.Of(type.Id, OutsourceTypeActions.Send), type.VendorSpecVisible);
+
+    internal const string VendorSpecTitle = "厂商看功能规范书";
+
+    private static string VendorSpecLabel(bool visible) => visible ? "可看" : "不可看";
 
     internal static string Label(string code, string name) => $"{code}【{name}】";
 

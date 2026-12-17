@@ -60,4 +60,39 @@ public sealed class OemDirectoryActionTests
         var contact = Assert.Single((await admin.GetAsync($"{root}/company-contacts/export{query}", ct).Ok()).AsArray())!;
         Assert.Equal("窗口甲", contact["name"]!.GetValue<string>());
     }
+
+    [Fact(Timeout = 180_000)]
+    public async Task VendorListShowsAccountNamesOnlyToThoseWhoMayReadAccounts()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        const string root = "/api/v1/oem";
+        const string companyName = "列表账号厂商";
+        var companyId = (await admin.PostAsync($"{root}/companies", new { name = companyName }, ct).Ok()).Id();
+        await admin.PostAsync($"{root}/companies/{companyId}/accounts", new { employeeNo = "list_vendor_b", password = "Vendor#2026" }, ct).Ok();
+        var disabled = (await admin.PostAsync($"{root}/companies/{companyId}/accounts", new { employeeNo = "list_vendor_a", password = "Vendor#2026" }, ct).Ok()).Id();
+        await admin.PutAsync($"{root}/accounts/{disabled}/status", new { status = "DISABLED" }, ct).Ok();
+        const string emptyName = "列表无账号厂商";
+        await admin.PostAsync($"{root}/companies", new { name = emptyName }, ct).Ok();
+
+        async Task<System.Text.Json.Nodes.JsonObject> RowAsync(ApiClient client, string name) =>
+            Assert.Single((await client.GetAsync($"{root}/companies?keyword={Uri.EscapeDataString(name)}", ct).Ok())["list"]!.AsArray())!.AsObject();
+
+        foreach (var (user, grants) in new[] { ("list_view", new[] { "oem:directory_view" }), ("list_account", new[] { "oem:account_manage" }) })
+        {
+            await host.CreateInternalUserAsync(user, "Manager#2026", grants, null, ct);
+            var client = await host.LoginInternalAsync(user, "Manager#2026", ct);
+            // Creation order, disabled accounts included: the same set the account tab lists.
+            Assert.Equal(new[] { "list_vendor_b", "list_vendor_a" },
+                (await RowAsync(client, companyName))["accountNames"]!.AsArray().Select(name => name!.GetValue<string>()).ToArray());
+            Assert.Empty((await RowAsync(client, emptyName))["accountNames"]!.AsArray());
+        }
+
+        await host.CreateInternalUserAsync("list_contact", "Manager#2026", ["oem:contact_manage"], null, ct);
+        var contactOnly = await host.LoginInternalAsync("list_contact", "Manager#2026", ct);
+        var row = await RowAsync(contactOnly, companyName);
+        Assert.False(row.ContainsKey("accountNames"));
+        Assert.Equal(2, row["accountCount"]!.GetValue<long>());
+    }
 }

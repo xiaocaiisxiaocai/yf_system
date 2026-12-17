@@ -2,6 +2,7 @@ import { Card, Tabs } from '@arco-design/web-react'
 import { Navigate, useSearchParams } from 'react-router-dom'
 import { OUTSOURCE_PERMISSIONS } from '../../../outsource/outsourceNavigation'
 import OutsourceTypesTab from '../../../outsource/pages/OutsourceTypesTab'
+import OutsourceVendorEmailsTab from '../../../outsource/pages/OutsourceVendorEmailsTab'
 import { useAuth } from '../../../store/auth'
 import { OEM_DIRECTORY_PERMISSIONS } from '../../oemNavigation'
 import CompaniesPage from './CompaniesPage'
@@ -22,6 +23,11 @@ export default function OutsourceManagementPage() {
     {
       key: 'types', title: '外发类型', content: <OutsourceTypesTab onAddVendors={() => setParams(paramsFor('companies'), { replace: true })} />,
       visible: permissions.includes(OUTSOURCE_PERMISSIONS.settings),
+    },
+    {
+      // Moved here from 外发工令设定 (2026-12-16); same permissions as before.
+      key: 'emails', title: '外协邮箱', content: <OutsourceVendorEmailsTab />,
+      visible: permissions.includes(OUTSOURCE_PERMISSIONS.settings) && permissions.includes(OUTSOURCE_PERMISSIONS.recipientSettings),
     },
   ].filter((tab) => tab.visible)
   const active = tabs.find((tab) => tab.key === params.get('tab')) ?? tabs[0]

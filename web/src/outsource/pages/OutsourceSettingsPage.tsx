@@ -17,21 +17,21 @@ import { actionSlots } from '../../components/ActionSlots'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import { reportRequestError } from '../../api/requestError'
 import LoadError from '../../components/LoadError'
+import { Navigate, useSearchParams } from 'react-router-dom'
+import { OUTSOURCE_MANAGEMENT_PATH } from '../../oem/oemNavigation'
 import MesMirrorPanel from './MesMirrorPanel'
 import OutsourceCustomersTab from './OutsourceCustomersTab'
 import OutsourceFieldsTab from './OutsourceFieldsTab'
-import OutsourceVendorEmailsTab from './OutsourceVendorEmailsTab'
 import './OutsourceSettingsPage.css'
 import ResizableTable from '../../components/ResizableTable'
 import StatusTag from '../../components/StatusTag'
 
-type Vendor = ApiResponses['GET /outsource/settings/vendors'][number]
 type CcUser = ApiResponses['GET /outsource/settings/default-cc'][number]
 type CcUserOption = ApiResponses['GET /outsource/settings/cc-user-options'][number]
 type SyncStatus = ApiResponses['GET /outsource/sync-status']
-const TAB_KEYS = ['customers', 'cc', 'emails', 'sync', 'fields'] as const
+const TAB_KEYS = ['customers', 'cc', 'sync', 'fields'] as const
 type TabKey = (typeof TAB_KEYS)[number]
-const TAB_TITLES: Record<TabKey, string> = { customers: '客户简称', cc: '默认抄送', emails: '外协邮箱', sync: 'IPMS 同步', fields: '栏位设定' }
+const TAB_TITLES: Record<TabKey, string> = { customers: '客户简称', cc: '默认抄送', sync: 'IPMS 同步', fields: '栏位设定' }
 
 const DEFAULT_CC_MODULES = [
   { label: '外发邮件', value: 'OUTSOURCE_NOTICE' },
@@ -40,14 +40,20 @@ const DEFAULT_CC_MODULES = [
 
 /** Purchasing-maintained reference data of the outsourcing list (外协清单契约 → 设定维护). */
 export default function OutsourceSettingsPage() {
+  // 外协邮箱 moved to 外协管理设定 (2026-12-16); old bookmarks of the tab follow it there.
+  const [params] = useSearchParams()
+  if (params.get('tab') === 'emails') return <Navigate to={`${OUTSOURCE_MANAGEMENT_PATH}?tab=emails`} replace />
+  return <OutsourceSettingsTabs />
+}
+
+function OutsourceSettingsTabs() {
   // Each tab has its own permission; the route guard only requires one of them.
   const permissions = useAuth((state) => state.permissions)
-  const allowed = useMemo(() => TAB_KEYS.filter((key) => (key !== 'cc' && key !== 'emails' || permissions.includes(OUTSOURCE_PERMISSIONS.recipientSettings)) && permissions.includes(key === 'sync' ? OUTSOURCE_PERMISSIONS.ipmsSettings
+  const allowed = useMemo(() => TAB_KEYS.filter((key) => (key !== 'cc' || permissions.includes(OUTSOURCE_PERMISSIONS.recipientSettings)) && permissions.includes(key === 'sync' ? OUTSOURCE_PERMISSIONS.ipmsSettings
     : key === 'fields' ? OUTSOURCE_PERMISSIONS.fieldSettings : OUTSOURCE_PERMISSIONS.settings)), [permissions])
   const visible = allowed.length > 0 ? allowed : TAB_KEYS
   const [tab, setTab] = useUrlTab(visible)
-  const usesVendorData = allowed.includes('cc') || allowed.includes('emails')
-  const [vendors, setVendors] = useState<Vendor[]>([])
+  const usesCc = allowed.includes('cc')
   const [cc, setCc] = useState<CcUser[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(false)
@@ -57,11 +63,8 @@ export default function OutsourceSettingsPage() {
     const seq = ++sequence.current
     setLoading(true); setError(false)
     try {
-      const [vendorResponse, ccResponse] = await Promise.all([
-        http.get<ApiResponses['GET /outsource/settings/vendors']>('/outsource/settings/vendors'),
-        http.get<ApiResponses['GET /outsource/settings/default-cc']>('/outsource/settings/default-cc'),
-      ])
-      if (seq === sequence.current) { setVendors(vendorResponse.data); setCc(ccResponse.data) }
+      const response = await http.get<ApiResponses['GET /outsource/settings/default-cc']>('/outsource/settings/default-cc')
+      if (seq === sequence.current) setCc(response.data)
     } catch {
       if (seq === sequence.current) setError(true)
     } finally {
@@ -70,11 +73,11 @@ export default function OutsourceSettingsPage() {
   }, [])
 
   useEffect(() => {
-    if (!usesVendorData) return
+    if (!usesCc) return
     let active = true
     void Promise.resolve().then(() => { if (active) void load() })
     return () => { active = false; sequence.current += 1 }
-  }, [load, usesVendorData])
+  }, [load, usesCc])
 
   return <Card className="page-card page-card--table outsource-settings-page">
     <h1 className="visually-hidden">外发工令设定</h1>
@@ -85,8 +88,7 @@ export default function OutsourceSettingsPage() {
       : tab === 'sync' ? <SyncTab key={String(permissions.includes(OUTSOURCE_PERMISSIONS.syncView))} />
       : tab === 'fields' ? <OutsourceFieldsTab />
       : error ? <LoadError message="设定加载失败" onRetry={load} />
-      : tab === 'cc' ? <DefaultCcTab cc={cc} loading={loading} onChange={setCc} />
-      : <OutsourceVendorEmailsTab vendors={vendors} />}
+      : <DefaultCcTab cc={cc} loading={loading} onChange={setCc} />}
   </Card>
 }
 

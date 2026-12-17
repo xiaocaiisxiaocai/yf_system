@@ -118,7 +118,7 @@ export const PERMISSION_AREAS: PermissionArea[] = [
       act('outsource:settings', '业务设定', '维护外发类型和客户简称。邮件收件人与抄送设置另行授权。'),
       act('outsource:field_settings', '栏位设定', '维护栏位和显示顺序。填写人、厂商可见范围和变更通知需另行授权。'),
       risk('outsource:field_access', '栏位权限与通知', '调整填写人、厂商可见性和变更通知。关闭通知可能将部分待通知工令改为已发送。', { requires: 'outsource:field_settings' }),
-      risk('outsource:recipient_settings', '维护邮件收件人', '维护厂商邮箱和默认抄送，影响后续外发和电控交接邮件。', { requires: 'outsource:settings' }),
+      risk('outsource:recipient_settings', '维护邮件收件人', '维护厂商邮箱（外协管理设定 → 外协邮箱）和默认抄送，影响后续外发和电控交接邮件。', { requires: 'outsource:settings' }),
     ] },
     { id: 'ipms', name: 'IPMS 资料', note: '连接设置从「外发工令设定」进入，查看资料和同步工令各自授权。', items: [
       see('outsource:ipms_view', '查看 IPMS 资料', '查看 IPMS 工令资料与抓取进度。'),

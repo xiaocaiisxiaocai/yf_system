@@ -20,11 +20,18 @@ type Props = {
   onCollapse?: () => void
 }
 
-/** 左侧厂商列表：名称、状态、账号/联络人数量，超过一页时显示分页。 */
+/** 账号名称（服务端只对能查看账号的人返回）；没有名称时退回数量。 */
+function accountSummary(row: Company) {
+  const names = row.accountNames
+  if (!names) return `账号 ${row.accountCount ?? 0}`
+  return names.length > 0 ? `账号 ${names.join('、')}` : '暂无账号'
+}
+
+/** 左侧厂商列表：名称、状态、登录账号与联络人数量，超过一页时显示分页。 */
 export default function VendorListPanel({ rows, total, page, pageSize, loading, selectedId, onSelect, onPageChange, problemsOf, onCollapse }: Props) {
   const can = useCan()
   const metaSummary = (row: Company) => [
-    can.viewAccounts ? `账号 ${row.accountCount ?? 0}` : null,
+    can.viewAccounts ? accountSummary(row) : null,
     can.manageContacts ? `联络人 ${row.contactCount ?? 0}` : null,
   ].filter(Boolean).join(' · ')
 
@@ -75,7 +82,7 @@ export default function VendorListPanel({ rows, total, page, pageSize, loading, 
                         </span>
                       </span>
                       <span className="oem-vendor-item-meta">
-                        <span>{counts || createdLabel}</span>
+                        <span className="oem-vendor-item-summary" title={counts || undefined}>{counts || createdLabel}</span>
                         {counts && <span className="oem-vendor-item-time" title={createdLabel}>{createdLabel.slice(0, 10)}</span>}
                       </span>
                     </button>

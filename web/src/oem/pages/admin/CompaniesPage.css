@@ -28,6 +28,13 @@
   }
 }
 
+.oem-vendor-item-summary {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .oem-vendor-item-time {
   flex-shrink: 0;
 }

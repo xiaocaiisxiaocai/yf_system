@@ -31,7 +31,7 @@ function setInternalSession(permissions: string[]) {
 const vendors = [{
   id: 1, name: '鼎亚', status: 'ACTIVE',
 }]
-const types = [{ id: 5, code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 10, vendorIds: [1],
+const types = [{ id: 5, code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 10, vendorIds: [1], vendorSpecVisible: true,
   importOwners: [] as { userId: number, realName: string, status: string }[],
   sendOwners: [{ userId: 9, realName: '采购甲', status: 'ACTIVE' }, { userId: 10, realName: '采购乙', status: 'DISABLED' }] }]
 const aliases = [
@@ -96,7 +96,7 @@ describe('工令协作入口与外发工令设定', () => {
     expect(screen.queryByRole('button', { name: 'ODM/OEM工令协作' })).not.toBeInTheDocument()
   })
 
-  it('外发工令设定默认显示客户简称，仍加载默认抄送和邮箱所需厂商', async () => {
+  it('外发工令设定默认显示客户简称，加载默认抄送；外发类型与外协邮箱在外协管理设定', async () => {
     const user = userEvent.setup()
     setInternalSession(['outsource:settings', 'outsource:recipient_settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const get = mockSettings()
@@ -104,15 +104,14 @@ describe('工令协作入口与外发工令设定', () => {
 
     expect(screen.getByRole('heading', { name: '外发工令设定' })).toBeInTheDocument()
     expect(screen.queryByRole('tab', { name: '外发类型' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('tab', { name: '外协邮箱' })).not.toBeInTheDocument()
     expect(screen.getByRole('tab', { name: '客户简称' })).toHaveAttribute('aria-selected', 'true')
     expect(await screen.findByText(aliases[0].fullName)).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: '默认抄送' }))
     expect(await screen.findByText('生管甲')).toBeInTheDocument()
-    await user.click(screen.getByRole('tab', { name: '外协邮箱' }))
-    await user.click(screen.getByRole('combobox', { name: '选择厂商' }))
-    expect(await screen.findByRole('option', { name: '鼎亚' })).toBeInTheDocument()
     expect(get).not.toHaveBeenCalledWith('/outsource/settings/types')
+    expect(get).not.toHaveBeenCalledWith('/outsource/settings/vendors')
   })
 
   it('新增外发类型时只列启用厂商，创建时只提交类型资料及所选厂商', async () => {
@@ -146,7 +145,7 @@ describe('工令协作入口与外发工令设定', () => {
     await user.type(create.getByRole('textbox', { name: '中文名称' }), '工程')
     await user.click(create.getByRole('checkbox', { name: '鼎亚' }))
     await user.click(create.getByRole('button', { name: '创建' }))
-    expect(post).toHaveBeenCalledWith('/outsource/settings/types', { code: 'ENG', name: '工程', sortNo: 20, vendorIds: [1] })
+    expect(post).toHaveBeenCalledWith('/outsource/settings/types', { code: 'ENG', name: '工程', sortNo: 20, vendorIds: [1], vendorSpecVisible: true })
     const createdRow = within((await screen.findByText('ENG【工程】')).closest('tr')!)
     expect(createdRow.getByText('启用')).toBeInTheDocument()
     expect(createdRow.getByText('鼎亚')).toBeInTheDocument()
@@ -199,7 +198,7 @@ describe('工令协作入口与外发工令设定', () => {
     const confirmed = within(await screen.findByRole('dialog', { name: confirmationTitle }))
     await user.click(confirmed.getByRole('button', { name: '停用' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/types/5', {
-      code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: [1], status: 'DISABLED',
+      code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: [1], status: 'DISABLED', vendorSpecVisible: null,
     }))
     expect(await row.findByText('停用')).toBeInTheDocument()
     expect(row.getByText('鼎亚')).toBeInTheDocument()
@@ -208,6 +207,50 @@ describe('工令协作入口与外发工令设定', () => {
     await user.click(row.getByRole('button', { name: '编辑' }))
     const reopened = within(await screen.findByRole('dialog', { name: '编辑外发类型' }))
     expect(reopened.getByRole('switch', { name: '状态' })).not.toBeChecked()
+  })
+
+  it('外发类型可设厂商看不看功能规范书：新增时默认可看，只在改动时提交开关', async () => {
+    const user = userEvent.setup()
+    let savedTypes = [...types]
+    vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
+      data: url.endsWith('/types') ? savedTypes : vendors,
+    } as never))
+    const post = vi.spyOn(http, 'post').mockImplementation(async () => {
+      const created = { ...types[0], id: 6, code: 'ODM', name: '设计', sortNo: 20, vendorIds: [], vendorSpecVisible: false }
+      savedTypes = [...savedTypes, created]
+      return { data: created } as never
+    })
+    const put = vi.spyOn(http, 'put').mockImplementation(async () => {
+      savedTypes = savedTypes.map((type) => type.id === 6 ? { ...type, vendorSpecVisible: true } : type)
+      return { data: savedTypes[1] } as never
+    })
+    render(<OutsourceTypesTab />)
+
+    expect(await screen.findByRole('columnheader', { name: /^厂商看规范书/ })).toBeInTheDocument()
+    expect(within((await screen.findByText('OEMA【进料+制造】')).closest('tr')!).getByText('可看')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: '新增外发类型' }))
+    const create = within(await screen.findByRole('dialog', { name: '新增外发类型' }))
+    const spec = create.getByRole('switch', { name: '厂商看功能规范书' })
+    expect(spec).toBeChecked()
+    expect(create.getByText(/内部人员能否查看由「预览功能规范书」权限决定/)).toBeInTheDocument()
+    await user.type(create.getByRole('textbox', { name: '类型代码' }), 'ODM')
+    await user.type(create.getByRole('textbox', { name: '中文名称' }), '设计')
+    await user.click(spec)
+    await user.click(create.getByRole('button', { name: '创建' }))
+    expect(post).toHaveBeenCalledWith('/outsource/settings/types', { code: 'ODM', name: '设计', sortNo: 20, vendorIds: [], vendorSpecVisible: false })
+    const odm = within((await screen.findByText('ODM【设计】')).closest('tr')!)
+    expect(odm.getByText('不可看')).toBeInTheDocument()
+
+    await user.click(odm.getByRole('button', { name: '编辑' }))
+    const edit = within(await screen.findByRole('dialog', { name: '编辑外发类型' }))
+    expect(edit.getByRole('switch', { name: '厂商看功能规范书' })).not.toBeChecked()
+    await user.click(edit.getByRole('switch', { name: '厂商看功能规范书' }))
+    await user.click(edit.getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/types/6', {
+      code: 'ODM', name: '设计', sortNo: 20, vendorIds: null, status: null, vendorSpecVisible: true,
+    }))
+    expect(await odm.findByText('可看')).toBeInTheDocument()
   })
 
   it('没有厂商可选时新增外发类型显示空状态', async () => {
@@ -237,7 +280,7 @@ describe('工令协作入口与外发工令设定', () => {
     await user.click(edit.getByRole('button', { name: '保存' }))
     expect(await row.findByText('启用')).toBeInTheDocument()
     expect(put).toHaveBeenCalledExactlyOnceWith('/outsource/settings/types/5', {
-      code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: null, status: 'ACTIVE',
+      code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: null, status: 'ACTIVE', vendorSpecVisible: null,
     })
   })
 
@@ -597,7 +640,7 @@ describe('外协设定与入口回归保护', () => {
     const user = userEvent.setup()
     setInternalSession(['outsource:settings', 'outsource:recipient_settings', 'outsource:field_settings', 'outsource:ipms_settings', 'outsource:fill', 'outsource:sync_view', 'outsource:sync', 'outsource:sync_all'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => {
-      if (url.endsWith('/vendors') || url.endsWith('/default-cc')) {
+      if (url.endsWith('/default-cc')) {
         return Promise.reject(new Error('parent failed'))
       }
       if (url.endsWith('/customers')) return Promise.resolve({ data: aliases } as never)
@@ -613,9 +656,6 @@ describe('外协设定与入口回归保护', () => {
     expect(screen.queryByText('设定加载失败')).not.toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: '默认抄送' }))
-    expect(screen.getByText('设定加载失败')).toBeInTheDocument()
-
-    await user.click(screen.getByRole('tab', { name: '外协邮箱' }))
     expect(screen.getByText('设定加载失败')).toBeInTheDocument()
 
     await user.click(screen.getByRole('tab', { name: '客户简称' }))

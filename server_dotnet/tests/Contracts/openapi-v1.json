@@ -18057,6 +18057,13 @@
           },
           "allowElectricalHandoff": {
             "type": "boolean"
+          },
+          "accountNames": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -22966,7 +22973,8 @@
           "code",
           "name",
           "sortNo",
-          "vendorIds"
+          "vendorIds",
+          "vendorSpecVisible"
         ],
         "type": "object",
         "properties": {
@@ -22989,6 +22997,10 @@
               "type": "integer",
               "format": "int64"
             },
+            "nullable": true
+          },
+          "vendorSpecVisible": {
+            "type": "boolean",
             "nullable": true
           }
         },
@@ -23049,7 +23061,8 @@
           "sendOwners",
           "sortNo",
           "status",
-          "vendorIds"
+          "vendorIds",
+          "vendorSpecVisible"
         ],
         "type": "object",
         "properties": {
@@ -23088,6 +23101,9 @@
             "items": {
               "$ref": "#/components/schemas/OutsourceTypeOwnerResponse"
             }
+          },
+          "vendorSpecVisible": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -23098,7 +23114,8 @@
           "name",
           "sortNo",
           "status",
-          "vendorIds"
+          "vendorIds",
+          "vendorSpecVisible"
         ],
         "type": "object",
         "properties": {
@@ -23125,6 +23142,10 @@
           },
           "status": {
             "type": "string",
+            "nullable": true
+          },
+          "vendorSpecVisible": {
+            "type": "boolean",
             "nullable": true
           }
         },
