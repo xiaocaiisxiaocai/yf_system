@@ -591,6 +591,17 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await waitFor(() => expect(screen.queryByText(`停用失败：${backendReason}`)).not.toBeInTheDocument())
   })
 
+  it('保留维护但撤销删除厂商时，已经打开的删除确认框也关闭', async () => {
+    const api = baseApi()
+    const view = renderDirectory(api, ['oem:company_manage', 'oem:company_delete'])
+    await screen.findByRole('heading', { name: '精工制造有限公司' })
+    fireEvent.click(within(summarySection()).getByRole('button', { name: '删除' }))
+    expect(await screen.findByRole('button', { name: '确认删除' })).toBeVisible()
+    view.rerender(directoryElement(api, ['oem:company_manage']))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '确认删除' })).toBeNull())
+    expect(api.deleteCompany).not.toHaveBeenCalled()
+  })
+
   it('厂商删除忽略同步重复确认，并在删掉末页唯一行后回退一页', async () => {
     const user = userEvent.setup()
     const pending = deferred<void>()

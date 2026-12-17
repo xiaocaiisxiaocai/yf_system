@@ -86,6 +86,13 @@ export default function CompaniesPage() {
   // 停用、启用、删除失败的红字只属于当时选中的那家厂商。
   const selectedCompany = rows.find((item) => item.id === selectedCompanyId) ?? rows[0] ?? null
 
+  // Arco renders static confirmations outside this page. Revoke their callbacks with the current scope.
+  const companyConfirm = useRef<ReturnType<typeof Modal.confirm> | null>(null)
+  useEffect(() => () => {
+    companyConfirm.current?.close()
+    companyConfirm.current = null
+  }, [can.manageCompanies, can.deleteCompanies, selectedCompany?.id])
+
   const load = useCallback(async () => {
     if (!can.viewCompanies) return
     const isLatest = beginRequest()
@@ -200,7 +207,7 @@ export default function CompaniesPage() {
 
   // Turning it off is confirmed; the vendor's open handoffs stay in place and only their column display changes.
   const confirmCloseElectricalHandoff = (company: Company) => {
-    Modal.confirm({
+    companyConfirm.current = Modal.confirm({
       title: `关闭“${company.name}”的转迅得电控`,
       content: '关闭后该厂商不能再发起转迅得电控，外发工令的该列将显示“-”。已转交的记录保留，确定关闭？',
       okText: '确定关闭',
@@ -212,7 +219,7 @@ export default function CompaniesPage() {
 
   const confirmToggleCompanyStatus = (company: Company) => {
     const disabling = company.status === 'ACTIVE'
-    Modal.confirm({
+    companyConfirm.current = Modal.confirm({
       title: disabling ? `停用厂商“${company.name}”` : `启用厂商“${company.name}”`,
       content: disabling ? '停用后该厂商所有账号将立即退出登录，确定？' : '确定启用该厂商？',
       okText: '确定',
@@ -223,7 +230,7 @@ export default function CompaniesPage() {
   }
 
   const confirmDeleteCompany = (company: Company) => {
-    Modal.confirm({
+    companyConfirm.current = Modal.confirm({
       title: `删除厂商“${company.name}”`,
       content: `确认永久删除“${company.name}”？请先删除关联账号。该厂商剩余的未发送记录也会一并删除。已有业务记录时，请停用厂商。`,
       okText: '确认删除',

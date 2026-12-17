@@ -183,6 +183,13 @@ export default function DeptManage() {
   const leaderSearchTimer = useRef<number | undefined>(undefined)
   const leaderTargetId = useRef<number | null>(null)
   const canManageLeader = useAuth((s) => s.hasPerm('dept:leader_manage'))
+  const pendingConfirmation = useRef<ReturnType<typeof Modal.confirm> | null>(null)
+  useEffect(() => () => {
+    pendingConfirmation.current?.close()
+    pendingConfirmation.current = null
+  }, [canManage, canDelete, canManageLeader, selected?.id])
+  if (!canManage && editOpen) setEditOpen(false)
+  if (!canManage && moreFor !== null) setMoreFor(null)
   const clearLeaderSearchTimer = useCallback(() => {
     if (leaderSearchTimer.current === undefined) return
     window.clearTimeout(leaderSearchTimer.current)
@@ -344,7 +351,7 @@ export default function DeptManage() {
   }
 
   const submit = async () => {
-    if (saveInFlight.current) return
+    if (!canManage || saveInFlight.current) return
     saveInFlight.current = true
     try {
       const v = await form.validate().catch(() => null)
@@ -518,7 +525,7 @@ export default function DeptManage() {
                         const target = selected
                         const label = selectedMeta.label
                         if (action === 'delete' && canDelete) {
-                          Modal.confirm({
+                          pendingConfirmation.current = Modal.confirm({
                             title: `删除${label}`,
                             content: `删除后不可恢复；有下级或关联用户时无法删除。确认删除该${label}？`,
                             okText: '确认删除', cancelText: '取消', okButtonProps: { status: 'danger' },
@@ -526,7 +533,7 @@ export default function DeptManage() {
                           })
                         } else if (action === 'status') {
                           const verb = target.status === 'ACTIVE' ? '停用' : '启用'
-                          Modal.confirm({
+                          pendingConfirmation.current = Modal.confirm({
                             title: `${verb}${label}`,
                             content: `确认${verb}“${target.name}”？`,
                             okText: `确认${verb}`, cancelText: '取消',
@@ -565,7 +572,7 @@ export default function DeptManage() {
                       disabled={leaderSaving}
                       onClick={() => {
                         const target = selected
-                        Modal.confirm({
+                        pendingConfirmation.current = Modal.confirm({
                           title: '清空组织主管',
                           content: <><p>确认清空“{target.name}”的组织主管？</p><LeaderImpact target={target} /></>,
                           okText: '确认清空',
@@ -603,7 +610,7 @@ export default function DeptManage() {
       <Modal
         className="form-dialog"
         title={editing ? `编辑${modalKindMeta.label}` : `新增${modalKindMeta.label}`}
-        visible={editOpen}
+        visible={canManage && editOpen}
         unmountOnExit
         confirmLoading={saving}
         closable={!saving}

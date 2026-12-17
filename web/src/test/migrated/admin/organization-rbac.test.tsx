@@ -381,6 +381,21 @@ describe('组织、角色与权限行为', () => {
     expect(await screen.findByText('删除课别')).toBeVisible()
   })
 
+  it('撤销组织删除权限会关闭已打开的删除确认框', async () => {
+    mocks.permissions = ['dept:manage', 'dept:delete']
+    mocks.departments = [{ id: 1, name: '事业一部', kind: 'DIVISION', sortNo: 1, status: 'ACTIVE', children: [] }]
+    const view = render(<DeptManage />)
+    await userEvent.click((await screen.findAllByText('事业一部'))[0])
+    fireEvent.click(moreTrigger())
+    const item = (await screen.findAllByText('删除事业部'))[0]
+    fireEvent.click(item.closest('.arco-dropdown-menu-item') ?? item)
+    expect(await screen.findByRole('button', { name: '确认删除' })).toBeVisible()
+    mocks.permissions = ['dept:manage']
+    view.rerender(<DeptManage />)
+    await waitFor(() => expect(screen.queryByRole('button', { name: '确认删除' })).toBeNull())
+    expect(mocks.delete).not.toHaveBeenCalled()
+  })
+
   it('organization more actions require confirmation and retain the selected target', async () => {
     mocks.permissions = ['dept:manage', 'dept:delete']
     mocks.departments = [

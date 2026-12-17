@@ -130,6 +130,15 @@ export default function FileTable({
   const [selected, setSelected] = useState<number[]>([])
   const [batchDownloading, setBatchDownloading] = useState(false)
   const { hasPerm, user } = useAuth()
+  // Permission changes do not change the identity of hasPerm. Depend on the actual grants,
+  // and discard open content even if the row came from an earlier authorized response.
+  const mayPreview = hasPerm('file:preview')
+  const mayDownload = hasPerm('file:download')
+  const mayUpload = hasPerm('file:upload')
+  const mayDelete = hasPerm('file:delete')
+  if (preview && !mayPreview) setPreview(null)
+  if (selected.length && !mayDownload) setSelected([])
+  if (uploadOpen && (!canUpload || !mayUpload)) setUploadOpen(false)
 
   // 递增序号防止并发加载乱序：快速切换筛选时只允许最后一次请求落地
   const loadSeq = useRef(0)
@@ -184,7 +193,7 @@ export default function FileTable({
       active = false
       controller.abort()
     }
-  }, [fetchFiles, beginLive, endLive, liveRefreshKey, page, pageSize, reloadKey])
+  }, [fetchFiles, beginLive, endLive, liveRefreshKey, page, pageSize, reloadKey, mayDelete])
 
   useEffect(() => {
     if (!uploadOpen || projectStatus === 'IN_PROGRESS') return
@@ -277,7 +286,7 @@ export default function FileTable({
               ) : <Tag className="file-reference-tag" color="arcoblue">复制件</Tag>}
             </Tooltip>
           )}
-          {readable(r) && previewKind(r.ext, r.sizeBytes) !== 'none' && hasPerm('file:preview') && (
+          {readable(r) && previewKind(r.ext, r.sizeBytes) !== 'none' && mayPreview && (
             <Tooltip content="在线预览">
               <Button size="mini" type="text" icon={<IconEye />} aria-label="预览文件" onClick={() => setPreview(r)} />
             </Tooltip>
@@ -309,14 +318,14 @@ export default function FileTable({
     {
       title: '操作', width: compactNarrow ? COMPACT_NARROW_ACTIONS_WIDTH : COLUMN_WIDTHS.actions[w], fixed: compactMedium ? undefined : 'right' as const,
       render: (_: unknown, r: FileItem) => actionSlots([
-        hasPerm('file:download') && (
+        mayDownload && (
           <Tooltip key="download" content="下载" disabled={!compactNarrow}>
             <Button size="mini" type="text" icon={<IconDownload />} aria-label="下载文件" disabled={!readable(r)}
               onClick={() => { void downloadFile(r.id).catch(() => undefined) }}>{compactNarrow ? null : '下载'}</Button>
           </Tooltip>
         ),
         // 删除（内部账号）与撤回/恢复（上传它的厂商账号）互斥，共用同一个操作位以保持对齐。
-        r.canDelete && projectStatus === 'IN_PROGRESS' ? (
+        mayDelete && r.canDelete && projectStatus === 'IN_PROGRESS' ? (
           <DangerPopconfirm key="delete" title={`删除文件「${r.originalName}」？`} onOk={() => remove(r)}>
             <Button size="mini" type="text" status="danger" icon={<IconDelete />} aria-label="删除文件">{compactNarrow ? null : '删除'}</Button>
           </DangerPopconfirm>
@@ -331,7 +340,7 @@ export default function FileTable({
               disabled={!canWithdraw(r.withdrawableUntil, withdrawNow)}>{compactNarrow ? null : '撤回'}</Button>
           </Popconfirm>
         ) : (
-          <DangerPopconfirm key="delete" disabled title={`删除文件「${r.originalName}」？`}>
+          <DangerPopconfirm key="delete-disabled" disabled title={`删除文件「${r.originalName}」？`}>
             <Button size="mini" type="text" status="danger" icon={<IconDelete />} aria-label="删除文件" disabled>{compactNarrow ? null : '删除'}</Button>
           </DangerPopconfirm>
         ),
@@ -340,8 +349,8 @@ export default function FileTable({
   ].filter((column) => !(
     (compactMedium && (column.dataIndex === 'uploaderName' || column.dataIndex === 'createdAt'))
     || (compactNarrow && column.dataIndex === 'sizeBytes')
-  )), [compactMedium, compactNarrow, hasPerm, onOpenCopyHistory, projectStatus, readable, remove, restore, user?.userType, w, withdraw, withdrawNow])
-  const selectionWidth = hasPerm('file:download') ? 40 : 0
+  )), [compactMedium, compactNarrow, mayPreview, mayDownload, mayDelete, onOpenCopyHistory, projectStatus, readable, remove, restore, user?.userType, w, withdraw, withdrawNow])
+  const selectionWidth = mayDownload ? 40 : 0
   const compactContentWidth = columns.reduce((sum, column) => sum + (column.width ?? COMPACT_NAME_MIN_WIDTH), 0) + selectionWidth
   // 放得下时不设横向滚动宽度，文件名列自然吃满；放不下才按内容宽度滚动。
   const scrollX = compactMedium
@@ -422,7 +431,7 @@ export default function FileTable({
           )}
         </Space>
         <Space>
-          {selected.length > 0 && hasPerm('file:download') && (
+          {selected.length > 0 && mayDownload && (
             <>
               <span className="file-selected-summary" aria-label="已选文件大小">共 {fmtSize(selectedBytes)}</span>
               {selected.length > 100 && <span role="status">每次最多打包 100 个文件</span>}
@@ -431,7 +440,7 @@ export default function FileTable({
               </Button>
             </>
           )}
-          {!targetId && canUpload && hasPerm('file:upload') && projectStatus === 'IN_PROGRESS' && (
+          {!targetId && canUpload && mayUpload && projectStatus === 'IN_PROGRESS' && (
             <Button type="primary" size={compact ? 'small' : undefined} icon={<IconUpload />} onClick={startUpload}>
               上传文件
             </Button>
@@ -452,7 +461,7 @@ export default function FileTable({
           rowKey="id"
           loading={loading}
           data={data.list}
-          rowSelection={hasPerm('file:download') ? {
+          rowSelection={mayDownload ? {
             selectedRowKeys: selected,
             onChange: (keys) => setSelected(keys as number[]),
             checkboxProps: (record: FileItem) => ({ disabled: !readable(record) }),

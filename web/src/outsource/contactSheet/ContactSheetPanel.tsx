@@ -112,7 +112,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
         <Space size={8} wrap>
           {canCopyTo && <Button size="small" onClick={() => setDialog('copyTo')}>复制到其他厂商</Button>}
           {canManage && <Button size="small" onClick={() => setDialog('import')}>导入联络表</Button>}
-          {canExport && <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出联络表</Button>}
+          {canExport && <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName).catch(() => undefined)}>导出联络表</Button>}
         </Space>
       </div>
       <div className="oem-subpanel-body">

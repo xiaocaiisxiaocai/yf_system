@@ -19,7 +19,8 @@ public sealed partial class AnnouncementAcceptanceTests
         await author.PostAsync($"{Manage}/{id}/withdraw", null, Ct).Ok();
         var row = await author.GetAsync($"{Manage}/{id}", Ct).Ok();
         Assert.False(row["canDelete"]!.GetValue<bool>());
-        await Denied(author.DeleteAsync($"{Manage}/{id}", Ct));
+        var denied = await author.DeleteAsync($"{Manage}/{id}", Ct).Status(HttpStatusCode.Forbidden);
+        Assert.Equal("没有删除已下架公告的权限", denied.Json!["message"]!.GetValue<string>());
         await w.SetGrant(account, "announcement:withdraw", false, Ct);
         await w.SetGrant(account, "announcement:delete", true, Ct);
         var visible = (await author.GetAsync(Manage, Ct).Ok())["list"]!.AsArray().Single()!;

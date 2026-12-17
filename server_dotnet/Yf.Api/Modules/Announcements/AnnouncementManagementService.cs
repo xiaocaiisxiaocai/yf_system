@@ -232,7 +232,8 @@ public sealed partial class AnnouncementManagementService(IDbContextFactory<YfDb
         }
         else if (row.Status == "WITHDRAWN")
         {
-            if (!access.Delete || !(row.PublisherId == actor.Id || (access.IsAdmin && access.InScope(row))))
+            if (!access.Delete) throw ApiException.Forbidden("没有删除已下架公告的权限");
+            if (!(row.PublisherId == actor.Id || (access.IsAdmin && access.InScope(row))))
                 throw ApiException.Forbidden("只有公告发布人或系统管理员可以删除");
             action = "ANNOUNCEMENT_DELETE";
         }

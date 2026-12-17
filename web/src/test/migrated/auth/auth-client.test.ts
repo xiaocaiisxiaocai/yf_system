@@ -783,6 +783,29 @@ describe('auth client migration', () => {
     })
   })
 
+  it('文件导出被拒绝时明确告知无权，不提示稍后重试', async () => {
+    const loaded = await loadClient()
+    seedSession(loaded.auth)
+    loaded.harness.axios.get.mockResolvedValue(profileResponse(7))
+    const config = loaded.harness.requestHandlers[0]({ url: '/outsource/contacts/vendors/1/export', headers: {} })
+    const error = { config, response: { status: 403, data: new Blob(['{}'], { type: 'application/json' }) } }
+    await expect(loaded.harness.responseFailures[0](error)).rejects.toBe(error)
+    expect(loaded.harness.errors).toEqual(['当前账号无此操作权限'])
+  })
+
+  it('定期复核后五秒内首次 403 仍重新获取授权，后续拒绝合并', async () => {
+    const loaded = await loadClient()
+    seedSession(loaded.auth)
+    loaded.harness.axios.get.mockResolvedValue(profileResponse(7))
+    await loaded.client.refreshSessionPermissions()
+    await new Promise(resolve => setTimeout(resolve, 5))
+    await forbidden(loaded).catch(rejected)
+    await settle()
+    await forbidden(loaded).catch(rejected)
+    await settle()
+    expect(loaded.harness.axios.get).toHaveBeenCalledTimes(2)
+  })
+
   it('403 profile refresh ignores malformed payloads and throttles bursts within the cooldown window', async () => {
     const loaded = await loadClient()
     seedSession(loaded.auth, 'token-A', 7, 1)
