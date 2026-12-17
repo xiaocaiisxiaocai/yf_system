@@ -299,11 +299,8 @@ async function initializePassword(browser, user) {
         await editorPage.goto(s.base + pageUrl);
         const row = editorPage.getByRole('row').filter({ hasText: user.employeeNo });
         await row.waitFor();
-        // 操作列是 sticky。滚进视口后，命中检测仍落在固定列单元格上，按钮本身可点。
-        await editorPage.locator('.arco-table-content-inner, .arco-table-body').evaluateAll(nodes => {
-          for (const node of nodes) node.scrollLeft = node.scrollWidth;
-        });
-        await row.getByRole('button', { name: '编辑', exact: true }).click({ force: true });
+        // 操作列是 sticky，鼠标命中检测落在单元格上，点不到按钮。直接触发按钮自己的点击。
+        await row.getByRole('button', { name: '编辑', exact: true }).evaluate(button => button.click());
         const dialog = editorPage.locator('.form-dialog');
         await dialog.waitFor();
         await dialog.getByRole('tab', { name: '权限', exact: true }).click();
