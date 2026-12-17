@@ -609,6 +609,12 @@ public sealed class FilesRecoveryTests
             Actor(5, "T005", "INTERNAL", null), active, ct));
         Assert.Equal(403, colleague.Status);
         await scope.ExecuteAsync("UPDATE projects SET responsible_user_id=5 WHERE id=1", ct);
+        // Cancelling someone else's session is an upload action: being responsible is not enough without file:upload.
+        var withoutUpload = await Assert.ThrowsAsync<ApiException>(() => scope.Upload.AbortAsync(
+            Actor(5, "T005", "INTERNAL", null), active, ct));
+        Assert.Equal(403, withoutUpload.Status);
+        Assert.Equal("UPLOADING", await scope.StatusAsync(active));
+        await scope.ExecuteAsync("INSERT INTO role_permissions(role_id,permission_id) VALUES(4,1)", ct);
 
         var notifier = new RecordingUploadNotifier();
         var upload = new UploadService(scope.Database, scope.Options,
