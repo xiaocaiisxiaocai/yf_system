@@ -36,7 +36,8 @@ public sealed class OutsourceDateImportService(IDbContextFactory<YfDbContext> db
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.DateImport);
         var parsed = Parse(rows);
         var workOrders = parsed.Where(x => x.Valid).Select(x => x.WorkOrderNo).ToArray();
-        var items = await context.OutsourceItems.AsNoTracking().Where(x => workOrders.Contains(x.WorkOrderNo)).ToArrayAsync(ct);
+        var scope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        var items = await scope.Items(context.OutsourceItems.AsNoTracking()).Where(x => workOrders.Contains(x.WorkOrderNo)).ToArrayAsync(ct);
         var planned = Plan(parsed, items, await ImportCheckAsync(context, actor.Id, ct));
         return Summary(planned);
     }
@@ -49,14 +50,17 @@ public sealed class OutsourceDateImportService(IDbContextFactory<YfDbContext> db
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.DateImport);
         var workOrders = parsed.Where(x => x.Valid).Select(x => x.WorkOrderNo).ToArray();
-        var ids = await context.OutsourceItems.AsNoTracking().Where(x => workOrders.Contains(x.WorkOrderNo))
+        var scope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        var ids = await scope.Items(context.OutsourceItems.AsNoTracking()).Where(x => workOrders.Contains(x.WorkOrderNo))
             .OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync(ct);
         var locked = new List<OutsourceItem>(ids.Length);
         foreach (var id in ids)
         {
             var row = await context.OutsourceItems.FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={id} FOR UPDATE")
                 .AsNoTracking().SingleOrDefaultAsync(ct);
-            if (row is not null) locked.Add(row);
+            if (row is null) continue;
+            scope.Require(row.VendorId);
+            locked.Add(row);
         }
         var planned = Plan(parsed, locked, await ImportCheckAsync(context, actor.Id, ct));
         var ready = planned.Where(x => x.Status == "READY").ToArray();

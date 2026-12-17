@@ -8,7 +8,7 @@ public sealed class AnnouncementFixture : IAsyncDisposable
 {
     private const string Password = "Announce#2026";
     internal static readonly string[] AllPermissions =
-        ["announcement:publish", "announcement:withdraw", "announcement:delete", "announcement:pin", "announcement:reads"];
+        ["announcement:view", "announcement:publish", "announcement:external", "announcement:withdraw", "announcement:delete", "announcement:pin", "announcement:reads"];
     private Task? setup;
     internal OemTestHost Host { get; private set; } = null!;
     internal ApiClient Admin { get; private set; } = null!;
@@ -43,10 +43,10 @@ public sealed class AnnouncementFixture : IAsyncDisposable
         ThirdDepartment = third.Department;
         Author = await Staff("ann_author", org.Section, AllPermissions, ct);
         Peer = await Staff("ann_peer", Department, AllPermissions, ct);
-        DepartmentReader = await Staff("ann_dept", Department, [], ct);
-        SectionReader = await Staff("ann_section", org.Section, [], ct);
-        OtherStaff = await Staff("ann_quality", other.Section, [], ct);
-        ThirdStaff = await Staff("ann_procure", third.Section, [], ct);
+        DepartmentReader = await Staff("ann_dept", Department, ["announcement:view"], ct);
+        SectionReader = await Staff("ann_section", org.Section, ["announcement:view"], ct);
+        OtherStaff = await Staff("ann_quality", other.Section, ["announcement:view"], ct);
+        ThirdStaff = await Staff("ann_procure", third.Section, ["announcement:view"], ct);
         OtherAuthor = await Staff("ann_author2", other.Section, AllPermissions, ct);
         PinManager = await Staff("ann_pin", Department, ["announcement:pin"], ct);
         ReadManager = await Staff("ann_detail", Department, ["announcement:reads"], ct);

@@ -12,7 +12,7 @@ import { sheetApi } from './sheetApi'
 
 type VendorOption = Awaited<ReturnType<typeof sheetApi.vendors>>[number]
 
-/** 没有厂商目录权限、只有外发工令查看权限的人看对接联络表的地方；有目录权限的人在「外协管理设定」里看。 */
+/** 没有厂商目录权限、有联络表查看权限的人看对接联络表的地方；有目录权限的人在「外协管理设定」里看。 */
 export default function ContactSheetPage() {
   const canManage = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.contactManage))
   const [vendors, setVendors] = useState<VendorOption[]>([])

@@ -52,8 +52,8 @@ public sealed class OutsourceVendorContactSheetTests
         var companyA = await host.CompanyIdOfAsync("vs_va", ct);
         var companyB = await host.CompanyIdOfAsync("vs_vb", ct);
 
-        await host.CreateInternalUserAsync("vs_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
-        await host.CreateInternalUserAsync("vs_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vs_reader", "Reader#2026", ["outsource:contact_view"], null, ct);
+        await host.CreateInternalUserAsync("vs_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var reader = await host.LoginInternalAsync("vs_reader", "Reader#2026", ct);
         var manager = admin;
 
@@ -124,8 +124,15 @@ public sealed class OutsourceVendorContactSheetTests
         await manager.DeleteAsync($"{Base}/vendors/{companyA}/rows/{dup.Id()}?expectedVersion={dup["version"]!.GetValue<uint>() + 5}", ct).Status(HttpStatusCode.Conflict);
         await manager.DeleteAsync($"{Base}/vendors/{companyA}/rows/{dup.Id()}?expectedVersion={dup["version"]!.GetValue<uint>()}", ct).Ok();
 
-        // Excel export works for readers.
-        using var export = await reader.Http.GetAsync($"{Base}/vendors/{companyA}/export", ct);
+        // A contact reader cannot export and a work order reader cannot even list contacts.
+        await reader.GetAsync($"{Base}/vendors/{companyA}/export", ct).Status(HttpStatusCode.Forbidden);
+        await host.CreateInternalUserAsync("vs_items", "Reader#2026", ["outsource:view"], null, ct);
+        var itemsOnly = await host.LoginInternalAsync("vs_items", "Reader#2026", ct);
+        foreach (var path in new[] { $"{Base}/vendors/{companyA}/sheet", $"{Base}/vendors/{companyA}/export", $"{Base}/vendors", $"{Base}/org-departments" })
+            await itemsOnly.GetAsync(path, ct).Status(HttpStatusCode.Forbidden);
+        await host.CreateInternalUserAsync("vs_exporter", "Reader#2026", ["outsource:contact_view", "outsource:contact_export"], null, ct);
+        var exporter = await host.LoginInternalAsync("vs_exporter", "Reader#2026", ct);
+        using var export = await exporter.Http.GetAsync($"{Base}/vendors/{companyA}/export", ct);
         Assert.Equal(HttpStatusCode.OK, export.StatusCode);
 
         // Vendor portal: own sheet only, no internal ids/notes.
@@ -152,8 +159,8 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "导入厂商", "vi_v", ct);
         var company = await host.CompanyIdOfAsync("vi_v", ct);
-        await host.CreateInternalUserAsync("vi_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
-        await host.CreateInternalUserAsync("vi_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vi_reader", "Reader#2026", ["outsource:contact_view"], null, ct);
+        await host.CreateInternalUserAsync("vi_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var reader = await host.LoginInternalAsync("vi_reader", "Reader#2026", ct);
         var manager = admin;
         var rows = new object[]
@@ -208,8 +215,8 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         var vendor = await host.CreateVendorAsync(admin, "表格厂商", "vc_v", ct);
         var company = await host.CompanyIdOfAsync("vc_v", ct);
-        await host.CreateInternalUserAsync("vc_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
-        await host.CreateInternalUserAsync("vc_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vc_reader", "Reader#2026", ["outsource:contact_view"], null, ct);
+        await host.CreateInternalUserAsync("vc_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var reader = await host.LoginInternalAsync("vc_reader", "Reader#2026", ct);
         var manager = admin;
         var r1 = await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "甲" }, ct).Ok();
@@ -294,7 +301,7 @@ public sealed class OutsourceVendorContactSheetTests
         var other = await host.CreateVendorAsync(admin, "另一厂商", "vp_o", ct);
         var company = await host.CompanyIdOfAsync("vp_v", ct);
         var otherCompany = await host.CompanyIdOfAsync("vp_o", ct);
-        await host.CreateInternalUserAsync("vp_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vp_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var manager = admin;
         await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "电控" }, ct).Ok();
         await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "机构" }, ct).Ok();
@@ -368,7 +375,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "空表厂商", "vs_empty", ct);
         var company = await host.CompanyIdOfAsync("vs_empty", ct);
-        await host.CreateInternalUserAsync("vs_empty_reader", "Reader#2026", ["outsource", "outsource:view"], null, ct);
+        await host.CreateInternalUserAsync("vs_empty_reader", "Reader#2026", ["outsource:contact_view"], null, ct);
         var reader = await host.LoginInternalAsync("vs_empty_reader", "Reader#2026", ct);
 
         var first = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
@@ -390,7 +397,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "部门厂商", "vs_dept", ct);
         var company = await host.CompanyIdOfAsync("vs_dept", ct);
-        await host.CreateInternalUserAsync("vs_dept_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vs_dept_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var manager = admin;
 
         var sheet = await EnsureDepartmentAsync(host, manager, company, "电控", ct);
@@ -497,7 +504,7 @@ public sealed class OutsourceVendorContactSheetTests
         await host.CreateVendorAsync(admin, "列厂商乙", "vs_col_b", ct);
         var companyA = await host.CompanyIdOfAsync("vs_col_a", ct);
         var companyB = await host.CompanyIdOfAsync("vs_col_b", ct);
-        await host.CreateInternalUserAsync("vs_col_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vs_col_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var manager = admin;
 
         var sheetA = await EnsureDepartmentAsync(host, manager, companyA, "电控", ct);
@@ -583,7 +590,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "格子厂商", "vs_cell", ct);
         var company = await host.CompanyIdOfAsync("vs_cell", ct);
-        await host.CreateInternalUserAsync("vs_cell_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vs_cell_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var manager = admin;
         var sheet = await EnsureDepartmentAsync(host, manager, company, "电控", ct);
         var department = sheet["departments"]![0]!;
@@ -681,7 +688,7 @@ public sealed class OutsourceVendorContactSheetTests
         var fill = await host.CompanyIdOfAsync("vs_copy_fill", ct);
         var full = await host.CompanyIdOfAsync("vs_copy_full", ct);
         var replace = await host.CompanyIdOfAsync("vs_copy_replace", ct);
-        await host.CreateInternalUserAsync("vs_copy_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vs_copy_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var manager = admin;
 
         var sourceSheet = await EnsureDepartmentAsync(host, manager, source, "电控", ct);
@@ -775,7 +782,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         await host.CreateVendorAsync(admin, "导入厂商", "vs_book", ct);
         var company = await host.CompanyIdOfAsync("vs_book", ct);
-        await host.CreateInternalUserAsync("vs_book_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vs_book_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var manager = admin;
         await EnsureDepartmentAsync(host, manager, company, "机构", ct);
         using var export = await manager.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
@@ -820,7 +827,7 @@ public sealed class OutsourceVendorContactSheetTests
         var admin = await host.LoginAdminAsync(ct);
         var vendor = await host.CreateVendorAsync(admin, "门户厂商", "vs_portal", ct);
         var company = await host.CompanyIdOfAsync("vs_portal", ct);
-        await host.CreateInternalUserAsync("vs_portal_mgr", "Manager#2026", ["outsource", "outsource:contact_manage"], null, ct);
+        await host.CreateInternalUserAsync("vs_portal_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var manager = admin;
         var sheet = await EnsureDepartmentAsync(host, manager, company, "电控", ct);
         var department = sheet["departments"]![0]!;
@@ -898,12 +905,12 @@ public sealed class OutsourceVendorContactSheetTests
         await using (var conn = await host.OpenAsync(ct))
             section = await conn.ExecuteScalarAsync<ulong>(
                 "INSERT INTO departments(name,parent_id,kind,sort_no,status) VALUES('电控一课',@control,'SECTION',0,'ACTIVE'); SELECT LAST_INSERT_ID();", new { control });
-        string[] codes = ["outsource", "outsource:contact_manage"];
+        string[] codes = ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"];
         await host.CreateInternalUserAsync("vs_scope_ctrl", "Manager#2026", codes, control, ct);
         await host.CreateInternalUserAsync("vs_scope_sec", "Manager#2026", codes, section, ct);
         await host.CreateInternalUserAsync("vs_scope_buy", "Manager#2026", codes, purchase, ct);
         await host.CreateInternalUserAsync("vs_scope_none", "Manager#2026", codes, null, ct);
-        await host.CreateInternalUserAsync("vs_scope_read", "Manager#2026", ["outsource", "outsource:view"], control, ct);
+        await host.CreateInternalUserAsync("vs_scope_read", "Manager#2026", ["outsource:contact_view"], control, ct);
         var ctrl = await host.LoginInternalAsync("vs_scope_ctrl", "Manager#2026", ct);
         var sec = await host.LoginInternalAsync("vs_scope_sec", "Manager#2026", ct);
         var buy = await host.LoginInternalAsync("vs_scope_buy", "Manager#2026", ct);
@@ -1113,7 +1120,7 @@ public sealed class OutsourceVendorContactSheetTests
         var company = await host.CompanyIdOfAsync("vs_roundtrip", ct);
         var control = await OrgDepartmentAsync(host, "电控", ct);
         await OrgDepartmentAsync(host, "采购", ct);
-        await host.CreateInternalUserAsync("vs_rt_ctrl", "Manager#2026", ["outsource", "outsource:contact_manage"], control, ct);
+        await host.CreateInternalUserAsync("vs_rt_ctrl", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], control, ct);
         var member = await host.LoginInternalAsync("vs_rt_ctrl", "Manager#2026", ct);
         await EnsureDepartmentAsync(host, admin, company, "采购", ct);
         var sheet = await EnsureDepartmentAsync(host, member, company, "电控", ct);

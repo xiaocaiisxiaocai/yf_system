@@ -23,12 +23,13 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
         if (forExport ? !codes.Contains("user:export")
             : !codes.Any(code => code is "user:view" or UserManagePermission or "user:create" or UserStatusPermission or "user:reset_password" or "user:export"))
             throw ApiException.Forbidden();
+        var full = forExport || codes.Any(code => code is "user:view" or UserManagePermission);
         var query = context.Users.AsNoTracking().Where(x => x.UserType == UserTypes.Internal);
         var term = keyword?.Trim();
         if (!string.IsNullOrWhiteSpace(term))
         {
             var pattern = QueryValues.ContainsPattern(term);
-            query = query.Where(x => EF.Functions.Like(x.EmployeeNo, pattern, QueryValues.LikeEscape) || EF.Functions.Like(x.RealName, pattern, QueryValues.LikeEscape) || EF.Functions.Like(x.Email, pattern, QueryValues.LikeEscape));
+            query = query.Where(x => EF.Functions.Like(x.EmployeeNo, pattern, QueryValues.LikeEscape) || EF.Functions.Like(x.RealName, pattern, QueryValues.LikeEscape) || full && EF.Functions.Like(x.Email, pattern, QueryValues.LikeEscape));
         }
         if (departmentId.HasValue) query = query.Where(x => x.DepartmentId == departmentId);
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(x => x.Status == status);
@@ -36,15 +37,20 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
         var rows = offset > int.MaxValue
             ? []
             : await query.OrderByDescending(x => x.Id).Skip((int)offset).Take(checked((int)size)).ToListAsync(ct);
-        var list = await ToResponsesAsync(context, rows, ct);
+        // Action-only users only need a target selector.
+        var list = full ? await ToResponsesAsync(context, rows, ct) : rows.Select(u => new UserResponse(
+            u.Id, u.EmployeeNo, u.RealName, "", u.UserType, "", null, u.DepartmentId, null, u.Status,
+            false, null, default, null, null, [], [], "")).ToList();
         return new(list, total, page, size);
     }
 
-    private static async Task RequireUserReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct)
+    private static async Task RequireUserReadAsync(YfDbContext context, CurrentUser actor, CancellationToken ct, bool typeOwners = false)
     {
         var connection = context.Database.Connection();
-        if (!await AccessService.HasPermissionAsync(connection, null, actor.Id, "user:view", ct)
-            && !await AccessService.HasPermissionAsync(connection, null, actor.Id, "user:manage", ct))
+        var codes = await AccessService.PermissionCodesAsync(connection, context.Database.CurrentTransaction is null ? null : context.Database.RequireTransaction(), actor.Id, ct);
+        if (!codes.Any(code => code is "user:view" or UserManagePermission)
+            || !(codes.Any(code => code is "user:grant" or "user:access_view")
+                || typeOwners && codes.Contains(OutsourcePermissions.TypeOwnerManage)))
             throw ApiException.Forbidden();
     }
 
@@ -65,7 +71,7 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
         AccessService.RequireInternal(actor);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
-        await RequireUserReadAsync(context, actor, ct);
+        await RequireUserReadAsync(context, actor, ct, typeOwners: true);
         _ = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
         return await OutsourceTypeOwners.ForUserAsync(context, id, ct);
     }
@@ -282,6 +288,8 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
             await AccessService.RequirePermissionAsync(connection, dbTransaction, actor, UserManagePermission, ct);
         await permissionCeiling.EnsureManageRoleAsync(connection, dbTransaction, actor, roleId, ct);
         var scopeSnapshot = await DataScopeCeiling.CaptureAsync(context, actor, [], ct);
+        if (request.ExpectedScopeVersion is { } scopeVersion)
+            AuthorizationStamp.Check(scopeVersion, await AuthorizationStamp.ScopeVersionAsync(context, roleId, ct));
         await DepartmentService.EnsureActiveAsync(context, departmentId, ct);
         await EnsureRoleAssignableAsync(context, roleId, ct);
         var employeeNo = request.EmployeeNo.Trim();
@@ -350,6 +358,12 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
         {
             var current = (await context.UserRoles.AsNoTracking().Where(x => x.UserId == id).ToArrayAsync(ct)).ToLookup(x => x.UserId, x => x.RoleId);
             AuthorizationStamp.Check(expected, (await AuthorizationStamp.UsersAsync(context, [user], current, ct))[id]);
+        }
+        if (request.ExpectedScopeVersion is { } scopeVersion)
+        {
+            var targetRole = roleId != 0 ? roleId : await context.UserRoles.Where(x => x.UserId == id)
+                .OrderBy(x => x.RoleId).Select(x => x.RoleId).FirstOrDefaultAsync(ct);
+            AuthorizationStamp.Check(scopeVersion, await AuthorizationStamp.ScopeVersionAsync(context, targetRole, ct));
         }
         var updated = await UpdateUserAsync(context, actor, user, changes, null, ct);
         var result = await JsonAsync(context, updated, ct);
@@ -437,9 +451,7 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
         AccessService.RequireInternal(actor);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await context.Database.OpenConnectionAsync(ct);
-        if (!await AccessService.HasPermissionAsync(context.Database.Connection(), null, actor.Id, "user:view", ct)
-            && !await AccessService.HasPermissionAsync(context.Database.Connection(), null, actor.Id, "user:manage", ct))
-            throw ApiException.Forbidden();
+        await RequireUserReadAsync(context, actor, ct);
         var user = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
         if (user.UserType != UserTypes.Internal) throw ApiException.BadRequest("供应商人员请在供应商模块维护");
         // 预览会看到那个角色带的权限，所以只给能分配它的人。

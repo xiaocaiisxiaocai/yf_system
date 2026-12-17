@@ -5,21 +5,17 @@ using Yf.Api.Infrastructure;
 namespace Yf.Api.Modules.Projects;
 
 /// <summary>
-/// What the caller may do beyond being a project's owner: supervise it (administrator, or leader of its section or of an
-/// organization above it; this alone allows transferring) and delete it (supervising, or an explicit project:delete grant).
+/// Section supervision qualifies an actor to transfer with project:transfer. It never grants project:delete.
 /// </summary>
 internal sealed record ProjectDeletionScope(
-    bool HasExplicitPermission, IReadOnlySet<ulong> SupervisedSectionIds, bool IsAdministrator = false)
+    bool CanDelete, IReadOnlySet<ulong> SupervisedSectionIds, bool IsAdministrator = false)
 {
     internal bool CanSupervise(ulong? sectionId) =>
         IsAdministrator || sectionId is ulong id && SupervisedSectionIds.Contains(id);
-
-    internal bool CanDelete(ulong? sectionId) => HasExplicitPermission || CanSupervise(sectionId);
 }
 
 /// <summary>
-/// Project deletion defaults to administrators and the leaders of the project's section or one of its
-/// parent organizations. An explicit project:delete grant remains available for deliberate RBAC overrides.
+/// Visibility is checked separately. All internal users need the effective deletion permission.
 /// </summary>
 internal static class ProjectDeletionAuthorization
 {
@@ -52,12 +48,5 @@ internal static class ProjectDeletionAuthorization
         await using var db = EfDb.Use(conn, tx);
         var sections = await SectionsLedBy(db, current.Id).ToHashSetAsync(ct);
         return new(explicitPermission, sections);
-    }
-
-    internal static async Task RequireAsync(
-        MySqlConnection conn, MySqlTransaction tx, CurrentUser current, ulong? sectionId, CancellationToken ct)
-    {
-        var scope = await LoadScopeAsync(conn, tx, current, ct);
-        if (!scope.CanDelete(sectionId)) throw ApiException.Forbidden();
     }
 }

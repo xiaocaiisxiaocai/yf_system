@@ -20,7 +20,7 @@ let retryingBoot: Promise<void> | null = null
 const PROFILE_REFRESH_COOLDOWN_MS = 5_000
 type ProfileRefresh = { generation: number; token: string; promise: Promise<void> }
 let refreshingProfile: ProfileRefresh | null = null
-let lastProfileRefresh: { key: string; at: number } | null = null
+let lastProfileRefresh: { key: string; at: number; forbidden: boolean } | null = null
 export type QuietRequestConfig = AxiosRequestConfig & {
   /** 仅抑制可重试的网络、超时、限流和服务端错误提示；鉴权与权限错误仍正常处理。 */
   quietNetworkError?: boolean
@@ -169,8 +169,8 @@ function tokenExpiresSoon(token: string, minimumValiditySeconds = 60): boolean {
   }
 }
 
-/** 权限被管理员调整后，403 会触发一次资料刷新，让菜单和按钮及时收敛到服务端状态。 */
-async function refreshProfileAfterForbidden(): Promise<void> {
+/** 切回页面及收到权限拒绝时刷新资料，同一会话合并并发请求。 */
+export async function refreshSessionPermissions(forbidden = false): Promise<void> {
   const { token, generation } = useAuth.getState()
   if (!token) return
   const key = `${generation}:${token}`
@@ -179,7 +179,9 @@ async function refreshProfileAfterForbidden(): Promise<void> {
   if (pending && pending.generation === generation && pending.token === token) {
     promise = pending.promise
   } else {
-    if (lastProfileRefresh && lastProfileRefresh.key === key && Date.now() - lastProfileRefresh.at < PROFILE_REFRESH_COOLDOWN_MS) {
+    // A recent background poll may predate a revocation. Only throttle a 403 against another 403.
+    if (lastProfileRefresh?.key === key && (!forbidden || lastProfileRefresh.forbidden)
+      && Date.now() - lastProfileRefresh.at < PROFILE_REFRESH_COOLDOWN_MS) {
       return
     }
     promise = axios
@@ -187,13 +189,19 @@ async function refreshProfileAfterForbidden(): Promise<void> {
       .then((response) => {
         if (useAuth.getState().generation === generation && useAuth.getState().token === token
           && isAuthProfileResponse(response.data)) {
-          useAuth.getState().setLogin({ ...response.data, accessToken: token }, false)
+          const current = useAuth.getState()
+          const profile = response.data
+          if (current.mustChangePassword === profile.mustChangePassword &&
+              current.permissions.length === profile.permissions.length &&
+              current.permissions.every((code, index) => code === profile.permissions[index]) &&
+              JSON.stringify(current.user) === JSON.stringify(profile.user)) return
+          current.setLogin({ ...profile, accessToken: token }, false)
         }
       })
       .catch(() => undefined)
       .finally(() => {
         if (useAuth.getState().generation === generation && useAuth.getState().token === token) {
-          lastProfileRefresh = { key, at: Date.now() }
+          lastProfileRefresh = { key, at: Date.now(), forbidden }
         }
         setTimeout(() => {
           if (refreshingProfile?.promise === promise) refreshingProfile = null
@@ -404,13 +412,14 @@ http.interceptors.response.use(
     }
     if (status === 403 && biz !== 40303 && biz !== NETWORK_SCOPE_ERROR_CODE && !cfg?.url?.includes('/auth/profile')) {
       // 资料刷新放到后台（内部已去重并吞掉失败）：调用方立即拿到原始 403，不被最长 60 秒的资料请求拖住。
-      void refreshProfileAfterForbidden()
+      void refreshSessionPermissions(true)
     }
     const connectionMessage = error.code === 'ERR_NETWORK'
       ? '网络连接失败，请稍后重试'
       : error.code === 'ECONNABORTED' ? '请求超时，请稍后重试' : undefined
     // 没有服务端文案时（例如代理返回的 HTML 错误页）不展示 axios 的英文状态句。
-    const statusMessage = typeof status === 'number' ? `请求失败（${status}），请稍后重试` : undefined
+    const statusMessage = status === 403 ? '当前账号无此操作权限'
+      : typeof status === 'number' ? `请求失败（${status}），请稍后重试` : undefined
     const baseMsg = error.response?.data?.message || connectionMessage || statusMessage || '网络错误'
     // 服务端 500 附带请求编号，便于用户反馈时对照服务器日志与操作日志。
     const requestId = status === 500 ? error.response?.data?.requestId : undefined

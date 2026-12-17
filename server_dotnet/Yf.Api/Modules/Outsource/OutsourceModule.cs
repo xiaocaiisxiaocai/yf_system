@@ -17,6 +17,7 @@ public static class OutsourceModule
         .AddSingleton<MesMirrorSyncService>()
         .AddSingleton<IHostedService>(provider => provider.GetRequiredService<MesMirrorSyncService>())
         .AddSingleton<OutsourceSettingsService>()
+        .AddSingleton<OutsourceVendorScopeService>()
         .AddSingleton<OutsourceVendorViewService>()
         .AddSingleton<OutsourceFieldService>()
         .AddSingleton<OutsourceItemService>()
@@ -39,6 +40,12 @@ public static class OutsourceModule
 
     public static IEndpointRouteBuilder MapOutsourceModule(this IEndpointRouteBuilder endpoints)
     {
+        const string vendorScope = "/api/v1/admin/users/{id:long}/vendor-scope";
+        endpoints.MapGet(vendorScope, (ulong id, HttpContext c, OutsourceVendorScopeService s, CancellationToken ct) =>
+            s.GetAsync(AccessService.GetCurrent(c), id, ct));
+        endpoints.MapPut(vendorScope, (ulong id, OutsourceVendorScopeUpdate body, HttpContext c, OutsourceVendorScopeService s, CancellationToken ct) =>
+            s.SaveAsync(AccessService.GetCurrent(c), id, body, ct));
+
         var settings = endpoints.MapGroup("/api/v1/outsource/settings");
         settings.MapGet("/vendors", (HttpContext c, OutsourceSettingsService s, CancellationToken ct) =>
             s.VendorsAsync(AccessService.GetCurrent(c), ct));
@@ -155,6 +162,8 @@ public static class OutsourceModule
             s.SyncNowAsync(AccessService.GetCurrent(c), r, ct));
         endpoints.MapGet("/api/v1/outsource/send-queue", (HttpContext c, OutsourceItemService s, CancellationToken ct) =>
             s.SendQueueAsync(AccessService.GetCurrent(c), ct));
+        endpoints.MapGet("/api/v1/outsource/sync-control", (HttpContext c, OutsourceIpmsSyncService s, CancellationToken ct) =>
+            s.ControlAsync(AccessService.GetCurrent(c), ct));
         endpoints.MapGet("/api/v1/outsource/sync-status", (HttpContext c, OutsourceIpmsSyncService s, CancellationToken ct) =>
             s.StatusAsync(AccessService.GetCurrent(c), ct));
         var mails = endpoints.MapGroup("/api/v1/outsource/mails");

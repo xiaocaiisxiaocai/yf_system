@@ -78,7 +78,8 @@ public sealed partial class AnnouncementManagementService
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
         var access = await AuthorizeAsync(uow, actor, ct);
         if (!access.Publish) throw ApiException.Forbidden();
-        if (!await uow.Db.Announcements.AnyAsync(a => a.Id == id && a.Status == "DRAFT" && a.CreatedBy == actor.Id, ct))
+        if (!await uow.Db.Announcements.AnyAsync(a => a.Id == id && a.Status == "DRAFT" && a.CreatedBy == actor.Id
+            && (a.ExternalScope == null || access.External), ct))
             throw ApiException.NotFound("草稿不可编辑");
     }
 
@@ -94,7 +95,7 @@ public sealed partial class AnnouncementManagementService
             var access = await AuthorizeAsync(uow, actor, ct);
             if (!access.Publish) throw ApiException.Forbidden();
             var draft = await LockedAsync(uow, id, ct);
-            if (draft.CreatedBy != actor.Id) throw ApiException.Forbidden();
+            if (draft.CreatedBy != actor.Id || (draft.ExternalScope != null && !access.External)) throw ApiException.Forbidden();
             if (draft.Status != "DRAFT") throw ApiException.Conflict("只有草稿可以上传文件");
             var existing = await uow.Db.AnnouncementAssetLinks.AsNoTracking()
                 .Where(l => l.AnnouncementId == id && l.UploadKey == upload.Key)

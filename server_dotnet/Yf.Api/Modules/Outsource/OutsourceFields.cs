@@ -207,19 +207,23 @@ internal sealed class OutsourceFieldLayout
     public OutsourceWorkbook.Field[] MailBodyFields(IEnumerable<string> keys) => keys
         .Select(Find).OfType<Column>().Where(MailColumns.Contains).Select(x => x.AsWorkbookField()).ToArray();
 
-    /// <summary>
-    /// Whether <paramref name="editor"/> may fill <paramref name="column"/> in. This is the only edit check: an ALL
-    /// column needs outsource:fill, a column limited to roles or people checks its own assignments.
-    /// </summary>
+    internal static bool CanRead(string key, string[] grants) => key switch
+    {
+        OutsourceBuiltInFields.FilesKey => grants.Contains(OutsourcePermissions.FileView),
+        OutsourceBuiltInFields.FunctionSpecKey => grants.Contains(OutsourcePermissions.SpecView),
+        _ => true,
+    };
+
+    /// <summary>Role and person assignments narrow the fill grant, never replace it.</summary>
     public static bool CanEdit(Column column, OutsourceEditor editor)
     {
-        if (!column.Active || !OutsourceFieldCategories.InternalEditable(column.Category)) return false;
+        if (!editor.CanManage || !column.Active || !OutsourceFieldCategories.InternalEditable(column.Category)) return false;
         // 内部不填写 holds for system administrators too (2026-11-20); every other setting lets them fill the column in.
         if (column.EditorScope == OutsourceEditorScopes.None) return false;
         if (editor.IsSystemAdmin) return true;
         return column.EditorScope switch
         {
-            OutsourceEditorScopes.All => editor.CanManage,
+            OutsourceEditorScopes.All => true,
             OutsourceEditorScopes.Roles => column.EditorRoles.Overlaps(editor.RoleIds),
             OutsourceEditorScopes.Users => column.EditorUsers.Contains(editor.UserId),
             _ => false,
@@ -321,10 +325,10 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
     public async Task<OutsourceFieldLayoutResponse> LayoutAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
+        var grants = await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
         var layout = await OutsourceFieldLayout.LoadAsync(context, ct);
         var editor = await OutsourceEditor.LoadAsync(context, actor.Id, ct);
-        return new(layout.Columns.Select(column => new OutsourceFieldColumnResponse(
+        return new(layout.Columns.Where(column => OutsourceFieldLayout.CanRead(column.Key, grants)).Select(column => new OutsourceFieldColumnResponse(
             column.Key, column.Label, column.Field.DataType, column.Options, column.Category, column.Pinned,
             column.VendorVisible, column.VendorEditable, OutsourceFieldLayout.CanEdit(column, editor))).ToArray());
     }
@@ -340,7 +344,10 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.FieldSettings);
+        var access = request.VendorVisible.HasValue || request.VendorEditable.HasValue || request.NotifyOnChange.HasValue
+            || request.EditorScope != null || request.EditorRoleIds != null || request.EditorUserIds != null;
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, access
+            ? [OutsourcePermissions.FieldSettings, OutsourcePermissions.FieldAccess] : [OutsourcePermissions.FieldSettings]);
         var fields = await context.OutsourceFields.FromSqlRaw("SELECT * FROM outsource_fields FOR UPDATE").ToListAsync(ct);
         var field = fields.SingleOrDefault(x => x.Id == id) ?? throw ApiException.NotFound("栏位不存在");
         var builtIn = field.BuiltIn ? OutsourceBuiltInFields.ByKey.GetValueOrDefault(field.FieldKey) : null;
@@ -500,7 +507,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         if (status is not (AccountStatuses.Active or AccountStatuses.Disabled)) throw ApiException.BadRequest("状态只能是启用或停用");
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.FieldSettings);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.FieldSettings, OutsourcePermissions.FieldAccess);
         var field = await context.OutsourceFields.FromSqlInterpolated($"SELECT * FROM outsource_fields WHERE id={id} FOR UPDATE")
             .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("栏位不存在");
         if (field.BuiltIn) throw ApiException.BadRequest("系统栏位不能停用");

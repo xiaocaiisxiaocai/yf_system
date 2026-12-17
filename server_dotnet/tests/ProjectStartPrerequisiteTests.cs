@@ -27,6 +27,8 @@ public sealed class ProjectStartPrerequisiteTests
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,department_id,status,must_change_password,failed_login_attempts,created_at,updated_at)
             VALUES(9704,'start-owner','unused','项目负责人','start-owner@example.test','INTERNAL',NULL,9703,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
             INSERT INTO user_roles(user_id,role_id) VALUES(9704,2);
+            -- Reviewing material is a separate grant since SplitPermissionBoundaries.
+            INSERT IGNORE INTO role_permissions(role_id,permission_id) SELECT 2,id FROM permissions WHERE code='project:review';
             INSERT INTO robot_parts(id,supplier_id,part_number,model,sort_no,status)
             VALUES(9705,9701,'START-PART','开始条件测试型号',1,'ACTIVE');
             INSERT INTO project_dictionaries(id,type,name,parent_id,sort_no,status)

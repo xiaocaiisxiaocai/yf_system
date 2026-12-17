@@ -5,7 +5,7 @@ import type { OverrideValues, UserAccess } from './permissionOverrides'
 import HelpTip from '../../../components/HelpTip'
 import { SCOPE_DOMAINS } from '../../../components/dataScope'
 import PermissionPages from '../../../components/permissions/PermissionPages'
-import { missingRequirements, permissionItem, permissionTitle, type ScopeDomain } from '../../../components/permissions/permissionCatalog'
+import { missingRequirements, missingCondition, permissionTitle, type ScopeDomain } from '../../../components/permissions/permissionCatalog'
 
 /**
  * 一个账号每项权限的来源与结果：角色给什么、个人怎么调整、最终能不能做。
@@ -42,6 +42,9 @@ export default function PermissionOverridesPanel({ userId, previewRoleId, access
   return (
     <div className="user-access">
       <Typography.Text type="secondary">{`角色：${access.roleNames.join('、') || '无'}${previewRoleId === undefined ? '' : '（尚未保存）'}`}</Typography.Text>
+      {previewRoleId !== undefined && <div role="status">更换角色仍保留个人范围、额外授予和扣减。
+        {actions.filter(item => value[item.id] === 'GRANT' && !item.fromRole).map(item => permissionTitle(item.code, item.name)).join('、')}
+      </div>}
       {missing.length > 0 && (
         <div className="dialog-note" role="status">还需要：{missing.map((code) => permissionTitle(code)).join('、')}</div>
       )}
@@ -52,8 +55,7 @@ export default function PermissionOverridesPanel({ userId, previewRoleId, access
         renderScope={renderScope}
         renderItem={({ permission, label, tip }) => {
           const effect = value[permission.id]
-          const requires = permissionItem(permission.code)?.requires
-          const incomplete = effective(permission) && requires && !selected.has(requires)
+          const incomplete = effective(permission) && missingCondition(permission.code, selected)
           const allowed = effective(permission) && !incomplete
           const lockReason = self ? '不能调整自己的个人权限'
             : !administrator && !owned.includes(permission.code) ? '只能调整自己拥有的权限' : ''

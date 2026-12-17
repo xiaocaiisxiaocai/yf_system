@@ -192,7 +192,7 @@ public sealed class OwnerAccessTests
         await database.SeedAsync("""
             INSERT INTO role_permissions(role_id,permission_id)
             SELECT 9001,id FROM permissions
-            WHERE code IN ('project:status','project:transfer','message:create','file:upload');
+            WHERE code IN ('project:status','project:transfer','project:review','message:create','file:upload');
             """, ct);
         var audit = new AuditService([]);
         var projects = new ProjectService(audit, database.Options);

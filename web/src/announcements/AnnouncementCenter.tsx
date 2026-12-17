@@ -1,5 +1,5 @@
 import { lazy, Suspense, useState } from 'react'
-import { Button, Card, Checkbox, Empty, Input, Modal, Radio, Select, Space, Spin, Tag } from '@arco-design/web-react'
+import { Button, Card, Checkbox, Empty, Input, Modal, Radio, Result, Select, Space, Spin, Tag } from '@arco-design/web-react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { IconPlus } from '@arco-design/web-react/icon'
 import { Link, useLocation, useSearchParams } from 'react-router-dom'
@@ -36,7 +36,8 @@ export default function AnnouncementCenter() {
   const sizeParam = Number(search.get('pageSize'))
   const pageSize = PAGE_SIZE_OPTIONS.includes(sizeParam) ? sizeParam : DEFAULT_PAGE_SIZE
   const canManage = realm === 'internal' && ANNOUNCEMENT_MANAGEMENT_PERMISSIONS.some(code => grants.includes(code))
-  const managing = canManage && search.get('view') === 'manage'
+  const canRead = realm === 'oem' || grants.includes(ANNOUNCEMENT_PERMISSIONS.view)
+  const managing = canManage && (!canRead || search.get('view') === 'manage')
   const [input, setInput] = useState(keyword)
   const canPublish = realm === 'internal' && grants.includes(ANNOUNCEMENT_PERMISSIONS.publish)
   const [openId, setOpenId] = useState<number | null>(null)
@@ -48,7 +49,7 @@ export default function AnnouncementCenter() {
       keyword, unreadOnly, department: department || undefined, publishedFrom: publishedFrom || undefined,
       publishedTo: publishedTo || undefined, page, pageSize,
     }, signal),
-    gcTime: 0, refetchOnWindowFocus: true, enabled: !managing,
+    gcTime: 0, refetchOnWindowFocus: true, enabled: canRead && !managing,
   })
   function update(values: Record<string, string>) {
     const next = new URLSearchParams(search)
@@ -60,7 +61,7 @@ export default function AnnouncementCenter() {
   }
   const switchView = (view: string | number | boolean) => setSearch(view === 'manage' ? { view: 'manage' } : {}, { replace: true })
   const heading = <div className="page-heading"><h1>公告中心</h1>
-    {canManage && <Radio.Group type="button" aria-label="公告视图" value={managing ? 'manage' : 'read'} onChange={switchView}>
+    {canRead && canManage && <Radio.Group type="button" aria-label="公告视图" value={managing ? 'manage' : 'read'} onChange={switchView}>
       <Radio value="read">公告</Radio><Radio value="manage">管理</Radio>
     </Radio.Group>}
   </div>
@@ -69,6 +70,7 @@ export default function AnnouncementCenter() {
   if (managing) return <Suspense fallback={<Card className="page-card"><Spin /></Card>}>
     <AnnouncementManagementPage heading={heading} />
   </Suspense>
+  if (!canRead) return <Result status="403" title="无公告访问权限" />
   return <Card className="page-card page-card--table">
     {heading}
     <div className="page-toolbar responsive-toolbar">
@@ -129,7 +131,7 @@ export default function AnnouncementCenter() {
           pagination={{ current: page, pageSize, total: data?.total ?? 0,
             onChange: (next, size) => update({ page: String(size === pageSize ? next : 1), pageSize: String(size) }),
           }} />}
-    {composing && <Suspense fallback={null}>
+    {canPublish && composing && <Suspense fallback={null}>
       <NewAnnouncementDialog onClose={() => setComposing(false)}
         onSaved={() => { setComposing(false); void client.invalidateQueries({ queryKey: ['announcement-inbox'] }); void client.invalidateQueries({ queryKey: ['announcement-management-list'] }) }} />
     </Suspense>}

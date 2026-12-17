@@ -2,6 +2,7 @@ import { DEFAULT_PAGE_SIZE, TABLE_PAGINATION } from '../../../components/tablePa
 import { useCallback, useState } from 'react'
 import { Alert, Button, Card, Empty, Message, Pagination, Select, Space, Spin, Tag, Tooltip, Typography } from '@arco-design/web-react'
 import ResizableTable from '../../../components/ResizableTable'
+import DangerPopconfirm from '../../../components/DangerPopconfirm'
 import { useNavigate } from 'react-router-dom'
 import http from '../../../api/client'
 import { reportRequestError } from '../../../api/requestError'
@@ -52,6 +53,7 @@ export default function BusinessMailLogPanel({ mail, formatTime, onRefresh, onVi
   const navigate = useNavigate()
   const auth = useAuth()
   const canManageOem = auth.hasPerm('oem:notify_manage')
+  const canRetry = auth.hasPerm('mail:manage') && auth.hasPerm('mail:retry')
   const canViewOemLogs = auth.hasPerm('oem:audit_view')
   const [scope, setScope] = useState<Scope>('collaboration')
   const [snapshot, setSnapshot] = useState<{ scope: Scope; data: MailStatus; source: MailStatus } | null>(null)
@@ -98,6 +100,7 @@ export default function BusinessMailLogPanel({ mail, formatTime, onRefresh, onVi
   const [retrying, setRetrying] = useState(false)
   const refresh = () => (visibleScope === 'collaboration' ? onRefresh?.() : load())
   const retryNow = async () => {
+    if (!canRetry || retrying) return
     setRetrying(true)
     try {
       const response = await http.post<ApiResponses['POST /admin/system/mail-retry']>('/admin/system/mail-retry')
@@ -131,7 +134,10 @@ export default function BusinessMailLogPanel({ mail, formatTime, onRefresh, onVi
       </Space>
       <Space wrap size={20}><Typography.Text type="secondary">最近成功：{formatTime(data.latestSentAt)}</Typography.Text><Typography.Text type={failure ? 'error' : 'secondary'}>最近失败：{formatTime(data.latestFailedAt)}</Typography.Text></Space>
       {failure && <Alert type="error" className="system-mail-failure" content={`${formatTime(failure.createdAt)} 发送失败：${mailFailureCause(failure)}。${data.queue.pending + data.queue.sending} 封待发送，恢复后自动补发`}
-        action={<Button size="mini" type="primary" loading={retrying} onClick={() => void retryNow()}>立即重试</Button>} />}
+        action={canRetry && <DangerPopconfirm title="将恢复 Robot 和 ODM/OEMA 全部业务的邮件发送，并立即重试等待中的失败通知。确认继续？"
+          okText="确认重试" disabled={retrying} onOk={retryNow}>
+          <Button size="mini" type="primary" loading={retrying}>立即重试</Button>
+        </DangerPopconfirm>} />}
       {visibleScope !== 'oem' && data.missingEmailCount > 0 && <Typography.Text style={{ color: 'var(--app-warning-text)' }}>{data.missingEmailCount} 个启用内部账号未填写邮箱，相关通知不会入队。示例：{data.missingEmailAccounts.map(account => `${account.realName}（${account.employeeNo}）`).join('、')}</Typography.Text>}
       {visibleScope !== 'collaboration' && (data.missingOemContactCompanyCount ?? 0) > 0 && <Space wrap><Typography.Text style={{ color: 'var(--app-warning-text)' }}>{data.missingOemContactCompanyCount} 家启用的 ODM/OEMA 厂商没有启用联络人邮箱，无法接收厂商邮件。</Typography.Text>{auth.hasPerm('oem:contact_manage') && <Button size="mini" type="text" onClick={() => navigate('/oem/admin/outsource-settings?tab=companies')}>维护联络人</Button>}</Space>}
       <div className="system-mail-log-toolbar">

@@ -6,9 +6,9 @@ import {
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconDownload, IconEdit, IconEmail, IconFilter, IconHistory, IconSync, IconUpload } from '@arco-design/web-react/icon'
 import { DEFAULT_PAGE_SIZE } from '../../components/tablePagination'
-import http, { type QuietRequestConfig } from '../../api/client'
+import http from '../../api/client'
 import { SyncDetailsButton } from '../components/SyncDetails'
-import { notifySyncResult, useSyncPolling } from '../syncStatus'
+import { notifySyncResult, readSyncStatus, useSyncPolling } from '../syncStatus'
 import { fmtTime, type ApiResponses } from '../../api/types'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import ExcelImportDialog, { type ImportBatchOutcome, type ImportPreviewRow, type ImportRowOutcome } from '../../components/ExcelImportDialog'
@@ -120,6 +120,12 @@ export default function OutsourceListPage() {
 function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const administrator = useAuth(s => s.user?.isSystemAdmin === true)
   const canSync = permissions.has(OUTSOURCE_PERMISSIONS.sync)
+  const showSync = permissions.has(OUTSOURCE_PERMISSIONS.syncView)
+  const showHistory = permissions.has(OUTSOURCE_PERMISSIONS.history)
+  const showFiles = permissions.has(OUTSOURCE_PERMISSIONS.fileView)
+  const showSpec = permissions.has(OUTSOURCE_PERMISSIONS.specView)
+  const canFill = permissions.has(OUTSOURCE_PERMISSIONS.edit)
+  const canImportUpdate = permissions.has(OUTSOURCE_PERMISSIONS.importUpdate)
   const canSend = permissions.has(OUTSOURCE_PERMISSIONS.send)
   const canImport = permissions.has(OUTSOURCE_PERMISSIONS.import)
   const canDelete = permissions.has(OUTSOURCE_PERMISSIONS.delete)
@@ -163,6 +169,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const [dateImportOpen, setDateImportOpen] = useState(false)
   const [exporting, setExporting] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null)
+  const canSyncAll = canSync && permissions.has(OUTSOURCE_PERMISSIONS.syncAll) && !!syncStatus && !syncStatus.vendorRestricted
   const [syncing, setSyncing] = useState(false)
   const syncRequest = useRef(0)
   const submitting = useRef(false)
@@ -202,9 +209,11 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       http.get<ApiResponses['GET /outsource/settings/types']>('/outsource/settings/types'),
       http.get<ApiResponses['GET /outsource/fields']>('/outsource/fields'),
     ])
-    setVendors(vendorResponse.data); setTypes(typeResponse.data); setLayout(fieldResponse.data.fields)
-    return fieldResponse.data.fields
-  }, [])
+    const fields = fieldResponse.data.fields.filter(field =>
+      (field.key !== 'files' || showFiles) && (field.key !== 'functionSpec' || showSpec))
+    setVendors(vendorResponse.data); setTypes(typeResponse.data); setLayout(fields)
+    return fields
+  }, [showFiles, showSpec])
 
   const load = useCallback(async () => {
     const seq = ++sequence.current
@@ -213,11 +222,11 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     try {
       const [listResponse, syncResponse] = await Promise.all([
         listOutsourceItems({ ...params, page, pageSize }),
-        http.get<ApiResponses['GET /outsource/sync-status']>('/outsource/sync-status'),
+        showSync || canSync ? readSyncStatus(showSync) : null,
       ])
       if (seq !== sequence.current) return
       setItems(listResponse.data.list); setTotal(Number(listResponse.data.total))
-      if (statusSeq === syncRequest.current) setSyncStatus(syncResponse.data)
+      if (statusSeq === syncRequest.current) setSyncStatus(syncResponse?.data ?? null)
       if (canSend) void refreshQueue()
       setSelected((current) => current.filter((id) => listResponse.data.list.some((item) => item.id === id)))
     } catch {
@@ -225,7 +234,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     } finally {
       if (seq === sequence.current) setLoading(false)
     }
-  }, [params, page, pageSize, canSend, refreshQueue])
+  }, [params, page, pageSize, canSend, refreshQueue, showSync, canSync])
 
   useEffect(() => {
     let active = true
@@ -242,14 +251,12 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const refreshSyncStatus = useCallback(async () => {
     const seq = sequence.current
     const statusSeq = ++syncRequest.current
-    const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
-      '/outsource/sync-status', { quietNetworkError: true } as QuietRequestConfig,
-    )
+    const response = await readSyncStatus(showSync, true)
     if (seq !== sequence.current || statusSeq !== syncRequest.current) return
     setSyncStatus(response.data)
-    if (!response.data.running && response.data.lastFinishedAt !== syncStatus?.lastFinishedAt) await load()
-  }, [load, syncStatus?.lastFinishedAt])
-  useSyncPolling(syncStatus, refreshSyncStatus)
+    if (!response.data.running && (syncStatus?.running || response.data.lastFinishedAt !== syncStatus?.lastFinishedAt)) await load()
+  }, [load, syncStatus?.lastFinishedAt, syncStatus?.running, showSync])
+  useSyncPolling(showSync || canSync ? syncStatus : null, refreshSyncStatus, showSync)
 
   // 搜索框里还没提交的文字；提交或筛选条件变化后以 filters 为准。
   const [searchDraft, setSearchDraft] = useState<string | null>(null)
@@ -330,6 +337,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
 
   const syncNow = async (retryRunId?: string) => {
     if (submitting.current || !canSync || !syncStatus?.ipmsConfigured || syncStatus.running) return
+    if ((retryRunId || !syncIds.length) && !canSyncAll) return
     submitting.current = true
     setSyncing(true)
     try {
@@ -337,10 +345,10 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         retryRunId ? { itemIds: null, retryRunId } : { itemIds: syncIds.length > 0 ? syncIds : null })
       syncRequest.current += 1
       setSyncStatus(response.data)
-      notifySyncResult(response.data)
+      notifySyncResult(response.data, showSync)
       if (!response.data.running) await load()
     } catch (error) {
-      reportRequestError(error, '同步失败，请查看 IPMS 同步明细')
+      reportRequestError(error, showSync ? '同步失败，请查看 IPMS 同步明细' : '同步请求失败')
       await load()
     } finally {
       submitting.current = false
@@ -384,7 +392,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     } catch { /* 统一请求层提示 */ }
   }
 
-  const editable = useMemo(() => layout.filter((field) => field.canEdit), [layout])
+  const editable = useMemo(() => canFill ? layout.filter((field) => field.canEdit) : [], [layout, canFill])
   const skipTargets = selectedItems.filter(awaitsSender)
   const skipNotice = async () => {
     try {
@@ -419,6 +427,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         if (!result) throw new Error(`缺少第 ${row.rowNumber} 行的预览结果，请重新预览`)
         if (result.status === 'READY') payload.push(row)
         if (result.status === 'READY_UPDATE') {
+          if (!canImportUpdate) throw new Error('没有覆盖已有工令的权限，请刷新后重新预览')
           const { expectedItemId, expectedUpdatedAt, expectedChangeHash } = result
           if (!expectedItemId || !expectedUpdatedAt || !expectedChangeHash?.trim())
             throw new Error(`第 ${row.rowNumber} 行缺少工令版本或变更摘要，请重新预览`)
@@ -639,7 +648,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     bomOn: { width: 124, render: (_, item) => date(item.bomOn) },
     drawingReleasedOn: { width: 110, render: (_, item) => date(item.drawingReleasedOn) },
     originalDueDate: { width: 120, render: (_, item) => date(item.originalDueDate) },
-    latestDueDate: { width: 120, render: (_, item) => <LatestDueCell item={item} /> },
+    latestDueDate: { width: 120, render: (_, item) => showHistory ? <LatestDueCell item={item} /> : date(item.latestDueDate) },
     quantity: { dataIndex: 'quantity', width: 88, align: 'center' },
     remark: { dataIndex: 'remark', width: 180, ellipsis: true },
   }
@@ -688,19 +697,19 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     { ...byColumn('importedAt', '导入时间', 'date'), ...sortable('importedAt'), title: '导入时间', width: 130, render: (_, item) => item.importedAt ? fmtTime(item.importedAt).slice(0, 16) : '-' },
     { ...byColumn('modifiedBy', '修改人', 'text'), title: '修改人', dataIndex: 'modifiedBy', width: 100, ellipsis: true, render: (value: string | null) => value || '-' },
     { ...byColumn('modifiedAt', '修改时间', 'date'), ...sortable('modifiedAt'), title: '修改时间', width: 130, render: (_, item) => item.modifiedAt ? fmtTime(item.modifiedAt).slice(0, 16) : '-' },
-    {
+    ...((showHistory || editable.length > 0) ? [{
       title: '操作', width: editable.length > 0 ? 92 : 76, align: 'center', fixed: 'right',
       render: (_, item) => <Space size={0}>
-        <Tooltip content="变更履历">
+        {showHistory && <Tooltip content="变更履历">
           <Button type="text" size="mini" icon={<IconHistory />} aria-label={`工令 ${item.workOrderNo} 变更履历`} onClick={() => setHistory(item)} />
-        </Tooltip>
+        </Tooltip>}
         {/* Who fills which column in is set per column (栏位设定); no column of yours, no edit action. */}
         {editable.length > 0 && <Tooltip content={item.closed ? '已出机记录不可编辑' : '编辑'}>
           <Button type="text" size="mini" disabled={item.closed} icon={<IconEdit />}
             aria-label={`编辑工令 ${item.workOrderNo}`} onClick={() => setEditing(item)} />
         </Tooltip>}
       </Space>,
-    },
+    } satisfies TableColumnProps<Item>] : []),
   ]
 
   return <Card className="page-card page-card--table outsource-list-page">
@@ -721,10 +730,15 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         {filters.sortField && <Button type="text" onClick={() => setSort()}>重置排序</Button>}
       </Space>
       <Space wrap className="outsource-list-actions">
-        {syncStatus && <SyncDetailsButton status={syncStatus} onRefresh={refreshSyncStatus}
-          submitting={syncing} onRetry={canSync ? syncNow : undefined} />}
-        {canSync && <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus?.ipmsConfigured || syncStatus.running || (selected.length > 0 && syncIds.length === 0)}
-          onClick={() => void syncNow()}>{syncIds.length > 0 ? `同步所选 (${syncIds.length})` : '立即同步'}</Button>}
+        {showSync && syncStatus && <SyncDetailsButton status={syncStatus} onRefresh={refreshSyncStatus}
+          submitting={syncing} onRetry={canSyncAll ? syncNow : undefined} />}
+        {canSync && (selected.length > 0 || !canSyncAll) && <Button icon={<IconSync />} loading={syncing}
+          disabled={!syncStatus?.ipmsConfigured || syncStatus.running || !syncIds.length}
+          onClick={() => void syncNow()}>{`同步所选 (${syncIds.length})`}</Button>}
+        {canSyncAll && !selected.length && <Popconfirm title="同步所有厂商的全部未出机工令？当前筛选条件不生效。"
+          disabled={!syncStatus.ipmsConfigured || syncStatus.running || syncing} onOk={() => syncNow()}>
+          <Button icon={<IconSync />} loading={syncing} disabled={!syncStatus.ipmsConfigured || syncStatus.running}>同步全部</Button>
+        </Popconfirm>}
         {canExport && <Button icon={<IconDownload />} loading={exporting} onClick={() => void exportItems()}>导出</Button>}
         {canDateImport && <Button icon={<IconUpload />} onClick={() => setDateImportOpen(true)}>导入BOM/发图</Button>}
         {canImport && <Button type="primary" icon={<IconUpload />} onClick={() => void openImport()}>导入</Button>}
@@ -741,7 +755,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         {canSend && openSelected.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
           <Button type="primary" icon={<IconEmail />} disabled={!!sendBlockedReason} onClick={() => setMailing(openSelected)}>发送邮件 ({openSelected.length})</Button>
         </Tooltip>}
-        {canSend && skipTargets.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
+        {canSend && permissions.has(OUTSOURCE_PERMISSIONS.skipNotice) && skipTargets.length > 0 && <Tooltip content={sendBlockedReason} disabled={!sendBlockedReason}>
           <span><Popconfirm disabled={!!sendBlockedReason}
             title={`将所选 ${skipTargets.length} 条标记为无需通知？不会发送邮件；之后仍可随时发送。`} onOk={skipNotice}>
             <Button disabled={!!sendBlockedReason}>无需通知 ({skipTargets.length})</Button>
@@ -781,7 +795,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         pagination={{
           current: page, pageSize, total, onChange: (next, size) => { setSelected([]); setPage(size === pageSize ? next : 1); setPageSize(size) },
         }} />}
-    <ItemHistoryDrawer item={history} onClose={() => setHistory(null)} />
+    {showHistory && <ItemHistoryDrawer item={history} onClose={() => setHistory(null)} />}
     <EditDialog item={editing} vendors={vendors} types={types} fields={editable} onClose={() => setEditing(null)}
       onSaved={async () => { const ids = editing ? [editing.id] : []; setEditing(null); await load(); offerMail(ids) }} />
     <BatchDialog visible={batchOpen} items={openSelectedItems} vendors={vendors} types={types} fields={editable} onClose={() => setBatchOpen(false)}
@@ -791,8 +805,8 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     <ExcelImportDialog<ImportRow> visible={importOpen} title="导入外发工令" templateName="外发工令导入模板.xlsx"
       requiredHeaders={ITEM_IMPORT_HEADERS} optionalHeaders={importTemplate.optionalHeaders} matchHeadersByName
       templateSheets={importTemplate.sheets} previewFields={importTemplate.columns.filter(column => column.key !== 'workOrderNo')}
-      maxRows={500} keyTitle="工令" updateExisting
-      notice={<>外发日期、工令、外发类型和外发厂商必填。相同工令按预览更新，文件内重复工令会跳过。客户、机型等优先取 IPMS，缺值时采用 Excel，两者都空才保留原值。其他可选栏位留空保留原值。填写权限见模板「说明」。最多 500 行。</>}
+      maxRows={500} keyTitle="工令" updateExisting={canImportUpdate}
+      notice={<>外发日期、工令、外发类型和外发厂商必填。{canImportUpdate ? '相同工令按预览更新' : '仅新增，已有工令会跳过'}，文件内重复工令会跳过。客户、机型等优先取 IPMS，缺值时采用 Excel，两者都空才保留原值。其他可选栏位留空保留原值。填写权限见模板「说明」。最多 500 行。</>}
       prepare={prepareImport} commit={commitImport}
       onImported={() => { void load() }} onClose={() => setImportOpen(false)} />
     <ExcelImportDialog<DateImportRow> visible={dateImportOpen} title="导入BOM时间与发图" templateName="BOM时间与发图导入模板.xlsx"

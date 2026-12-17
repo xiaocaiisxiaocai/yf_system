@@ -209,6 +209,12 @@ export class OemApi {
   retentionOptions = () => this.get<'GET /oem/retention-template-options', RetentionTemplate[]>('/oem/retention-template-options')
 
   // Administration (internal staff only)
+  exportCompanies = (params: { keyword?: string; status?: string }) =>
+    this.get<'GET /oem/companies/export', Api.OemCompanyExportRow[]>('/oem/companies/export', params)
+  exportAccounts = (params: { keyword?: string; status?: string }) =>
+    this.get<'GET /oem/accounts/export', Api.OemAccountExportRow[]>('/oem/accounts/export', params)
+  exportContacts = (params: { keyword?: string; status?: string }) =>
+    this.get<'GET /oem/company-contacts/export', Api.OemContactExportRow[]>('/oem/company-contacts/export', params)
   companies = (params: { page: number; pageSize: number; keyword?: string; status?: string }) =>
     this.get<'GET /oem/companies', Page<CompanyListItem>>('/oem/companies', params)
   importCompanies = (rows: Api.OemCompanyImportRow[]) =>
@@ -254,6 +260,8 @@ export class OemApi {
   }
 
   retentionTemplates = () => this.get<'GET /oem/retention-templates', RetentionTemplate[]>('/oem/retention-templates')
+  retentionImpact = (body: RetentionTemplateCreate) =>
+    this.post<'POST /oem/retention-templates/impact', Api.OemRetentionImpactResponse>('/oem/retention-templates/impact', body)
   createRetention = (body: RetentionTemplateCreate) =>
     this.post<'POST /oem/retention-templates', RetentionTemplate>('/oem/retention-templates', body)
   updateRetention = (id: number, body: RetentionTemplateUpdate) =>

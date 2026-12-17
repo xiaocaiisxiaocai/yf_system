@@ -34,8 +34,9 @@ public sealed class OutsourceVendorEmailService(IDbContextFactory<YfDbContext> d
     public async Task<OutsourceVendorEmailResponse[]> ListAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.Settings);
-        return await context.OutsourceVendorEmails.AsNoTracking()
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.Settings, OutsourcePermissions.RecipientSettings);
+        var allowed = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        return await context.OutsourceVendorEmails.AsNoTracking().Where(x => allowed.All || allowed.VendorIds.Contains(x.VendorId))
             .Join(context.OemCompanies, email => email.VendorId, vendor => vendor.Id, (email, vendor) => new { email, vendor })
             .OrderBy(x => x.vendor.Name).ThenBy(x => x.email.Id)
             .Select(x => new OutsourceVendorEmailResponse(x.email.Id, x.vendor.Id, x.vendor.Name, x.email.Email, x.email.UpdatedAt))
@@ -48,7 +49,8 @@ public sealed class OutsourceVendorEmailService(IDbContextFactory<YfDbContext> d
         var vendorId = request.VendorId ?? throw ApiException.BadRequest("请选择厂商");
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings, OutsourcePermissions.RecipientSettings);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).Require(vendorId);
         var vendor = await LockVendorAsync(context, vendorId, ct);
         if (vendor.Status != AccountStatuses.Active) throw ApiException.BadRequest("厂商已停用，不能新增外协邮箱");
         if (await context.OutsourceVendorEmails.CountAsync(x => x.VendorId == vendorId, ct) >= MaximumPerVendor)
@@ -69,8 +71,9 @@ public sealed class OutsourceVendorEmailService(IDbContextFactory<YfDbContext> d
         var email = OemValidation.Email(request.Email);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings, OutsourcePermissions.RecipientSettings);
         var row = await LockAsync(context, id, ct);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).Require(row.VendorId);
         var vendorName = await context.OemCompanies.Where(x => x.Id == row.VendorId).Select(x => x.Name).SingleAsync(ct);
         if (await context.OutsourceVendorEmails.AnyAsync(x => x.VendorId == row.VendorId && x.Id != id && x.Email == email, ct))
             throw ApiException.Conflict("该厂商已有这个外协邮箱");
@@ -91,8 +94,9 @@ public sealed class OutsourceVendorEmailService(IDbContextFactory<YfDbContext> d
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings, OutsourcePermissions.RecipientSettings);
         var row = await LockAsync(context, id, ct);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).Require(row.VendorId);
         var vendorName = await context.OemCompanies.Where(x => x.Id == row.VendorId).Select(x => x.Name).SingleAsync(ct);
         await context.OutsourceVendorEmails.Where(x => x.Id == id).ExecuteDeleteAsync(ct);
         await WriteAuditAsync(context, actor, "OUTSOURCE_VENDOR_EMAIL_DELETE", id, new { targetName = vendorName, vendor = vendorName, row.Email }, ct);
@@ -111,7 +115,7 @@ public sealed class OutsourceVendorEmailService(IDbContextFactory<YfDbContext> d
             throw ApiException.BadRequest($"导入行数需为 1–{MaximumImportRows} 行");
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings);
+        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.Settings, OutsourcePermissions.RecipientSettings);
         var requestedNames = request.Rows
             .Select(row => row.VendorName?.Trim() ?? "")
             .Where(name => name.Length > 0)
@@ -125,6 +129,8 @@ public sealed class OutsourceVendorEmailService(IDbContextFactory<YfDbContext> d
         // Lock every touched vendor in ascending id order before reading live status and existing addresses.
         var vendors = new Dictionary<string, OemCompany>(StringComparer.OrdinalIgnoreCase);
         var lockedVendorIds = new List<ulong>(candidateIds.Length);
+        var allowed = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        foreach (var id in candidateIds) allowed.Require(id);
         foreach (var vendorId in candidateIds)
         {
             var locked = await TryLockVendorAsync(context, vendorId, ct);

@@ -120,7 +120,8 @@ describe('ProjectList migrated behavior', () => {
     mocks.delete.mockResolvedValue({ data: {} })
   })
 
-  it('offers deletion of terminated projects the API marks deletable, without a global delete grant', async () => {
+  it.each([false, true])('主管辖区的已终止项目也需要删除权限，授权为 %s', async (granted) => {
+    if (granted) mocks.auth.permissions.push('project:delete')
     mocks.get.mockImplementation((url: string, config?: GetConfig) => {
       if (url === '/projects') return Promise.resolve({ data: page([{
         id: 77, name: '主管辖区已终止项目', supplierId: 8, supplierName: '厂商甲', status: 'TERMINATED',
@@ -137,6 +138,13 @@ describe('ProjectList migrated behavior', () => {
     expect(await screen.findByText('主管辖区已终止项目')).toBeInTheDocument()
     const terminatedRow = screen.getByText('主管辖区已终止项目').closest('tr')!
     const otherRow = screen.getByText('他人进行中项目').closest('tr')!
+    if (!granted) {
+      // Even a stale response reporting canDelete cannot keep the action on screen after revocation.
+      expect(within(terminatedRow).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+      expect(within(otherRow).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
+      expect(mocks.delete).not.toHaveBeenCalled()
+      return
+    }
     // Someone else's project is read-only: edit and delete stay in place but are disabled.
     expect(within(otherRow).getByRole('button', { name: '删除' })).toBeDisabled()
     expect(within(otherRow).getByRole('button', { name: '编辑' })).toBeDisabled()
@@ -144,7 +152,7 @@ describe('ProjectList migrated behavior', () => {
     expect(await screen.findByText(/确认删除项目“主管辖区已终止项目”/)).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '确定' }))
     await waitFor(() => expect(mocks.delete).toHaveBeenCalledWith('/projects/77'))
-    expect(mocks.auth.permissions).not.toContain('project:delete')
+    expect(mocks.auth.permissions).toContain('project:delete')
   })
 
   it('robot part selection ignores late vendors, rejects stale parts, creates and opens the started project', async () => {

@@ -141,6 +141,10 @@ public sealed partial class AnnouncementAcceptanceTests
         Assert.Equal(2, rows[files.Id()]["attachmentCount"]!.GetValue<int>());
         var detail = await w.Vendor.GetAsync($"{External}/{files.Id()}", Ct).Ok();
         Assert.Equal(new[] { guideId, packingId }, detail["assets"]!.AsArray().Select(a => a!.Id()));
+        // A management action alone does not grant reader endpoints, even inside the same department.
+        await w.PinManager.GetAsync(AssetUrl(Internal, files.Id(), guideId) + "?download=true", Ct).Status(HttpStatusCode.Forbidden);
+        await w.PinManager.GetAsync(AssetUrl(Internal, imageDraft.Id(), picture) + "?thumbnail=true", Ct).Status(HttpStatusCode.Forbidden);
+        await FileBytes(w.SectionReader, AssetUrl(Internal, files.Id(), guideId), guide, "application/pdf");
         await FileBytes(w.Vendor, AssetUrl(External, files.Id(), guideId), guide, "application/pdf");
         await FileBytes(w.Vendor, AssetUrl(External, files.Id(), packingId) + "?download=true", sheet, "application/pdf", true);
         await FileBytes(w.Vendor, AssetUrl(External, imageDraft.Id(), picture) + "?thumbnail=true", RichThumbnail, "image/jpeg");

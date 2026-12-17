@@ -18,10 +18,17 @@ public sealed partial class OutsourceItemService
     {
         var confirming = db.Database.CurrentTransaction is not null;
         var existing = await ExistingImportItemsAsync(db, inputs, confirming, ct);
+        var vendorScope = await OutsourceVendorScope.LoadAsync(db, actor.Id, ct);
+        // Check the existing and proposed vendors before returning any enriched preview or attempting an update.
+        foreach (var old in existing.Values) vendorScope.Require(old.VendorId);
+        foreach (var plan in plans)
+            if (plan.Item is { } next) vendorScope.Require(next.VendorId);
         var existingIds = existing.Values.Select(x => x.Id).ToArray();
         var stored = (await db.OutsourceItemValues.AsNoTracking().Where(value => existingIds.Contains(value.ItemId)).ToArrayAsync(ct))
             .ToLookup(value => value.ItemId);
         bool hasOptional = HasOptionalValues(inputs);
+        var canUpdate = existing.Count != 0 && await AccessService.HasPermissionAsync(db.Database.Connection(),
+            db.Database.Transaction(), actor.Id, OutsourcePermissions.ImportUpdate, ct);
         var editor = hasOptional || existing.Count != 0 ? await OutsourceEditor.LoadAsync(db, actor.Id, ct) : null;
         var canImportDates = hasOptional && await AccessService.HasPermissionAsync(db.Database.Connection(),
             db.Database.Transaction(), actor.Id, OutsourcePermissions.DateImport, ct);
@@ -31,6 +38,14 @@ public sealed partial class OutsourceItemService
             var plan = plans[index];
             var input = inputs[index];
             var before = existing.GetValueOrDefault(plan.Preview.WorkOrderNo);
+            if (before is not null && !canUpdate)
+            {
+                if (confirming && input.ExpectedItemId.HasValue) throw ApiException.Forbidden("没有覆盖已有工令的权限");
+                if (plan.Item is not null)
+                    plans[index] = plan with { Status = "SKIPPED", Item = null, Preview = plan.Preview with
+                        { Status = "SKIPPED", Message = "工令已存在，无覆盖权限，已跳过" } };
+                continue;
+            }
             if (confirming && (input.ExpectedItemId.HasValue || input.ExpectedUpdatedAt.HasValue || input.ExpectedChangeHash is not null)
                 && (before is null || before.Id != input.ExpectedItemId || input.ExpectedUpdatedAt is not { } expected
                     || Utc(before.UpdatedAt) != Utc(expected) || string.IsNullOrEmpty(input.ExpectedChangeHash)))

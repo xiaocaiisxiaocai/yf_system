@@ -31,7 +31,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261216030317_QueueManualOutsourceSync";
+    private const string Latest = "20261216090200_AddOutsourceSyncView";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -292,6 +292,41 @@ public sealed class MigrationRoundTripTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task SplitBoundariesPreservesOperationalReadOnlyAndDoesNotGrantSensitiveActions()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("split_boundaries", ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        const string before = "20261216030317_QueueManualOutsourceSync";
+        await migrator.MigrateAsync(before, ct);
+        await database.ExecuteAsync("""
+            INSERT IGNORE INTO permissions(code,name,type,parent_id,sort_no) VALUES
+              ('system:config','系统','MENU',NULL,1),('outsource','工令','MENU',NULL,2),
+              ('storage:manage','存储','ACTION',NULL,3),('backup:manage','备份','ACTION',NULL,4),
+              ('outsource:view','查看工令','ACTION',NULL,5);
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at)
+              VALUES(9210,'迁移查看者',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id)
+              SELECT 9210,id FROM permissions WHERE code IN ('storage:manage','backup:manage','outsource:view');
+            """, ct);
+        await migrator.MigrateAsync(Latest, ct);
+        await using var conn = await database.Database.OpenAsync(ct);
+        async Task<string[]> Grants() => (await conn.QueryAsync<string>(new CommandDefinition(
+            "SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=9210 ORDER BY p.code",
+            cancellationToken: ct))).ToArray();
+        Assert.Equal(["backup:manage", "backup:view", "outsource:view", "storage:manage", "storage:view"], await Grants());
+        Assert.Equal(4, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM permissions WHERE code IN ('outsource:contact_view','outsource:spec_view','backup:run','outsource:sync_view')"));
+        await conn.ExecuteAsync("DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id WHERE rp.role_id=9210 AND p.code='storage:view'");
+        // The isolated database pool has one slot. Release it while the migrator opens its own connection.
+        await conn.CloseAsync();
+        await migrator.MigrateAsync(before, ct);
+        await migrator.MigrateAsync(Latest, ct);
+        await conn.OpenAsync(ct);
+        Assert.DoesNotContain("storage:view", await Grants());
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task SplitManagementActionsCopiesRoleGrantsAndPersonalOverridesFromTheOriginalAction()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -439,7 +474,7 @@ public sealed class MigrationRoundTripTests
 
         await migrator.MigrateAsync(BeforeElectricalHandoff, ct);
         var beforeElectricalHandoff = await SchemaAsync(database, ct);
-        foreach (var prefix in new[] { "table|mes_function_spec_revisions|", "column|outsource_items|ipms_refresh_token|",
+        foreach (var prefix in new[] { "table|outsource_vendor_scopes|", "table|mes_function_spec_revisions|", "column|outsource_items|ipms_refresh_token|",
                      "column|outsource_sync_state|last_report_json|", "column|outsource_sync_state|manual_job_json|" })
         {
             Assert.Contains(latestSchema, line => line.StartsWith(prefix, StringComparison.Ordinal));

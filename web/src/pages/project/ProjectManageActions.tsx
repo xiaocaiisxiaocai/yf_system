@@ -38,7 +38,7 @@ export default function ProjectManageActions({ project, onChanged }: Props) {
   const isInternal = user?.userType === 'INTERNAL'
   const canEdit = project.canManage && hasPerm('project:update') && project.status === 'IN_PROGRESS'
   const canTransfer = project.canTransfer && hasPerm('project:transfer')
-  const canCopy = isInternal && hasPerm('project:create')
+  const canCopy = isInternal && hasPerm('project:create') && hasPerm('project:copy')
 
   const [editOpen, setEditOpen] = useState(false)
 
@@ -180,14 +180,14 @@ export default function ProjectManageActions({ project, onChanged }: Props) {
         </Button>
       )}
       {showCopyJobs && <Button size="small" onClick={() => setCopyJobsOpen(true)}>复制任务</Button>}
-      {project.canDelete && (
+      {hasPerm('project:delete') && project.canDelete && (
         <DangerPopconfirm title={`确认删除项目“${project.name}”？其中全部文件、留言和上传记录将一并永久删除，无法恢复。`} onOk={remove}>
           <Button size="small" status="danger">删除</Button>
         </DangerPopconfirm>
       )}
 
       <ProjectFormModal
-        visible={editOpen}
+        visible={canEdit && editOpen}
         project={editOpen ? project as ProjectSummary : null}
         onCancel={() => setEditOpen(false)}
         onSaved={() => { setEditOpen(false); onChanged() }}
@@ -197,7 +197,7 @@ export default function ProjectManageActions({ project, onChanged }: Props) {
       <Modal
         className="form-dialog"
         title="变更负责人"
-        visible={transferOpen}
+        visible={canTransfer && transferOpen}
         onOk={submitTransfer}
         onCancel={closeTransfer}
         confirmLoading={transferring}
@@ -235,7 +235,7 @@ export default function ProjectManageActions({ project, onChanged }: Props) {
       <Modal
         className="form-dialog"
         title="复制项目"
-        visible={copyOpen}
+        visible={canCopy && copyOpen}
         onOk={submitCopy}
         onCancel={closeCopy}
         confirmLoading={copying}
@@ -261,7 +261,7 @@ export default function ProjectManageActions({ project, onChanged }: Props) {
         className="project-copy-jobs-drawer"
         width="min(560px, 100vw)"
         title="复制任务"
-        visible={copyJobsOpen}
+        visible={canCopy && copyJobsOpen}
         onCancel={() => setCopyJobsOpen(false)}
         footer={null}
         unmountOnExit

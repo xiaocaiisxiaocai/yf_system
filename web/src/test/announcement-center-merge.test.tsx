@@ -30,14 +30,14 @@ function mount(realm: Realm, entry = '/announcements') {
       <Where />
     </MemoryRouter>
   </OemProvider></QueryClientProvider>)
-  return { list }
+  return { list, get: http.get }
 }
 
 afterEach(() => vi.restoreAllMocks())
 
 describe('公告中心合并公告管理', () => {
   it('有管理权限的内部账号可在公告中心切到管理视图并新建公告', async () => {
-    useAuth.setState({ permissions: ['announcement:publish'] })
+    useAuth.setState({ permissions: ['announcement:view', 'announcement:publish'] })
     const { list } = mount('internal')
     expect(await screen.findByText('暂无公告')).toBeVisible()
     expect(list).not.toHaveBeenCalled()
@@ -51,7 +51,7 @@ describe('公告中心合并公告管理', () => {
   })
 
   it('有发布权限的内部账号在公告视图直接看到发布入口，空状态里也有', async () => {
-    useAuth.setState({ permissions: ['announcement:publish'] })
+    useAuth.setState({ permissions: ['announcement:view', 'announcement:publish'] })
     vi.spyOn(managementApi, 'options').mockResolvedValue({ departmentId: 4, departmentName: '研发部', departments: [], companies: [] } as never)
     mount('internal')
     expect(await screen.findByText('暂无公告')).toBeVisible()
@@ -61,21 +61,31 @@ describe('公告中心合并公告管理', () => {
   })
 
   it('只有读者权限的账号看不到发布入口', async () => {
-    useAuth.setState({ permissions: ['announcement:reads'] })
+    useAuth.setState({ permissions: ['announcement:view'] })
     mount('internal')
     expect(await screen.findByText('暂无公告')).toBeVisible()
     expect(screen.queryByRole('button', { name: '发布公告' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '发布第一条公告' })).not.toBeInTheDocument()
   })
 
-  it.each(['announcement:reads', 'announcement:delete'])('仅持有 %s 时可直接进入管理视图', async (permission) => {
+  it.each([[], ['outsource:view'], ['announcement:external']].map(permissions => ({ permissions })))('无阅读和管理权限时不发起任何公告请求 $permissions', ({ permissions }) => {
+    useAuth.setState({ permissions })
+    const { get, list } = mount('internal', '/announcements?view=manage')
+    expect(screen.getByText('无公告访问权限')).toBeVisible()
+    expect(get).not.toHaveBeenCalled()
+    expect(list).not.toHaveBeenCalled()
+  })
+
+  it.each(['announcement:publish', 'announcement:reads', 'announcement:delete'])('仅持有 %s 时可直接进入管理视图', async (permission) => {
     useAuth.setState({ permissions: [permission] })
-    mount('internal', '/announcements?view=manage')
+    const { get } = mount('internal')
     expect(await screen.findByText('待发布的草稿')).toBeVisible()
+    expect(get).not.toHaveBeenCalled()
+    expect(screen.queryByRole('radio', { name: '公告' })).toBeNull()
   })
 
   it.each([
-    ['internal', [] as string[]],
+    ['internal', ['announcement:view']],
     ['oem', ['announcement:publish']],
   ] as const)('%s 账号没有管理入口，地址带 view=manage 也只看到读者视图', async (realm, grants) => {
     useAuth.setState({ permissions: [...grants] })

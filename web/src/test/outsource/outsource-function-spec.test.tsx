@@ -32,7 +32,7 @@ const spec: OutsourceFunctionSpecResponse = {
 function renderList(items: OutsourceItemResponse[]) {
   useAuth.setState({
     token: 'token', user: { id: 7, employeeNo: 'buyer', realName: '采购', email: '', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
-    permissions: ['outsource:view'], generation: 1, mustChangePassword: false, booted: true,
+    permissions: ['outsource:view', 'outsource:spec_view'], generation: 1, mustChangePassword: false, booted: true,
   })
   const fields = [{ key: 'workOrderNo', label: '工令', pinned: true }, { key: 'functionSpec', label: '功能规范书', pinned: false }]
     .map((field) => ({ ...field, category: 'FIXED', dataType: 'TEXT', options: [], vendorVisible: true, vendorEditable: false, canEdit: false }))
@@ -94,7 +94,7 @@ describe('外发工令功能规范书', () => {
   it('包内文件阅读明细按工令、压缩包版本及成员编号查询', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     const get = renderList([item(1, 'Test-2026-1')])
-    useAuth.setState({ permissions: ['outsource:view', 'oem:audit_view'] })
+    useAuth.setState({ permissions: ['outsource:view', 'outsource:spec_view', 'oem:audit_view'] })
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '功能规范书：Test-2026-1' }))
     await user.click(await screen.findByRole('button', { name: '预览 资料包.rar' }))
@@ -109,7 +109,7 @@ describe('外发工令功能规范书', () => {
   it('有审计权限才能按当前工令和文件查看阅读明细，正文编号 0 也要传递', async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 })
     const get = renderList([item(1, 'Test-2026-1')])
-    useAuth.setState({ permissions: ['outsource:view', 'oem:audit_view'] })
+    useAuth.setState({ permissions: ['outsource:view', 'outsource:spec_view', 'oem:audit_view'] })
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
     await user.click(await screen.findByRole('button', { name: '功能规范书：Test-2026-1' }))
     const row = (await screen.findByText('Test-2026-1.pdf')).closest('li')!

@@ -43,7 +43,8 @@ public sealed record UserCreate(
     IReadOnlyList<DataScopeEntry>? Scopes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NetworkScope = null,
     IReadOnlyList<ulong>? OutsourceImportTypeIds = null,
-    IReadOnlyList<ulong>? OutsourceSendTypeIds = null);
+    IReadOnlyList<ulong>? OutsourceSendTypeIds = null,
+    string? ExpectedScopeVersion = null);
 public sealed record UserUpdate(
     string? RealName = null,
     string? Email = null,
@@ -58,7 +59,8 @@ public sealed record UserUpdate(
     IReadOnlyList<PermissionOverride>? PermissionOverrides = null,
     string? ExpectedAuthorizationVersion = null,
     IReadOnlyList<ulong>? ConfirmedLastImportTypeIds = null,
-    IReadOnlyList<ulong>? ConfirmedLastSendTypeIds = null);
+    IReadOnlyList<ulong>? ConfirmedLastSendTypeIds = null,
+    string? ExpectedScopeVersion = null);
 public sealed record PermissionOverride([property: JsonRequired] ulong PermissionId, [property: JsonRequired] string Effect);
 public sealed record UserAccessPermission(ulong Id, string Code, string Name, string Type, ulong? ParentId,
     bool FromRole, string? Override, bool Effective);
@@ -79,7 +81,7 @@ public sealed record SupplierAccountCreate(
 public sealed record SupplierContactUpsert([property: JsonRequired] string Name, [property: JsonRequired] string Email, int? SortNo = null);
 public sealed record SupplierContactImportRow(int RowNumber, [property: JsonRequired] string Name, [property: JsonRequired] string Email, int? SortNo = null);
 public sealed record SupplierContactImportRequest([property: JsonRequired] SupplierContactImportRow[] Rows);
-public sealed record DepartmentLeaderRequest(ulong? LeaderUserId);
+public sealed record DepartmentLeaderRequest(ulong? LeaderUserId, string? ExpectedOrganizationVersion = null);
 
 public sealed record InternalUserImportRow(
     int RowNumber,
@@ -167,10 +169,11 @@ public sealed record DepartmentTreeNode(
     int SortNo,
     string Status,
     DepartmentLeaderBrief? Leader,
-    IReadOnlyList<DepartmentTreeNode> Children);
+    IReadOnlyList<DepartmentTreeNode> Children,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? OrganizationVersion = null);
 
 public sealed record DepartmentLeaderResponse(
-    ulong Id, string Name, string Kind, DepartmentLeaderBrief? Leader);
+    ulong Id, string Name, string Kind, DepartmentLeaderBrief? Leader, string? OrganizationVersion = null);
 
 public sealed record PermissionResponse(
     ulong Id, string Code, string Name, string Type, ulong? ParentId, int SortNo, bool Grantable, bool SupplierAssignable);
@@ -188,7 +191,10 @@ public sealed record RoleResponse(
     // 系统管理员：固定拥有全部权限，角色页只能查看。
     bool PermissionsFixed,
     DateTime CreatedAt,
-    string AuthorizationVersion);
+    string AuthorizationVersion,
+    IReadOnlyList<RoleOverrideCount> MemberOverrides);
+
+public sealed record RoleOverrideCount(ulong PermissionId, int Grants, int Denials);
 
 public sealed record RoleOption(ulong Id, string Name);
 

@@ -181,16 +181,28 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     expect(api.deleteAccount).not.toHaveBeenCalled()
   })
 
+  it('目录维护不包含密码重置、账号启停、批量导入导出和全厂商通知名单', async () => {
+    // 账号和联络人共用同一行，排除联络人自身的启停按钮。
+    const api = baseApi({ contacts: vi.fn().mockResolvedValue([]) })
+    renderDirectory(api, ['oem:company_manage', 'oem:account_manage', 'oem:contact_manage'])
+    const panel = await findAccountsPanel()
+    expect(await within(panel).findByText('OEM_0031')).toBeVisible()
+    const row = within(panel).getByText('OEM_0031').closest('tr')!
+    for (const name of ['重置密码', '停用', '启用']) expect(within(row).queryByRole('button', { name })).toBeNull()
+    for (const name of ['导入', '导出', '可通知人员（全部厂商）']) expect(screen.queryByRole('button', { name })).toBeNull()
+    expect(api.allInternalRecipients).not.toHaveBeenCalled()
+  })
+
   it('撤回账号管理后立即关闭依赖账号列表的导入对话框', async () => {
     const api = baseApi()
-    const view = renderDirectory(api, ['oem:account_manage'])
+    const view = renderDirectory(api, ['oem:account_manage', 'oem:account_import'])
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '导入' }))
     fireEvent.click(await screen.findByText('导入账号'))
     expect(await screen.findByRole('dialog', { name: '导入 ODM/OEMA 厂商账号' })).toBeVisible()
     view.rerender(directoryElement(api, ['oem:company_manage', 'oem:contact_manage']))
     expect(screen.queryByRole('dialog', { name: '导入 ODM/OEMA 厂商账号' })).not.toBeInTheDocument()
-    view.rerender(directoryElement(api, ['oem:account_manage']))
+    view.rerender(directoryElement(api, ['oem:account_manage', 'oem:account_import']))
     expect(screen.queryByRole('dialog', { name: '导入 ODM/OEMA 厂商账号' })).not.toBeInTheDocument()
   })
 
@@ -216,7 +228,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
 
   it('一个账号对应多位联络人时，账号各格纵向合并为一格', async () => {
     const api = baseApi({ contacts: vi.fn().mockResolvedValue([contact(), contact({ id: 42, name: '李小华', email: 'xh.li@example.test' })]) })
-    renderDirectory(api, ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
+    renderDirectory(api, ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:account_reset'])
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('李小华')).toBeVisible()
     expect(within(panel).getAllByText('OEM_0031')).toHaveLength(1)
@@ -280,7 +292,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     renderDirectory(baseApi({
       allInternalRecipients: vi.fn().mockResolvedValue([person, leader]),
       setRecipientRemovedFromAll,
-    }), ['oem:company_manage', 'oem:contact_manage'])
+    }), ['oem:company_manage', 'oem:contact_manage', 'oem:recipient_manage'])
 
     await within(vendorPanel()).findByText('精工制造有限公司')
     expect(within(summarySection()).queryByRole('button', { name: '可通知人员（全部厂商）' })).not.toBeInTheDocument()
@@ -350,7 +362,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       userId: 100 + index, employeeNo: `E${100 + index}`, realName: `人员${String(index + 1).padStart(2, '0')}`, departmentName: '采购课',
       email: `p${index}@example.invalid`, canReceive: true, unavailableReason: null, removed: false,
     }))
-    renderDirectory(baseApi({ allInternalRecipients: vi.fn().mockResolvedValue(people) }), ['oem:company_manage', 'oem:contact_manage'])
+    renderDirectory(baseApi({ allInternalRecipients: vi.fn().mockResolvedValue(people) }), ['oem:company_manage', 'oem:contact_manage', 'oem:recipient_manage'])
 
     await user.click(await screen.findByRole('button', { name: '可通知人员（全部厂商）' }))
     const drawer = (await screen.findByText('人员01（E100）')).closest<HTMLElement>('.arco-drawer')!
@@ -363,7 +375,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
   })
 
   it('账号和联络人 Excel 批量入口位于 ODM/OEMA 厂商总表页', async () => {
-    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
+    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:company_import', 'oem:contact_import', 'oem:account_import', 'oem:company_export', 'oem:account_export', 'oem:contact_export'])
 
     const user = userEvent.setup()
     await user.click(await screen.findByRole('button', { name: '导入' }))
@@ -378,7 +390,8 @@ describe('ODM/OEMA 厂商与账号目录', () => {
   it('ODM/OEMA账号导出不包含姓名、邮箱或任何密码列', async () => {
     vi.mocked(downloadExcelWorkbook).mockClear()
     const user = userEvent.setup()
-    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
+    const exportAccountsApi = vi.fn().mockResolvedValue([{ companyName: '甲厂商', employeeNo: 'OEM42', status: 'ACTIVE', lastLoginAt: null }])
+    renderDirectory(baseApi({ exportAccounts: exportAccountsApi }), ['oem:account_manage', 'oem:account_export'])
 
     await user.click(await screen.findByRole('button', { name: '导出' }))
     const exportAccounts = await screen.findByRole('menuitem', { name: '导出账号' })
@@ -388,7 +401,9 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await waitFor(() => expect(downloadExcelWorkbook).toHaveBeenCalledTimes(1))
 
     const sheets = vi.mocked(downloadExcelWorkbook).mock.calls[0][1]
+    expect(exportAccountsApi).toHaveBeenCalledTimes(1)
     expect(sheets).toHaveLength(1)
+    expect(sheets[0].rows).toEqual([['甲厂商', 'OEM42', 'ACTIVE', '']])
     expect(sheets[0].headers).toEqual(['厂商名称', '账号', '状态', '最近登录'])
     expect(sheets[0].headers).not.toContain('姓名')
     expect(sheets[0].headers).not.toContain('邮箱')
@@ -402,7 +417,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
   ])('%s模板的数据表包含一行范例', async (menu, title, filename, headers, example) => {
     const user = userEvent.setup()
     vi.mocked(downloadExcelWorkbook).mockClear()
-    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
+    renderDirectory(baseApi(), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:company_import', 'oem:contact_import', 'oem:account_import'])
 
     await user.click(await screen.findByRole('button', { name: '导入' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: menu }))
@@ -502,7 +517,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const backendReason = '该厂商有含业务记录的草稿，草稿仅创建人可见。须保留一个启用账号，请先启用其他账号或停用厂商。'
     const accounts = vi.fn().mockResolvedValue([account()])
     const setAccountStatus = vi.fn().mockRejectedValue({ response: { status: 409, data: { code: 40901, message: backendReason } } })
-    renderDirectory(baseApi({ accounts, setAccountStatus }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
+    renderDirectory(baseApi({ accounts, setAccountStatus }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:account_status'])
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('OEM_0031')).toBeVisible()
     const accountRow = within(panel).getByText('OEM_0031').closest('tr')!
@@ -574,6 +589,17 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     fireEvent.click(within(confirmDialog).getByRole('button', { name: /确\s*定/ }))
     await waitFor(() => expect(companies).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(screen.queryByText(`停用失败：${backendReason}`)).not.toBeInTheDocument())
+  })
+
+  it('保留维护但撤销删除厂商时，已经打开的删除确认框也关闭', async () => {
+    const api = baseApi()
+    const view = renderDirectory(api, ['oem:company_manage', 'oem:company_delete'])
+    await screen.findByRole('heading', { name: '精工制造有限公司' })
+    fireEvent.click(within(summarySection()).getByRole('button', { name: '删除' }))
+    expect(await screen.findByRole('button', { name: '确认删除' })).toBeVisible()
+    view.rerender(directoryElement(api, ['oem:company_manage']))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '确认删除' })).toBeNull())
+    expect(api.deleteCompany).not.toHaveBeenCalled()
   })
 
   it('厂商删除忽略同步重复确认，并在删掉末页唯一行后回退一页', async () => {
@@ -693,7 +719,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
       numericCells: new Set(['账号']),
     }])
     const accounts = vi.fn().mockResolvedValue([account({ status: 'DISABLED' })])
-    renderDirectory(baseApi({ accounts }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage'])
+    renderDirectory(baseApi({ accounts }), ['oem:company_manage', 'oem:contact_manage', 'oem:account_manage', 'oem:account_import'])
 
     const panel = await findAccountsPanel()
     expect(await within(panel).findByText('该厂商所有账号均已停用，暂时无法登录门户接收或回传文件。')).toBeVisible()

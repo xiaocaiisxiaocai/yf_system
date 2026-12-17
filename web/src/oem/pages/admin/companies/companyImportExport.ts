@@ -57,7 +57,7 @@ export interface OemContactImportPayload {
   sortNo: number
 }
 
-/** 逐页取回全部厂商（导入校验与导出共用）。 */
+/** 逐页取回全部厂商用于导入校验。导出单独授权并由服务端记入审计。。 */
 export async function fetchAllCompanies(api: OemApi, search?: string, filterStatus?: string): Promise<Company[]> {
   const pageSize = 100
   const first = await api.companies({ page: 1, pageSize, keyword: search || undefined, status: filterStatus })
@@ -141,7 +141,7 @@ export const importCompanies = (api: OemApi, rows: OemCompanyImportPayload[]) =>
 
 export async function exportCompanies(api: OemApi, keyword: string, status: string | undefined) {
   try {
-    const all = await fetchAllCompanies(api, keyword, status)
+    const all = await api.exportCompanies({ keyword: keyword || undefined, status })
     const rows = all.map(company => [
       company.name,
       company.remark ?? '', company.status, String(company.accountCount ?? 0), String(company.activeAccountCount ?? 0), String(company.contactCount ?? 0),
@@ -198,12 +198,8 @@ export const importAccounts = (api: OemApi, rows: OemAccountImportPayload[]) =>
 
 export async function exportAllAccounts(api: OemApi, keyword: string, status: string | undefined) {
   try {
-    const all = await fetchAllCompanies(api, keyword, status)
-    const data: string[][] = []
-    for (const company of all) {
-      const accounts = await api.accounts(company.id)
-      data.push(...accounts.map(account => [company.name, account.employeeNo, account.status, account.lastLoginAt ?? '']))
-    }
+    const all = await api.exportAccounts({ keyword: keyword || undefined, status })
+    const data = all.map(account => [account.companyName, account.employeeNo, account.status, account.lastLoginAt ?? ''])
     await downloadExcelWorkbook('ODM-OEMA账号.xlsx', [
       { name: '数据', headers: [...OEM_ACCOUNT_EXPORT_HEADERS], rows: data },
     ])
@@ -263,12 +259,8 @@ export const importContacts = (api: OemApi, rows: OemContactImportPayload[]) =>
 
 export async function exportAllContacts(api: OemApi, keyword: string, status: string | undefined) {
   try {
-    const all = await fetchAllCompanies(api, keyword, status)
-    const data: string[][] = []
-    for (const company of all) {
-      const contacts = await api.contacts(company.id)
-      data.push(...contacts.map(contact => [company.name, contact.name, contact.email ?? '', String(contact.sortNo), contact.status]))
-    }
+    const all = await api.exportContacts({ keyword: keyword || undefined, status })
+    const data = all.map(contact => [contact.companyName, contact.name, contact.email ?? '', String(contact.sortNo), contact.status])
     await downloadExcelWorkbook('ODM-OEMA联络人.xlsx', [
       { name: '数据', headers: [...OEM_CONTACT_IMPORT_HEADERS, ...OEM_CONTACT_EXPORT_HEADERS], rows: data },
       ...OEM_CONTACT_WORKBOOK.slice(1),

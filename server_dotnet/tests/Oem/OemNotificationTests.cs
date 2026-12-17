@@ -199,7 +199,8 @@ public sealed class OemNotificationTests
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
         var world = await OutboundWorldAsync(host, ct);
-        var noMail = await host.CreateInternalUserAsync("zp_nomail", "NoMail#2026xx", ["oem:transfer_view", "oem:file_download"], world.Org.Section, ct);
+        var notReceiving = await host.CreateInternalUserAsync("zp_no_recipient", "NotReceiving#2026", ["oem:transfer_view", "oem:file_download"], world.Org.Section, ct);
+        var noMail = await host.CreateInternalUserAsync("zp_nomail", "NoMail#2026xx", ["oem:transfer_view", "oem:file_download", "oem:receive"], world.Org.Section, ct);
         await using (var conn = await host.OpenAsync(ct))
             await conn.ExecuteAsync("UPDATE users SET email='' WHERE id=@noMail", new { noMail });
 
@@ -207,6 +208,7 @@ public sealed class OemNotificationTests
         var choices = (await world.Vendor.GetAsync("/api/v1/oem/transfer-recipient-choices", ct).Ok()).AsArray()
             .Select(item => item!["userId"]!.GetValue<ulong>()).ToArray();
         Assert.Contains(noMail, choices);
+        Assert.DoesNotContain(notReceiving, choices);
 
         var draft = await world.Vendor.PostAsync("/api/v1/oem/transfers", new { title = "无邮箱接收人", outsourceItemId = world.OutsourceItemId }, ct).Ok();
         var id = TransferId(draft);
@@ -243,7 +245,7 @@ public sealed class OemNotificationTests
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
         var world = await OutboundWorldAsync(host, ct);
-        var receiver = await host.CreateInternalUserAsync("zp_receiver", "Receiver#2026x", ["oem:transfer_view", "oem:file_download"], world.Org.Section, ct);
+        var receiver = await host.CreateInternalUserAsync("zp_receiver", "Receiver#2026x", ["oem:transfer_view", "oem:file_download", "oem:receive"], world.Org.Section, ct);
         ulong viewer, admin;
         await using (var conn = await host.OpenAsync(ct))
         {
@@ -345,7 +347,7 @@ public sealed class OemNotificationTests
         Assert.Contains("没有可通知的公司人员", refused.Body);
 
         // Newly created staff with view + download join every list automatically.
-        var newcomer = await host.CreateInternalUserAsync("zp_newcomer", "Newcomer#2026x", ["oem:transfer_view", "oem:file_download"], world.Org.Section, ct);
+        var newcomer = await host.CreateInternalUserAsync("zp_newcomer", "Newcomer#2026x", ["oem:transfer_view", "oem:file_download", "oem:receive"], world.Org.Section, ct);
         Assert.Equal([newcomer], await ChoicesAsync());
     }
 
@@ -355,7 +357,7 @@ public sealed class OemNotificationTests
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
         var world = await OutboundWorldAsync(host, ct);
-        var receiver = await host.CreateInternalUserAsync("zp_receiver", "Receiver#2026x", ["oem:transfer_view", "oem:file_download"], world.Org.Section, ct);
+        var receiver = await host.CreateInternalUserAsync("zp_receiver", "Receiver#2026x", ["oem:transfer_view", "oem:file_download", "oem:receive"], world.Org.Section, ct);
         var receiverClient = await host.LoginInternalAsync("zp_receiver", "Receiver#2026x", ct);
         static ulong[] Ids(JsonNode page) => page["list"]!.AsArray().Select(item => item!.Id()).ToArray();
 
@@ -394,7 +396,7 @@ public sealed class OemNotificationTests
         Assert.Contains(TransferId(outbound), Ids(await leader.GetAsync("/api/v1/oem/transfers", ct).Ok()));
         await leader.GetAsync($"/api/v1/oem/transfers/{id}", ct).Ok();
         var otherOrg = await host.CreateOrgPathAsync("别的组织", ct);
-        var otherLeaderId = await host.CreateInternalUserAsync("zp_leader2", "Leader2#2026x", ["oem:transfer_view", "oem:file_download"], otherOrg.Section, ct);
+        var otherLeaderId = await host.CreateInternalUserAsync("zp_leader2", "Leader2#2026x", ["oem:transfer_view", "oem:file_download", "oem:receive"], otherOrg.Section, ct);
         await world.Admin.PutAsync($"/api/v1/admin/departments/{otherOrg.Section}/leader", new { leaderUserId = otherLeaderId }, ct).Ok();
         var otherLeader = await host.LoginInternalAsync("zp_leader2", "Leader2#2026x", ct);
         Assert.Empty(Ids(await otherLeader.GetAsync("/api/v1/oem/transfers", ct).Ok()));

@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createAppQueryClient } from '../api/queryClient'
 import { useAuth } from '../store/auth'
 import AnnouncementEditor from '../announcements/AnnouncementEditor'
@@ -24,6 +24,7 @@ const radio = (label: string) => screen.getByRole('radio', { name: label })
 const mountPage = (client = createAppQueryClient()) => render(<QueryClientProvider client={client}><AnnouncementManagementPage /></QueryClientProvider>)
 
 afterEach(() => { vi.restoreAllMocks(); window.localStorage.clear() })
+beforeEach(() => { useAuth.setState({ permissions: ['announcement:publish', 'announcement:external'] }) })
 beforeAll(() => {
   // The real rich-text editor measures the caret when pasting. jsdom has no layout.
   if (!Range.prototype.getClientRects) Object.defineProperty(Range.prototype, 'getClientRects', { value: () => [] })
@@ -31,6 +32,20 @@ beforeAll(() => {
 })
 
 describe('公告管理端', () => {
+  it('只有内部发布时，复制公告也不带出厂商受众', async () => {
+    useAuth.setState({ permissions: ['announcement:publish'] })
+    const create = vi.spyOn(managementApi, 'create').mockResolvedValue({ ...source, status: 'DRAFT', externalScope: null, companies: [] })
+    const publish = vi.spyOn(managementApi, 'publish').mockResolvedValue(undefined)
+    render(<AnnouncementEditor copy source={source} options={options} onClose={vi.fn()} onSaved={vi.fn()} />)
+    expect(screen.queryByRole('radio', { name: '全部 ODM/OEMA 公司' })).toBeNull()
+    expect(screen.queryByRole('radio', { name: '指定 ODM/OEMA 公司' })).toBeNull()
+    click('发布')
+    expect(screen.getByText(/外部：不对外发布/)).toBeVisible()
+    click('确认发布')
+    await waitFor(() => expect(publish).toHaveBeenCalledOnce())
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ externalScope: null, companyIds: [] }))
+  })
+
   it.each(['新建公告', '复制'])('%s 缺少发布部门时先提示并支持重新检查，不建立空草稿', async action => {
     useAuth.setState({ permissions: ['announcement:publish'] })
     vi.spyOn(managementApi, 'list').mockResolvedValue({ list: [source], total: 1, page: 1, pageSize: 100 })
@@ -113,13 +128,14 @@ describe('公告管理端', () => {
     expect(screen.queryByRole('button', { name: '复制' })).not.toBeInTheDocument()
   })
 
-  it('新公告默认本部门、全部 ODM/OEMA 公司，发布前预览列出无账号厂商，发布重试复用已保存草稿', async () => {
+  it('新公告默认仅本部门，明确选择全部厂商后发布前预览列出无账号厂商，发布重试复用已保存草稿', async () => {
     const create = vi.spyOn(managementApi, 'create').mockResolvedValue({ ...source, id: 21, version: 1, status: 'DRAFT' })
     const publish = vi.spyOn(managementApi, 'publish').mockRejectedValueOnce(new Error('暂时无法发布')).mockResolvedValue(undefined)
     const saved = vi.fn()
     render(<AnnouncementEditor copy={false} options={options} onClose={vi.fn()} onSaved={saved} />)
     expect(radio('本部门')).toBeChecked()
-    expect(radio('全部 ODM/OEMA 公司')).toBeChecked()
+    expect(radio('不对外发布')).toBeChecked()
+    fireEvent.click(radio('全部 ODM/OEMA 公司'))
     fireEvent.change(screen.getByRole('textbox', { name: '公告标题' }), { target: { value: '收货要求' } })
     const user = userEvent.setup()
     const textbox = await screen.findByRole('textbox', { name: '公告正文' })
@@ -339,13 +355,13 @@ describe('公告管理端', () => {
     expect(remove).toHaveBeenCalledWith(21)
   })
 
-  it('新公告预填上次的内部范围，外部仍默认全部，改选指定时带出上次的公司（已不存在的剔除）', async () => {
+  it('新公告预填上次的内部范围，默认不对外发布，改选指定时带出上次的公司（已不存在的剔除）', async () => {
     window.localStorage.setItem('yf:announcement-audience:anonymous', JSON.stringify({
       internalScope: 'SELECTED', externalScope: 'SELECTED', departmentIds: [7, 99], companyIds: [8, 77],
     }))
     render(<AnnouncementEditor copy={false} options={options} onClose={vi.fn()} onSaved={vi.fn()} />)
     expect(radio('指定部门')).toBeChecked()
-    expect(radio('全部 ODM/OEMA 公司')).toBeChecked()
+    expect(radio('不对外发布')).toBeChecked()
     fireEvent.click(radio('指定 ODM/OEMA 公司'))
     expect(screen.getAllByText('甲公司').length).toBeGreaterThan(0)
   })

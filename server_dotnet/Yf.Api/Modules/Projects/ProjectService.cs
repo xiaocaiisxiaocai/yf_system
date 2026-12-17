@@ -91,7 +91,7 @@ internal sealed partial class ProjectService(
         var deletionScope = await ProjectDeletionAuthorization.LoadScopeAsync(conn, tx, current, ct);
         await tx.CommitAsync(ct);
         return ProjectJson.Page(rows.Select(row => ProjectJson.Project(
-            row, current.IsInternal, current.Id, deletionScope.CanDelete(row.SectionId), deletionScope.CanSupervise(row.SectionId))).ToArray(),
+            row, current.IsInternal, current.Id, deletionScope.CanDelete, deletionScope.CanSupervise(row.SectionId))).ToArray(),
             total, actualPage, size);
     }
 
@@ -124,7 +124,7 @@ internal sealed partial class ProjectService(
             }
         }
         var deletionScope = await ProjectDeletionAuthorization.LoadScopeAsync(conn, tx, current, ct);
-        var result = ProjectJson.Project(project, current.IsInternal, current.Id, deletionScope.CanDelete(project.SectionId), deletionScope.CanSupervise(project.SectionId)) with
+        var result = ProjectJson.Project(project, current.IsInternal, current.Id, deletionScope.CanDelete, deletionScope.CanSupervise(project.SectionId)) with
         {
             CopySource = copySource,
         };
@@ -476,8 +476,8 @@ internal sealed partial class ProjectService(
         await using (var precheck = await AppDb.BeginTransactionAsync(conn, ct))
         {
             var reader = await AccessService.ReadActorAsync(conn, precheck, actor, ct);
-            var visible = await ProjectAccessService.RequireViewForValidatedActorAsync(conn, precheck, reader, projectId, false, ct);
-            await ProjectDeletionAuthorization.RequireAsync(conn, precheck, reader, visible.SectionId, ct);
+            await AccessService.RequirePermissionAsync(conn, precheck, reader, "project:delete", ct);
+            await ProjectAccessService.RequireViewForValidatedActorAsync(conn, precheck, reader, projectId, false, ct);
             await precheck.CommitAsync(ct);
         }
         // Deleting a project deletes its files, whose blobs may be shared with other files (copies, re-uploads
@@ -493,9 +493,9 @@ internal sealed partial class ProjectService(
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         await AccessService.LockBusinessAsync(conn, tx, ct);
         var current = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:delete", ct);
         await ProjectAccessService.RequireViewForValidatedActorAsync(conn, tx, current, projectId, true, ct);
         var project = await LoadProjectAsync(conn, tx, projectId, false, ct);
-        await ProjectDeletionAuthorization.RequireAsync(conn, tx, current, project.SectionId, ct);
         ProjectWorkflowRules.EnsureDeletable(project.Status);
         await using var db = EfDb.Use(conn, tx);
         if (await db.ProjectCopyJobs.AnyAsync(job => job.SourceProjectId == projectId
@@ -616,7 +616,7 @@ internal sealed partial class ProjectService(
         var row = await LoadProjectAsync(conn, tx, projectId, false, ct);
         await LoadExtrasAsync(db, [row], current, ct, loadUnread: false);
         var deletionScope = await ProjectDeletionAuthorization.LoadScopeAsync(conn, tx, current, ct);
-        return ProjectJson.Project(row, current.IsInternal, current.Id, deletionScope.CanDelete(row.SectionId), deletionScope.CanSupervise(row.SectionId));
+        return ProjectJson.Project(row, current.IsInternal, current.Id, deletionScope.CanDelete, deletionScope.CanSupervise(row.SectionId));
     }
 
     /// <summary>Robot owners and, for projects the caller follows, unread messages within the unread window.</summary>

@@ -264,7 +264,7 @@ export default function ProjectList() {
           </Tooltip>
         )
       })(),
-      row.canDelete ? (
+      hasPerm('project:delete') && (row.canDelete ? (
         <DangerPopconfirm key="delete" title={`确认删除项目“${row.name}”？其中全部文件、留言和上传记录将一并永久删除，无法恢复。`} onOk={() => remove(row)}>
           <Button size="mini" type="text" status="danger">删除</Button>
         </DangerPopconfirm>
@@ -272,7 +272,7 @@ export default function ProjectList() {
         <Tooltip key="delete" content={row.status !== 'TERMINATED' ? '仅已终止的项目可删除' : '无权删除此项目'}>
           <Button size="mini" type="text" status="danger" disabled>删除</Button>
         </Tooltip>
-      ),
+      )),
     ], 'project-group') },
   ]
   // 与全站其他表格共用列宽逻辑：第一次手动拖动某列时，其余列固定在当前宽度，不再跟着晃动。

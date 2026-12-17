@@ -18,7 +18,7 @@ public sealed class OutsourceVendorEmailTests
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
               (64,'外协设定',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
               (65,'外协管理',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 64,id FROM permissions WHERE code IN ('outsource','outsource:settings','outsource:field_settings','outsource:ipms_settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 64,id FROM permissions WHERE code IN ('outsource','outsource:settings','outsource:recipient_settings','outsource:field_settings','outsource:ipms_settings');
             INSERT INTO role_permissions(role_id,permission_id) SELECT 65,id FROM permissions WHERE code IN ('outsource','outsource:fill','outsource:sync','outsource:send');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9771,'ve_buyer','unused','采购甲','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
@@ -33,7 +33,7 @@ public sealed class OutsourceVendorEmailTests
         var yuankong = await OutsourceTestVendors.CreateAsync(factory, "元控", ct);
         var retired = await OutsourceTestVendors.CreateAsync(factory, "停用厂", ct, status: "DISABLED");
 
-        // Only outsource:settings reads or writes them: managing and sending the list is not enough.
+        // Only outsource:settings plus outsource:recipient_settings reads or writes them: managing and sending the list is not enough.
         Assert.Equal(403, await StatusOfAsync(() => service.ListAsync(manager, ct)));
         Assert.Equal(403, await StatusOfAsync(() => service.CreateAsync(manager, new(dingya.Id, "x@vendor.invalid"), ct)));
         Assert.Equal(403, await StatusOfAsync(() => service.ImportAsync(manager, new([new(2, "鼎亚", "x@vendor.invalid")]), ct)));
@@ -86,7 +86,7 @@ public sealed class OutsourceVendorEmailTests
         await database.InitializeBusinessFixtureAsync(ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES(64,'外协设定',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 64,id FROM permissions WHERE code IN ('outsource','outsource:settings','outsource:field_settings','outsource:ipms_settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 64,id FROM permissions WHERE code IN ('outsource','outsource:settings','outsource:recipient_settings','outsource:field_settings','outsource:ipms_settings');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9771,'ve_buyer','unused','采购甲','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
             INSERT INTO user_roles(user_id,role_id) VALUES(9771,64);
@@ -130,7 +130,7 @@ public sealed class OutsourceVendorEmailTests
         await database.InitializeBusinessFixtureAsync(ct);
         await database.ExecuteAsync("""
             INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES(64,'外协设定',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
-            INSERT INTO role_permissions(role_id,permission_id) SELECT 64,id FROM permissions WHERE code IN ('outsource','outsource:settings','outsource:field_settings','outsource:ipms_settings');
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 64,id FROM permissions WHERE code IN ('outsource','outsource:settings','outsource:recipient_settings','outsource:field_settings','outsource:ipms_settings');
             INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
               (9781,'ve_lock_buyer','unused','采购甲','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
             INSERT INTO user_roles(user_id,role_id) VALUES(9781,64);

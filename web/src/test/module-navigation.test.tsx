@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '../App'
 import http from '../api/client'
+import * as sessionApi from '../api/client'
 import AdminLayout from '../layouts/AdminLayout'
 import AppRail from '../layouts/AppRail'
 import { businessHomes, canManageLeaders, collaborationPages, COLLABORATION_PAGES, pageGuard } from '../layouts/navigation'
@@ -53,9 +54,9 @@ describe('按可用功能决定模块导航与首页', () => {
       useAuth.setState({ permissions })
       const get = vi.spyOn(http, 'get')
       render(<MemoryRouter initialEntries={['/outsource/items?sendQueue=1']}><App /></MemoryRouter>)
-      expect(await screen.findByText('无操作权限')).toBeVisible()
+      expect(await screen.findByText(/没有 ODM\/OEM工令协作 的可用功能/)).toBeVisible()
       expect(screen.queryByRole('menuitem', { name: '外发工令' })).not.toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: '公告中心' })).toBeVisible()
+      expect(screen.queryByRole('menuitem', { name: '公告中心' })).not.toBeInTheDocument()
       expect(get).not.toHaveBeenCalled()
     })
 
@@ -99,8 +100,51 @@ describe('按可用功能决定模块导航与首页', () => {
     expect(businessHomes({ user: internalUser, permissions: [permission] }).collaboration).toBe(path)
   })
 
-  it('没有任何协作权限时首页进入公告', async () => {
-    useAuth.setState({ permissions: [] })
+  it('页面停留时复核权限，后台暂停且卸载后不再轮询', async () => {
+    vi.useFakeTimers()
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible')
+    const recheck = vi.spyOn(sessionApi, 'refreshSessionPermissions').mockResolvedValue()
+    try {
+      const mounted = render(<MemoryRouter initialEntries={['/org/depts']}><App /></MemoryRouter>)
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      expect(recheck).toHaveBeenCalledTimes(1)
+      visibility.mockReturnValue('hidden')
+      await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+      expect(recheck).toHaveBeenCalledTimes(1)
+      mounted.unmount()
+      visibility.mockReturnValue('visible')
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(recheck).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('单授删除组织不能打开组织管理，补上维护组织后开放', async () => {
+    useAuth.setState({ permissions: ['dept:delete'] })
+    const get = vi.spyOn(http, 'get')
+    render(<MemoryRouter initialEntries={['/org/depts']}><App /></MemoryRouter>)
+    expect(await screen.findByText('无操作权限')).toBeVisible()
+    expect(get).not.toHaveBeenCalled()
+    expect(businessHomes({ user: internalUser, permissions: ['dept:delete'] }).collaboration).toBeNull()
+    expect(businessHomes({ user: internalUser, permissions: ['dept:delete', 'dept:manage'] }).collaboration).toBe('/org/depts')
+  })
+
+  it('没有授权时仅提供个人资料入口', async () => {
+    renderShell()
+    expect(await screen.findByRole('heading', { name: '暂未开通功能权限' })).toBeVisible()
+    expect(screen.queryByText('公告页面')).not.toBeInTheDocument()
+  })
+
+  it.each(['/outsource/sync-details','/outsource/contacts','/oem/announcements','/oem/announcements/1'])('只有查看工令时拒绝独立页面 %s 且不读取资料', async (path) => {
+    useAuth.setState({ permissions: ['outsource:view'] })
+    const get = vi.spyOn(http, 'get')
+    render(<MemoryRouter initialEntries={[path]}><App /></MemoryRouter>)
+    expect(await screen.findByText('无操作权限')).toBeVisible()
+    expect(screen.queryAllByRole('menuitem').map(x => x.textContent)).toEqual(['外发工令'])
+    expect(get).not.toHaveBeenCalled()
+  })
+
+  it('仅有公告阅读权时首页进入公告', async () => {
+    useAuth.setState({ permissions: ['announcement:view'] })
     const get = vi.spyOn(http, 'get')
     renderShell()
     expect(await screen.findByRole('heading', { name: '公告页面' })).toBeInTheDocument()
@@ -126,7 +170,7 @@ describe('按可用功能决定模块导航与首页', () => {
     renderShell('/profile')
     expect(screen.getByRole('button', { name: 'Robot仿真协作' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'ODM/OEM工令协作' })).toBeInTheDocument()
-    act(() => { useAuth.setState({ permissions: [] }) })
+    act(() => { useAuth.setState({ permissions: ['oem:audit_view'] }) })
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Robot仿真协作' })).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'ODM/OEM工令协作' })).toBeInTheDocument()
     expect(screen.queryByRole('menuitem', { name: '用户管理' })).not.toBeInTheDocument()
@@ -167,7 +211,7 @@ describe('按可用功能决定模块导航与首页', () => {
   })
 
   it.each(['/profile', '/system/config'])('只有存储管理权时可从 %s 打开存储位置', async (entry) => {
-    useAuth.setState({ permissions: ['storage:manage'] })
+    useAuth.setState({ permissions: ['storage:view', 'storage:manage'] })
     const get = vi.spyOn(http, 'get').mockImplementation(async url => ({
       data: url === '/admin/storage-locations' ? { items: [] }
         : url === '/outsource/items' ? { list: [], total: 0 }
@@ -185,7 +229,7 @@ describe('按可用功能决定模块导航与首页', () => {
   })
 
   it('系统参数权限撤销后只保留存储位置，未完成的保存不会重新请求配置', async () => {
-    useAuth.setState({ permissions: ['config:manage', 'storage:manage'] })
+    useAuth.setState({ permissions: ['config:manage', 'storage:view', 'storage:manage'] })
     const get = vi.spyOn(http, 'get').mockImplementation(async url => ({
       data: url === '/admin/storage-locations' ? { items: [] }
         : url === '/admin/system/configs' ? [{ key: 'security.internal_networks', value: '10.0.0.0/8' }] : [],
@@ -203,7 +247,7 @@ describe('按可用功能决定模块导航与首页', () => {
     expect(put).toHaveBeenCalledWith('/admin/system/configs', expect.anything())
 
     get.mockClear()
-    act(() => useAuth.setState({ permissions: ['storage:manage'] }))
+    act(() => useAuth.setState({ permissions: ['storage:view', 'storage:manage'] }))
     expect(await screen.findByRole('tab', { name: '存储位置', selected: true })).toBeVisible()
     await act(async () => finishSave({ data: {} }))
     expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual(['存储位置'])

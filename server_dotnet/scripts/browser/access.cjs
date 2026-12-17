@@ -75,11 +75,12 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
     const marker = crypto.randomBytes(4).toString('hex');
     const noMenu = await createAccessUser(adminContext, adminToken, permissions, departmentId, marker, 'none', []);
     const menuOnly = await createAccessUser(adminContext, adminToken, permissions, departmentId, marker, 'menu', ['project:view']);
+    const orderReader = await createAccessUser(adminContext, adminToken, permissions, departmentId, marker, 'orders', ['outsource:view']);
     const revocable = await createAccessUser(
       adminContext, adminToken, permissions, departmentId, marker, 'revoke', ['user:manage'],
     );
     await adminContext.close();
-    for (const user of [noMenu, menuOnly, revocable]) await initializePassword(browser, user);
+    for (const user of [noMenu, menuOnly, orderReader, revocable]) await initializePassword(browser, user);
 
     const noMenuContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
     page = await noMenuContext.newPage();
@@ -133,15 +134,15 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
     });
     page.off('request', countCaptcha);
 
-    await record('O07 无菜单内部账号落在公告中心且仍可进入个人资料', async () => {
+    await record('O07 无菜单内部账号显示未开通提示，仍可进入个人资料', async () => {
       let dashboardRequests = 0;
       const countDashboard = request => {
         if (new URL(request.url()).pathname.startsWith('/api/v1/dashboard/')) dashboardRequests += 1;
       };
       page.on('request', countDashboard);
       await page.goto(s.base + '/');
-      await page.waitForURL(s.base + '/oem/announcements');
-      await page.getByRole('heading', { name: '公告中心', exact: true }).waitFor();
+      await page.getByRole('heading', { name: '暂未开通功能权限', exact: true }).waitFor();
+      assert.equal(await page.getByRole('menuitem', { name: '公告中心', exact: true }).count(), 0);
       assert.equal(dashboardRequests, 0, 'no dashboard API without dashboard menu');
       await page.getByRole('button', { name: '账号菜单：' + noMenu.realName, exact: true }).click();
       await page.getByRole('menuitem', { name: '个人资料', exact: true }).click();
@@ -210,6 +211,32 @@ async function createAccessUser(context, adminToken, permissions, departmentId, 
     });
     await menuContext.close();
     await noMenuContext.close();
+
+    const ordersContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+    page = await ordersContext.newPage();
+    track(page, 'access-orders-only');
+    await record('仅有查看工令时只有外发工令菜单，不加载联络表、公告或同步明细', async () => {
+      const unexpected = [];
+      page.on('request', request => {
+        const path = new URL(request.url()).pathname;
+        if (/^\/api\/v1\/(announcements|outsource\/(contacts|sync-status|mails))(\/|$)/.test(path)) unexpected.push(path);
+      });
+      const loaded = page.waitForResponse(r => new URL(r.url()).pathname === '/api/v1/outsource/items');
+      const reader = await login(page, orderReader.employeeNo, orderReader.password);
+      assert.deepEqual(reader.permissions, ['outsource:view']);
+      await page.waitForURL(s.base + '/outsource/items');
+      assert.equal((await loaded).status(), 200);
+      await page.getByRole('columnheader', { name: /^工令(?:\s|$)/ }).first().waitFor();
+      const sidebar = page.locator('.layout-sider');
+      await sidebar.getByRole('menuitem', { name: '外发工令', exact: true }).waitFor();
+      assert.equal(await sidebar.getByRole('menuitem').count(), 1);
+      assert.equal(await page.getByRole('columnheader', { name: /档案|功能规范书/ }).count(), 0);
+      // 列筛选按钮的名字含「导入人 / 导入时间」，不能把它们算成导入操作。
+      assert.equal(await page.getByRole('button', { name: /^(导出|导入|导入BOM\/发图|删除)$|同步所选|同步全部|编辑工令|变更履历/ }).count(), 0);
+      assert.deepEqual(unexpected, []);
+      await page.screenshot({ path: OUT + '/access-orders-only.png', fullPage: true });
+    });
+    await ordersContext.close();
 
     const revokeContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
     page = await revokeContext.newPage();

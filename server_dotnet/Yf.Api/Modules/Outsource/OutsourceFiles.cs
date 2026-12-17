@@ -25,11 +25,11 @@ internal static class OutsourceFiles
     private const string Processing = "PROCESSING";
 
     internal static async Task<Dictionary<ulong, (int FileCount, int PurgedFileCount)>> CountsAsync(
-        YfDbContext db, IReadOnlyCollection<ulong> itemIds, ulong? companyId, CancellationToken ct, DateTime? asOf = null)
+        YfDbContext db, IReadOnlyCollection<ulong> itemIds, ulong? companyId, CancellationToken ct, DateTime? asOf = null, ulong[]? allowed = null)
     {
         if (itemIds.Count == 0) return [];
         var now = asOf ?? await DbClock.UtcNowAsync(db, ct, 3);
-        return await Query(db, itemIds, companyId, now).GroupBy(x => x.ItemId)
+        return await Query(db, itemIds, companyId, now, allowed).GroupBy(x => x.ItemId)
             .Select(g => new
             {
                 ItemId = g.Key,
@@ -40,10 +40,10 @@ internal static class OutsourceFiles
     }
 
     internal static async Task<OutsourceItemFileResponse[]> ListAsync(
-        YfDbContext db, ulong itemId, ulong? companyId, bool canOpen, CancellationToken ct)
+        YfDbContext db, ulong itemId, ulong? companyId, bool canOpen, CancellationToken ct, ulong[]? allowed = null)
     {
         var now = await DbClock.UtcNowAsync(db, ct, 3);
-        var files = Query(db, [itemId], companyId, now);
+        var files = Query(db, [itemId], companyId, now, allowed);
         if (!canOpen)
         {
             var names = await files.OrderBy(row => row.File.OriginalName).Select(row => row.File.OriginalName).ToArrayAsync(ct);
@@ -57,9 +57,9 @@ internal static class OutsourceFiles
              row.Transfer.Direction, company.Name, DateTime.SpecifyKind(sentAt, DateTimeKind.Utc), row.State)).ToArrayAsync(ct);
     }
 
-    internal static IQueryable<OutsourceItem> FilterItems(YfDbContext db, IQueryable<OutsourceItem> items, string state, DateTime now)
+    internal static IQueryable<OutsourceItem> FilterItems(YfDbContext db, IQueryable<OutsourceItem> items, string state, DateTime now, ulong[]? allowed = null)
     {
-        var files = Query(db, null, null, now);
+        var files = Query(db, null, null, now, allowed);
         var available = files.Where(f => f.State == PayloadStatuses.Available).Select(f => f.ItemId);
         var purged = files.Where(f => f.State == PayloadStatuses.Purged).Select(f => f.ItemId);
         return state switch
@@ -75,11 +75,12 @@ internal static class OutsourceFiles
     /// A file past its retention deadline can no longer be read (the delivery slice answers 410) even before the purge
     /// worker has changed its status, so it counts as purged here too.
     /// </summary>
-    private static IQueryable<ArchiveFile> Query(YfDbContext db, IReadOnlyCollection<ulong>? itemIds, ulong? companyId, DateTime now)
+    private static IQueryable<ArchiveFile> Query(YfDbContext db, IReadOnlyCollection<ulong>? itemIds, ulong? companyId, DateTime now, ulong[]? allowed)
     {
         // A transfer may carry several work orders (oem_transfer_outsource_items); its files count for each of them.
         var transfers = db.OemTransfers.AsNoTracking().Where(x => x.LifecycleStatus == TransferLifecycle.Released);
         if (companyId.HasValue) transfers = transfers.Where(x => x.OemCompanyId == companyId.Value);
+        if (allowed is not null) transfers = transfers.Where(x => allowed.Contains(x.OemCompanyId));
         var links = db.OemTransferOutsourceItems.AsNoTracking();
         if (itemIds is not null) links = links.Where(x => itemIds.Contains(x.OutsourceItemId));
 

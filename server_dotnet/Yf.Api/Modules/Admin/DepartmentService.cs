@@ -11,8 +11,15 @@ public sealed class DepartmentService(IDbContextFactory<YfDbContext> dbFactory, 
     {
         AccessService.RequireInternal(actor);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        var all = await context.Departments.AsNoTracking().OrderBy(d => d.SortNo).ThenBy(d => d.Id).ToListAsync(ct);
-        var leaderIds = all.Where(department => department.LeaderAccountId.HasValue)
+        await context.Database.OpenConnectionAsync(ct);
+        var codes = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
+        var includeLeaders = codes.Any(code => code is "dept:view" or "dept:manage" or "dept:leader_manage");
+        var nodes = context.Departments.AsNoTracking();
+        if (!includeLeaders && !codes.Any(code => code is "user:manage" or "role:grant" or "user:grant"))
+            nodes = nodes.Where(d => d.Status == AccountStatuses.Active);
+        var all = await nodes.OrderBy(d => d.SortNo).ThenBy(d => d.Id).ToListAsync(ct);
+        var version = codes.Contains("dept:leader_manage") ? AuthorizationStamp.OrganizationVersion(all) : null;
+        var leaderIds = all.Where(department => includeLeaders && department.LeaderAccountId.HasValue)
             .Select(department => department.LeaderAccountId!.Value).Distinct().ToArray();
         var leaders = leaderIds.Length == 0
             ? new Dictionary<ulong, LeaderView>()
@@ -25,7 +32,7 @@ public sealed class DepartmentService(IDbContextFactory<YfDbContext> dbFactory, 
                 x.LeaderAccountId is ulong leaderId && leaders.TryGetValue(leaderId, out var leader)
                     ? ToBrief(leader)
                     : null,
-                Build(x.Id)))
+                Build(x.Id), version))
             .ToList();
         return Build(null);
     }
@@ -75,7 +82,7 @@ public sealed class DepartmentService(IDbContextFactory<YfDbContext> dbFactory, 
     }
 
     public async Task<DepartmentLeaderResponse> SetLeaderAsync(
-        CurrentUser actor, ulong id, ulong? leaderUserId, CancellationToken ct)
+        CurrentUser actor, ulong id, ulong? leaderUserId, CancellationToken ct, string? expectedOrganizationVersion = null)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
@@ -83,6 +90,8 @@ public sealed class DepartmentService(IDbContextFactory<YfDbContext> dbFactory, 
         var department = await context.Departments
             .FromSqlInterpolated($"SELECT * FROM departments WHERE id = {id} FOR UPDATE")
             .SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
+        if (expectedOrganizationVersion is not null)
+            AuthorizationStamp.Check(expectedOrganizationVersion, await AuthorizationStamp.OrganizationVersionAsync(context, ct));
         LeaderView? leader = null;
         // Leaders receive OEM approval nodes; appointing oneself would route approvals to the appointer.
         if (leaderUserId == actor.Id) throw ApiException.BadRequest("不能把自己设为部门主管");
@@ -121,9 +130,10 @@ public sealed class DepartmentService(IDbContextFactory<YfDbContext> dbFactory, 
                         leader is null ? null : new { leader.Id, leader.EmployeeNo, leader.RealName }))
                 }, null, ct);
         }
+        var version = await AuthorizationStamp.OrganizationVersionAsync(context, ct);
         await transaction.CommitAsync(ct);
         return new DepartmentLeaderResponse(department.Id, department.Name, department.Kind,
-            leader is null ? null : ToBrief(leader));
+            leader is null ? null : ToBrief(leader), version);
     }
 
     internal static bool IsEligibleLeader(string status, string userType) =>

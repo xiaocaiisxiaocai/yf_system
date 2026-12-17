@@ -205,7 +205,8 @@ public sealed class ProjectLifecycleTests
         Assert.Equal(0UL, (await new CollaborationService().NotificationsAsync(conn, other, 1, 20, false, ct)).Total);
         Assert.True((await new CollaborationService().NotificationsAsync(conn, fixture.Owner, 1, 20, false, ct)).Total > 0);
 
-        // Every write by the colleague is refused, although its role grants the permission points.
+        // The colleague has review rights, but is not yet the responsible user.
+        await SetPersonalPermissionAsync(conn, other.Id, "project:review", "GRANT", ct);
         await AssertOwnerOnlyAsync(() => projects.UpdateAsync(conn, other, created.Id,
             fixture.Request("可见项目-改名", created.UpdatedAt), null, ct));
         await AssertOwnerOnlyAsync(() => projects.SetStatusAsync(conn, other, created.Id,
@@ -231,10 +232,28 @@ public sealed class ProjectLifecycleTests
             new MessageCreateRequest { Content = "原负责人留言" }, null, ct));
         await messages.CreateAsync(conn, other, created.Id, new MessageCreateRequest { Content = "新负责人留言" }, null, ct);
         Assert.Single((await projects.ListAsync(conn, other, 1, 20, null, null, null, null, false, true, null, null, ct)).List);
+
+        // Ownership and project:status still do not authorize reviewing or reopening.
+        await SetPersonalPermissionAsync(conn, other.Id, "project:review", "DENY", ct);
+        var review = new ProjectMaterialReviewRequest { ExpectedSupplierFileId = supplierFileId, Reason = "资料不完整" };
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
+            projects.ApproveMaterialsAsync(conn, other, created.Id, review, null, ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
+            projects.ReturnMaterialsAsync(conn, other, created.Id, review, null, ct))).Status);
+        Assert.Equal("PENDING", (await projects.DetailAsync(conn, other, created.Id, ct)).MaterialReviewStatus);
+        await SetPersonalPermissionAsync(conn, other.Id, "project:review", "GRANT", ct);
+        var completed = await projects.ApproveMaterialsAsync(conn, other, created.Id, review, null, ct);
+        var reopen = new ProjectReopenRequest { ExpectedUpdatedAt = completed.UpdatedAt, Reason = "补件" };
+        await SetPersonalPermissionAsync(conn, other.Id, "project:review", "DENY", ct);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
+            projects.ReopenAsync(conn, other, created.Id, reopen, null, ct))).Status);
+        Assert.Equal(ProjectStatuses.Completed, (await projects.DetailAsync(conn, other, created.Id, ct)).Status);
+        await SetPersonalPermissionAsync(conn, other.Id, "project:review", "GRANT", ct);
+        Assert.Equal(ProjectStatuses.InProgress, (await projects.ReopenAsync(conn, other, created.Id, reopen, null, ct)).Status);
     }
 
     [Fact(Timeout = 90_000)]
-    public async Task OrganizationLeadersTransferAndDeleteOnlyInsideTheirScope()
+    public async Task OrganizationLeadersCanTransferInScopeButNeedExplicitDeletionAuthority()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("project_leader_scope", ct);
@@ -258,10 +277,20 @@ public sealed class ProjectLifecycleTests
         var colleague = fixture.Colleague;
         await fixture.Projects.SetStatusAsync(conn, colleague, created.Id,
             new ProjectStatusRequest { Status = ProjectStatuses.Terminated }, null, ct);
-        // The owner itself has no deletion authority; the leader of the project's section does.
+        // Neither ownership nor section supervision grants deletion.
         await Assert.ThrowsAsync<ApiException>(() => fixture.Projects.DeleteAsync(conn, colleague, created.Id, null, ct));
         var leaderView = await fixture.Projects.DetailAsync(conn, fixture.Leader, created.Id, ct);
-        Assert.True(leaderView.CanDelete);
+        Assert.False(leaderView.CanDelete);
+        var page = await fixture.Projects.ListAsync(conn, fixture.Leader, 1, 20, null, null, null, null, false, false, null, null, ct);
+        Assert.False(Assert.Single(page.List).CanDelete);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
+            fixture.Projects.DeleteAsync(conn, fixture.Leader, created.Id, null, ct))).Status);
+        await SetPersonalPermissionAsync(conn, fixture.Leader.Id, "project:delete", "GRANT", ct);
+        Assert.True((await fixture.Projects.DetailAsync(conn, fixture.Leader, created.Id, ct)).CanDelete);
+        await SetPersonalPermissionAsync(conn, fixture.Leader.Id, "project:delete", "DENY", ct);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() =>
+            fixture.Projects.DeleteAsync(conn, fixture.Leader, created.Id, null, ct))).Status);
+        await SetPersonalPermissionAsync(conn, fixture.Leader.Id, "project:delete", "GRANT", ct);
         await fixture.Projects.DeleteAsync(conn, fixture.Leader, created.Id, null, ct);
         Assert.Equal(0, await conn.ExecuteScalarAsync<int>(new CommandDefinition(
             "SELECT COUNT(*) FROM projects WHERE id=@Id", new { Id = created.Id }, cancellationToken: ct)));
@@ -402,6 +431,7 @@ public sealed class ProjectLifecycleTests
 
         await fixture.Projects.SetStatusAsync(conn, fixture.Colleague, renamed.Id,
             new ProjectStatusRequest { Status = ProjectStatuses.Terminated }, null, ct);
+        await SetPersonalPermissionAsync(conn, fixture.Leader.Id, "project:delete", "GRANT", ct);
         publisher.Calls.Clear();
         await fixture.Projects.DeleteAsync(conn, fixture.Leader, created.Id, null, ct);
         var deletion = Assert.Single(publisher.Calls);
@@ -409,6 +439,17 @@ public sealed class ProjectLifecycleTests
         Assert.Contains(fixture.Colleague.Id, audience.InternalUserIds);
         Assert.Contains(fixture.Owner.Id, audience.InternalUserIds);
         Assert.Contains(fixture.Supplier.Id, audience.SupplierUserIds);
+    }
+
+    private static async Task SetPersonalPermissionAsync(MySqlConnector.MySqlConnection conn, ulong userId,
+        string code, string effect, CancellationToken ct)
+    {
+        var changed = await conn.ExecuteAsync(new CommandDefinition("""
+            INSERT INTO user_permission_overrides(user_id,permission_id,effect)
+            SELECT @UserId,id,@Effect FROM permissions WHERE code=@Code
+            ON DUPLICATE KEY UPDATE effect=@Effect
+            """, new { UserId = userId, Code = code, Effect = effect }, cancellationToken: ct));
+        Assert.True(changed > 0, $"缺少权限 {code}");
     }
 
     private static async Task AssertOwnerOnlyAsync(Func<Task> action)

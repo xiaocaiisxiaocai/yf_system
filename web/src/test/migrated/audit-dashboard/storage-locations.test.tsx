@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('../../../api/client', () => ({ default: { get: mocks.get, post: mocks.post } }))
 
 import StorageLocationsPanel from '../../../pages/system/components/StorageLocationsPanel'
+import { useAuth } from '../../../store/auth'
 
 function location(overrides: Record<string, unknown>) {
   return {
@@ -25,8 +26,18 @@ const idle = [
 
 describe('StorageLocationsPanel', () => {
   beforeEach(() => {
+    useAuth.setState({ permissions: ['storage:view', 'storage:manage'] })
     mocks.get.mockReset()
     mocks.post.mockReset()
+  })
+
+  it('存储只读账号能看路径，但没有迁移、取消和重试操作', async () => {
+    useAuth.setState({ permissions: ['storage:view'] })
+    mocks.get.mockResolvedValue({ data: { items: idle } })
+    render(<StorageLocationsPanel />)
+    expect(await screen.findByText('协作文件存储')).toBeVisible()
+    expect(screen.queryByRole('button', { name: /更换路径|设置路径|重试|取消迁移/ })).toBeNull()
+    expect(mocks.post).not.toHaveBeenCalled()
   })
 
   it('starts a migration with the typed path and shows its progress', async () => {

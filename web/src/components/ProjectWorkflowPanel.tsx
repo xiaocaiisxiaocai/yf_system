@@ -81,11 +81,12 @@ export default function ProjectWorkflowPanel({
   // 内部账号只能操作自己负责的项目（以后端返回的 canManage 为准）。
   const isOwner = isInternal && project.canManage
   const canStatus = isOwner && hasPerm('project:status')
+  const canReview = isOwner && hasPerm('project:review')
   const isInProgress = project.status === 'IN_PROGRESS'
   const materialReview = isInProgress ? project.materialReviewStatus ?? null : null
-  const canApproveMaterial = isOwner && (materialReview === 'PENDING' || materialReview === 'RETURNED')
-  const canReturnMaterial = isOwner && materialReview === 'PENDING'
-  const canReopen = isOwner && project.status === 'COMPLETED'
+  const canApproveMaterial = canReview && (materialReview === 'PENDING' || materialReview === 'RETURNED')
+  const canReturnMaterial = canReview && materialReview === 'PENDING'
+  const canReopen = canReview && project.status === 'COMPLETED'
 
   useEffect(() => {
     const returnFrom = returnConflictFrom.current
@@ -325,7 +326,7 @@ export default function ProjectWorkflowPanel({
       <Modal unmountOnExit
         className="form-dialog"
         title="资料确认 OK"
-        visible={approval !== null}
+        visible={canApproveMaterial && approval !== null}
         confirmLoading={busy}
         closable={!busy}
         maskClosable={!busy}
@@ -353,7 +354,7 @@ export default function ProjectWorkflowPanel({
       <Modal unmountOnExit
         className="form-dialog"
         title="退回回传资料"
-        visible={returnFileId !== null}
+        visible={canReturnMaterial && returnFileId !== null}
         confirmLoading={busy}
         closable={!busy}
         maskClosable={!busy}
@@ -378,7 +379,7 @@ export default function ProjectWorkflowPanel({
       <Modal unmountOnExit
         className="form-dialog"
         title="重开项目"
-        visible={reopenVersion !== null}
+        visible={canReopen && reopenVersion !== null}
         confirmLoading={busy}
         closable={!busy}
         maskClosable={!busy}

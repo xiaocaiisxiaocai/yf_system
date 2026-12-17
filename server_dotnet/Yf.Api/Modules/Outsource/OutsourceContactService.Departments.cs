@@ -17,7 +17,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var scope = await ScopeAsync(context, actor, ct);
         scope.Require(orgId);
         var org = await context.Departments.AsNoTracking()
@@ -86,7 +86,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var departments = await LockDepartmentsAsync(context, vendorId, ct);
         var department = departments.SingleOrDefault(d => d.Id == departmentId) ?? throw ApiException.NotFound("部门不存在");
         (await ScopeAsync(context, actor, ct)).Require(department.OrgId);
@@ -109,7 +109,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var departments = await LockDepartmentsAsync(context, vendorId, ct);
         var scope = await ScopeAsync(context, actor, ct);
         // The order is shared by every department of the sheet; anyone who maintains one of them may rearrange the tabs.
@@ -130,7 +130,7 @@ public sealed partial class OutsourceContactService
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await using var writeLock = await LockContactWritesAsync(context, actor, ct);
         await using var tx = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        actor = await OutsourceItemService.AuthorizeWriteAsync(context, actor, ct, OutsourcePermissions.ContactManage);
+        actor = await AuthorizeSheetWriteAsync(context, actor, vendorId, ct);
         var departments = await LockDepartmentsAsync(context, vendorId, ct);
         var department = departments.SingleOrDefault(d => d.Id == departmentId) ?? throw ApiException.NotFound("部门不存在");
         (await ScopeAsync(context, actor, ct)).Require(department.OrgId);

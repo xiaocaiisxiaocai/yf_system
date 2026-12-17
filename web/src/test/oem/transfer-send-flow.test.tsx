@@ -553,6 +553,28 @@ describe('ODM/OEMA 一键发送文件', () => {
     expect(api.send).toHaveBeenCalledWith(41, 4)
   })
 
+  it('仅有创建权限时保留失败草稿，不删除、不重复提交，可以进入详情继续处理', async () => {
+    const user = userEvent.setup()
+    const draft = detail(41)
+    draft.capabilities.canDelete = false
+    const api = createApi({
+      createTransfer: vi.fn().mockResolvedValue(draft),
+      transfer: vi.fn().mockResolvedValue(draft),
+      merge: vi.fn().mockRejectedValue(new Error('上传失败')),
+      deleteDraft: vi.fn(),
+    })
+    renderList(api)
+    const dialog = await openInternalDialog(user)
+    await choose(dialog, user, '失败.pdf')
+    await user.click(within(dialog).getByRole('button', { name: '提交审批' }))
+    const open = await within(dialog).findByRole('button', { name: '打开草稿' })
+    expect(within(dialog).getByRole('button', { name: '提交审批' })).toBeDisabled()
+    expect(api.send).not.toHaveBeenCalled()
+    expect(api.deleteDraft).not.toHaveBeenCalled()
+    await user.click(open)
+    await waitFor(() => expect(screen.getByLabelText('当前路径')).toHaveTextContent('/oem/transfers/41'))
+  })
+
   it('上传失败时不提交也不留任何记录，修复后重新提交会从头创建并上传', async () => {
     const user = userEvent.setup()
     const merge = vi.fn()

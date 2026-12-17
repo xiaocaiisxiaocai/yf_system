@@ -27,6 +27,8 @@ public sealed partial class OutsourceIpmsSyncService
         await using (var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct))
         {
             await AuthorizeManualSyncAsync(db, actor, selected, ct);
+            var vendors = await OutsourceVendorScope.LoadAsync(db, actor.Id, ct);
+            if (!selected) vendors.RequireAll();
             await EnsureRowAsync(db, ct);
             var state = (await db.OutsourceSyncState.FromSqlRaw("SELECT * FROM outsource_sync_state WHERE id=1 FOR UPDATE")
                 .AsNoTracking().ToArrayAsync(ct)).Single();
@@ -34,6 +36,7 @@ public sealed partial class OutsourceIpmsSyncService
                 throw ApiException.Conflict("IPMS 同步正在进行，请稍后再试");
             if (request.RetryRunId != null)
             {
+                await AccessService.RequirePermissionAsync(db.Database.Connection(), db.Database.RequireTransaction(), actor, OutsourcePermissions.SyncView, ct);
                 if (request.RetryRunId != state.RunId || state.RetryIdsJson == null)
                     throw ApiException.Conflict("同步结果已更新，请刷新后重试");
                 ids = JsonSerializer.Deserialize<ulong[]>(state.RetryIdsJson)!;
@@ -41,7 +44,7 @@ public sealed partial class OutsourceIpmsSyncService
             }
 
             var includeClosed = ids != null && await AccessService.IsSystemAdminAsync(db.Database.Connection(), db.Database.RequireTransaction(), actor.Id, ct);
-            var scope = db.OutsourceItems.AsNoTracking();
+            var scope = vendors.Items(db.OutsourceItems.AsNoTracking());
             if (ids != null)
             {
                 scope = scope.Where(x => ids.Contains(x.Id));
@@ -50,6 +53,7 @@ public sealed partial class OutsourceIpmsSyncService
             }
             else scope = scope.Where(x => x.ClosedAt == null);
             var frozen = await scope.OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync(ct);
+            if (!vendors.All && ids is not null && frozen.Length != ids.Length) throw ApiException.Forbidden();
             if (ids != null && frozen.Length == 0) throw ApiException.Conflict("所选工令已不存在，请刷新后再试");
             var runId = Guid.NewGuid().ToString("N");
             var job = JsonSerializer.Serialize(new ManualJob(runId, actor.Id, actor.EmployeeNo, selected || includeClosed, includeClosed, frozen));
@@ -62,7 +66,7 @@ public sealed partial class OutsourceIpmsSyncService
             await tx.CommitAsync(ct);
         }
         // Once committed the task must run even if the browser disconnects before receiving its response.
-        try { return await StatusAsync(actor, ct); }
+        try { return await OperatorStatusAsync(actor, true, ct); }
         finally
         {
             try { manualWake.Release(); } catch (SemaphoreFullException) { /* already signalled */ }

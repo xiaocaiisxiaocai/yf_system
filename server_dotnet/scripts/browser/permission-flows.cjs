@@ -53,7 +53,8 @@ async function initializePassword(browser, user) {
     const baseRole = await makeRole('基础', ['project:view', 'outsource:view', 'user:view']);
     const orgRole = await makeRole('本组织', ['project:view']);
     await json('PUT', '/admin/roles/' + orgRole.id + '/data-scopes', { scopes: [{ domain: 'project', scope: 'ORG' }] });
-    const editorRole = await makeRole('主管', ['user:view', 'user:manage', 'user:grant', 'project:view', 'outsource:view', 'announcement:publish', 'announcement:withdraw']);
+    const editorRole = await makeRole('主管', ['user:view', 'user:manage', 'user:grant', 'project:view', 'outsource:view',
+      'announcement:view', 'announcement:publish', 'announcement:external', 'announcement:withdraw']);
     const makeUser = async (key, role, department = division) => {
       const employeeNo = 'pf_' + key + '_' + marker;
       const initialPassword = 'Flow!' + crypto.randomBytes(6).toString('base64url');
@@ -298,7 +299,8 @@ async function initializePassword(browser, user) {
         await editorPage.goto(s.base + pageUrl);
         const row = editorPage.getByRole('row').filter({ hasText: user.employeeNo });
         await row.waitFor();
-        await row.getByRole('button', { name: '编辑', exact: true }).click();
+        // 操作列是 sticky，鼠标命中检测落在单元格上，点不到按钮。直接触发按钮自己的点击。
+        await row.getByRole('button', { name: '编辑', exact: true }).evaluate(button => button.click());
         const dialog = editorPage.locator('.form-dialog');
         await dialog.waitFor();
         await dialog.getByRole('tab', { name: '权限', exact: true }).click();

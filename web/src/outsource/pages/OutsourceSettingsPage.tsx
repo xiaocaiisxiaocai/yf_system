@@ -1,17 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useUrlTab } from '../../hooks/useUrlTab'
 import {
-  Button, Card, Checkbox, Empty, Message, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
+  Button, Card, Checkbox, Empty, Message, Popconfirm, Select, Space, Spin, Switch, Tabs, TimePicker, Tooltip,
 } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconPlus, IconSync } from '@arco-design/web-react/icon'
-import http, { type QuietRequestConfig } from '../../api/client'
+import http from '../../api/client'
 import type { OutsourceDefaultCcEntry, OutsourceDefaultCcRequest } from '../../api/generated/api-types'
 import { useAuth } from '../../store/auth'
 import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
 import useOutsourceSaving from '../useOutsourceSaving'
 import { SyncDetails } from '../components/SyncDetails'
-import { notifySyncResult, useSyncPolling } from '../syncStatus'
+import { notifySyncResult, readSyncStatus, useSyncPolling } from '../syncStatus'
 import type { ApiResponses } from '../../api/types'
 import { actionSlots } from '../../components/ActionSlots'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
@@ -42,7 +42,7 @@ const DEFAULT_CC_MODULES = [
 export default function OutsourceSettingsPage() {
   // Each tab has its own permission; the route guard only requires one of them.
   const permissions = useAuth((state) => state.permissions)
-  const allowed = useMemo(() => TAB_KEYS.filter((key) => permissions.includes(key === 'sync' ? OUTSOURCE_PERMISSIONS.ipmsSettings
+  const allowed = useMemo(() => TAB_KEYS.filter((key) => (key !== 'cc' && key !== 'emails' || permissions.includes(OUTSOURCE_PERMISSIONS.recipientSettings)) && permissions.includes(key === 'sync' ? OUTSOURCE_PERMISSIONS.ipmsSettings
     : key === 'fields' ? OUTSOURCE_PERMISSIONS.fieldSettings : OUTSOURCE_PERMISSIONS.settings)), [permissions])
   const visible = allowed.length > 0 ? allowed : TAB_KEYS
   const [tab, setTab] = useUrlTab(visible)
@@ -82,7 +82,7 @@ export default function OutsourceSettingsPage() {
       {visible.map((key) => <Tabs.TabPane key={key} title={TAB_TITLES[key]} />)}
     </Tabs>
     {tab === 'customers' ? <OutsourceCustomersTab />
-      : tab === 'sync' ? <SyncTab />
+      : tab === 'sync' ? <SyncTab key={String(permissions.includes(OUTSOURCE_PERMISSIONS.syncView))} />
       : tab === 'fields' ? <OutsourceFieldsTab />
       : error ? <LoadError message="设定加载失败" onRetry={load} />
       : tab === 'cc' ? <DefaultCcTab cc={cc} loading={loading} onChange={setCc} />
@@ -179,13 +179,18 @@ function DefaultCcTab({ cc, loading, onChange }: { cc: CcUser[]; loading: boolea
   </>
 }
 
-function SyncTab() {
+export function SyncDetailsPage() {
+  return <Card className="page-card"><h1>IPMS 同步明细</h1><SyncTab readOnly /></Card>
+}
+
+function SyncTab({ readOnly = false }: { readOnly?: boolean }) {
+  const details = useAuth(state => state.permissions.includes(OUTSOURCE_PERMISSIONS.syncView))
   const [status, setStatus] = useState<SyncStatus | null>(null)
   const [time, setTime] = useState<string>()
   const [error, setError] = useState(false)
   const { saving, run } = useOutsourceSaving()
-  // Manual sync of the open items is the list page's "立即同步" and needs the same permission.
-  const canSync = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.sync))
+  const canSync = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.sync)
+    && state.permissions.includes(OUTSOURCE_PERMISSIONS.syncAll)) && !status?.vendorRestricted
   const { saving: syncing, run: runSync } = useOutsourceSaving()
   const mounted = useRef(true)
   const refreshSeq = useRef(0)
@@ -197,28 +202,25 @@ function SyncTab() {
 
   const refreshStatus = useCallback(async () => {
     const seq = ++refreshSeq.current
-    const response = await http.get<ApiResponses['GET /outsource/sync-status']>(
-      '/outsource/sync-status',
-      { quietNetworkError: true } as QuietRequestConfig,
-    )
+    const response = await readSyncStatus(details, true)
     if (mounted.current && seq === refreshSeq.current) setStatus(response.data)
-  }, [])
+  }, [details])
 
   const load = useCallback(async () => {
     setError(false)
     try {
-      const response = await http.get<ApiResponses['GET /outsource/sync-status']>('/outsource/sync-status')
+      const response = await readSyncStatus(details)
       if (!mounted.current) return
       setStatus(response.data); setTime(response.data.syncTime)
     } catch { if (mounted.current) setError(true) }
-  }, [])
+  }, [details])
   useEffect(() => {
     let active = true
     void Promise.resolve().then(() => { if (active) void load() })
     return () => { active = false }
   }, [load])
 
-  useSyncPolling(status, refreshStatus)
+  useSyncPolling(status, refreshStatus, details)
 
   const setSchedule = (enabled: boolean) => run(async () => {
     const response = await http.put<ApiResponses['PUT /outsource/settings/sync-schedule']>('/outsource/settings/sync-schedule', { enabled })
@@ -241,10 +243,10 @@ function SyncTab() {
       if (!mounted.current) return
       refreshSeq.current += 1
       setStatus(response.data)
-      notifySyncResult(response.data)
+      notifySyncResult(response.data, details)
     } catch (error) {
       if (!mounted.current) return
-      reportRequestError(error, '同步失败，请查看同步明细')
+      reportRequestError(error, details ? '同步失败，请查看同步明细' : '同步请求失败')
       // A rejected manual sync may have already persisted a partial result.
       try { await refreshStatus() } catch { if (mounted.current) setError(true) }
     }
@@ -252,25 +254,29 @@ function SyncTab() {
 
   if (error) return <LoadError message="同步状态加载失败" onRetry={load} />
   if (!status) return <Spin style={{ display: 'block', padding: '48px 0' }} />
+  if (readOnly) return details ? <SyncDetails status={status} submitting={false} /> : null
   return <div className="outsource-sync-tab">
     <MesMirrorPanel />
     <section className="outsource-sync-section">
     <h2 className="outsource-sync-section__title">更新外发工令</h2>
+    {status.vendorRestricted && <p>当前账号限指定厂商。调整全局计划或同步全部工令需要全部厂商范围。</p>}
     <Space wrap>
       <span>每日同步时间</span>
-      <TimePicker aria-label="每日同步时间" format="HH:mm" value={time} allowClear={false} disabled={saving}
+      <TimePicker aria-label="每日同步时间" format="HH:mm" value={time} allowClear={false} disabled={saving || status.vendorRestricted}
         onChange={(value) => { setTime(value); if (value && value !== status.syncTime) void save(value) }} style={{ width: 120 }} />
       <span>定时同步</span>
-      <Switch aria-label="定时同步" checkedText="开启" uncheckedText="停止" checked={status.scheduleEnabled} disabled={saving}
+      <Switch aria-label="定时同步" checkedText="开启" uncheckedText="停止" checked={status.scheduleEnabled} disabled={saving || status.vendorRestricted}
         onChange={(value) => void setSchedule(value)} />
       {canSync && (
         <Tooltip content="IPMS 未配置，暂不可同步" disabled={Boolean(status.ipmsConfigured)}>
-          <Button icon={<IconSync />} loading={syncing || status.running} disabled={!status.ipmsConfigured}
-            onClick={() => void syncNow()}>立即同步</Button>
+          <Popconfirm title="同步所有厂商的全部未出机工令？" onOk={() => syncNow()}
+            disabled={syncing || status.running || !status.ipmsConfigured}>
+            <Button icon={<IconSync />} loading={syncing || status.running} disabled={!status.ipmsConfigured}>同步全部</Button>
+          </Popconfirm>
         </Tooltip>
       )}
     </Space>
-    <SyncDetails status={status} submitting={syncing} onRetry={canSync ? syncNow : undefined} />
+    {details && <SyncDetails status={status} submitting={syncing} onRetry={canSync ? syncNow : undefined} />}
     </section>
   </div>
 }

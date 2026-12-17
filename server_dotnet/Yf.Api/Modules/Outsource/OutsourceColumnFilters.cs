@@ -66,7 +66,7 @@ internal static class OutsourceColumnFilters
                         : items.Where(x => !x.ElectricalHandoff && reference.HandoffVendorIds.Contains(x.VendorId));
                     break;
                 case "files":
-                    items = OutsourceFiles.FilterItems(db, items, value, await reference.ArchiveTimeAsync(db, ct));
+                    items = OutsourceFiles.FilterItems(db, items, value, await reference.ArchiveTimeAsync(db, ct), reference.ArchiveVendors);
                     break;
                 case "customer":
                     // Customer aliases use the same normalization as the displayed cells.

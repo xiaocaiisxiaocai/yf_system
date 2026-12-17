@@ -24,7 +24,9 @@ public sealed class DatabaseBackupService(
     IHostApplicationLifetime lifetime,
     ILogger<DatabaseBackupService> logger)
 {
-    internal const string Permission = "backup:manage";
+    internal const string ViewPermission = "backup:view";
+    private const string ManagePermission = "backup:manage";
+    private const string RunPermission = "backup:run";
     internal const string FilePrefix = "yf-backup-";
     internal const string FileSuffix = ".sql.gz";
     internal const int MaximumRetention = 365;
@@ -60,6 +62,10 @@ public sealed class DatabaseBackupService(
         string[] others;
         await using (var read = await db.OpenAsync(ct))
         {
+            // Check both grants before any path or tool validation, then recheck inside the write transaction.
+            AccessService.RequireInternal(actor);
+            await AccessService.RequirePermissionAsync(read, null, actor, ViewPermission, ct);
+            await AccessService.RequirePermissionAsync(read, null, actor, ManagePermission, ct);
             await using var context = EfDb.Use(read);
             others = (await context.StorageLocations.AsNoTracking().ToArrayAsync(ct))
                 .SelectMany(item => new[] { item.Path, item.PreviousPath, item.PendingPath })
@@ -79,7 +85,7 @@ public sealed class DatabaseBackupService(
         {
             await using var conn = await db.OpenAsync(ct);
             await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-            var current = await LockAsync(conn, tx, actor, ct);
+            var current = await LockAsync(conn, tx, actor, ManagePermission, ct);
             await using var write = EfDb.Use(conn, tx);
             await EnsureRowAsync(write, ct);
             var row = await write.DatabaseBackupSettings.SingleAsync(x => x.Id == 1, ct);
@@ -103,13 +109,7 @@ public sealed class DatabaseBackupService(
     /// <summary>Starts a manual run in the background and returns its RUNNING record at once.</summary>
     public async Task<DatabaseBackupRunResponse> StartManualAsync(CurrentUser actor, string? ip, CancellationToken ct)
     {
-        await using (var conn = await db.OpenAsync(ct))
-        {
-            await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
-            actor = await LockAsync(conn, tx, actor, ct);
-            await tx.CommitAsync(ct);
-        }
-        var started = await ClaimAsync("MANUAL", null, actor.Id, ct)
+        var started = await ClaimAsync("MANUAL", null, actor, ct)
             ?? throw ApiException.Conflict("已有备份正在进行，请稍后再试");
         running = Task.Run(() => ExecuteAsync(started.Run.Id, started.Settings, "MANUAL", actor.Id, ip, lifetime.ApplicationStopping), CancellationToken.None);
         return ToResponse(started.Run);
@@ -150,10 +150,12 @@ public sealed class DatabaseBackupService(
 
     private sealed record Started(DatabaseBackupRun Run, DatabaseBackupSettings Settings);
 
-    private async Task<Started?> ClaimAsync(string trigger, DateOnly? day, ulong? actorId, CancellationToken ct)
+    private async Task<Started?> ClaimAsync(string trigger, DateOnly? day, CurrentUser? actor, CancellationToken ct)
     {
         await using var conn = await db.OpenAsync(ct);
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
+        if (day is null)
+            actor = await LockAsync(conn, tx, actor ?? throw ApiException.Forbidden(), RunPermission, ct);
         await using var context = EfDb.Use(conn, tx);
         await EnsureRowAsync(context, ct);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
@@ -177,7 +179,7 @@ public sealed class DatabaseBackupService(
         }
         var run = new DatabaseBackupRun
         {
-            Trigger = trigger, Status = "RUNNING", StartedAt = now, RequestedBy = actorId,
+            Trigger = trigger, Status = "RUNNING", StartedAt = now, RequestedBy = actor?.Id,
             BackupDirectory = settings.BackupDirectory,
         };
         context.DatabaseBackupRuns.Add(run);
@@ -455,12 +457,13 @@ public sealed class DatabaseBackupService(
         context.Database.ExecuteSqlInterpolatedAsync(
             $"INSERT INTO database_backup_settings(id,updated_at) VALUES(1,UTC_TIMESTAMP(3)) ON DUPLICATE KEY UPDATE id=1", ct);
 
-    private static async Task<CurrentUser> LockAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser actor, CancellationToken ct)
+    private static async Task<CurrentUser> LockAsync(MySqlConnection conn, MySqlTransaction tx, CurrentUser actor, string permission, CancellationToken ct)
     {
         await AccessService.LockManagementAsync(conn, tx, ct);
         var current = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
         AccessService.RequireInternal(current);
-        await AccessService.RequirePermissionAsync(conn, tx, current, Permission, ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, ViewPermission, ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, permission, ct);
         return current;
     }
 

@@ -15,6 +15,7 @@ type DialogKind = 'copy' | 'copyTo' | 'import'
 /** embedded：外层已有「对接联络表」页签时，不再重复写一遍标题。 */
 export default function ContactSheetPanel({ vendorId, vendorName, canManage, embedded = false }: { vendorId: number; vendorName: string; canManage: boolean; embedded?: boolean }) {
   const administrator = useAuth(s => s.user?.isSystemAdmin === true)
+  const canExport = useAuth(state => state.permissions.includes('outsource:contact_export') && state.permissions.includes('outsource:contact_view'))
   const [sheet, setSheet] = useState<VendorSheet | null>(null)
   const [vendors, setVendors] = useState<{ id: number; name: string }[]>([])
   const [error, setError] = useState('')
@@ -111,7 +112,7 @@ export default function ContactSheetPanel({ vendorId, vendorName, canManage, emb
         <Space size={8} wrap>
           {canCopyTo && <Button size="small" onClick={() => setDialog('copyTo')}>复制到其他厂商</Button>}
           {canManage && <Button size="small" onClick={() => setDialog('import')}>导入联络表</Button>}
-          <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName)}>导出联络表</Button>
+          {canExport && <Button size="small" onClick={() => void sheetApi.exportSheet(vendorId, vendorName).catch(() => undefined)}>导出联络表</Button>}
         </Space>
       </div>
       <div className="oem-subpanel-body">

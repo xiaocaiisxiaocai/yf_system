@@ -107,7 +107,7 @@ describe('供应商与分页列表行为', () => {
   beforeEach(() => {
     mocks.downloadExcelWorkbook.mockReset()
     mocks.permissions = ['project:create', 'project:update', 'project:delete', 'supplier:manage', 'supplier:account', 'supplier:delete', 'supplier:account_delete', 'user:manage', 'user:delete', 'role:manage', 'role:delete', 'file:download', 'file:delete']
-    mocks.permissions.push('supplier:reset_password', 'supplier:account_export', 'supplier:contact_export')
+    mocks.permissions.push('supplier:reset_password', 'supplier:account_export', 'supplier:contact_export', 'supplier:account_import', 'supplier:contact_import')
     mocks.user = { id: 1, employeeNo: 'admin', realName: '管理员', userType: 'INTERNAL', isSystemAdmin: true }
     installGet(async (url: string) => {
       if (url === '/departments' || url === '/admin/user-role-options' || url === '/permissions' || url === '/supplier-options' || url === '/project-dictionaries' || url.endsWith('/accounts') || url.endsWith('/contacts')) return { data: [] }
@@ -117,6 +117,16 @@ describe('供应商与分页列表行为', () => {
     mocks.post.mockResolvedValue({ data: {} })
     mocks.put.mockResolvedValue({ data: {} })
     mocks.delete.mockResolvedValue({ data: {} })
+  })
+
+  it.each([
+    { grants: ['supplier:manage', 'supplier:account'] },
+    { grants: ['supplier:view', 'supplier:account_import', 'supplier:contact_import'] },
+  ])('导入和对应维护权限缺一时不显示导入入口 $grants', async ({ grants }) => {
+    mocks.permissions = grants
+    render(<MemoryRouter><SupplierList /></MemoryRouter>)
+    expect(await screen.findByRole('complementary', { name: '供应商列表' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '导入' })).toBeNull()
   })
 
   it('账号和联络人 Excel 批量入口位于供应商总表页', async () => {

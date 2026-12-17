@@ -68,7 +68,7 @@ export default function InternalRecipientsDrawer({ open, onClose }: { open: bool
         scroll={{ y: 'max(200px, calc(100dvh - 330px))' }}
         pagination={{ total: shown.length, current: page, pageSize,
           onChange: (nextPage, nextSize) => { setPage(nextPage); setPageSize(nextSize) } }}
-        noDataElement={<Empty description="没有具备 ODM/OEMA 查看和下载权限的人员" />}
+        noDataElement={<Empty description="没有同时具备接收、查看传递单和下载附件权限的人员" />}
         columns={[
           { title: '姓名', width: 160, render: (_: unknown, person: InternalRecipient) => `${person.realName}（${person.employeeNo}）` },
           { title: '组织', width: 140, render: (_: unknown, person: InternalRecipient) => person.departmentName ?? '-' },

@@ -125,7 +125,7 @@ public sealed record OutsourceSyncStatusResponse(
     string SyncTime, bool ScheduleEnabled, bool IpmsConfigured, bool Running, DateTime? LastStartedAt, DateTime? LastFinishedAt,
     DateTime? LastSuccessAt, string? LastError, string? LastTrigger, int LastProcessed, int LastChanged, int LastClosed, int LastMissing,
     OutsourceSyncReport? LastReport, int PendingImports, bool WorkerEnabled,
-    string? RunId, int Retryable, OutsourceSyncLive? Live);
+    string? RunId, int Retryable, OutsourceSyncLive? Live, bool VendorRestricted = false);
 
 public sealed record OutsourceSyncLive(string Stage, string? WorkOrderNo, int Processed, int Total,
     int Succeeded, int Failed, int Missing);

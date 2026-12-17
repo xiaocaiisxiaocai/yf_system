@@ -134,7 +134,8 @@ public sealed class ProjectsWorkflowTests
         // The responsible user aborts its own session (with file:upload) and any session blocking the project.
         Assert.True(UploadActivity.CanAbort(owner, ProjectStatuses.InProgress, true, 1, UserTypes.Internal, null, true));
         Assert.False(UploadActivity.CanAbort(owner, ProjectStatuses.InProgress, false, 1, UserTypes.Internal, null, true));
-        Assert.True(UploadActivity.CanAbort(owner, ProjectStatuses.InProgress, false, 6, UserTypes.Supplier, 9, true));
+        Assert.False(UploadActivity.CanAbort(owner, ProjectStatuses.InProgress, false, 6, UserTypes.Supplier, 9, true));
+        Assert.True(UploadActivity.CanAbort(owner, ProjectStatuses.InProgress, true, 6, UserTypes.Supplier, 9, true));
         Assert.False(UploadActivity.CanAbort(owner, ProjectStatuses.Completed, true, 6, UserTypes.Supplier, 9, true));
         // Other internal accounts cannot, not even on a session they began before the project was handed over.
         Assert.False(UploadActivity.CanAbort(colleague, ProjectStatuses.InProgress, true, 2, UserTypes.Internal, null, false));

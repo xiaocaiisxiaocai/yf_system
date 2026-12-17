@@ -278,11 +278,11 @@ internal static class UploadActivity
         bool isResponsibleUser)
     {
         // Internal accounts act on a project only while they are its responsible user, including on their own
-        // sessions after a transfer. The responsible user can also clear an abandoned supplier session that would
-        // otherwise block the material review until it expires.
+        // sessions after a transfer. With file:upload the responsible user can also clear an abandoned supplier
+        // session that would otherwise block the material review until it expires; without it, it waits for expiry.
         if (actor.IsInternal)
             return isResponsibleUser && projectStatus == ProjectStatuses.InProgress
-                && (actor.Id != uploaderId || canUpload);
+                && canUpload;
         if (actor.Id == uploaderId) return canUpload;
         return actor.UserType == UserTypes.Supplier
             && actor.SupplierId is ulong supplierId

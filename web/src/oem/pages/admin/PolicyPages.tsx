@@ -10,6 +10,7 @@ import { SmartRangePicker } from '../../../components/SmartDatePicker'
 import { fmtSize } from '../../../api/types'
 import { isVersionConflict } from '../../../api/versionConflict'
 import { oemRequestError } from '../../api/requestError'
+import type { OemRetentionImpactResponse } from '../../../api/generated/api-types'
 import type { RetentionTemplate, SettingItem } from '../../api/types'
 import { useOem } from '../../OemContext'
 import { HubToolbar } from '../hubSwitcher'
@@ -28,11 +29,12 @@ const MODES = [
 ]
 
 /** 策略对全部传递单生效：缩短期限会让已有附件立即到期被删，保存前必须确认。 */
-function confirmApplyToAll(): Promise<boolean> {
+function confirmApplyToAll(impact: OemRetentionImpactResponse): Promise<boolean> {
   return new Promise((resolve) => {
     Modal.confirm({
       title: '保存并应用到全部传递单',
-      content: '新策略立即对所有已提交的传递单生效，按发布时间重新计算到期时间；已超过期限的附件会被删除且无法恢复。',
+      content: <><p>预计更新 {impact.transfers} 张传递单，调整 {impact.files} 个附件的到期时间。</p>
+        <p>其中 {impact.immediatelyDue} 个附件将立即到期。到期后系统会自动删除附件，无法恢复。</p></>,
       okText: '保存并应用',
       okButtonProps: { status: 'danger' },
       onOk: () => resolve(true),
@@ -80,12 +82,12 @@ export function RetentionPage() {
     setSaving(true)
     try {
       const values = await form.validate()
-      if (values.mode !== 'KEEP' && !(await confirmApplyToAll())) return
       const body = {
         name: current?.name ?? '统一删除策略', mode: values.mode,
         releaseTtlMinutes: ['AFTER_RELEASE', 'FIRST_RECEIPT_OR_DEADLINE'].includes(values.mode) ? values.releaseTtlMinutes : null,
         receiptGraceMinutes: ['AFTER_FIRST_RECEIPT', 'FIRST_RECEIPT_OR_DEADLINE'].includes(values.mode) ? values.receiptGraceMinutes : null,
       }
+      if (values.mode !== 'KEEP' && !(await confirmApplyToAll(await api.retentionImpact(body)))) return
       const saved = current
         ? await api.updateRetention(current.id, { ...body, status: 'ACTIVE', version: current.version })
         : await api.createRetention(body)

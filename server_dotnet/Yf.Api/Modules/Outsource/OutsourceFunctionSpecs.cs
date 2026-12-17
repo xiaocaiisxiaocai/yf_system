@@ -290,7 +290,8 @@ public sealed partial class OutsourceFunctionSpecService(
 
     private static async Task<string> InternalWorkOrderAsync(YfDbContext context, CurrentUser actor, ulong itemId, CancellationToken ct)
     {
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.SpecView);
+        await (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).RequireItemAsync(context, itemId, ct);
         return await context.OutsourceItems.AsNoTracking().Where(x => x.Id == itemId).Select(x => x.WorkOrderNo).SingleOrDefaultAsync(ct)
             ?? throw ApiException.NotFound("外协记录不存在或已被删除");
     }

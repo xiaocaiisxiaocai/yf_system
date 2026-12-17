@@ -77,7 +77,7 @@ function mockApi(layout: typeof fieldLayout = fieldLayout, total = items.length,
       return { data: { list: visible, total: vendorId ? visible.length : total, page, pageSize: 100 } } as never
     }
     return { data: url === '/outsource/items/export' ? new Blob()
-      : url === '/outsource/fields' ? layout : url === '/outsource/sync-status' ? syncStatus
+      : url === '/outsource/fields' ? layout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus
       : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
       : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never
@@ -91,7 +91,7 @@ async function readyForPointer<T extends HTMLElement>(element: T) {
 }
 
 async function openWorkOrderImport(user: ReturnType<typeof userEvent.setup>, orders: string[]) {
-  setSession(['outsource:import'])
+  setSession(['outsource:import', 'outsource:import_update'])
   mockApi()
   render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
   await screen.findByText('21089901')
@@ -140,14 +140,14 @@ describe('外发工令页面', () => {
   })
 
   it('撤销导入授权关闭导入窗口，撤销查看授权移除清单和履历', async () => {
-    setSession(['outsource:import'])
+    setSession(['outsource:import', 'outsource:history'])
     const get = mockApi(readOnlyLayout)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
     await screen.findByText('21089901')
     await userEvent.click(screen.getByRole('button', { name: '导入' }))
     expect(await screen.findByRole('dialog')).toHaveTextContent('导入外发工令')
 
-    act(() => { useAuth.setState({ permissions: ['outsource:view'] }) })
+    act(() => { useAuth.setState({ permissions: ['outsource:view', 'outsource:history'] }) })
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '导入' })).not.toBeInTheDocument()
     await userEvent.click(await screen.findByRole('button', { name: '工令 21089901 变更履历' }))
@@ -186,9 +186,9 @@ describe('外发工令页面', () => {
     }))
   })
 
-  it('只有查看权限且被指定填写某栏的人可以编辑，不能导入、删除、导出或同步', async () => {
+  it('有填写权限且被指定填写某栏的人可以编辑，不能导入、删除、导出或同步', async () => {
     const user = userEvent.setup()
-    setSession([])
+    setSession(['outsource:fill'])
     mockApi({ fields: readOnlyLayout.fields.map((field) => field.key === 'remark' ? { ...field, canEdit: true } : field) })
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
 
@@ -311,7 +311,7 @@ describe('外发工令页面', () => {
 
   it('数据列表头均可筛选，厂商与页签同步，自定义选项保留空格且导出复用组合条件', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:fill', 'outsource:sync', 'outsource:export'])
+    setSession(['outsource:fill', 'outsource:sync', 'outsource:export', 'outsource:file_view', 'outsource:history'])
     const sample = readOnlyLayout.fields[0]
     const get = mockApi({ fields: [...readOnlyLayout.fields,
       { ...sample, key: 'files', label: '档案', pinned: false },
@@ -556,7 +556,7 @@ describe('外发工令页面', () => {
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items'
         ? { list: [{ ...items[0], typeId: null, typeLabel: 'XYZ', typeCode: 'XYZ', matchState: 'UNKNOWN_TYPE' }], total: 1, page: 1, pageSize: 20 }
-          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url === '/outsource/fields' ? fieldLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: items[0] } as never)
@@ -594,7 +594,7 @@ describe('外发工令页面', () => {
     setSession(['outsource:fill', 'outsource:sync'])
     const get = vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
-          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url === '/outsource/fields' ? fieldLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -668,7 +668,7 @@ describe('外发工令页面', () => {
   })
 
   it('出机状态列紧跟在档案列后面；转迅得电控设计的是/否带颜色', async () => {
-    setSession([])
+    setSession(['outsource:file_view'])
     const layout = { fields: [...fieldLayout.fields, { ...fieldLayout.fields[0], key: 'files', label: '档案', category: 'FIXED', canEdit: false, pinned: false }] }
     mockApi(layout)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -893,7 +893,7 @@ describe('外发工令页面', () => {
   })
 
   it('导入队列完成后重读清单字段，队列为空时停止轮询', async () => {
-    setSession([])
+    setSession(['outsource:sync_view'])
     let done = false
     let listReads = 0
     let statusReads = 0
@@ -923,7 +923,7 @@ describe('外发工令页面', () => {
 
   it('列表展开导入后的同步明细；运行中不将上一轮结果归入当前轮次', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:view'])
+    setSession(['outsource:sync_view'])
     let running = false
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
       data: url === '/outsource/items' ? { list: items, total: 2, page: 1, pageSize: 20 }
@@ -946,7 +946,7 @@ describe('外发工令页面', () => {
 
   it('列表重试只提交上次批次，不能把勾选的工令带入', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:sync'])
+    setSession(['outsource:sync_view', 'outsource:sync', 'outsource:sync_all'])
     vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
       data: url === '/outsource/items' ? { list: items, total: 2, page: 1, pageSize: 20 }
         : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status'
@@ -965,9 +965,35 @@ describe('外发工令页面', () => {
     expect(screen.queryByText('连接失败')).toBeNull()
   })
 
+  it('只有同步操作时仅请求控制状态，可以同步所选但看不到批次明细', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:sync'])
+    const get = mockApi()
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { ...syncStatus, running: true } } as never)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    const row = (await screen.findByText('21089901')).closest('tr')!
+    expect(get.mock.calls.some(([url]) => url === '/outsource/sync-control')).toBe(true)
+    expect(get.mock.calls.some(([url]) => url === '/outsource/sync-status')).toBe(false)
+    await user.click(within(row).getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: '同步所选 (1)' }))
+    expect(post).toHaveBeenCalledWith('/outsource/items/sync', { itemIds: [1] })
+    expect(screen.queryByTitle('查看 IPMS 同步明细')).toBeNull()
+  })
+
+  it('撤销明细权时关闭弹窗，仍持有同步操作权', async () => {
+    setSession(['outsource:sync_view', 'outsource:sync'])
+    mockApi()
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    fireEvent.click(await screen.findByTitle('查看 IPMS 同步明细'))
+    expect(await screen.findByText('外发工令 · IPMS 同步明细')).toBeVisible()
+    act(() => useAuth.setState({ permissions: ['outsource:view', 'outsource:sync'] }))
+    await waitFor(() => expect(screen.queryByText('外发工令 · IPMS 同步明细')).toBeNull())
+    expect(screen.queryByTitle('查看 IPMS 同步明细')).toBeNull()
+  })
+
   it('显示最近一次 IPMS 同步，采购可立即同步所选记录', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:fill', 'outsource:sync'])
+    setSession(['outsource:sync_view', 'outsource:sync'])
     mockApi()
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { ...syncStatus, lastProcessed: 1, lastChanged: 1 } } as never)
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
@@ -984,7 +1010,7 @@ describe('外发工令页面', () => {
     setSession(['outsource:fill', 'outsource:sync', 'outsource:send'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
-          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url === '/outsource/fields' ? fieldLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
     useAuth.setState({ user: { ...useAuth.getState().user!, isSystemAdmin } })
@@ -996,7 +1022,7 @@ describe('外发工令页面', () => {
       await user.click(screen.getByRole('button', { name: '同步所选 (1)' }))
       expect(post).toHaveBeenCalledWith('/outsource/items/sync', { itemIds: [2] })
     } else {
-      expect(screen.getByRole('button', { name: '立即同步' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: '同步所选 (0)' })).toBeDisabled()
       expect(post).not.toHaveBeenCalled()
     }
   })
@@ -1006,7 +1032,7 @@ describe('外发工令页面', () => {
     setSession(['outsource:fill', 'outsource:sync', 'outsource:send'])
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [items[0], { ...items[1], closed: true }], total: 2, page: 1, pageSize: 20 }
-          : url === '/outsource/fields' ? fieldLayout : url === '/outsource/sync-status' ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
+          : url === '/outsource/fields' ? fieldLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: { items } } as never)
@@ -1046,7 +1072,7 @@ describe('外发工令页面', () => {
     const list = [{ ...items[0], remark: '内部备注', customValues: { hasRobotV: 'true' } }, items[1]]
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list, total: 2, page: 1, pageSize: 20 }
-        : url === '/outsource/fields' ? layout : url === '/outsource/sync-status' ? syncStatus
+        : url === '/outsource/fields' ? layout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus
           : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))
@@ -1093,7 +1119,7 @@ describe('外发工令页面', () => {
 
   it('发送人可筛出待发送的记录，并可选择无需通知；从入口带 sendQueue=1 进入时自动筛选', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:send'])
+    setSession(['outsource:send', 'outsource:skip_notice'])
     const get = mockApi()
     const put = vi.spyOn(http, 'put').mockResolvedValue({ data: { items: [] } } as never)
     render(<MemoryRouter initialEntries={['/outsource/items?sendQueue=1']}><OutsourceListPage /></MemoryRouter>)
@@ -1114,7 +1140,7 @@ describe('外发工令页面', () => {
 
   it('所选含其他人员负责发送的外发类型时，发送邮件与无需通知变灰并说明原因', async () => {
     const user = userEvent.setup()
-    setSession(['outsource:send'])
+    setSession(['outsource:send', 'outsource:skip_notice'])
     const get = mockApi()
     const base = get.getMockImplementation()!
     get.mockImplementation(async (url: string, config) => url === '/outsource/send-queue'
@@ -1154,7 +1180,7 @@ describe('外发工令页面', () => {
     const changedHandoff = { ...items[1], changedFields: ['electricalHandoff'] }
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/items' ? { list: [changedHandoff], total: 1, page: 1, pageSize: 20 }
-        : url === '/outsource/fields' ? readOnlyLayout : url === '/outsource/sync-status' ? syncStatus
+        : url === '/outsource/fields' ? readOnlyLayout : (url === '/outsource/sync-status' || url === '/outsource/sync-control') ? syncStatus
           : url.endsWith('/customers') ? [{ fullName: '华东元件有限公司', shortName: '华东' }]
           : url.endsWith('/vendors') ? vendors : url.endsWith('/types') ? types : [],
     } as never))

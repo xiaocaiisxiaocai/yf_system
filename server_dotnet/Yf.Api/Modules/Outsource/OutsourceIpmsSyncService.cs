@@ -34,8 +34,37 @@ public sealed partial class OutsourceIpmsSyncService(
     public async Task<OutsourceSyncStatusResponse> StatusAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.IpmsSettings);
-        return await StatusAsync(context, ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.SyncView);
+        return await ReadStatusAsync(context, actor, true, ct);
+    }
+
+    // Commands must remain usable without permission to read the last report.
+    public Task<OutsourceSyncStatusResponse> ControlAsync(CurrentUser actor, CancellationToken ct) =>
+        OperatorStatusAsync(actor, false, ct);
+
+    private async Task<OutsourceSyncStatusResponse> OperatorStatusAsync(CurrentUser actor, bool includeReport, CancellationToken ct)
+    {
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct);
+        var grants = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
+        if (!grants.Contains(OutsourcePermissions.IpmsSettings) &&
+            !(grants.Contains(OutsourcePermissions.View) && grants.Contains(OutsourcePermissions.Sync)))
+            throw ApiException.Forbidden();
+        return await ReadStatusAsync(context, actor, includeReport && grants.Contains(OutsourcePermissions.SyncView), ct);
+    }
+
+    private async Task<OutsourceSyncStatusResponse> ReadStatusAsync(YfDbContext context, CurrentUser actor, bool details, CancellationToken ct)
+    {
+        var vendors = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        if (details && vendors.All) return await StatusAsync(context, ct);
+        // Do not load global reports, work order numbers, errors or batch identifiers.
+        await EnsureRowAsync(context, ct);
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var state = await context.OutsourceSyncState.AsNoTracking().Where(x => x.Id == 1)
+            .Select(x => new { x.SyncTime, x.ScheduleEnabled, Running = x.ManualJobJson != null || x.LeaseUntil > now })
+            .SingleAsync(ct);
+        return new(state.SyncTime, state.ScheduleEnabled, await ipms.IsConfiguredAsync(ct), state.Running,
+            null, null, null, null, null, 0, 0, 0, 0, null, 0, options.WorkerEnabled, null, 0, null, !vendors.All);
     }
 
     public async Task<OutsourceSyncStatusResponse> SetSyncTimeAsync(CurrentUser actor, OutsourceSyncTimeRequest request, CancellationToken ct)
@@ -50,6 +79,7 @@ public sealed partial class OutsourceIpmsSyncService(
         actor = await AccessService.LockActorAsync(connection, tx, actor, ct);
         AccessService.RequireInternal(actor);
         await AccessService.RequirePermissionAsync(connection, tx, actor, OutsourcePermissions.IpmsSettings, ct);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).RequireAll();
         await EnsureRowAsync(context, ct);
         var before = await context.OutsourceSyncState.AsNoTracking().Where(x => x.Id == 1).Select(x => x.SyncTime).SingleAsync(ct);
         if (before != time)
@@ -62,7 +92,8 @@ public sealed partial class OutsourceIpmsSyncService(
             }, null, ct);
         }
         await transaction.CommitAsync(ct);
-        return await StatusAsync(context, ct);
+        await context.Database.CloseConnectionAsync();
+        return await OperatorStatusAsync(actor, true, ct);
     }
 
     /// <summary>Starts or stops the daily update; a run already under way finishes, and manual syncs work either way.</summary>
@@ -75,6 +106,7 @@ public sealed partial class OutsourceIpmsSyncService(
         actor = await AccessService.LockActorAsync(connection, tx, actor, ct);
         AccessService.RequireInternal(actor);
         await AccessService.RequirePermissionAsync(connection, tx, actor, OutsourcePermissions.IpmsSettings, ct);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).RequireAll();
         await EnsureRowAsync(context, ct);
         var before = await context.OutsourceSyncState.AsNoTracking().Where(x => x.Id == 1).Select(x => x.ScheduleEnabled).SingleAsync(ct);
         if (before != request.Enabled)
@@ -87,7 +119,8 @@ public sealed partial class OutsourceIpmsSyncService(
             }, null, ct);
         }
         await transaction.CommitAsync(ct);
-        return await StatusAsync(context, ct);
+        await context.Database.CloseConnectionAsync();
+        return await OperatorStatusAsync(actor, true, ct);
     }
 
     // The database row serializes scheduled, import and manual work across all hosts.
@@ -143,6 +176,12 @@ public sealed partial class OutsourceIpmsSyncService(
             var vendorKeys = (await OutsourceFieldLayout.LoadAsync(context, ct)).NoticeKeys;
             var scope = context.OutsourceItems.AsNoTracking().Where(x => (includeClosed || x.ClosedAt == null)
                 && (itemIds == null || itemIds.Contains(x.Id)) && (trigger != "IMPORT" || x.IpmsRefreshToken != null));
+            if (actor != null)
+            {
+                var vendors = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+                if (job?.Selected != true) vendors.RequireAll();
+                scope = vendors.Items(scope);
+            }
             progress.Total = job?.Ids.Length ?? await scope.CountAsync(ct);
             ulong afterId = job?.AfterId ?? 0;
             while (true)
@@ -294,7 +333,7 @@ public sealed partial class OutsourceIpmsSyncService(
         var grants = await AccessService.PermissionCodesAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct);
         // Only the settings page can run a full sync without list access.
         var canChooseScope = grants.Contains(OutsourcePermissions.View) || (!selected && grants.Contains(OutsourcePermissions.IpmsSettings));
-        if (!grants.Contains(OutsourcePermissions.Sync) || !canChooseScope)
+        if (!grants.Contains(OutsourcePermissions.Sync) || !canChooseScope || (!selected && !grants.Contains(OutsourcePermissions.SyncAll)))
             throw ApiException.Forbidden();
     }
 
@@ -380,7 +419,13 @@ public sealed partial class OutsourceIpmsSyncService(
 
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         if (actor is null) await AccessService.LockBusinessAsync(context.Database.Connection(), context.Database.RequireTransaction(), ct);
-        else await AuthorizeManualSyncAsync(context, actor, selected, ct);
+        else
+        {
+            await AuthorizeManualSyncAsync(context, actor, selected, ct);
+            var vendors = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+            if (!selected) vendors.RequireAll();
+            vendors.Require(item.VendorId);
+        }
         if (item.ClosedAt is not null && (actor is null || !selected || !await AccessService.IsSystemAdminAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct)))
             throw ApiException.Forbidden("仅系统管理员可以刷新已完成的工令");
         if (rebased is not null)

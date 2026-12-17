@@ -1,10 +1,23 @@
 import { useEffect, useRef } from 'react'
+import http, { type QuietRequestConfig } from '../api/client'
 import { Message } from '@arco-design/web-react'
 import type { ApiResponses } from '../api/types'
 
 type SyncStatus = ApiResponses['GET /outsource/sync-status']
 
-export function notifySyncResult(status: SyncStatus) {
+export function readSyncStatus(details: boolean, quiet = false) {
+  const config: QuietRequestConfig = { quietNetworkError: true }
+  if (details) return quiet
+    ? http.get<ApiResponses['GET /outsource/sync-status']>('/outsource/sync-status', config)
+    : http.get<ApiResponses['GET /outsource/sync-status']>('/outsource/sync-status')
+  return http.get<ApiResponses['GET /outsource/sync-control']>('/outsource/sync-control', quiet ? config : undefined)
+}
+
+export function notifySyncResult(status: SyncStatus, details = true) {
+  if (!details || status.vendorRestricted) {
+    Message.info('同步请求已受理')
+    return
+  }
   if (status.running) {
     Message.info('同步已提交，可继续操作')
     return
@@ -20,19 +33,19 @@ export function notifySyncResult(status: SyncStatus) {
   }
 }
 
-export function useSyncPolling(status: SyncStatus | null, refreshStatus: () => Promise<void>) {
+export function useSyncPolling(status: SyncStatus | null, refreshStatus: () => Promise<void>, details = true) {
   const previousRun = useRef<string | null>(null)
   useEffect(() => {
-    if (!status) return
+    if (!status || !details || status.vendorRestricted) { previousRun.current = null; return }
     if (status.running) {
       previousRun.current = status.runId
       return
     }
     if (previousRun.current && previousRun.current === status.runId) notifySyncResult(status)
     previousRun.current = null
-  }, [status])
+  }, [status, details])
 
-  const interval = status?.running ? 3000 : status?.workerEnabled && status.ipmsConfigured && status.pendingImports > 0 ? 15000 : 0
+  const interval = status?.running ? 3000 : details && status?.workerEnabled && status.ipmsConfigured && status.pendingImports > 0 ? 15000 : 0
   useEffect(() => {
     if (!interval) return
     let active = true

@@ -22,7 +22,7 @@ const scopes = [{
   domain: 'project', domainLabel: '可查看的项目', localScope: null, effectiveScope: 'ALL', effectiveScopeLabel: '全部', localOrgIds: [], source: '角色默认',
 }]
 const preview = ['project', 'oem_transfer', 'announcement'].map(domain => ({
-  domain, effectiveScope: 'ORG', effectiveScopeLabel: '指定组织', source: '角色默认', organizationNames: ['采购一部', '采购二部'],
+  domain, scopeVersion: 'scope-A', effectiveScope: 'ORG', effectiveScopeLabel: '指定组织', source: '角色默认', organizationNames: ['采购一部', '采购二部'],
 }))
 
 const openPage = (name: string) => fireEvent.click(within(screen.getByRole('navigation', { name: '权限页面' }))
@@ -84,7 +84,7 @@ describe('账号编辑：换角色时的权限预览', () => {
 
     await user.click(screen.getByRole('button', { name: '保存用户' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/admin/users/31', {
-      roleId: 3, expectedAuthorizationVersion: 'v1', permissionOverrides: [{ permissionId: 7, effect: 'DENY' }],
+      roleId: 3, expectedAuthorizationVersion: 'v1', expectedScopeVersion: 'scope-A', permissionOverrides: [{ permissionId: 7, effect: 'DENY' }],
     }))
   })
 

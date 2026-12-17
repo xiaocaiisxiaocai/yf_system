@@ -5,6 +5,7 @@ import http, { type QuietRequestConfig } from '../../../api/client'
 import type { ApiResponses } from '../../../api/types'
 import { fmtSize, fmtTime } from '../../../api/types'
 import LoadError from '../../../components/LoadError'
+import { useAuth } from '../../../store/auth'
 
 type BackupStatus = ApiResponses['GET /admin/database-backup']
 type BackupRun = BackupStatus['runs'][number]
@@ -24,6 +25,8 @@ const sameDraft = (a: Draft, b: Draft) =>
 
 /** 系统参数 → 数据库备份：每日定时 mysqldump、保留份数与最近备份记录。 */
 export default function DatabaseBackupPanel() {
+  const canManage = useAuth((state) => state.hasPerm('backup:view') && state.hasPerm('backup:manage'))
+  const canRun = useAuth((state) => state.hasPerm('backup:view') && state.hasPerm('backup:run'))
   const [status, setStatus] = useState<BackupStatus | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [loadError, setLoadError] = useState(false)
@@ -69,7 +72,7 @@ export default function DatabaseBackupPanel() {
   const patch = (change: Partial<Draft>) => setDraft({ ...draft, ...change })
 
   const save = async () => {
-    if (saving) return
+    if (!canManage || saving) return
     setSaving(true)
     try {
       const next = (await http.put<ApiResponses['PUT /admin/database-backup/settings']>('/admin/database-backup/settings', {
@@ -87,7 +90,7 @@ export default function DatabaseBackupPanel() {
   }
 
   const runNow = async () => {
-    if (starting) return
+    if (!canRun || starting) return
     setStarting(true)
     try {
       await http.post<ApiResponses['POST /admin/database-backup/run']>('/admin/database-backup/run')
@@ -126,34 +129,34 @@ export default function DatabaseBackupPanel() {
       <Space direction="vertical" size={12} style={{ width: '100%', maxWidth: 640, marginBottom: 16 }}>
         <Space size={12}>
           <Typography.Text style={{ width: 110, display: 'inline-block' }}>每日定时备份</Typography.Text>
-          <Switch aria-label="每日定时备份" checkedText="开启" uncheckedText="关闭" checked={draft.enabled} disabled={saving}
+          <Switch aria-label="每日定时备份" checkedText="开启" uncheckedText="关闭" checked={draft.enabled} disabled={!canManage || saving}
             onChange={(enabled) => patch({ enabled })} />
           {draft.enabled && status.nextRunAt && !dirty && <Typography.Text type="secondary">下次：{fmtTime(status.nextRunAt)}</Typography.Text>}
         </Space>
         <Space size={12}>
           <Typography.Text style={{ width: 110, display: 'inline-block' }}>备份时间</Typography.Text>
-          <TimePicker aria-label="备份时间" format="HH:mm" allowClear={false} value={draft.backupTime} disabled={saving}
+          <TimePicker aria-label="备份时间" format="HH:mm" allowClear={false} value={draft.backupTime} disabled={!canManage || saving}
             onChange={(value) => { if (value) patch({ backupTime: value }) }} style={{ width: 120 }} />
         </Space>
         <Space size={12} style={{ width: '100%' }}>
           <Typography.Text style={{ width: 110, display: 'inline-block' }}>备份目录</Typography.Text>
-          <Input aria-label="备份目录" placeholder="例如 D:\YfBackup\db" value={draft.backupDirectory ?? ''} disabled={saving}
+          <Input aria-label="备份目录" placeholder="例如 D:\YfBackup\db" value={draft.backupDirectory ?? ''} disabled={!canManage || saving}
             onChange={(value) => patch({ backupDirectory: value })} style={{ width: 420 }} />
         </Space>
         <Space size={12}>
           <Typography.Text style={{ width: 110, display: 'inline-block' }}>保留份数</Typography.Text>
-          <InputNumber aria-label="保留份数" min={1} max={365} precision={0} value={draft.retentionCount} disabled={saving}
+          <InputNumber aria-label="保留份数" min={1} max={365} precision={0} value={draft.retentionCount} disabled={!canManage || saving}
             onChange={(value) => patch({ retentionCount: typeof value === 'number' ? value : draft.retentionCount })} style={{ width: 120 }} />
         </Space>
         <Space size={12} style={{ width: '100%' }}>
           <Typography.Text style={{ width: 110, display: 'inline-block' }}>mysqldump 路径</Typography.Text>
-          <Input aria-label="mysqldump 路径" placeholder="留空使用系统 PATH 中的 mysqldump" value={draft.mysqldumpPath ?? ''} disabled={saving}
+          <Input aria-label="mysqldump 路径" placeholder="留空使用系统 PATH 中的 mysqldump" value={draft.mysqldumpPath ?? ''} disabled={!canManage || saving}
             onChange={(value) => patch({ mysqldumpPath: value })} style={{ width: 420 }} />
         </Space>
         <Space size={12}>
-          <Button type="primary" loading={saving} disabled={!dirty} onClick={save}>保存</Button>
-          <Button disabled={!dirty || saving} onClick={() => setDraft(status.settings)}>还原</Button>
-          <Button loading={starting || running} disabled={dirty || saving || !status.settings.backupDirectory} onClick={runNow}>立即备份</Button>
+          {canManage && <Button type="primary" loading={saving} disabled={!dirty} onClick={save}>保存</Button>}
+          {canManage && <Button disabled={!dirty || saving} onClick={() => setDraft(status.settings)}>还原</Button>}
+          {canRun && <Button loading={starting || running} disabled={dirty || saving || !status.settings.backupDirectory} onClick={runNow}>立即备份</Button>}
         </Space>
       </Space>
       <ResizableTable tableId="database-backup-runs" growKey="fileName" rowKey="id" data={status.runs} columns={columns} pagination={false} />

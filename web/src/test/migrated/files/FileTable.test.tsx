@@ -203,6 +203,30 @@ describe('FileTable DOM contracts', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: '打包下载（1）' })).not.toBeInTheDocument())
   })
 
+  it('撤销文件权限关闭旧预览、清除选择并禁用旧行删除，重新授权不恢复旧弹窗', async () => {
+    const file = row(1, '旧预览.pdf', 'pdf', 1, { canDelete: true })
+    mocks.permissions.add('file:preview').add('file:download').add('file:delete').add('file:upload')
+    mocks.get.mockResolvedValue(response([file]))
+    const renderFiles = () => <FileTable projectId={1} projectStatus="IN_PROGRESS" />
+    const view = render(renderFiles())
+    await screen.findByText(file.originalName)
+    const current = () => tableRow(file.originalName)
+    expect(current().getByRole('button', { name: '删除文件' })).toBeEnabled()
+    fireEvent.click(current().getByRole('checkbox'))
+    fireEvent.click(current().getByRole('button', { name: '预览文件' }))
+    expect(await screen.findByTestId('pdf-preview')).toBeInTheDocument()
+    mocks.permissions.clear()
+    view.rerender(renderFiles())
+    await waitFor(() => expect(screen.queryByTestId('pdf-preview')).toBeNull())
+    expect(current().getByRole('button', { name: '删除文件' })).toBeDisabled()
+    expect(current().queryByRole('button', { name: '预览文件' })).toBeNull()
+    expect(current().queryByRole('button', { name: '下载文件' })).toBeNull()
+    mocks.permissions.add('file:preview').add('file:download')
+    view.rerender(renderFiles())
+    expect(current().getByRole('checkbox')).not.toBeChecked()
+    expect(screen.queryByTestId('pdf-preview')).toBeNull()
+  })
+
   it('file preview, download and delete icon actions expose accessible names', async () => {
     mocks.permissions.add('file:preview')
     mocks.permissions.add('file:download')
@@ -262,6 +286,7 @@ describe('FileTable DOM contracts', () => {
   })
 
   it('handles a failed file deletion without removing the row and permits retry', async () => {
+    mocks.permissions.add('file:delete')
     mocks.delete.mockRejectedValueOnce(new Error('delete failed')).mockResolvedValueOnce({ data: {} })
     await renderTable([row(1, '保留.pdf', 'pdf', 1, { canDelete: true })])
 

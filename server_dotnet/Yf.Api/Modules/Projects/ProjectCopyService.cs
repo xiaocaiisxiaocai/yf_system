@@ -27,6 +27,16 @@ internal sealed class ProjectCopyService(
         LoggerMessage.Define<ulong, uint, double>(LogLevel.Warning, new EventId(3, "ProjectCopyTransientRetry"),
             "Project copy job {JobId} hit a database lock conflict; retry {Retry} in {DelaySeconds}s");
 
+    // Copies include available files. Recheck the full grant at submission, snapshot and commit.
+    private static async Task RequireCopyAsync(
+        MySqlConnection conn, MySqlTransaction tx, CurrentUser current, CancellationToken ct)
+    {
+        if (!current.IsInternal) throw ApiException.Forbidden("仅内部用户可以复制项目");
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:create", ct);
+        await AccessService.RequirePermissionAsync(conn, tx, current, "project:copy", ct);
+    }
+
     internal async Task<ProjectCopyJobResponse> EnqueueAsync(MySqlConnection conn, CurrentUser actor,
         ulong sourceProjectId, ProjectCopyRequest request, string? ip, CancellationToken ct)
     {
@@ -42,9 +52,7 @@ internal sealed class ProjectCopyService(
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         await AccessService.LockBusinessAsync(conn, tx, ct);
         var current = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
-        if (!current.IsInternal) throw ApiException.Forbidden("仅内部用户可以复制项目");
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:create", ct);
+        await RequireCopyAsync(conn, tx, current, ct);
         await using var db = EfDb.Use(conn, tx);
         var existing = await db.ProjectCopyJobs.SingleOrDefaultAsync(
             job => job.RequestedBy == current.Id && job.IdempotencyKey == idempotencyKey, ct);
@@ -102,7 +110,7 @@ internal sealed class ProjectCopyService(
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
+        await RequireCopyAsync(conn, tx, current, ct);
         await using var db = EfDb.Use(conn, tx);
         var job = await db.ProjectCopyJobs.AsNoTracking()
             .SingleOrDefaultAsync(item => item.Id == jobId && item.RequestedBy == current.Id, ct)
@@ -119,6 +127,7 @@ internal sealed class ProjectCopyService(
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.ReadActorAsync(conn, tx, actor, ct);
+        await RequireCopyAsync(conn, tx, current, ct);
         await using var db = EfDb.Use(conn, tx);
         var visibleProjects = await ProjectAccessService.VisibleQueryAsync(db, current, ct);
         var activeStatuses = new[] { ProjectCopyJobStatuses.Pending, ProjectCopyJobStatuses.Running };
@@ -244,9 +253,7 @@ internal sealed class ProjectCopyService(
             await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
             await AccessService.LockBusinessAsync(conn, tx, ct);
             var current = await AccessService.RecheckActorAsync(conn, tx, actor, ct);
-            if (!current.IsInternal) throw ApiException.Forbidden("仅内部用户可以复制项目");
-            await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
-            await AccessService.RequirePermissionAsync(conn, tx, current, "project:create", ct);
+            await RequireCopyAsync(conn, tx, current, ct);
             await ProjectAccessService.RequireViewForValidatedActorAsync(conn, tx, current, sourceProjectId, true, ct);
             await using var db = EfDb.Use(conn, tx);
             ProjectCopyJob? job = null;
@@ -596,9 +603,7 @@ internal sealed class ProjectCopyService(
     {
         await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
         var current = await AccessService.LockActorAsync(conn, tx, actor, ct);
-        if (!current.IsInternal) throw ApiException.Forbidden("仅内部用户可以复制项目");
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:view", ct);
-        await AccessService.RequirePermissionAsync(conn, tx, current, "project:create", ct);
+        await RequireCopyAsync(conn, tx, current, ct);
         await ProjectAccessService.RequireViewForValidatedActorAsync(conn, tx, current, sourceProjectId, true, ct);
         await using var db = EfDb.Use(conn, tx);
         var source = await LoadProjectAsync(db, sourceProjectId, ct);

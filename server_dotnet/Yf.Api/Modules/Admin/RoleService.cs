@@ -98,7 +98,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         {
             var current = (await context.RolePermissions.AsNoTracking().Where(p => p.RoleId == id).ToArrayAsync(ct))
                 .ToLookup(p => p.RoleId, p => p.PermissionId);
-            AuthorizationStamp.Check(expected, (await AuthorizationStamp.RolesAsync(context, [id], current, ct))[id]);
+            AuthorizationStamp.Check(expected, (await AuthorizationStamp.RolesAsync(context, [id], current, ct))[id].Version);
         }
         var announcementCeiling = request.PermissionIds is { } permissionIds
             ? await ApplyPermissionAssignmentAsync(context, actor, role, id, permissionIds.Distinct().ToArray(), ct)
@@ -482,7 +482,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             canManage(r.Id),
             assignedToSupplier.Contains(r.Id) || r.IsBuiltIn && r.Name == AdminBuiltIns.SupplierRoleName,
             IsSystemAdministrator(r),
-            r.CreatedAt, versions[r.Id])).ToList();
+            r.CreatedAt, versions[r.Id].Version, canManage(r.Id) ? versions[r.Id].Counts : [])).ToList();
     }
 
     private static bool IsSystemAdministrator(Role role) =>

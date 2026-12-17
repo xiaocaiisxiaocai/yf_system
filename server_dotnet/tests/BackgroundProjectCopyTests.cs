@@ -327,8 +327,16 @@ public sealed class BackgroundProjectCopyTests
                 INSERT INTO user_roles(user_id,role_id) VALUES(@UserId,@RoleId);
                 """, new { UserId = limitedId, RoleId = limitedRoleId }, cancellationToken: ct));
             var limited = new CurrentUser(limitedId, "limited-copy-owner", "INTERNAL", null);
+            Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.EnqueueAsync(conn, limited,
+                source.ProjectId, new ProjectCopyRequest { Name = "缺少复制权限", IdempotencyKey = "copy-denied-001" }, null, ct))).Status);
+            Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => service.ListJobsAsync(conn, limited, ct))).Status);
+            await conn.ExecuteAsync(new CommandDefinition("""
+                INSERT INTO role_permissions(role_id,permission_id)
+                SELECT @RoleId,id FROM permissions WHERE code='project:copy';
+                """, new { RoleId = limitedRoleId }, cancellationToken: ct));
             var accepted = await service.EnqueueAsync(conn, limited, source.ProjectId,
                 new ProjectCopyRequest { Name = "失去可见性任务", IdempotencyKey = "visibility-loss-001" }, null, ct);
+            Assert.Equal(accepted.JobId, Assert.Single((await service.ListJobsAsync(conn, limited, ct)).Jobs).JobId);
             // Every internal account sees every project; without project:view it sees none.
             await conn.ExecuteAsync(new CommandDefinition("""
                 DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id

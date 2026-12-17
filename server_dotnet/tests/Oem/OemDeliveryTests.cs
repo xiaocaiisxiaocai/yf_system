@@ -292,6 +292,14 @@ public sealed class OemDeliveryTests
 
         // A shorter period makes the file overdue at once: it is refused immediately and the purge worker removes it.
         await db.ExecuteAsync("UPDATE oem_transfers SET released_at=UTC_TIMESTAMP(3) - INTERVAL 2 DAY WHERE id=@transferId", id);
+        const string previewPath = "/api/v1/oem/retention-templates/impact";
+        var proposed = new { name = "发布后 5 天", mode = "AFTER_RELEASE", releaseTtlMinutes = 60 };
+        await world.Viewer.PostAsync(previewPath, proposed, ct).Status(HttpStatusCode.Forbidden);
+        var impact = await world.Admin.PostAsync(previewPath, proposed, ct).Ok();
+        Assert.Equal(1, impact["transfers"]!.GetValue<int>());
+        Assert.Equal(1, impact["files"]!.GetValue<int>());
+        Assert.Equal(1, impact["immediatelyDue"]!.GetValue<int>());
+        Assert.Equal(row.Due, await db.ExecuteScalarAsync<DateTime?>("SELECT purge_due_at FROM oem_transfer_files WHERE id=@fileId", id));
         five = await world.Admin.PutAsync($"/api/v1/oem/retention-templates/{five.Id()}", new
         {
             name = "发布后 5 天", mode = "AFTER_RELEASE", releaseTtlMinutes = 60, status = "ACTIVE", version = five["version"]!.GetValue<ulong>(),

@@ -93,12 +93,16 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
         else
         {
             var userId = current.Id;
-            var canView = await OemAuthorizer.HasAsync(uow, current, OemPermissions.TransferView, ct);
+            var permissions = await OemAuthorizer.InternalPermissionsAsync(uow, userId, ct);
+            var canView = permissions.Contains(OemPermissions.TransferView);
+            var canApprove = permissions.Contains(OemPermissions.FlowApprove);
+            var canRecover = permissions.Contains(OemPermissions.ApprovalRecover);
+            // Approval queues retain their own scoped access. File and draft actions alone do not open the list.
+            if (!canView && !permissions.Contains(OemPermissions.TransferCreate) && !canApprove && !canRecover)
+                throw ApiException.Forbidden();
             // ALL range sees everyone's transfers; others see inbound ones the vendor chose to notify them about.
             var (seesAll, scopedUserIds) = await TransferRangeAsync(uow, (InternalOemActor)current, ct);
             var notified = db.OemTransferInternalRecipients.Where(item => item.UserId == userId).Select(item => item.TransferId);
-            var canRecover = await OemAuthorizer.HasAsync(uow, current, OemPermissions.ApprovalRecover, ct);
-            var canApprove = await OemAuthorizer.HasAsync(uow, current, OemPermissions.FlowApprove, ct);
             var taskTransfers = db.OemFlowTasks.Where(task => canApprove && task.ApproverUserId == userId
                     && (task.Status == FlowTaskStatuses.Pending || task.Status == FlowTaskStatuses.Approved || task.Status == FlowTaskStatuses.Rejected))
                 .Join(db.OemFlowInstances, task => task.InstanceId, instance => instance.Id, (task, instance) => instance.TransferId);
@@ -285,9 +289,7 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                 CanReadContent: capabilities.CanReadContent,
                 ContentPurpose: capabilities.ContentAccess.ToString().ToUpperInvariant(),
                 // Only the internal sender, and only while the flow is open and no node has been approved.
-                CanWithdraw: current is InternalOemActor && transfer.InternalSenderUserId == current.Id
-                    && transfer.Direction == TransferDirections.InternalToOem
-                    && transfer.LifecycleStatus == TransferLifecycle.Sealed
+                CanWithdraw: capabilities.CanWithdraw
                     && approval is { } flow && FlowInstanceStatuses.IsOpen(flow.Status)
                     && flow.Nodes.All(node => node.Status != FlowNodeStatuses.Approved)),
             files.Select(file =>
@@ -351,12 +353,33 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                     .Where(task => task.ApproverUserId == actor.Id).Select(task => task.Status).ToArrayAsync(ct);
             }
         }
-        return Evaluate(actor, permissions, transfer, approvalBlocked, tasks, seesAll, notified, inScope);
+        var references = await ReferenceIdsAsync(uow, actor, permissions, [transfer], ct);
+        return Evaluate(actor, permissions, transfer, approvalBlocked, tasks, seesAll, notified, inScope, references.Contains(transfer.Id));
+    }
+
+    // Only the outsourcing reference channel uses the work-order vendor scope. Ordinary transfers
+    // still use the transfer range, sender, reviewer and notification rules independently.
+    private static async Task<HashSet<ulong>> ReferenceIdsAsync(OemUnitOfWork uow, OemActor actor,
+        IReadOnlySet<string> permissions, IReadOnlyCollection<OemTransfer> transfers, CancellationToken ct)
+    {
+        if (actor is not InternalOemActor || !permissions.Contains("outsource:view") ||
+            !permissions.Contains(OemPermissions.OutsourceFileView)) return [];
+        var bound = transfers.Where(t => t.OutsourceItemId.HasValue && t.LifecycleStatus == TransferLifecycle.Released).ToArray();
+        if (bound.Length == 0) return [];
+        var scope = await OutsourceVendorScope.LoadAsync(uow.Db, actor.Id, ct);
+        if (scope.All) return bound.Select(t => t.Id).ToHashSet();
+        var ids = bound.Where(t => scope.VendorIds.Contains(t.OemCompanyId)).Select(t => t.Id).ToArray();
+        if (ids.Length == 0) return [];
+        var visibleItems = scope.Items(uow.Db.OutsourceItems.AsNoTracking());
+        return (await (from link in uow.Db.OemTransferOutsourceItems.AsNoTracking()
+                       join item in visibleItems on link.OutsourceItemId equals item.Id
+                       where Enumerable.Contains(ids, link.TransferId)
+                       select link.TransferId).Distinct().ToArrayAsync(ct)).ToHashSet();
     }
 
     /// <param name="approverTaskStatuses">The caller's own approval task statuses on the transfer (internal, outbound only).</param>
     private static TransferCapabilities Evaluate(OemActor actor, IReadOnlySet<string> permissions, OemTransfer transfer,
-        bool approvalBlocked, IReadOnlyCollection<string> approverTaskStatuses, bool seesAll, bool notified, bool inScope)
+        bool approvalBlocked, IReadOnlyCollection<string> approverTaskStatuses, bool seesAll, bool notified, bool inScope, bool referenceAllowed)
     {
         // Only a task the user has to decide or did decide shows the transfer: one not reached yet, reassigned
         // away or cancelled does not, and neither does any task once the approval permission is gone.
@@ -365,7 +388,7 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
         var activeTask = canApprove && approverTaskStatuses.Contains(FlowTaskStatuses.Pending);
         var facts = new TransferFacts(transfer.Direction, transfer.OemCompanyId, transfer.LifecycleStatus,
             transfer.InternalSenderUserId, transfer.OemSenderAccountId, approvalBlocked,
-            BoundToOutsourceItem: transfer.OutsourceItemId is not null);
+            BoundToOutsourceItem: referenceAllowed);
         return TransferAccess.Evaluate(facts, ActorFacts.For(actor, permissions, activeTask, anyTask, seesAll, notified, inScope));
     }
 
@@ -489,6 +512,7 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
             }
         }
         var now = uow.Now;
+        var references = await ReferenceIdsAsync(uow, actor, permissions, transfers, ct);
         var result = new Dictionary<ulong, OemTransferSummaryResponse>();
         foreach (var transfer in transfers)
         {
@@ -497,7 +521,7 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
             var outbound = transfer.Direction == TransferDirections.InternalToOem;
             var capabilities = Evaluate(actor, permissions, transfer,
                 approvalBlocked: actor is InternalOemActor && outbound && instance?.Status == FlowInstanceStatuses.ApprovalBlocked,
-                taskStatuses.GetValueOrDefault(transfer.Id) ?? [], seesAll, notified.Contains(transfer.Id), inScope.Contains(transfer.Id));
+                taskStatuses.GetValueOrDefault(transfer.Id) ?? [], seesAll, notified.Contains(transfer.Id), inScope.Contains(transfer.Id), references.Contains(transfer.Id));
             var approvalStatus = transfer.Direction == TransferDirections.OemToInternal ? "NOT_REQUIRED" : instance?.Status switch
             {
                 null => null,

@@ -13,7 +13,8 @@ const policy: RetentionTemplate = {
 }
 
 function setup(api: Partial<OemApi>) {
-  render(<OemProvider value={{ api: api as OemApi, realm: 'internal', base: '/oem',
+  const services = { retentionImpact: vi.fn().mockResolvedValue({ transfers: 4, files: 7, immediatelyDue: 2 }), ...api }
+  render(<OemProvider value={{ api: services as OemApi, realm: 'internal', base: '/oem',
     permissions: new Set(['oem:retention_template_manage']), userId: 1, queryScope: ['policy-test'] }}>
     <RetentionPage />
   </OemProvider>)
@@ -35,7 +36,9 @@ describe('统一删除策略', () => {
     await user.clear(duration)
     await user.type(duration, '120')
     await user.click(screen.getByRole('button', { name: '保存统一策略' }))
-    // 策略对全部传递单生效，保存前要确认；确认前不发请求。
+    expect(await screen.findByText(/预计更新 4 张传递单，调整 7 个附件/)).toBeVisible()
+    expect(screen.getByText(/其中 2 个附件将立即到期/)).toBeVisible()
+    expect(updateRetention).not.toHaveBeenCalled()
     await user.click(await screen.findByRole('button', { name: '保存并应用' }))
     await waitFor(() => expect(updateRetention).toHaveBeenCalledWith(1, {
       name: policy.name, mode: 'AFTER_RELEASE', releaseTtlMinutes: 120, receiptGraceMinutes: null, status: 'ACTIVE', version: 3,

@@ -1,3 +1,4 @@
+import { ANNOUNCEMENT_CENTER_PERMISSIONS } from '../announcements/announcementPermissions'
 import { OEM_UI_ENABLED } from '../features'
 import { oemHome } from '../oem/oemNavigation'
 import { outsourceHome } from '../outsource/outsourceNavigation'
@@ -18,10 +19,10 @@ export const COLLABORATION_PAGES = [
   { code: 'projects', path: '/projects', label: 'Robot仿真协作', anyPermission: ['project:view'] },
   { code: 'suppliers', path: '/suppliers', label: '供应商管理', anyPermission: ['supplier:manage', 'supplier:account', 'supplier:view', 'supplier:reset_password', 'supplier:account_export', 'supplier:contact_export'] },
   { code: 'users', path: '/org/users', label: '用户管理', anyPermission: ['user:manage', 'user:view', 'user:create', 'user:status', 'user:reset_password', 'user:export'] },
-  { code: 'depts', path: '/org/depts', label: '组织架构', anyPermission: ['dept:view', 'dept:manage', 'dept:delete', 'dept:leader_manage'] },
+  { code: 'depts', path: '/org/depts', label: '组织架构', anyPermission: ['dept:view', 'dept:manage', 'dept:leader_manage'] },
   { code: 'roles', path: '/rbac/roles', label: '角色与权限', anyPermission: ['role:manage', 'role:view'] },
   { code: 'logs', path: '/logs', label: '操作日志', anyPermission: ['log:view'] },
-  { code: 'system', path: '/system/config', label: '系统参数', anyPermission: ['config:manage', 'mail:manage', 'storage:manage', 'backup:manage'] },
+  { code: 'system', path: '/system/config', label: '系统参数', anyPermission: ['config:manage', 'mail:manage', 'storage:view', 'backup:view'] },
   { code: 'dictionaries', path: '/system/dictionaries', label: '数据字典', anyPermission: ['dict:view', 'dict:create', 'dict:manage'] },
 ] as const
 
@@ -34,8 +35,8 @@ export function canManageLeaders({ permissions, user }: Pick<NavigationGrants, '
 
 /** 只管理存储位置的账号，系统页直接落在存储位置上。 */
 export function isStorageOnly({ permissions, user }: NavigationGrants) {
-  return user?.userType === 'INTERNAL' && permissions.includes('storage:manage')
-    && !['config:manage', 'mail:manage', 'backup:manage'].some((code) => permissions.includes(code))
+  return user?.userType === 'INTERNAL' && permissions.includes('storage:view')
+    && !['config:manage', 'mail:manage', 'backup:view'].some((code) => permissions.includes(code))
 }
 
 /**
@@ -59,8 +60,7 @@ export function collaborationPages(grants: NavigationGrants) {
 export function workOrderHome({ permissions, user }: Pick<NavigationGrants, 'permissions' | 'user'>) {
   if (user?.userType !== 'INTERNAL') return null
   return (OEM_UI_ENABLED && oemHome(permissions)) || outsourceHome(permissions)
-    // 没有任何外发或 OEM 授权的内部员工仍可进入工令协作区查看公告。
-    || (OEM_UI_ENABLED ? '/oem/announcements' : null)
+    || (OEM_UI_ENABLED && ANNOUNCEMENT_CENTER_PERMISSIONS.some(code => permissions.includes(code)) ? '/oem/announcements' : null)
 }
 
 export function businessHomes(grants: NavigationGrants) {

@@ -7,6 +7,7 @@ import type { ApiResponses } from '../../../api/types'
 import { fmtSize } from '../../../api/types'
 import LoadError from '../../../components/LoadError'
 import { actionSlots } from '../../../components/ActionSlots'
+import { useAuth } from '../../../store/auth'
 
 type StorageLocation = ApiResponses['GET /admin/storage-locations']['items'][number]
 
@@ -35,6 +36,7 @@ function progressPercent(location: StorageLocation) {
 
 /** 系统参数 → 存储位置：三类存储的生效路径与在线迁移（存储路径页面配置与在线迁移方案）。 */
 export default function StorageLocationsPanel() {
+  const canManage = useAuth((state) => state.hasPerm('storage:view') && state.hasPerm('storage:manage'))
   const [items, setItems] = useState<StorageLocation[]>([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -88,7 +90,7 @@ export default function StorageLocationsPanel() {
   }
 
   const submit = async () => {
-    if (!editing || submitting) return
+    if (!canManage || !editing || submitting) return
     setSubmitting(true)
     try {
       await http.post<ApiResponses['POST /admin/storage-locations/{kind}/migrate']>(
@@ -101,7 +103,7 @@ export default function StorageLocationsPanel() {
   }
 
   const act = async (location: StorageLocation, action: 'cancel' | 'retry') => {
-    if (actingKey) return
+    if (!canManage || actingKey) return
     setActingKey(`${location.kind}:${action}`)
     try {
       if (action === 'cancel') {
@@ -150,7 +152,7 @@ export default function StorageLocationsPanel() {
         </div>
       ),
     },
-    {
+    ...(canManage ? [{
       title: '操作',
       width: 200,
       // 三个操作始终在固定位置；当前状态下不能用的置灰，不隐藏。
@@ -172,7 +174,7 @@ export default function StorageLocationsPanel() {
           ),
         ], 'storage')
       },
-    },
+    }] : []),
   ]
 
   return (
@@ -184,7 +186,7 @@ export default function StorageLocationsPanel() {
       <ResizableTable tableId="storage-locations" growKey="path" rowKey="kind" data={items} columns={columns} pagination={false} />
       <Modal
         title={editing ? `${editing.path ? '更换' : '设置'}${editing.label}路径` : ''}
-        visible={Boolean(editing)}
+        visible={canManage && Boolean(editing)}
         confirmLoading={submitting}
         closable={!submitting}
         maskClosable={!submitting}

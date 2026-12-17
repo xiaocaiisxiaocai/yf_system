@@ -8,6 +8,7 @@ import OemFilePreview, { type OemPreviewFile } from '../../oem/components/OemFil
 import { downloadOemFile } from '../../oem/components/downloadOemFile'
 import { OEM_PREVIEW_MAX_BYTES, oemPreviewKind } from '../../oem/components/oemPreview'
 import { useOem } from '../../oem/OemContext'
+import { OUTSOURCE_PERMISSIONS } from '../outsourceNavigation'
 import { extensionOf } from '../../utils/uploadExtensions'
 
 type FilesLoad = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; response: OutsourceItemFilesResponse }
@@ -24,7 +25,8 @@ export default function ItemFilesPopover({ fileCount, purgedFileCount, loadFiles
   purgedFileCount: number
   loadFiles: () => Promise<OutsourceItemFilesResponse>
 }) {
-  const { api } = useOem()
+  const { api, realm, permissions } = useOem()
+  const canDownload = realm !== 'internal' || (permissions.has(OUTSOURCE_PERMISSIONS.fileView) && permissions.has(OUTSOURCE_PERMISSIONS.fileDownload))
   const [visible, setVisible] = useState(false)
   const [load, setLoad] = useState<FilesLoad>({ status: 'loading' })
   const [preview, setPreview] = useState<OemPreviewFile | null>(null)
@@ -81,8 +83,8 @@ export default function ItemFilesPopover({ fileCount, purgedFileCount, loadFiles
                         disabled={Boolean(previewDisabledReason)}
                         onClick={() => setPreview({ id: file.fileId!, originalName: file.name, ext })}>预览</Button>
                     </Tooltip>
-                    <Button type="text" size="mini" aria-label={`下载 ${file.name}`}
-                      onClick={() => void downloadOemFile(api, file.fileId!).catch(() => undefined)}>下载</Button>
+                    {canDownload && <Button type="text" size="mini" aria-label={`下载 ${file.name}`}
+                      onClick={() => void downloadOemFile(api, file.fileId!).catch(() => undefined)}>下载</Button>}
                   </Space>}
                 </div>}
               </li>

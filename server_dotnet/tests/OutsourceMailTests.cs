@@ -195,16 +195,16 @@ public sealed class OutsourceMailTests
         await settings.UpdateTypeSettingsAsync(buyer, oema, ct, vendorIds: [dingya.Id]);
         var blocked = await Assert.ThrowsAsync<ApiException>(() => mails.PreviewAsync(buyer, new([Id("C1")]), ct));
         Assert.Contains("外发类型与厂商不符", blocked.Message, StringComparison.Ordinal);
-        // Sending alone still covers recipient choices, but no longer gives access to archived mail.
+        // Sending alone grants neither recipient choices nor archived mail.
         await database.ExecuteAsync("""
             DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
             WHERE rp.role_id=90 AND p.code<>'outsource:send'
             """, ct);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.ListAsync(buyer, null, null, 1, 20, 0, ct))).Status);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.AttachmentAsync(buyer, partial.Id, ct))).Status);
-        Assert.NotEmpty(await settings.VendorsAsync(buyer, ct));
-        Assert.NotEmpty(await settings.DefaultCcAsync(buyer, ct));
-        Assert.NotEmpty(await settings.CcUserOptionsAsync(buyer, null, ct));
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => settings.VendorsAsync(buyer, ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => settings.DefaultCcAsync(buyer, ct))).Status);
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => settings.CcUserOptionsAsync(buyer, null, ct))).Status);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.PreviewAsync(buyer, new([a.Id]), ct))).Status);
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.SendAsync(buyer,
             new([a.Id, b.Id], again.Fingerprint, "key-second-0001", null), ct))).Status);
@@ -213,12 +213,14 @@ public sealed class OutsourceMailTests
         Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => mails.SendAsync(viewer,
             new([a.Id, b.Id], again.Fingerprint, "key-second-0001", null), ct))).Status);
 
-        // Record viewers may obtain previous attachments without list access, recipient choices or new mail.
+        // A record reader needs an additional grant for attachments.
         await database.ExecuteAsync("""
             DELETE FROM role_permissions WHERE role_id=90;
             INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code='outsource:mail_view';
             """, ct);
         Assert.All((await mails.ListAsync(buyer, null, null, 1, 20, 0, ct)).List, mail => Assert.False(mail.CanSend));
+        Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => mails.AttachmentAsync(buyer, partial.Id, ct))).Status);
+        await database.ExecuteAsync("INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code='outsource:mail_attachment'", ct);
         Assert.Equal(partial.AttachmentName, (await mails.AttachmentAsync(buyer, partial.Id, ct)).Name);
         Assert.NotEmpty(await settings.VendorsAsync(buyer, ct));
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => settings.DefaultCcAsync(buyer, ct))).Status);

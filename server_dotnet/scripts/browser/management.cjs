@@ -39,10 +39,10 @@ const grants=async()=>(await(await api(c,'GET','/admin/roles',undefined,auth.acc
 const save=()=>action(p,'/admin/roles/'+role.id+'/authorization','PUT',()=>p.getByRole('button',{name:'保存权限',exact:true}).click());
 const reopen=()=>row().getByRole('button',{name:'分配权限',exact:true}).click();
 
-await record('按页面授权：查看单独授予、前提补齐与取消联动',async()=>{
+await record('按页面授权：查看单独授予、前提明确勾选与取消联动',async()=>{
  await openPage('Robot 项目');
  await drawer.getByRole('button',{name:'查看项目的说明',exact:true}).hover();
- await p.getByRole('tooltip').getByText('项目负责人可确认',{exact:false}).waitFor();
+ await p.getByRole('tooltip').getByText('工作台',{exact:false}).waitFor();
  await p.screenshot({path:OUT+'/permission-pages.png',fullPage:true});
  await click('查看项目');
  assert.equal(await box('删除项目').isChecked(),false);
@@ -54,15 +54,19 @@ await record('按页面授权：查看单独授予、前提补齐与取消联动
  assert.equal(await box('删除项目').isChecked(),false);
  await openPage('外发工令');
  await click('导出工令');
- assert.equal(await box('查看工令').isChecked(),true,'the prerequisite is added with the action');
+ assert.equal(await box('查看工令').isChecked(),false,'selecting export must not silently grant list access');
+ await drawer.getByRole('status').filter({hasText:'查看工令'}).first().waitFor();
+ await click('查看工令');
  await save();assert.deepEqual(await grants(),idsOf('outsource:view','outsource:export'));
  await reopen();
 });
 
 await record('全选本页与清空本页保存回显',async()=>{
  await openPage('外发工令');
+ const allOrderActions=await drawer.getByRole('checkbox').count();
+ assert.ok(allOrderActions>9,'the expanded work-order permissions are available');
  await drawer.getByRole('button',{name:'全选本页',exact:true}).click();
- await save();assert.equal((await grants()).length,9);
+ await save();assert.equal((await grants()).length,allOrderActions);
  await reopen();await openPage('外发工令');
  assert.equal(await box('删除工令').isChecked(),true);
  await drawer.getByRole('button',{name:'清空本页',exact:true}).click();

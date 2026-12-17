@@ -17,7 +17,7 @@ import DangerPopconfirm from '../../components/DangerPopconfirm'
 import { useAuth } from '../../store/auth'
 import HelpTip from '../../components/HelpTip'
 import PermissionPages, { type PageRow } from '../../components/permissions/PermissionPages'
-import { canAutoGrant, missingRequirements, permissionItem, permissionTitle, type ScopeDomain } from '../../components/permissions/permissionCatalog'
+import { missingRequirements, requiredPermissions, permissionTitle, type ScopeDomain } from '../../components/permissions/permissionCatalog'
 import { type PageResp } from '../../api/types'
 import type { ApiResponses } from '../../api/types'
 import type { DataScopeResponse, PermissionResponse } from '../../api/generated/api-types'
@@ -36,6 +36,7 @@ interface Role {
   status: 'ACTIVE' | 'DISABLED'
   permissionIds: number[]
   authorizationVersion?: string
+  memberOverrides?: { permissionId: number; grants: number; denials: number }[]
   assignedUserCount: number
   canManage: boolean
   supplierRestricted?: boolean
@@ -165,7 +166,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
     const projectView = perms.find((p) => p.code === 'project:view')
     if (projectView && !result.has(String(projectView.id))) {
       for (const permission of perms) {
-        if (permissionItem(permission.code)?.requires === projectView.code) result.delete(String(permission.id))
+        if (requiredPermissions(permission.code).includes(projectView.code)) result.delete(String(permission.id))
       }
     }
     return result
@@ -200,6 +201,14 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
     return `指定组织（${draft.orgIds.map((id) => names.get(id) || '#' + id).join('、') || '未选择'}）`
   }
   const changes = added.length + removed.length + changedScopes.length
+  const exceptions = (permTarget?.memberOverrides ?? []).flatMap(({ permissionId, grants, denials }) => {
+    const id = String(permissionId)
+    if (checked.includes(id) === permOriginal.includes(id)) return []
+    const name = changedNames([id])[0]
+    if (!checked.includes(id) && grants) return [`${name} · ${grants} 人保留个人授予`]
+    if (checked.includes(id) && denials) return [`${name} · ${denials} 人已个人扣减`]
+    return []
+  })
   const summary = <>
     {added.length > 0 && <div><b className="added">新增</b> {added.join('、')}</div>}
     {removed.length > 0 && <div><b className="removed">移除</b> {removed.join('、')}</div>}
@@ -226,12 +235,10 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       if (on) {
         if (!mutablePermissionIds.has(id)) continue
         next.add(id)
-        const required = actionPerms.find((p) => p.code === permissionItem(target.code)?.requires)
-        if (required && canAutoGrant(required.code) && mutablePermissionIds.has(String(required.id))) next.add(String(required.id))
       } else if (canRemove(id)) {
         next.delete(id)
         // 取消前提时，依赖它的操作一起取消。
-        actionPerms.filter((p) => permissionItem(p.code)?.requires === target.code && canRemove(String(p.id)))
+        actionPerms.filter((p) => requiredPermissions(p.code).includes(target.code) && canRemove(String(p.id)))
           .forEach((p) => next.delete(String(p.id)))
       }
     }
@@ -572,6 +579,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
         footer={
           <div className="perm-footer">
             <div className="perm-summary" role="status" aria-label="本次改动">
+              {canAssign && changes > 0 && <div>绑定 {permTarget.assignedUserCount} 个账号，个人调整和个人范围仍保留。</div>}
+              {exceptions.length > 0 && <div role="alert">{exceptions.join('、')}</div>}
               {canAssign && (changes > 4 ? (
                 <details><summary>新增 {added.length} 项，移除 {removed.length} 项，修改 {changedScopes.length} 个范围 · 查看全部</summary>{summary}</details>
               ) : changes ? summary : <span>没有改动</span>)}

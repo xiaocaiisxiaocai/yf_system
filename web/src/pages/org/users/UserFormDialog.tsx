@@ -74,6 +74,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   const [sendTypeIds, setSendTypeIds] = useState<number[]>([])
   // 个人权限调整需要 user:grant；没加载成功时不提交，避免把已有设定清空。
   const canGrant = useAuth((s) => s.hasPerm('user:grant'))
+  const canSeeAccess = useAuth((s) => s.hasPerm('user:access_view')) || canGrant
   const [overrides, setOverrides] = useState<OverrideValues>({})
   const [overridesSaved, setOverridesSaved] = useState<OverrideValues | null>(null)
   // 换角色预览会再读一次权限；个人调整只取第一次，之后不覆盖已经改到一半的内容。
@@ -94,7 +95,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   // 加载失败时保留“未知”，不可当成空值写回。
   const editingId = editing?.id
   useEffect(() => {
-    if (editingId === undefined) return
+    if (editingId === undefined || !canSeeAccess) return
     let active = true
     http.get<ApiResponses['GET /admin/users/{id}/data-scopes']>(`/admin/users/${editingId}/data-scopes`, { quietNetworkError: true } as QuietRequestConfig)
       .then((response) => {
@@ -109,7 +110,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       .catch(() => { if (active) setScopeError(true) })
       .finally(() => { if (active) setScopesLoading(false) })
     return () => { active = false }
-  }, [editingId, scopeAttempt])
+  }, [editingId, scopeAttempt, canSeeAccess])
 
   useEffect(() => {
     if (editingId === undefined || !canAssignOutsource) return
@@ -162,7 +163,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
     ...(overridesChanged ? { permissionOverrides: overridePayload(overrides) } : {}),
   }
   const scopesReady = !editing || scopeLoadedFor === editing.id
-  const needsPreview = editing ? authChanged || scopeRows.some(row => row.effectiveScope === 'ORG') : canGrant
+  const needsPreview = editing ? canSeeAccess && (authChanged || scopeRows.some(row => row.effectiveScope === 'ORG')) : canGrant
   const scopeBody = needsPreview && scopesReady && !invalidScope && roleId && departmentId
     ? JSON.stringify({ userId: editingId, roleId, departmentId, ...extraChanges }) : null
   const preview = useScopePreview(scopeBody)
@@ -172,7 +173,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   const denied = (!canGrant && (overridesChanged || changedScopes.length > 0 || previewRoleId))
     || (!canAssignOutsource && (importChanged || sendChanged))
   const accessBlocked = Boolean((previewRoleId || overridesChanged) && !accessPreview.access)
-  const previewBlocked = authChanged && (!scopesReady || !preview.rows || !scopeBody)
+  const previewBlocked = authChanged && canSeeAccess && (!scopesReady || !preview.rows || !scopeBody)
   const dirty = authChanged || sendChanged || importChanged
   const pendingPreview = (previewBlocked && !preview.failed && !scopeError && !invalidScope)
     || (accessBlocked && !accessPreview.failed)
@@ -228,13 +229,14 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
           payload: {
             ...patch,
             expectedAuthorizationVersion: editing.authorizationVersion,
+            ...(preview.rows?.[0]?.scopeVersion ? { expectedScopeVersion: preview.rows[0].scopeVersion } : {}),
             ...(lastImport.length ? { confirmedLastImportTypeIds: lastImport } : {}),
             ...(lastSend.length ? { confirmedLastSendTypeIds: lastSend } : {}),
           },
         })
         Message.success('用户已更新')
       } else {
-        await saveMutation.mutateAsync({ payload: { ...v, email, departmentId, roleId, ...extraChanges } })
+        await saveMutation.mutateAsync({ payload: { ...v, email, departmentId, roleId, ...extraChanges, ...(preview.rows?.[0]?.scopeVersion ? { expectedScopeVersion: preview.rows[0].scopeVersion } : {}) } })
         Message.success('用户已创建（首次登录需改密）')
       }
       onClose()
@@ -346,7 +348,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
           <Radio value="ANY">{NETWORK_SCOPE_LABELS.ANY}</Radio>
         </Radio.Group>
       </Form.Item>
-      {canManage && !scopeInPanel && SCOPE_DOMAINS.map(({ domain, label }) => (
+      {canManage && canSeeAccess && !scopeInPanel && SCOPE_DOMAINS.map(({ domain, label }) => (
         <Form.Item key={domain} label={<>{label}{grantHint || <HelpTip label={label} content={scopeHelp(domain, false)} />}</>}>
           {scopeSelect(domain)}
         </Form.Item>
@@ -400,6 +402,7 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
       okButtonProps={{ disabled: Boolean(conflict || adminConflict || denied || invalidScope || previewBlocked || accessBlocked) }}
       onCancel={() => { if (!saveInFlight.current) confirmDiscard(dirty || form.getTouchedFields().length > 0, onClose) }}
     >
+      {departmentChanged && !canSeeAccess && <div role="alert">更换所属组织可能改变可见范围，当前账号无权读取范围详情。</div>}
       {conflict && <div role="alert">账号授权已变更，请核对草稿后关闭并重新打开。</div>}
       {scopeError && <LoadError message="数据范围加载失败，无法核对范围" onRetry={() => { setScopeError(false); setScopesLoading(true); retryScopes(n => n + 1) }} />}
       {outsourceError && <LoadError message="外发分工加载失败，本次保存不会修改分工" onRetry={() => { setOutsourceError(false); retryOutsource(n => n + 1) }} />}

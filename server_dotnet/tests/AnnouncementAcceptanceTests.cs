@@ -13,6 +13,42 @@ public sealed partial class AnnouncementAcceptanceTests(AnnouncementFixture w) :
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task InternalReadingAndExternalPublicationRequireTheirOwnCurrentGrants()
+    {
+        await w.EnsureAsync(Ct);
+        const string account = "ann_publish_internal";
+        var author = await w.Staff(account, w.Department, ["announcement:publish"], Ct);
+        Assert.Empty((await author.GetAsync($"{Manage}/options", Ct).Ok())["companies"]!.AsArray());
+        var id = await Publish(author, "Internal announcement", externalScope: null);
+        await Visible(w.SectionReader, Internal, id, "Internal announcement");
+        await Hidden(w.Vendor, External, id, "Internal announcement");
+        await author.GetAsync($"{Manage}/{id}", Ct).Ok();
+        await author.GetAsync(Internal, Ct).Status(HttpStatusCode.Forbidden);
+        await author.GetAsync($"{Internal}/{id}", Ct).Status(HttpStatusCode.Forbidden);
+        await author.PostAsync($"{Internal}/{id}/read", null, Ct).Status(HttpStatusCode.Forbidden);
+        await author.PostAsync(Manage, Draft("External", "ALL", "ALL"), Ct).Status(HttpStatusCode.Forbidden);
+        await author.PostAsync(Manage, Draft("External", "ALL", "SELECTED", companies: [w.Company]), Ct)
+            .Status(HttpStatusCode.Forbidden);
+        await w.SetGrant(account, "announcement:external", true, Ct);
+        var external = await author.PostAsync(Manage, Draft("External", "ALL", "ALL"), Ct).Ok();
+        await w.SetGrant(account, "announcement:external", false, Ct);
+        await author.PutAsync($"{Manage}/{external.Id()}", new
+        {
+            title = "External", body = "Text", externalScope = "ALL", version = external.Id("version")
+        }, Ct).Status(HttpStatusCode.Forbidden);
+        await author.PutAsync($"{Manage}/{external.Id()}", new
+        {
+            title = "Change audience after revocation", body = "Text", version = external.Id("version")
+        }, Ct).Status(HttpStatusCode.Forbidden);
+        await author.PostAsync($"{Manage}/{external.Id()}/publish", null, Ct).Status(HttpStatusCode.Forbidden);
+        await Denied(PushFile(author, external.Id(), "IMAGE", "out.png", RichImage));
+        await w.SetGrant(account, "announcement:view", true, Ct);
+        await Visible(author, Internal, id, "Internal announcement");
+        await w.SetGrant(account, "announcement:view", false, Ct);
+        await author.GetAsync($"{Internal}/{id}", Ct).Status(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
     public async Task DefaultAudienceIncludesDepartmentAndSections()
     {
         await w.EnsureAsync(Ct);
@@ -50,7 +86,7 @@ public sealed partial class AnnouncementAcceptanceTests(AnnouncementFixture w) :
         Assert.Equal(0, company["accountCount"]!.GetValue<int>());
         foreach (var invalid in new[] {
             Draft("No department", "SELECTED", "SELECTED", companies: [w.Company]),
-            Draft("No company", "ALL", "SELECTED"), Draft("No external audience", "ALL", null) })
+            Draft("No company", "ALL", "SELECTED") })
         {
             var draft = await w.Author.PostAsync(Manage, invalid, Ct).Ok();
             await w.Author.PostAsync($"{Manage}/{draft.Id()}/publish?version={draft.Id("version")}", null, Ct)
@@ -256,7 +292,7 @@ public sealed partial class AnnouncementAcceptanceTests(AnnouncementFixture w) :
         { title, body = "Notice: " + title, internalScope, externalScope, departmentIds = departments ?? [], companyIds = companies ?? [] };
 
     private static async Task<ulong> Publish(ApiClient client, string title, string internalScope = "OWN",
-        string externalScope = "SELECTED", ulong[]? departments = null, ulong[]? companies = null)
+        string? externalScope = "SELECTED", ulong[]? departments = null, ulong[]? companies = null)
     {
         var draft = await client.PostAsync(Manage, Draft(title, internalScope, externalScope, departments, companies), Ct).Ok();
         var id = draft.Id();

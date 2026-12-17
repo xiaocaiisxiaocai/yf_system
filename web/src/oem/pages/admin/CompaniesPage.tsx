@@ -72,9 +72,11 @@ export default function CompaniesPage() {
   const deletingIdsRef = useRef(new Set<number>())
   const [deletingIds, setDeletingIds] = useState<ReadonlySet<number>>(new Set())
   const beginRequest = useLatestRequest()
-  if (accountImportOpen && !can.manageAccounts) setAccountImportOpen(false)
-  if (contactImportOpen && !can.manageContacts) setContactImportOpen(false)
-  if (recipientsOpen && !can.manageCompanies) setRecipientsOpen(false)
+  if (formTarget && !can.manageCompanies) setFormTarget(null)
+  if (importOpen && !can.importCompanies) setImportOpen(false)
+  if (accountImportOpen && !can.importAccounts) setAccountImportOpen(false)
+  if (contactImportOpen && !can.importContacts) setContactImportOpen(false)
+  if (recipientsOpen && !can.manageRecipients) setRecipientsOpen(false)
   if (orderOpen && !can.manageCompanies) setOrderOpen(false)
 
   const selectCompany = (id: number | null) => {
@@ -83,6 +85,13 @@ export default function CompaniesPage() {
   }
   // 停用、启用、删除失败的红字只属于当时选中的那家厂商。
   const selectedCompany = rows.find((item) => item.id === selectedCompanyId) ?? rows[0] ?? null
+
+  // Arco renders static confirmations outside this page. Revoke their callbacks with the current scope.
+  const companyConfirm = useRef<ReturnType<typeof Modal.confirm> | null>(null)
+  useEffect(() => () => {
+    companyConfirm.current?.close()
+    companyConfirm.current = null
+  }, [can.manageCompanies, can.deleteCompanies, selectedCompany?.id])
 
   const load = useCallback(async () => {
     if (!can.viewCompanies) return
@@ -106,9 +115,9 @@ export default function CompaniesPage() {
 
   // 有外协邮箱的厂商：外发工令邮件只寄到这些邮箱；没有设定权限的账号看不到，也就不提示。
   const permissions = useAuth((state) => state.permissions)
-  const canViewSheet = permissions.includes(OUTSOURCE_PERMISSIONS.view) || permissions.includes(OUTSOURCE_PERMISSIONS.contactManage)
+  const canViewSheet = permissions.includes(OUTSOURCE_PERMISSIONS.contactView)
   const canManageSheet = permissions.includes(OUTSOURCE_PERMISSIONS.contactManage)
-  const canSeeMailboxes = useAuth((state) => state.permissions.includes(OUTSOURCE_PERMISSIONS.settings))
+  const canSeeMailboxes = permissions.includes(OUTSOURCE_PERMISSIONS.settings) && permissions.includes(OUTSOURCE_PERMISSIONS.recipientSettings)
   const [mailboxVendors, setMailboxVendors] = useState<ReadonlySet<number> | null>(null)
   useEffect(() => {
     if (!canSeeMailboxes) return undefined
@@ -123,7 +132,7 @@ export default function CompaniesPage() {
     const problems: string[] = []
     if (can.viewAccounts && row.accountCount !== undefined && (row.activeAccountCount ?? 0) === 0) problems.push('没有启用的账号，厂商无法登录门户')
     if (can.manageContacts && row.contactCount !== undefined && row.contactCount === 0) problems.push('没有联络人，收不到文件传递邮件')
-    if (mailboxVendors && !mailboxVendors.has(row.id)) problems.push('没有外协邮箱，不能发送外发工令邮件')
+    if (canSeeMailboxes && mailboxVendors && !mailboxVendors.has(row.id)) problems.push('没有外协邮箱，不能发送外发工令邮件')
     return problems
   }
 
@@ -198,7 +207,7 @@ export default function CompaniesPage() {
 
   // Turning it off is confirmed; the vendor's open handoffs stay in place and only their column display changes.
   const confirmCloseElectricalHandoff = (company: Company) => {
-    Modal.confirm({
+    companyConfirm.current = Modal.confirm({
       title: `关闭“${company.name}”的转迅得电控`,
       content: '关闭后该厂商不能再发起转迅得电控，外发工令的该列将显示“-”。已转交的记录保留，确定关闭？',
       okText: '确定关闭',
@@ -210,7 +219,7 @@ export default function CompaniesPage() {
 
   const confirmToggleCompanyStatus = (company: Company) => {
     const disabling = company.status === 'ACTIVE'
-    Modal.confirm({
+    companyConfirm.current = Modal.confirm({
       title: disabling ? `停用厂商“${company.name}”` : `启用厂商“${company.name}”`,
       content: disabling ? '停用后该厂商所有账号将立即退出登录，确定？' : '确定启用该厂商？',
       okText: '确定',
@@ -221,7 +230,7 @@ export default function CompaniesPage() {
   }
 
   const confirmDeleteCompany = (company: Company) => {
-    Modal.confirm({
+    companyConfirm.current = Modal.confirm({
       title: `删除厂商“${company.name}”`,
       content: `确认永久删除“${company.name}”？请先删除关联账号。该厂商剩余的未发送记录也会一并删除。已有业务记录时，请停用厂商。`,
       okText: '确认删除',
@@ -269,17 +278,17 @@ export default function CompaniesPage() {
         </Space>
         <Space wrap>
           <ToolbarMenuButton label="导入" items={[
-            can.manageCompanies && { key: 'companies', label: '导入厂商', onClick: () => setImportOpen(true) },
-            can.manageAccounts && { key: 'accounts', label: '导入账号', onClick: () => setAccountImportOpen(true) },
-            can.manageContacts && { key: 'contacts', label: '导入联络人', onClick: () => setContactImportOpen(true) },
+            can.importCompanies && { key: 'companies', label: '导入厂商', onClick: () => setImportOpen(true) },
+            can.importAccounts && { key: 'accounts', label: '导入账号', onClick: () => setAccountImportOpen(true) },
+            can.importContacts && { key: 'contacts', label: '导入联络人', onClick: () => setContactImportOpen(true) },
           ]} />
           <ToolbarMenuButton label="导出" items={[
-            (can.manageCompanies || can.manageAccounts) && { key: 'companies', label: '导出厂商', loading: exporting.companies, onClick: () => void runExport('companies', () => exportCompanies(api, keyword, status)) },
-            can.manageAccounts && { key: 'accounts', label: '导出账号', loading: exporting.accounts, onClick: () => void runExport('accounts', () => exportAllAccounts(api, keyword, status)) },
-            can.manageContacts && { key: 'contacts', label: '导出联络人', loading: exporting.contacts, onClick: () => void runExport('contacts', () => exportAllContacts(api, keyword, status)) },
+            can.exportCompanies && { key: 'companies', label: '导出厂商', loading: exporting.companies, onClick: () => void runExport('companies', () => exportCompanies(api, keyword, status)) },
+            can.exportAccounts && { key: 'accounts', label: '导出账号', loading: exporting.accounts, onClick: () => void runExport('accounts', () => exportAllAccounts(api, keyword, status)) },
+            can.exportContacts && { key: 'contacts', label: '导出联络人', loading: exporting.contacts, onClick: () => void runExport('contacts', () => exportAllContacts(api, keyword, status)) },
           ]} />
           {can.manageCompanies && <Button onClick={() => setOrderOpen(true)}>厂商排序</Button>}
-          {can.manageCompanies && <Button onClick={() => setRecipientsOpen(true)}>可通知人员（全部厂商）</Button>}
+          {can.manageRecipients && <Button onClick={() => setRecipientsOpen(true)}>可通知人员（全部厂商）</Button>}
           {can.manageCompanies && (
             <Button type="primary" icon={<IconPlus />} onClick={() => setFormTarget({ company: null })}>新增厂商</Button>
           )}
@@ -378,7 +387,7 @@ export default function CompaniesPage() {
                     {showDirectory && (
                       <div hidden={tab !== 'accounts'} className="oem-detail-pane">
                         <DirectoryPanel
-                          key={`${selectedCompany.id}-${can.viewAccounts}-${can.manageAccounts}-${can.deleteAccounts}-${can.manageContacts}`}
+                          key={`${selectedCompany.id}-${can.viewAccounts}-${can.manageAccounts}-${can.resetAccounts}-${can.statusAccounts}-${can.deleteAccounts}-${can.manageContacts}`}
                           company={selectedCompany}
                           showAccounts={can.viewAccounts}
                           showContacts={can.manageContacts}
@@ -410,7 +419,7 @@ export default function CompaniesPage() {
         </div>
       </div>
 
-      <ExcelImportDialog<OemCompanyImportPayload>
+      {can.importCompanies && <ExcelImportDialog<OemCompanyImportPayload>
         visible={importOpen}
         title="导入 ODM/OEMA 厂商资料"
         templateName="ODM-OEMA厂商导入模板.xlsx"
@@ -422,8 +431,8 @@ export default function CompaniesPage() {
         commit={(imported) => importCompanies(api, imported)}
         onImported={() => void load()}
         onClose={() => setImportOpen(false)}
-      />
-      {can.manageAccounts && <ExcelImportDialog<OemAccountImportPayload>
+      />}
+      {can.importAccounts && <ExcelImportDialog<OemAccountImportPayload>
         visible={accountImportOpen}
         title="导入 ODM/OEMA 厂商账号"
         templateName="ODM-OEMA账号导入模板.xlsx"
@@ -436,7 +445,7 @@ export default function CompaniesPage() {
         onImported={() => { setAccountsRefreshVersion((version) => version + 1); void load().catch(() => undefined) }}
         onClose={() => setAccountImportOpen(false)}
       />}
-      <ExcelImportDialog<OemContactImportPayload>
+      {can.importContacts && <ExcelImportDialog<OemContactImportPayload>
         visible={contactImportOpen}
         title="导入 ODM/OEMA 厂商联络人"
         templateName="ODM-OEMA联络人导入模板.xlsx"
@@ -448,7 +457,7 @@ export default function CompaniesPage() {
         commit={(imported) => importContacts(api, imported)}
         onImported={() => { setContactsRefreshVersion((version) => version + 1); void load().catch(() => undefined) }}
         onClose={() => setContactImportOpen(false)}
-      />
+      />}
       {formTarget && (
         <CompanyFormDialog
           company={formTarget.company}
@@ -459,7 +468,7 @@ export default function CompaniesPage() {
           }}
         />
       )}
-      <InternalRecipientsDrawer open={recipientsOpen} onClose={() => setRecipientsOpen(false)} />
+      {can.manageRecipients && <InternalRecipientsDrawer open={recipientsOpen} onClose={() => setRecipientsOpen(false)} />}
       {orderOpen && <VendorOrderDialog onClose={() => setOrderOpen(false)}
         onSaved={() => { setOrderOpen(false); Message.success('厂商顺序已保存'); void load().catch(() => undefined) }} />}
     </>

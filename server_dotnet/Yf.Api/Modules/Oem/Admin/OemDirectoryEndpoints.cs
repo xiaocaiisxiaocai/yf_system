@@ -12,6 +12,15 @@ internal static class OemDirectoryEndpoints
             var p = QueryValues.Page(c.Request);
             return s.ListCompaniesAsync(OemActorAccessor.Get(c), p.Page, p.Size, p.Offset, c.Request.Query["keyword"], c.Request.Query["status"], ct);
         }).Produces<OemPageResponse<OemCompanyListItemResponse>>();
+        oem.MapGet("/companies/export", (HttpContext c, OemDirectoryService s, CancellationToken ct) =>
+            s.ExportCompaniesAsync(OemActorAccessor.Get(c), c.Request.Query["keyword"], c.Request.Query["status"], ct))
+            .Produces<OemCompanyExportRow[]>();
+        oem.MapGet("/accounts/export", (HttpContext c, OemDirectoryService s, CancellationToken ct) =>
+            s.ExportAccountsAsync(OemActorAccessor.Get(c), c.Request.Query["keyword"], c.Request.Query["status"], ct))
+            .Produces<OemAccountExportRow[]>();
+        oem.MapGet("/company-contacts/export", (HttpContext c, OemDirectoryService s, CancellationToken ct) =>
+            s.ExportContactsAsync(OemActorAccessor.Get(c), c.Request.Query["keyword"], c.Request.Query["status"], ct))
+            .Produces<OemContactExportRow[]>();
         oem.MapGet("/company-options", (HttpContext c, OemDirectoryService s, CancellationToken ct) =>
             s.CompanyOptionsAsync(OemActorAccessor.Get(c), ct)).Produces<IReadOnlyList<OemCompanyOptionResponse>>();
         oem.MapGet("/companies/order", (HttpContext c, OemDirectoryService s, CancellationToken ct) =>

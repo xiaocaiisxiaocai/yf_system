@@ -3,6 +3,7 @@ import { Alert, Button, Form, Input, Message, Modal, Radio, Select, Space } from
 import { requestErrorMessage } from '../api/requestError'
 import { useAuth } from '../store/auth'
 import { managementApi, type DraftValues, type ManageDetail, type ManageOptions } from './managementApi'
+import { ANNOUNCEMENT_PERMISSIONS } from './announcementPermissions'
 import { internalAudience } from './managementLabels'
 import RichAnnouncementEditor from './RichAnnouncementEditor'
 import AnnouncementRichBody from './AnnouncementRichBody'
@@ -31,9 +32,9 @@ const inline = { layout: 'horizontal', labelAlign: 'left', labelCol: { flex: '12
 
 export default function AnnouncementEditor({ source, copy, options, onClose, onSaved }: Props) {
   const userId = useAuth(state => state.user?.id)
+  const canExternal = useAuth(state => state.permissions.includes(ANNOUNCEMENT_PERMISSIONS.external))
   const [values, setValues] = useState<DraftValues>(() => {
-    // A new announcement starts from the internal audience this operator used last time and is visible to every
-    // ODM/OEMA company; the last picked companies stay ready in case the operator switches to 指定.
+    // New notices are internal by default. Never copy a vendor audience without current external permission.
     const last = source ? null : loadLastAudience(userId, options)
     return {
       title: source?.title ?? '', body: source?.body ?? '',
@@ -41,9 +42,9 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
       // document in its first save, the preview and the rich-text editor.
       documentJson: source?.documentJson ? JSON.stringify(editorDocument(source.documentJson, source.body)) : null,
       internalScope: source?.internalScope ?? last?.internalScope ?? 'OWN',
-      externalScope: source?.externalScope ?? 'ALL',
+      externalScope: canExternal ? source?.externalScope ?? null : null,
       departmentIds: source?.departments.map(item => item.id) ?? last?.departmentIds ?? [],
-      companyIds: source?.companies.map(item => item.id) ?? last?.companyIds ?? [],
+      companyIds: canExternal ? source?.companies.map(item => item.id) ?? last?.companyIds ?? [] : [],
     }
   })
   const [confirming, setConfirming] = useState(false)
@@ -75,7 +76,8 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
   const [issuer, setIssuer] = useState(options.departmentName)
   const [issuerId, setIssuerId] = useState(options.departmentId)
   const departments = options.departments.filter(item => values.departmentIds.includes(item.id))
-  const companies = values.externalScope === 'ALL' ? options.companies : options.companies.filter(item => values.companyIds.includes(item.id))
+  const companies = values.externalScope === 'ALL' ? options.companies
+    : values.externalScope === 'SELECTED' ? options.companies.filter(item => values.companyIds.includes(item.id)) : []
   const missingDepartments = values.departmentIds.filter(id => !departments.some(item => item.id === id))
   const missingCompanies = values.companyIds.filter(id => !options.companies.some(item => item.id === id))
   const emptyCompanies = companies.filter(item => item.accountCount === 0)
@@ -126,8 +128,9 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     if (!values.body.trim() && !readyAttachments.length && !documentHasImage(values.documentJson)) return '请填写正文、插入图片或添加附件'
     if (!issuerId) return '请先确定发布部门，再发布公告'
     if (values.internalScope === 'SELECTED' && (!departments.length || missingDepartments.length)) return '请选择有效的内部部门'
-    if (!values.externalScope) return '请选择全部或指定 ODM/OEMA 公司'
-    if (!companies.length || (values.externalScope === 'SELECTED' && missingCompanies.length)) return '至少需要选择一家启用的 ODM/OEMA 公司'
+    if (values.externalScope && !canExternal) return '对外发布权限已变更，请重新打开公告'
+    if (values.externalScope && (!companies.length || (values.externalScope === 'SELECTED' && missingCompanies.length)))
+      return '至少需要选择一家启用的 ODM/OEMA 公司'
     return ''
   }
   const submit = () => {
@@ -136,7 +139,8 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
     if (!reason) setConfirming(true)
   }
   const dirty = draftSignature !== initial
-  const audience = `内部：${internalAudience(values.internalScope, issuer, departments.map(item => item.name))}；外部：${values.externalScope === 'ALL' ? '全部' : '指定'} ODM/OEMA 公司（${companies.length} 家）`
+  const externalAudience = !values.externalScope ? '不对外发布' : `${values.externalScope === 'ALL' ? '全部' : '指定'} ODM/OEMA 公司（${companies.length} 家）`
+  const audience = `内部：${internalAudience(values.internalScope, issuer, departments.map(item => item.name))}，外部：${externalAudience}`
   const shown = useDeferredValue(values)
   const publish = async () => {
     if (lock.current) return
@@ -241,10 +245,12 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
             ...missingDepartments.map(id => ({ value: id, label: (source?.departments.find(item => item.id === id)?.name ?? id) + '（已停用）' }))]}
           value={values.departmentIds} onChange={departmentIds => change({ departmentIds })} />
       </Form.Item>}
-      <Form.Item {...inline} label="外部可见范围" required><Radio.Group value={values.externalScope ?? ''} onChange={externalScope => change({ externalScope })}>
-        <Radio value="ALL">全部 ODM/OEMA 公司</Radio><Radio value="SELECTED">指定 ODM/OEMA 公司</Radio>
-      </Radio.Group></Form.Item>
-      {values.externalScope === 'SELECTED' && <Form.Item label="接收公司" required>
+      {canExternal && <Form.Item {...inline} label="外部可见范围" required>
+        <Radio.Group value={values.externalScope ?? 'NONE'} onChange={value => change({ externalScope: value === 'NONE' ? null : value })}>
+          <Radio value="NONE">不对外发布</Radio><Radio value="ALL">全部 ODM/OEMA 公司</Radio><Radio value="SELECTED">指定 ODM/OEMA 公司</Radio>
+        </Radio.Group>
+      </Form.Item>}
+      {canExternal && values.externalScope === 'SELECTED' && <Form.Item label="接收公司" required>
         <Select mode="multiple" showSearch allowClear aria-label="接收公司" placeholder="搜索并选择 ODM/OEMA 公司"
           options={[...options.companies.map(item => ({ value: item.id, label: item.accountCount ? item.name : item.name + '（暂无可登录账号）' })),
             ...missingCompanies.map(id => ({ value: id, label: (source?.companies.find(item => item.id === id)?.name ?? id) + '（已停用）' }))]}
@@ -256,7 +262,7 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
       <dl className="announcement-metadata">
         <dt>发布部门</dt><dd>{issuer}</dd>
         <dt>内部可见</dt><dd>{internalAudience(shown.internalScope, issuer, departments.map(item => item.name))}</dd>
-        <dt>外部可见</dt><dd>{shown.externalScope ? `${shown.externalScope === 'ALL' ? '全部' : '指定'} ODM/OEMA 公司（${companies.length} 家）` : '未选择'}</dd>
+        <dt>外部可见</dt><dd>{externalAudience}</dd>
       </dl>
       {emptyCompanies.length > 0 && <Alert type="warning" content={'暂无可登录账号：' + emptyCompanies.map(item => item.name).join('、')} />}
       <AnnouncementRichBody announcementId={assetOwnerId} access="manage" body={shown.body} documentJson={shown.documentJson}
@@ -266,6 +272,9 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
       maskClosable={false} closable={!saving} onCancel={() => { if (!lock.current) setConfirming(false) }} onOk={() => void publish()}>
       <p>《{values.title.trim()}》将发布给：</p>
       <p>{audience}</p>
+      {values.externalScope && <p>接收公司　{companies.map(item => item.name).join('、')}</p>}
+      {values.externalScope === 'ALL' && <p>后续加入的厂商也能看到这条公告。</p>}
+      {readyAttachments.length > 0 && <p>附件（{readyAttachments.length}）　{readyAttachments.map(asset => asset.fileName).join('、')}</p>}
       {error && <div role="alert" className="announcement-form-error"><Alert type="error" content={error} /></div>}
       {emptyCompanies.length > 0 && <Alert type="warning" content={'暂无可登录账号：' + emptyCompanies.map(item => item.name).join('、')} />}
     </Modal>

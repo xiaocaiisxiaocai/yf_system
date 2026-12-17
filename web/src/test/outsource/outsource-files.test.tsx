@@ -27,7 +27,7 @@ function item(id: number, fileCount: number, purgedFileCount = 0): OutsourceItem
   }
 }
 
-function renderList(items: OutsourceItemResponse[], loadFiles: () => Promise<OutsourceItemFilesResponse>, permissions: string[] = []) {
+function renderList(items: OutsourceItemResponse[], loadFiles: () => Promise<OutsourceItemFilesResponse>, permissions: string[] = ['outsource:file_view']) {
   useAuth.setState({
     token: 'token', user: { id: 7, employeeNo: 'buyer', realName: '采购', email: '', userType: 'INTERNAL', supplierId: null, isSystemAdmin: false },
     permissions: ['outsource:view', ...permissions], generation: 1, mustChangePassword: false, booted: true,
@@ -53,6 +53,15 @@ describe('外发工令档案', () => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
     useAuth.setState({ token: null, user: null, permissions: [], })
+  })
+
+  it('只有查看工令时即使旧响应含档案信息也不显示档案入口', async () => {
+    const loadFiles = vi.fn()
+    renderList([item(1, 3)], loadFiles, [])
+    expect(await screen.findByText('工令1')).toBeVisible()
+    expect(screen.queryByRole('columnheader', { name: /^档案/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /^档案/ })).toBeNull()
+    expect(loadFiles).not.toHaveBeenCalled()
   })
 
   it('light is gray without files and green with available files', async () => {
@@ -130,7 +139,7 @@ describe('外发工令档案', () => {
     expect(fileActions()).toHaveLength(0)
   })
 
-  it('viewer without file-view gets only names and no size, vendor, time or state', async () => {
+  it('legacy names-only response shows only names and no size, vendor, time or state', async () => {
     const user = userEvent.setup()
     renderList([item(1, 1)], async () => ({ canOpen: false, files: [{ name: available.name }] }), ['outsource:file_view'])
 
@@ -146,7 +155,7 @@ describe('外发工令档案', () => {
     const user = userEvent.setup()
     const oversized = { ...available, fileId: 82, name: '超大.pdf', sizeBytes: OEM_PREVIEW_MAX_BYTES + 1 }
     const unsupported = { ...available, fileId: 83, name: '图纸.step' }
-    const get = renderList([item(1, 3)], async () => ({ canOpen: true, files: [available, oversized, unsupported] }), ['outsource:file_view'])
+    const get = renderList([item(1, 3)], async () => ({ canOpen: true, files: [available, oversized, unsupported] }), ['outsource:file_view', 'outsource:file_download'])
     const downloadPath = `/api/v1/oem/files/${available.fileId}/download`
     const post = vi.spyOn(http, 'post').mockResolvedValue({ data: { url: downloadPath } })
     vi.stubGlobal('URL', class extends URL {
