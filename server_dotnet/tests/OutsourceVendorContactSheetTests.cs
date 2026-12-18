@@ -1046,16 +1046,43 @@ public sealed class OutsourceVendorContactSheetTests
     }
 
     /// <summary>Each row of the first worksheet as its cell texts, by column index.</summary>
-    private static async Task<List<Dictionary<int, string>>> FirstSheetRowsAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<List<Dictionary<int, string>>> FirstSheetRowsAsync(HttpResponseMessage response, CancellationToken ct) =>
+        (await FirstSheetAsync(response, ct)).Rows;
+
+    /// <summary>The first worksheet: each row as its cell texts by column index, and its merged ranges (such as "A5:A7").</summary>
+    private static async Task<(List<Dictionary<int, string>> Rows, HashSet<string> Merges)> FirstSheetAsync(HttpResponseMessage response, CancellationToken ct)
     {
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         using var zip = new System.IO.Compression.ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync(ct)));
         var xml = System.Xml.Linq.XDocument.Load(zip.GetEntry("xl/worksheets/sheet1.xml")!.Open());
         System.Xml.Linq.XNamespace ns = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         static int Column(string reference) => reference.TakeWhile(char.IsLetter).Aggregate(0, (n, c) => n * 26 + c - 'A' + 1) - 1;
-        return xml.Descendants(ns + "row").Select(row => row.Elements(ns + "c").ToDictionary(
+        var rows = xml.Descendants(ns + "row").Select(row => row.Elements(ns + "c").ToDictionary(
             c => Column((string)c.Attribute("r")!), c => string.Concat(c.Descendants(ns + "t").Select(t => t.Value)))).ToList();
+        return (rows, xml.Descendants(ns + "mergeCell").Select(m => (string)m.Attribute("ref")!).ToHashSet());
     }
+
+    /// <summary>
+    /// The sheet's columns as the import reads them back: the names row (sheet row 2) with the 姓名 | 联系方式 pair under a people
+    /// column (sheet row 3) counted as one column. Starts holds each column's first Excel column.
+    /// </summary>
+    private static (string[] Headers, int[] Starts) ExportedColumns(List<Dictionary<int, string>> rows)
+    {
+        var (names, subtitles) = (rows[1], rows[2]);
+        var width = names.Keys.Concat(subtitles.Keys).Max() + 1;
+        var headers = new List<string>();
+        var starts = new List<int>();
+        for (var c = 0; c < width; c++)
+        {
+            headers.Add(names.GetValueOrDefault(c, ""));
+            starts.Add(c);
+            if (subtitles.GetValueOrDefault(c) == "姓名" && subtitles.GetValueOrDefault(c + 1) == "联系方式") c++;
+        }
+        while (headers[^1].Length == 0) { headers.RemoveAt(headers.Count - 1); starts.RemoveAt(starts.Count - 1); }
+        return ([.. headers], [.. starts]);
+    }
+
+    private static string CellRef(int column, int row) => $"{(char)('A' + column)}{row}";
 
     [Fact(Timeout = 240_000)]
     public async Task ExportsWriteEveryCellAndThePortalCopyShowsTheVendorsProjectName()
@@ -1079,7 +1106,7 @@ public sealed class OutsourceVendorContactSheetTests
         {
             edits = new[]
             {
-                new { rowId, columnId = ColumnId(internalColumns, "窗口"), expectedVersion = row["version"]!.GetValue<uint>(), text = "曹士兰\n电话：15900000009" },
+                new { rowId, columnId = ColumnId(internalColumns, "窗口"), expectedVersion = row["version"]!.GetValue<uint>(), text = Window },
                 new { rowId, columnId = ColumnId(vendorColumns, "窗口"), expectedVersion = row["version"]!.GetValue<uint>(), text = "厂商窗口甲" },
             },
         }, ct).Ok())["departments"]![0]!["rows"]![0]!;
@@ -1088,27 +1115,43 @@ public sealed class OutsourceVendorContactSheetTests
             rows = new[] { new { rowId, expectedVersion = row["version"]!.GetValue<uint>() } }, vendorProject = "厂商叫法",
         }, ct).Ok();
 
-        // Internal export: title row, column names in the sheet's order, the 表头说明 row, then the data with both sides apart.
+        // Internal export: side titles, column names in the sheet's order, 姓名 | 联系方式 under every people column, the 表头说明
+        // row, then the project as one block of Excel rows: one contact line per row, the other cells merged down the block.
         using var internalResponse = await admin.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
-        var rows = await FirstSheetRowsAsync(internalResponse, ct);
-        var vendorStart = internalColumns.Count + 1;
-        Assert.Equal(internalColumns.Select(c => c!["name"]!.GetValue<string>()), Enumerable.Range(0, internalColumns.Count).Select(i => rows[1][i]));
-        Assert.Equal(vendorColumns.Select(c => c!["name"]!.GetValue<string>()), Enumerable.Range(vendorStart, vendorColumns.Count).Select(i => rows[1][i]));
-        Assert.StartsWith("表头说明：", rows[2][0], StringComparison.Ordinal);
-        var data = Assert.Single(rows.Skip(3));
-        int Index(JsonArray columns, string name, int offset) => offset + columns.Select(c => c!["name"]!.GetValue<string>()).ToList().IndexOf(name);
-        Assert.Equal("导出项目", data[Index(internalColumns, "项目", 0)]);
-        Assert.Equal("曹士兰\n电话：15900000009", data[Index(internalColumns, "窗口", 0)]);
-        Assert.Equal("厂商窗口甲", data[Index(vendorColumns, "窗口", vendorStart)]);
-        Assert.Equal("厂商叫法", data[Index(vendorColumns, "厂商项目名", vendorStart)]);
+        var (rows, merges) = await FirstSheetAsync(internalResponse, ct);
+        var (headers, starts) = ExportedColumns(rows);
+        string[] names = [.. internalColumns.Select(c => c!["name"]!.GetValue<string>()), "", .. vendorColumns.Select(c => c!["name"]!.GetValue<string>())];
+        Assert.Equal(names, headers);
+        int At(string name, bool vendorSide = false) => starts[vendorSide ? Array.IndexOf(names, name, internalColumns.Count + 1) : Array.IndexOf(names, name)];
+        var (window, vendorWindow, project, vendorProject) = (At("窗口"), At("窗口", true), At("项目"), At("厂商项目名", true));
+        Assert.Equal(("姓名", "联系方式"), (rows[2][window], rows[2][window + 1]));
+        Assert.Equal(("姓名", "联系方式"), (rows[2][vendorWindow], rows[2][vendorWindow + 1]));
+        Assert.Contains($"{CellRef(window, 2)}:{CellRef(window + 1, 2)}", merges);
+        Assert.Contains($"{CellRef(project, 2)}:{CellRef(project, 3)}", merges);
+        Assert.StartsWith("表头说明：", rows[3][0], StringComparison.Ordinal);
+
+        // 曹士兰 has two contact lines and 钱七 none, so the block is three rows (sheet rows 5–7).
+        Assert.Equal(7, rows.Count);
+        var block = rows.Skip(4).ToArray();
+        Assert.Equal("导出项目", block[0][project]);
+        Assert.All(block.Skip(1), line => Assert.Equal("", line.GetValueOrDefault(project, "")));
+        Assert.Equal(["曹士兰", "", "钱七"], block.Select(line => line.GetValueOrDefault(window, "")));
+        Assert.Equal(["电话：15900000009", "邮箱：cao@example.invalid", ""], block.Select(line => line.GetValueOrDefault(window + 1, "")));
+        Assert.Equal("厂商窗口甲", block[0][vendorWindow]);
+        Assert.Equal("厂商叫法", block[0][vendorProject]);
+        Assert.Contains($"{CellRef(project, 5)}:{CellRef(project, 7)}", merges);
+        Assert.Contains($"{CellRef(window, 5)}:{CellRef(window, 6)}", merges);
+        Assert.Contains($"{CellRef(vendorWindow, 5)}:{CellRef(vendorWindow, 7)}", merges);
+        Assert.Contains($"{CellRef(vendorWindow + 1, 5)}:{CellRef(vendorWindow + 1, 7)}", merges);
 
         // The vendor's own copy names the project the vendor's way and still carries the people cells.
         using var portalResponse = await vendor.Http.GetAsync("/api/v1/oem/contacts/export", ct);
         var portalRows = await FirstSheetRowsAsync(portalResponse, ct);
-        var portalData = Assert.Single(portalRows.Skip(3));
-        Assert.Equal("厂商叫法", portalData[Index(internalColumns, "项目", 0)]);
-        Assert.Equal("曹士兰\n电话：15900000009", portalData[Index(internalColumns, "窗口", 0)]);
+        Assert.Equal("厂商叫法", portalRows[4][project]);
+        Assert.Equal(("曹士兰", "电话：15900000009"), (portalRows[4][window], portalRows[4][window + 1]));
     }
+
+    private const string Window = "曹士兰\n电话：15900000009\n邮箱：cao@example.invalid\n\n钱七";
 
     [Fact(Timeout = 240_000)]
     public async Task ADepartmentMemberImportsTheExportedSheetBackIntoTheirOwnDepartmentOnly()
@@ -1127,10 +1170,9 @@ public sealed class OutsourceVendorContactSheetTests
         var department = sheet["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
         await member.PostAsync($"{Base}/vendors/{company}/departments/{department["id"]!.GetValue<ulong>()}/rows", new { project = "旧项目" }, ct).Ok();
 
-        // The header row exactly as the export writes it, minus the blank trailing cells a spreadsheet drops.
+        // The columns exactly as the import reads the exported header rows back, minus the blank trailing cells a spreadsheet drops.
         using var export = await member.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
-        var exported = await FirstSheetRowsAsync(export, ct);
-        var headers = Enumerable.Range(0, exported[1].Keys.Max() + 1).Select(i => exported[1].GetValueOrDefault(i, "")).ToArray();
+        var headers = ExportedColumns(await FirstSheetRowsAsync(export, ct)).Headers;
         string[] Row(string project) => headers.Select((_, i) => i == 0 ? project : "").ToArray();
         object Sheet(string name, params string[] projects) => new
         {
@@ -1168,8 +1210,7 @@ public sealed class OutsourceVendorContactSheetTests
         await admin.PostAsync($"{Base}/vendors/{company}/departments/{department["id"]!.GetValue<ulong>()}/rows", new { project = "保留项目" }, ct).Ok();
 
         using var export = await admin.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
-        var exported = await FirstSheetRowsAsync(export, ct);
-        var headers = Enumerable.Range(0, exported[1].Keys.Max() + 1).Select(i => exported[1].GetValueOrDefault(i, "")).ToArray();
+        var headers = ExportedColumns(await FirstSheetRowsAsync(export, ct)).Headers;
         string[] Row(string project, string handoff = "") => headers.Select((_, i) => i == 0 ? project : i == 4 ? handoff : "").ToArray();
         object Sheet(string name, params string[][] rows) => new { name, headers, headerNote = "", vendorHeaderNote = "", rows };
 

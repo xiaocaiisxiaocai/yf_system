@@ -24,6 +24,10 @@ export interface ExcelWorkbookSheet {
   name: string
   headers: readonly string[]
   rows: readonly (readonly string[])[]
+  /** 合并区域，行列从 0 起算（第 0 行是表头）。 */
+  merges?: readonly { s: { r: number; c: number }; e: { r: number; c: number } }[]
+  /** 各列宽度（字符数）。 */
+  widths?: readonly number[]
 }
 
 const DEFAULT_MAX_BYTES = 5 * 1024 * 1024
@@ -36,6 +40,8 @@ export async function createExcelWorkbook(sheets: readonly ExcelWorkbookSheet[])
   for (const sheet of sheets) {
     const rows = [sheet.headers, ...sheet.rows].map(row => row.map(value => value ?? ''))
     const worksheet = XLSX.utils.aoa_to_sheet(rows)
+    if (sheet.merges?.length) worksheet['!merges'] = sheet.merges.map(({ s, e }) => ({ s: { ...s }, e: { ...e } }))
+    if (sheet.widths?.length) worksheet['!cols'] = sheet.widths.map((wch) => ({ wch }))
     XLSX.utils.book_append_sheet(workbook, worksheet, sheet.name)
   }
   return XLSX.write(workbook, { type: 'array', bookType: 'xlsx', compression: true }) as ArrayBuffer
