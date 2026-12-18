@@ -10,6 +10,7 @@ export const OUTSOURCE_PERMISSIONS = {
   syncView: 'outsource:sync_view',
   syncAll: 'outsource:sync_all',
   skipNotice: 'outsource:skip_notice',
+  revertToSent: 'outsource:revert_to_sent',
   importUpdate: 'outsource:import_update',
   fieldAccess: 'outsource:field_access',
   contactView: 'outsource:contact_view',

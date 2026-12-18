@@ -129,6 +129,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const canSend = permissions.has(OUTSOURCE_PERMISSIONS.send)
   const canImport = permissions.has(OUTSOURCE_PERMISSIONS.import)
   const canDelete = permissions.has(OUTSOURCE_PERMISSIONS.delete)
+  const canRevert = permissions.has(OUTSOURCE_PERMISSIONS.revertToSent)
   const canExport = permissions.has(OUTSOURCE_PERMISSIONS.export)
   const canDateImport = permissions.has(OUTSOURCE_PERMISSIONS.dateImport)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -401,6 +402,15 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
       })
       Message.success(`已将 ${skipTargets.length} 条标记为无需通知`); setSelected([]); await load()
     } catch { void refreshQueue() /* 统一请求层提示；可能是负责类型刚变动，顺便刷新按钮状态 */ }
+  }
+  const revertTargets = selectedItems.filter((item) => !item.closed && (item.sendStatus === 'SENT' || item.sendStatus === 'PENDING_NOTICE'))
+  const revertToSent = async () => {
+    try {
+      await http.put<ApiResponses['PUT /outsource/items/revert-to-sent']>('/outsource/items/revert-to-sent', {
+        items: revertTargets.map((item) => ({ id: item.id, expectedUpdatedAt: item.updatedAt })),
+      })
+      Message.success(`已将 ${revertTargets.length} 条回退到上次发送`); setSelected([]); await load()
+    } catch { /* 统一请求层提示 */ }
   }
   const closedSelected = selectedItems.filter((item) => item.closed).length
   const sentSelected = selectedItems.filter((item) => item.sendStatus !== 'UNSENT').length
@@ -763,6 +773,12 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
             <Button disabled={!!sendBlockedReason}>无需通知 ({skipTargets.length})</Button>
           </Popconfirm></span>
         </Tooltip>}
+        {canRevert && <Tooltip content="只有已发送或有变更待通知、且未完成的工令可以回退" disabled={revertTargets.length > 0}>
+          <span><Popconfirm disabled={revertTargets.length === 0}
+            title={`将所选 ${revertTargets.length} 条回退到上次发送？之后修改、导入、IPMS 同步带来的变化（含功能规范书）都会还原，且不会通知厂商。`} onOk={revertToSent}>
+            <Button status="warning" disabled={revertTargets.length === 0}>回退到上次发送 ({revertTargets.length})</Button>
+          </Popconfirm></span>
+        </Tooltip>}
         {editable.length > 0 && openSelected.length > 0
           && <Button icon={<IconEdit />} onClick={() => setBatchOpen(true)}>批量修改 ({openSelected.length})</Button>}
         {canDelete && selected.length > 0 && (
@@ -788,7 +804,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
           const key = one?.direction && typeof one.field === 'string' && isOutsourceSortable(one.field) ? one.field : undefined
           setSort(key, key ? (one.direction === 'ascend' ? 'asc' : 'desc') : undefined)
         }}
-        rowSelection={canSync || canDelete || canSend || editable.length > 0 ? {
+        rowSelection={canSync || canDelete || canSend || canRevert || editable.length > 0 ? {
           type: 'checkbox', selectedRowKeys: selected, onChange: (keys) => setSelected(keys as number[]),
         } : undefined}
         noDataElement={loading ? <span /> : <Empty description={hasActiveFilters

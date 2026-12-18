@@ -134,6 +134,11 @@ public sealed class OutsourceItem
     /// <summary>JSON of the field values as last mailed, to highlight what changed since.</summary>
     public string? LastSentSnapshot { get; set; }
     public DateTime? LastSentAt { get; set; }
+    /// <summary>
+    /// JSON of every stored value (built-in columns, custom values and the 功能规范书 version) when the item last became
+    /// 已发送 by a mail or a 无需通知 decision; 回退到上次发送 restores it exactly (2026-12-18). Null before that feature.
+    /// </summary>
+    public string? LastSentState { get; set; }
     public ulong? CreatedBy { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
@@ -458,6 +463,7 @@ public sealed class OutsourceItemConfig : IEntityTypeConfiguration<OutsourceItem
         b.Property(x => x.NotifiedVendorId).HasColumnName("notified_vendor_id");
         b.Property(x => x.LastSentSnapshot).HasColumnName("last_sent_snapshot").HasColumnType("text");
         b.Property(x => x.LastSentAt).HasColumnName("last_sent_at").HasColumnType("datetime(3)");
+        b.Property(x => x.LastSentState).HasColumnName("last_sent_state").HasColumnType("mediumtext");
         b.Property(x => x.ModifiedBy).HasColumnName("modified_by");
         b.Property(x => x.ModifiedAt).HasColumnName("modified_at").HasColumnType("datetime(3)");
         b.Property(x => x.VendorUpdatedAt).HasColumnName("vendor_updated_at").HasColumnType("datetime(3)");

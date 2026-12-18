@@ -73,6 +73,7 @@ export const PERMISSION_AREAS: PermissionArea[] = [
       risk('outsource:file_download', '下载工令档案', '下载可预览的工令绑定档案。', { requires: 'outsource:file_view' }),
       risk('outsource:send', '发送邮件', '从工令列表发给厂商，遵循发送分工。发出后无法撤回。查看发送记录和重发需另行授权。', ITEMS),
       risk('outsource:skip_notice', '标记无需通知', '按发送分工将选中工令标为无需通知，厂商不会收到本次邮件。', { requires: 'outsource:send' }),
+      risk('outsource:revert_to_sent', '回退到上次发送', '把已发送过的工令（含各栏位、自定义栏位与功能规范书）还原到上次发送时的内容，发送状态回到已发送，不通知厂商。', ITEMS),
       risk('outsource:delete', '删除工令', '可能包含已发送或已出机的工令。已有往来文件的工令不能删除。删除后无法恢复，不会自动通知厂商。', ITEMS),
     ] },
     { id: 'transfer', name: '文件传递单', scope: 'oem_transfer', items: [

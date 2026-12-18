@@ -117,6 +117,8 @@ public static class OutsourceModule
             s.BatchDeleteAsync(AccessService.GetCurrent(c), r, ct));
         items.MapPut("/skip-notice", (OutsourceSkipNoticeRequest r, HttpContext c, OutsourceItemService s, CancellationToken ct) =>
             s.SkipNoticeAsync(AccessService.GetCurrent(c), r, ct));
+        items.MapPut("/revert-to-sent", (OutsourceRevertToSentRequest r, HttpContext c, OutsourceItemService s, CancellationToken ct) =>
+            s.RevertToSentAsync(AccessService.GetCurrent(c), r, ct));
         items.MapGet("/{id:long}/changes", (ulong id, HttpContext c, OutsourceItemService s, CancellationToken ct) =>
             s.ChangesAsync(AccessService.GetCurrent(c), id, ct));
         items.MapGet("/{id:long}/function-spec",

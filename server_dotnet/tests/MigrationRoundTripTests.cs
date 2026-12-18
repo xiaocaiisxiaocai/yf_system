@@ -32,7 +32,8 @@ public sealed class MigrationRoundTripTests
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
     private const string BeforeContactRecipients = "20261218043000_AddSpecDownloadsAndLogs";
-    private const string Latest = "20261218090000_MergeOutsourceRecipientsIntoContacts";
+    private const string AfterContactRecipients = "20261218090000_MergeOutsourceRecipientsIntoContacts";
+    private const string Latest = "20261218120000_AddOutsourceRevertToSent";
 
     [Fact(Timeout = 180_000)]
     public async Task MergesLegacyOutsourceRecipientsWithoutExpandingTransferRecipients()
@@ -61,7 +62,7 @@ public sealed class MigrationRoundTripTests
                 (811,'new@example.invalid',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
                 (812,CONCAT(REPEAT('x',56),'@',REPEAT('a',60),'.',REPEAT('b',40),'.invalid'),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
             """, ct);
-        await migrator.MigrateAsync(Latest, ct);
+        await migrator.MigrateAsync(AfterContactRecipients, ct);
         await using (var conn = await database.Database.OpenAsync(ct))
         {
             var contacts = (await conn.QueryAsync<(ulong Vendor, string Name, string Email, bool Outsource, bool Transfer, string Status)>(
@@ -86,7 +87,7 @@ public sealed class MigrationRoundTripTests
         }
         var refused = await Assert.ThrowsAsync<MySqlConnector.MySqlException>(() => migrator.MigrateAsync(BeforeContactRecipients, ct));
         Assert.Contains("restore_pre_upgrade_backup_for_recipient_rollback", refused.Message, StringComparison.Ordinal);
-        Assert.Equal(Latest, await LastMigrationAsync(database, ct));
+        Assert.Equal(AfterContactRecipients, await LastMigrationAsync(database, ct));
         await using var after = await database.Database.OpenAsync(ct);
         Assert.Equal(9, await after.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM oem_company_contacts"));
     }
@@ -698,12 +699,14 @@ public sealed class MigrationRoundTripTests
         // + AddOutsourceProductionTasksAndFunctionSpecs (Down drops the three mes_ task/specification tables,
         //   outsource_items.supervisor and the functionSpec column row).
         // + AddOutsourceTypeVendorSpecVisibility (Down drops outsource_types.vendor_spec_visible).
+        // + AddOutsourceRevertToSent (Down drops outsource_items.last_sent_state, keeping outsource:revert_to_sent and its administrator grant).
         await migrator.MigrateAsync(HardenIdentity, ct);
         Assert.Equal(latestCatalog, await CatalogCountsAsync(database, ct));
         var rolledBack = await SchemaAsync(database, ct);
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_contact_cells|merge_left|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_types|vendor_spec_visible|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_types|vendor_spec_downloadable|", StringComparison.Ordinal));
+        Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_items|last_sent_state|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|mes_production_tasks", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|mes_function_spec", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|oem_flow_tasks|activated_at|", StringComparison.Ordinal));

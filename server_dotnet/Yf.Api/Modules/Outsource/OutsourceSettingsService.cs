@@ -22,6 +22,8 @@ internal static class OutsourcePermissions
     internal const string SyncView = "outsource:sync_view";
     internal const string SyncAll = "outsource:sync_all";
     internal const string SkipNotice = "outsource:skip_notice";
+    /// <summary>Restores items to how they were when last sent (回退到上次发送, 2026-12-18).</summary>
+    internal const string RevertToSent = "outsource:revert_to_sent";
     internal const string ImportUpdate = "outsource:import_update";
     internal const string FieldAccess = "outsource:field_access";
     internal const string ContactView = "outsource:contact_view";

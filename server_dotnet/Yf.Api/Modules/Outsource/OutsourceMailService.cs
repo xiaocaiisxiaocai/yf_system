@@ -137,6 +137,8 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         await context.SaveChangesAsync(ct);
 
         // Everything mailed as a notice is now "sent" to its current vendor, with what it showed.
+        var sentIds = plan.Drafts.Where(x => x.Kind == OutsourceMailKinds.Notice).SelectMany(x => x.Items).Select(x => x.Id).ToHashSet();
+        var states = await OutsourceRevertState.CaptureAsync(context, [.. rows.Where(x => sentIds.Contains(x.Id))], ct);
         foreach (var item in plan.Drafts.Where(x => x.Kind == OutsourceMailKinds.Notice).SelectMany(x => x.Items))
         {
             var snapshot = JsonSerializer.Serialize(OutsourceWorkbook.Snapshot(item, plan.VendorFields), SnapshotJson);
@@ -144,7 +146,8 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
                 .SetProperty(x => x.SendStatus, OutsourceSendStatuses.Sent)
                 .SetProperty(x => x.NotifiedVendorId, item.VendorId)
                 .SetProperty(x => x.LastSentSnapshot, snapshot)
-                .SetProperty(x => x.LastSentAt, now), ct);
+                .SetProperty(x => x.LastSentAt, now)
+                .SetProperty(x => x.LastSentState, states.GetValueOrDefault(item.Id)), ct);
         }
         await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
             "OUTSOURCE_MAIL_SEND", "outsource_mail", null, new

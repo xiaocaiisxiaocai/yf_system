@@ -1192,6 +1192,33 @@ describe('外发工令页面', () => {
     }))
   })
 
+  it('持有回退权限时，只有已发送且未完成的所选工令计入回退', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:revert_to_sent'])
+    mockApi()
+    const put = vi.spyOn(http, 'put').mockResolvedValue({ data: { items: [] } } as never)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    // 21089901 is unsent: nothing can be reverted yet.
+    await user.click(within((await screen.findByText('21089901')).closest('tr')!).getByRole('checkbox'))
+    expect(await screen.findByRole('button', { name: '回退到上次发送 (0)' })).toBeDisabled()
+    await user.click(within((await screen.findByText('21089961')).closest('tr')!).getByRole('checkbox'))
+    await user.click(await screen.findByRole('button', { name: '回退到上次发送 (1)' }))
+    fireEvent.click(await screen.findByRole('button', { name: '确定' }))
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/revert-to-sent', {
+      items: [expect.objectContaining({ expectedUpdatedAt: expect.any(String) })],
+    }))
+  })
+
+  it('没有回退权限时不显示回退按钮', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:send'])
+    mockApi()
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    await user.click(within((await screen.findByText('21089961')).closest('tr')!).getByRole('checkbox'))
+    expect(screen.queryByRole('button', { name: /回退到上次发送/ })).not.toBeInTheDocument()
+  })
+
   it('所选含其他人员负责发送的外发类型时，发送邮件与无需通知变灰并说明原因', async () => {
     const user = userEvent.setup()
     setSession(['outsource:send', 'outsource:skip_notice'])
