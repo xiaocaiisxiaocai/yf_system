@@ -59,6 +59,7 @@ export const PERMISSION_AREAS: PermissionArea[] = [
     { id: 'outsource', name: '外发工令', items: [
       see('outsource:view', '查看工令', '查看厂商范围内的工令列表。未限制厂商时可跨厂商查询。履历、档案、规范书和联络表各自授权。'),
       see('outsource:history', '查看工令履历', '查看可见工令的栏位变更、操作人及历史值。', ITEMS),
+      risk('outsource:spec_download', '下载功能规范书', '下载可见工令的功能规范书和附件，与预览分开授权。', ITEMS),
       see('outsource:spec_view', '预览功能规范书', '查看工令的 IPMS 功能规范书和附件，支持的格式可在线预览。', ITEMS),
       act('outsource:fill', '填写栏位', '填写允许内部填写的栏位。指定填写人的栏位还需符合角色或人员名单。', ITEMS),
       act('outsource:import', '导入工令', '导入新增工令。已有分工的类型限负责人和系统管理员。更新已有记录需另行授权。', ITEMS),
@@ -100,7 +101,7 @@ export const PERMISSION_AREAS: PermissionArea[] = [
     { id: 'vendor', name: '厂商与账号', items: [
       see('oem:directory_view', '查看厂商与账号', '厂商与共享账号只读，不含厂商联络人或对接联络表。'),
       act('oem:company_manage', '维护厂商', '新增、编辑、启停厂商，调整转电控开关。'),
-      act('oem:contact_manage', '维护联络人', '维护厂商邮件通知联络人，不含对接联络表。'),
+      act('oem:contact_manage', '维护联络人', '新增、修改、启停和删除厂商联络人。同步外协邮箱另需业务设定和维护邮件收件人权限。'),
       act('oem:account_manage', '维护账号', '维护厂商登录账号。启停、重置密码与批量导入导出另行授权。'),
       risk('oem:account_reset', '重置厂商账号密码', '为厂商登录账号重置密码。', { requires: 'oem:account_manage' }),
       risk('oem:account_status', '启停厂商账号', '启用或停用厂商登录账号。', { requires: 'oem:account_manage' }),
@@ -134,7 +135,9 @@ export const PERMISSION_AREAS: PermissionArea[] = [
       act('announcement:reads', '阅读明细', '查看管理范围内非草稿公告的阅读人员及时间。'),
     ] },
     { id: 'records', name: '记录', items: [
-      see('oem:audit_view', '查看审计记录', '查看工令协作审计，包括规范书阅读和组织主管变更记录。'),
+      see('oem:audit_view', '查看审计记录', '查看工令协作审计和组织主管变更记录，规范书阅读和下载日志分别授权。'),
+      see('outsource:spec_read_log', '查看规范书阅读日志', '查看功能规范书和附件的阅读记录，不授予文件下载权限。'),
+      see('outsource:spec_download_log', '查看规范书下载日志', '查看功能规范书和附件的下载记录，不授予文件下载权限。'),
       see('outsource:mail_view', '查看发送记录', '查看厂商范围内的工令发送记录和收件人，附件下载另行授权。'),
       risk('outsource:mail_attachment', '下载邮件附件', '下载可见工令邮件的留存附件。', { requires: 'outsource:mail_view' }),
       risk('outsource:mail_retry', '重新发送', '按原收件人和内容重新发送失败邮件，受发送分工限制，与新邮件发送权独立。', { requires: 'outsource:mail_view' }),

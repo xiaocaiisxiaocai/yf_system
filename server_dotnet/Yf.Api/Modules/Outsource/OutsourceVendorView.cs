@@ -60,26 +60,53 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
     public async Task<OutsourceFunctionSpecResponse> FunctionSpecAsync(OemActor actor, ulong id, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
-        var workOrderNo = await VendorWorkOrderAsync(uow, actor, id, ct);
-        return functionSpecs.WarmUp(workOrderNo, await OutsourceFunctionSpecService.ListAsync(uow.Db, workOrderNo, ct));
+        var (workOrderNo, canPreview, canDownload) = await VendorWorkOrderAsync(uow, actor, id, ct);
+        var response = await OutsourceFunctionSpecService.ListAsync(uow.Db, workOrderNo, ct);
+        response = response with { CanPreview = canPreview, CanDownload = canDownload };
+        return canPreview ? functionSpecs.WarmUp(workOrderNo, response) : response;
     }
 
     public async Task<OutsourceFunctionSpecContent> OpenFunctionSpecAsync(OemActor actor, ulong id, ulong fileId, CancellationToken ct)
     {
         string workOrderNo;
         await using (var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct))
-            workOrderNo = await VendorWorkOrderAsync(uow, actor, id, ct);
+        {
+            (workOrderNo, var canPreview, _) = await VendorWorkOrderAsync(uow, actor, id, ct);
+            if (!canPreview) throw ApiException.Forbidden("该工令的功能规范书不允许厂商预览");
+        }
         return await functionSpecs.OpenAsync(workOrderNo, fileId, ct);
     }
 
-    private static async Task<string> VendorWorkOrderAsync(OemUnitOfWork uow, OemActor actor, ulong id, CancellationToken ct)
+    public async Task<(OutsourceFunctionSpecContent Content, bool CanPreview)> ListFunctionSpecArchiveAsync(
+        OemActor actor, ulong id, ulong fileId, CancellationToken ct)
+    {
+        string workOrderNo;
+        bool canPreview;
+        await using (var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct))
+            (workOrderNo, canPreview, _) = await VendorWorkOrderAsync(uow, actor, id, ct);
+        return (await functionSpecs.ArchiveForOrderAsync(workOrderNo, fileId, ct), canPreview);
+    }
+
+    public async Task<OutsourceFunctionSpecContent> DownloadFunctionSpecAsync(OemActor actor, ulong id, ulong fileId, CancellationToken ct)
+    {
+        string workOrderNo;
+        await using (var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct))
+        {
+            (workOrderNo, _, var canDownload) = await VendorWorkOrderAsync(uow, actor, id, ct);
+            if (!canDownload) throw ApiException.Forbidden("该工令的功能规范书不允许厂商下载");
+        }
+        return await functionSpecs.DownloadAsync(workOrderNo, fileId, ct);
+    }
+
+    private static async Task<(string WorkOrderNo, bool CanPreview, bool CanDownload)> VendorWorkOrderAsync(OemUnitOfWork uow, OemActor actor, ulong id, CancellationToken ct)
     {
         var account = await RequireVendorAsync(uow, actor, ct);
         var item = await uow.Db.OutsourceItems.AsNoTracking().Where(x => x.Id == id && x.VendorId == account.CompanyId)
             .Select(x => new { x.WorkOrderNo, x.TypeCode }).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("外协记录不存在或已被删除");
-        if (!(await OutsourceVendorSpecRule.LoadAsync(uow.Db, account.CompanyId, ct)).Shows(item.TypeCode))
+        var rule = await OutsourceVendorSpecRule.LoadAsync(uow.Db, account.CompanyId, ct);
+        if (!rule.Shows(item.TypeCode))
             throw ApiException.Forbidden(OutsourceVendorSpecRule.HiddenMessage);
-        return item.WorkOrderNo;
+        return (item.WorkOrderNo, rule.CanPreview(item.TypeCode), rule.CanDownload(item.TypeCode));
     }
 
     /// <summary>
@@ -212,20 +239,19 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
 }
 
 /// <summary>
-/// What the 外发类型 switch 厂商看功能规范书 (<see cref="OutsourceType.VendorSpecVisible"/>) leaves one vendor (外协清单契约 →
-/// 功能规范书按外发类型对厂商开放): a work order whose type has it off shows no 功能规范书 and refuses its routes, disabled types
-/// included; a vendor whose every assigned type has it off gets no 功能规范书 column at all. Internal staff are governed by
-/// outsource:spec_view alone, and the IPMS sync still fetches every specification.
+/// Preview and download are independent, including for disabled types. Either action exposes the specification list.
 /// </summary>
 internal sealed class OutsourceVendorSpecRule
 {
     internal const string HiddenMessage = "该工令的功能规范书不对厂商开放";
 
-    private readonly HashSet<string> hiddenCodes;
+    private readonly HashSet<string> previewDisabledCodes;
+    private readonly HashSet<string> downloadDisabledCodes;
 
-    private OutsourceVendorSpecRule(HashSet<string> hiddenCodes, bool columnShown)
+    private OutsourceVendorSpecRule(HashSet<string> previewDisabledCodes, HashSet<string> downloadDisabledCodes, bool columnShown)
     {
-        this.hiddenCodes = hiddenCodes;
+        this.previewDisabledCodes = previewDisabledCodes;
+        this.downloadDisabledCodes = downloadDisabledCodes;
         ColumnShown = columnShown;
     }
 
@@ -233,16 +259,22 @@ internal sealed class OutsourceVendorSpecRule
     public bool ColumnShown { get; }
 
     /// <summary>Whether a work order of <paramref name="rawType"/> shows its specification to this vendor; an unknown type shows it.</summary>
-    public bool Shows(string? rawType) =>
-        ColumnShown && !(OutsourceReference.Normalize(rawType) is { } code && hiddenCodes.Contains(code));
+    public bool Shows(string? rawType) => CanPreview(rawType) || CanDownload(rawType);
+
+    public bool CanPreview(string? rawType) =>
+        ColumnShown && !(OutsourceReference.Normalize(rawType) is { } code && previewDisabledCodes.Contains(code));
+
+    public bool CanDownload(string? rawType) =>
+        ColumnShown && !(OutsourceReference.Normalize(rawType) is { } code && downloadDisabledCodes.Contains(code));
 
     public static async Task<OutsourceVendorSpecRule> LoadAsync(YfDbContext db, ulong vendorId, CancellationToken ct)
     {
-        var types = await db.OutsourceTypes.AsNoTracking().Select(x => new { x.Id, x.Code, x.VendorSpecVisible }).ToArrayAsync(ct);
+        var types = await db.OutsourceTypes.AsNoTracking().Select(x => new { x.Id, x.Code, x.VendorSpecVisible, x.VendorSpecDownloadable }).ToArrayAsync(ct);
         var assigned = (await db.OutsourceTypeVendors.AsNoTracking().Where(x => x.VendorId == vendorId).Select(x => x.TypeId)
             .ToArrayAsync(ct)).ToHashSet();
         var own = types.Where(x => assigned.Contains(x.Id)).ToArray();
         return new(types.Where(x => !x.VendorSpecVisible).Select(x => OutsourceReference.Normalize(x.Code)!).ToHashSet(StringComparer.Ordinal),
-            own.Length == 0 || own.Any(x => x.VendorSpecVisible));
+            types.Where(x => !x.VendorSpecDownloadable).Select(x => OutsourceReference.Normalize(x.Code)!).ToHashSet(StringComparer.Ordinal),
+            own.Length == 0 || own.Any(x => x.VendorSpecVisible || x.VendorSpecDownloadable));
     }
 }

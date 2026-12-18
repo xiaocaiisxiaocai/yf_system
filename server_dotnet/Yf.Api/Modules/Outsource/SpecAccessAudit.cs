@@ -44,16 +44,22 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
 
     // Directory previews receive a ticket for the listing, never a stream of the archive itself.
     internal async Task<SpecArchiveResponse> ArchiveAsync(HttpContext context, OemActor actor, ulong id, ulong fileId,
-        Func<Task<(OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing)>> load, CancellationToken ct)
+        Func<Task<(OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing, bool CanPreview)>> load, CancellationToken ct)
     {
-        (OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing) archive;
+        (OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing, bool CanPreview) archive;
         try { archive = await load(); }
         catch
         {
             await RecordAsync(actor, id, fileId, null, null, false, CancellationToken.None);
             throw;
         }
-        await IssueTicketAsync(context, actor, id, fileId, archive.Content, ct);
+        if (archive.CanPreview)
+            await IssueTicketAsync(context, actor, id, fileId, archive.Content, ct);
+        else
+        {
+            context.Response.Headers.CacheControl = "private, no-store";
+            await RecordAsync(actor, id, null, archive.Content.SpecificationName, null, true, ct);
+        }
         return archive.Listing;
     }
 
@@ -134,10 +140,43 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         }
     }
 
+    // Only the download endpoint can attest to server delivery. A browser preview receipt cannot.
+    internal IResult Download(OemActor actor, ulong id, ulong fileId, Func<Task<OutsourceFunctionSpecContent>> load,
+        int? entryId = null, string? archiveVersion = null) =>
+        new DownloadResult(this, actor, id, fileId, load, entryId, archiveVersion);
+
+    private sealed class DownloadResult(SpecAccessAudit owner, OemActor actor, ulong id, ulong fileId,
+        Func<Task<OutsourceFunctionSpecContent>> load, int? entryId, string? archiveVersion) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext context)
+        {
+            OutsourceFunctionSpecContent? content = null;
+            var success = false;
+            try
+            {
+                content = await load();
+                context.Response.Headers.CacheControl = "private, no-store";
+                context.Response.Headers.XContentTypeOptions = "nosniff";
+                await using var stream = new FileStream(content.Path, FileMode.Open, FileAccess.Read,
+                    FileShare.Read | FileShare.Delete, 81920, useAsync: true);
+                // One request per file, without Range or a preview ticket. Never serve an active document inline.
+                await Results.File(stream, "application/octet-stream", content.FileName).ExecuteAsync(context);
+                success = context.Response.StatusCode == StatusCodes.Status200OK && !context.RequestAborted.IsCancellationRequested;
+            }
+            finally
+            {
+                if (content?.TemporaryDirectory is { } directory) SpecArchiveService.DeleteTemporary(directory);
+                await owner.RecordAsync(actor, id, fileId, content?.SpecificationName, content, success, CancellationToken.None,
+                    download: true, entryId, archiveVersion);
+            }
+        }
+    }
+
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
     private async Task<string?> RecordAsync(OemActor actor, ulong id, ulong? fileId, string? specName,
-        OutsourceFunctionSpecContent? content, bool success, CancellationToken ct)
+        OutsourceFunctionSpecContent? content, bool success, CancellationToken ct, bool download = false,
+        int? entryId = null, string? archiveVersion = null)
     {
         await using var uow = await OemUnitOfWork.BeginAsync(factory, ct);
         var db = uow.Db;
@@ -149,13 +188,15 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         var actorName = actor.IsInternal
             ? await db.Users.Where(x => x.Id == actor.Id).Select(x => x.RealName).SingleOrDefaultAsync(ct)
             : await db.OemAccounts.Where(x => x.Id == actor.Id).Select(x => x.RealName).SingleOrDefaultAsync(ct);
-        var secret = success && fileId != null ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32)) : null;
+        var secret = !download && success && fileId != null ? Convert.ToHexString(RandomNumberGenerator.GetBytes(32)) : null;
         var snapshot = new Snapshot(id, content?.WorkOrderNo ?? item?.WorkOrderNo, item?.VendorId ?? companyId,
             item?.Name, actorName, specName, fileId, content?.OriginalFileName ?? content?.FileName, content?.Version,
             success ? "success" : "failure", secret == null ? null : Hash(secret),
-            EntryId: content?.EntryId, ArchiveVersion: content?.EntryId == null ? null : content.ArchiveVersion);
+            Source: download ? "server" : null,
+            EntryId: content?.EntryId ?? entryId, ArchiveVersion: content?.ArchiveVersion ??
+                (archiveVersion is { Length: 64 } && archiveVersion.All(Uri.IsHexDigit) ? archiveVersion : null));
         var auditId = await audit.WriteAsync(uow.Connection, uow.Transaction, actor.AuditUserId,
-            fileId == null ? List : Open, "outsource_item", id, snapshot, null, ct, realmActor: actor.AuditRealmActor);
+            download ? "OEM_SPEC_DOWNLOAD" : fileId == null ? List : Open, "outsource_item", id, snapshot, null, ct, realmActor: actor.AuditRealmActor);
         await uow.CommitAsync(ct);
         return secret == null ? null : $"{auditId}.{secret}";
     }
@@ -167,7 +208,6 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         var action = request.Action switch
         {
             "preview" => "OEM_SPEC_PREVIEW",
-            "download" => "OEM_SPEC_DOWNLOAD",
             _ => throw ApiException.BadRequest("无效的文件操作"),
         };
         if (request.Result is not ("success" or "failure") || request.Ticket is not { Length: <= 85 } ||

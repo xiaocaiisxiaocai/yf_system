@@ -343,7 +343,7 @@ function parseAuditFilters(raw: string | null): AuditFilters {
     const text = (item: unknown) => (typeof item === 'string' && item.length > 0 && item.length <= 200 ? item : undefined)
     const range = Array.isArray(value.range) && value.range.length === 2 && value.range.every((item) => typeof item === 'string')
       ? (value.range as string[]) : []
-    const filters: AuditFilters = { keyword: text(value.keyword) ?? '', action: isSpecFilter(text(value.action)) ? 'OEM_SPEC' : text(value.action), range }
+    const filters: AuditFilters = { keyword: text(value.keyword) ?? '', action: value.action !== 'OEM_SPEC_DOWNLOAD' && isSpecFilter(text(value.action)) ? 'OEM_SPEC' : text(value.action), range }
     if (isSpecFilter(filters.action)) for (const [key] of SPEC_FILTERS) filters[key] = text(value[key])
     return filters
   } catch { return EMPTY_AUDIT_FILTERS }
@@ -359,10 +359,24 @@ function serializeAuditFilters(filters: AuditFilters): string {
 }
 
 export function AuditPage() {
+  const { permissions } = useOem()
+  const general = permissions.has('oem:audit_view')
+  const read = permissions.has('outsource:spec_read_log')
+  const download = permissions.has('outsource:spec_download_log')
+  if (!general && !read && !download) return null
+  return <AuditResults key={String(general) + read + download} general={general} read={read} download={download} />
+}
+
+function AuditResults({ general, read, download }: { general: boolean; read: boolean; download: boolean }) {
   const { api } = useOem()
+  const empty = general ? EMPTY_AUDIT_FILTERS : { ...EMPTY_AUDIT_FILTERS, action: read ? 'OEM_SPEC' : 'OEM_SPEC_DOWNLOAD' }
   // 已生效的筛选和页码记在网址里（?f=、?page=），刷新或从详情回来后保持原样。
   const [searchParams] = useSearchParams()
-  const [initialFilters] = useState(() => parseAuditFilters(searchParams.get('f')))
+  const [initialFilters] = useState(() => {
+    const parsed = parseAuditFilters(searchParams.get('f'))
+    const allowed = parsed.action === 'OEM_SPEC' ? read : parsed.action === 'OEM_SPEC_DOWNLOAD' ? download : general
+    return allowed ? parsed : empty
+  })
   const [draft, setDraft] = useState<AuditFilters>(initialFilters)
   const [filters, setFilters] = useState<AuditFilters>(initialFilters)
   const [rows, setRows] = useState<AuditLogRow[]>([])
@@ -414,20 +428,22 @@ export function AuditPage() {
   const changeFilter = (patch: Partial<AuditFilters>) => {
     const next = { ...draft, ...patch }
     if (!isSpecFilter(next.action)) for (const [key] of SPEC_FILTERS) delete next[key]
+    if (next.action !== filters.action) { setRows([]); setTotal(0); setSelected(null) }
     setPage(1); setDraft(next); setFilters(next)
   }
-  const resetFilters = () => { setDraft(EMPTY_AUDIT_FILTERS); setFilters(EMPTY_AUDIT_FILTERS); setPage(1) }
+  const resetFilters = () => { setRows([]); setTotal(0); setSelected(null); setDraft(empty); setFilters({ ...empty }); setPage(1) }
 
   return (
     <Card className="page-card page-card--table audit-page" title={<h1 className="visually-hidden">操作日志</h1>}>
       <HubToolbar />
       <div className="audit-filter-panel audit-filter-panel--compact">
         <Input allowClear value={draft.keyword} placeholder="搜索账号或详情" prefix={<IconSearch />} onChange={(value) => setDraft((state) => ({ ...state, keyword: value }))} onPressEnter={applyFilters} onBlur={applyKeywordOnBlur} />
-        <Select allowClear showSearch value={draft.action} placeholder="具体操作" onChange={(value) => changeFilter({ action: value as string | undefined })}>
-          {OEM_ACTION_GROUPS.map((group) => (
+        <Select allowClear={general} showSearch value={draft.action} placeholder="具体操作" onChange={(value) => changeFilter({ action: value || empty.action })}>
+          {read && <Select.Option value="OEM_SPEC">功能规范书阅读记录</Select.Option>}
+          {download && <Select.Option value="OEM_SPEC_DOWNLOAD">功能规范书下载记录</Select.Option>}
+          {general && OEM_ACTION_GROUPS.filter(group => group.code !== 'SPEC').map((group) => (
             <Select.OptGroup key={group.code} label={group.label}>
-              {group.code === 'SPEC' ? <Select.Option value="OEM_SPEC">功能规范书阅读明细</Select.Option>
-                : group.options.map(([value, meta]) => <Select.Option key={value} value={value}>{meta.label}</Select.Option>)}
+              {group.options.map(([value, meta]) => <Select.Option key={value} value={value}>{meta.label}</Select.Option>)}
             </Select.OptGroup>
           ))}
         </Select>
@@ -442,8 +458,8 @@ export function AuditPage() {
 
       <AuditResultBar total={total} onRefresh={() => void load()} />
 
-      {loadError ? <AuditLoadError onRetry={() => void load()} /> : filters.action === 'OEM_SPEC' ? (
-        <SpecReadTable rows={rows} loading={loading} total={total} page={page} pageSize={pageSize}
+      {loadError ? <AuditLoadError onRetry={() => void load()} /> : isSpecFilter(filters.action) ? (
+        <SpecReadTable downloads={filters.action === 'OEM_SPEC_DOWNLOAD'} rows={rows} loading={loading} total={total} page={page} pageSize={pageSize}
           onPageChange={(next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size) }} />
       ) : (
         <AuditTable

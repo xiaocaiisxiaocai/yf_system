@@ -52,6 +52,9 @@ describe('权限按页面登记', () => {
       ['role', 'role:manage'], ['transfer', 'oem:transfer_create'], ['approval', 'oem:notify_manage'], ['records', 'outsource:mail_view']]) {
       expect(pageEntry(page, new Set([code]))).toBe('可进入')
     }
+    expect(pageEntry('records', new Set(['outsource:spec_read_log']))).toBe('可进入')
+    expect(pageEntry('records', new Set(['outsource:spec_download_log']))).toBe('可进入')
+    expect(missingCondition('outsource:spec_download', new Set(['outsource:view']))).toBeUndefined()
     expect(pageEntry('records', new Set(['outsource:send']))).toBe('无入口')
     expect(pageEntry('role', new Set(['role:grant']))).toBe('无入口')
   })

@@ -31,7 +31,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261217083845_AddOutsourceTypeVendorSpecVisibility";
+    private const string Latest = "20261218043000_AddSpecDownloadsAndLogs";
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -44,6 +44,87 @@ public sealed class MigrationRoundTripTests
 
     /// <summary>CRUD codes outside the OEM prefix that the data-scope migration adds to the administrator.</summary>
     private static readonly string[] NonOemCrudCodes = ["dict:delete", "role:view", "supplier:view", "user:view"];
+
+    [Fact(Timeout = 300_000)]
+    public async Task LegacySplitPreservesEffectiveAccessOnlyOnce()
+    {
+        const string before = "20261216030317_QueueManualOutsourceSync";
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("legacy_split", ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync(before, ct);
+        await database.ExecuteAsync("""
+            INSERT IGNORE INTO permissions(code,name,type,sort_no) VALUES
+              ('outsource','外协','MENU',1),('oem','厂商','MENU',2),('announcement','公告','MENU',3),
+              ('project:view','项目','ACTION',4),('outsource:view','查看','ACTION',5),
+              ('outsource:contact_manage','维护','ACTION',6),('oem:transfer_view','传递单','ACTION',7),
+              ('oem:file_download','附件','ACTION',8),('outsource:sync','同步','ACTION',9),
+              ('oem:audit_view','审计','ACTION',10);
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
+              (71,'旧员工',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (72,'外部客户',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+              (73,'仅传递单',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,status,created_at,updated_at)
+            VALUES (71,'staff71','unused','甲','','INTERNAL','ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+                   (72,'supplier72','unused','乙','','SUPPLIER','ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP()),
+                   (73,'staff73','unused','丙','','INTERNAL','ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO user_roles(user_id,role_id) VALUES(71,71),(72,72),(73,73);
+            INSERT INTO role_permissions(role_id,permission_id)
+            SELECT 71,id FROM permissions WHERE code IN ('project:view','outsource:view','outsource:sync',
+                'outsource:contact_manage','oem:transfer_view','oem:file_download','oem:audit_view')
+            UNION ALL SELECT 72,id FROM permissions WHERE code='project:view'
+            UNION ALL SELECT 73,id FROM permissions WHERE code='oem:transfer_view';
+            INSERT INTO user_permission_overrides(user_id,permission_id,effect)
+            SELECT 71,id,'DENY' FROM permissions WHERE code IN ('outsource:view','oem:file_download','oem:audit_view')
+            UNION ALL SELECT 73,id,'GRANT' FROM permissions WHERE code IN ('oem:file_download','oem:audit_view');
+            """, ct);
+        await migrator.MigrateAsync(Latest, ct);
+        await using (var conn = await database.Database.OpenAsync(ct))
+        {
+            var grants = (await conn.QueryAsync<string>("""
+                SELECT CONCAT(rp.role_id,'|',p.code) FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+                WHERE rp.role_id IN (71,72,73)
+                """)).ToHashSet();
+            foreach (var action in new[] { "project:review", "announcement:view", "outsource:spec_view", "outsource:history",
+                         "outsource:sync_all", "outsource:sync_view", "oem:receive", "outsource:contact_view", "outsource:contact_export" })
+                Assert.Contains("71|" + action, grants);
+            Assert.Contains("71|outsource:spec_read_log", grants);
+            Assert.Contains("71|outsource:spec_download_log", grants);
+            Assert.DoesNotContain("71|outsource:spec_download", grants);
+            Assert.DoesNotContain("73|outsource:spec_read_log", grants);
+            Assert.DoesNotContain("71|outsource:vendor_scope", grants);
+            Assert.DoesNotContain("71|outsource:file_download", grants);
+            Assert.DoesNotContain("73|oem:receive", grants);
+            Assert.Single(grants, x => x.StartsWith("72|", StringComparison.Ordinal));
+            var overrides = await conn.QueryAsync<string>("""
+                SELECT CONCAT(o.user_id,'|',p.code,'|',o.effect)
+                FROM user_permission_overrides o JOIN permissions p ON p.id=o.permission_id
+                """);
+            Assert.Contains("71|outsource:spec_view|DENY", overrides);
+            Assert.Contains("71|outsource:spec_read_log|DENY", overrides);
+            Assert.Contains("71|outsource:spec_download_log|DENY", overrides);
+            Assert.Contains("73|outsource:spec_read_log|GRANT", overrides);
+            Assert.Contains("73|outsource:spec_download_log|GRANT", overrides);
+            Assert.DoesNotContain("73|outsource:spec_download|GRANT", overrides);
+            Assert.Contains("71|outsource:sync_all|DENY", overrides);
+            Assert.Contains("71|oem:receive|DENY", overrides);
+            Assert.Contains("73|oem:receive|GRANT", overrides);
+            Assert.DoesNotContain("71|outsource:contact_view|DENY", overrides);
+        }
+        await database.ExecuteAsync("""
+            DELETE rp FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+            WHERE rp.role_id=71 AND p.code IN ('outsource:spec_view','outsource:spec_download_log');
+            """, ct);
+        await migrator.MigrateAsync(before, ct);
+        await migrator.MigrateAsync(Latest, ct);
+        await using var connection = await database.Database.OpenAsync(ct);
+        Assert.Equal(0, await connection.ExecuteScalarAsync<int>("""
+            SELECT COUNT(*) FROM role_permissions rp JOIN permissions p ON p.id=rp.permission_id
+            WHERE rp.role_id=71 AND p.code IN ('outsource:spec_view','outsource:spec_download_log')
+            """));
+    }
+
 
     [Fact(Timeout = 180_000)]
     public async Task RestoreOemPlatformDownThenUpReturnsToTheSameSchemaAndReferenceData()
@@ -476,7 +557,7 @@ public sealed class MigrationRoundTripTests
         var beforeElectricalHandoff = await SchemaAsync(database, ct);
         foreach (var prefix in new[] { "table|outsource_vendor_scopes|", "table|mes_function_spec_revisions|", "column|outsource_items|ipms_refresh_token|",
                      "column|outsource_sync_state|last_report_json|", "column|outsource_sync_state|manual_job_json|",
-                     "column|outsource_types|vendor_spec_visible|" })
+                     "column|outsource_types|vendor_spec_visible|", "column|outsource_types|vendor_spec_downloadable|" })
         {
             Assert.Contains(latestSchema, line => line.StartsWith(prefix, StringComparison.Ordinal));
             Assert.DoesNotContain(beforeElectricalHandoff, line => line.StartsWith(prefix, StringComparison.Ordinal));
@@ -563,6 +644,7 @@ public sealed class MigrationRoundTripTests
         var rolledBack = await SchemaAsync(database, ct);
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_contact_cells|merge_left|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_types|vendor_spec_visible|", StringComparison.Ordinal));
+        Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|outsource_types|vendor_spec_downloadable|", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|mes_production_tasks", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("table|mes_function_spec", StringComparison.Ordinal));
         Assert.DoesNotContain(rolledBack, line => line.StartsWith("column|oem_flow_tasks|activated_at|", StringComparison.Ordinal));

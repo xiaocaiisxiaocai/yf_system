@@ -166,18 +166,14 @@ async function openReleasedFile(page, url, fileName) {
       assert.equal(Object.hasOwn(company, 'contactPhone'), false, 'company profile must not store a primary phone');
       f.oem.companyId = company.id;
       save();
-      // 厂商页是「左侧厂商列表 + 右侧详情」：新建后自动选中，账号和联络人合并在详情里的同一张表（账号格纵向合并）。
-      const vendorItem = page.locator('.oem-vendor-item').filter({ hasText: companyName });
-      await vendorItem.waitFor();
-      await vendorItem.click();
-      await page.locator('.oem-company-summary-name', { hasText: companyName }).waitFor();
-      await openAccountsTab(page);
-      const contacts = page.locator('section[aria-label="账号与联络人"]');
+      // 手动新增后直接在新厂商的弹窗中补联络人和首次登录账号。
+      const setup = page.getByRole('dialog', { name: '账号与联络人 · ' + companyName, exact: true });
+      const contacts = setup.getByRole('region', { name: '账号与联络人', exact: true });
       await contacts.waitFor();
       const contactRows = [];
       for (const index of [1, 2]) {
         await contacts.getByRole('button', { name: '新增联络人', exact: true }).click();
-        modal = visibleModal(page);
+        modal = page.getByRole('dialog', { name: '新增联络人', exact: true });
         const name = `ODM/OEMA 联络人 ${index}-${marker}`;
         const email = `oem-contact-${index}-${marker}@vendor.invalid`;
         await modal.getByLabel('姓名', { exact: true }).fill(name);
@@ -196,7 +192,7 @@ async function openReleasedFile(page, url, fileName) {
       assert.match(headers, /账号/);
       assert.match(headers, /姓名/);
       await accounts.getByRole('button', { name: '新增账号', exact: true }).click();
-      modal = visibleModal(page);
+      modal = page.getByRole('dialog', { name: '新增账号', exact: true });
       await modal.getByLabel('账号', { exact: true }).fill(vendor.username);
       await modal.getByLabel('初始密码', { exact: true }).fill(vendor.password);
       const account = await action(page, '/oem/companies/' + company.id + '/accounts', 'POST',

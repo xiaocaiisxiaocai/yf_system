@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { OEM_LOG_PERMISSIONS } from './oemNavigation'
 import type { OemApi } from './api/OemApi'
 import type { Realm } from './api/types'
 
@@ -55,6 +56,6 @@ export function useCan() {
     manageRetention: permissions.has('oem:retention_template_manage'),
     manageFilePolicy: permissions.has('oem:file_policy_manage'),
     manageNotify: permissions.has('oem:notify_manage'),
-    viewAudit: permissions.has('oem:audit_view'),
+    viewAudit: OEM_LOG_PERMISSIONS.some(code => permissions.has(code)),
   }
 }

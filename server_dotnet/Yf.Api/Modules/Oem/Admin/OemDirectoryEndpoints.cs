@@ -67,6 +67,12 @@ internal static class OemDirectoryEndpoints
             s.TransferRecipientChoicesAsync(OemActorAccessor.Get(c), ct)).Produces<IReadOnlyList<OemRecipientChoiceResponse>>();
         oem.MapPut("/company-contacts/{id:long}", (ulong id, OemCompanyContactUpsert r, HttpContext c, OemDirectoryService s, CancellationToken ct) =>
             s.UpdateCompanyContactAsync(OemActorAccessor.Get(c), id, r, ct)).Produces<OemCompanyContactResponse>();
+        oem.MapDelete("/company-contacts/{id:long}", async (ulong id, [Microsoft.AspNetCore.Mvc.FromBody] OemCompanyContactDelete r,
+            HttpContext c, OemDirectoryService s, CancellationToken ct) =>
+        {
+            await s.DeleteCompanyContactAsync(OemActorAccessor.Get(c), id, r, ct);
+            return EmptyResponse.Instance;
+        }).Produces<EmptyResponse>();
         oem.MapPut("/company-contacts/{id:long}/status", (ulong id, OemStatusRequest r, HttpContext c, OemDirectoryService s, CancellationToken ct) =>
             s.SetCompanyContactStatusAsync(OemActorAccessor.Get(c), id, r.Status, ct)).Produces<OemCompanyContactResponse>();
         oem.MapGet("/accounts/{id:long}", (ulong id, HttpContext c, OemDirectoryService s, CancellationToken ct) =>

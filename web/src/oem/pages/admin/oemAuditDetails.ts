@@ -60,6 +60,7 @@ export const OEM_ACTIONS: Record<string, ActionMeta> = {
   OEM_COMPANY_REORDER: action('调整厂商顺序', 'DIRECTORY', '厂商与账号', 'purple'),
   OEM_COMPANY_CONTACT_CREATE: action('新增厂商联络人', 'DIRECTORY', '厂商与账号', 'arcoblue'),
   OEM_COMPANY_CONTACT_UPDATE: action('更新厂商联络人', 'DIRECTORY', '厂商与账号', 'purple'),
+  OEM_COMPANY_CONTACT_DELETE: action('删除厂商联络人', 'DIRECTORY', '厂商与账号', 'red'),
   OEM_COMPANY_CONTACT_STATUS: action('变更联络人状态', 'DIRECTORY', '厂商与账号', 'orange'),
   OEM_INTERNAL_RECIPIENT_REMOVE_ALL: action('移出通知名单', 'DIRECTORY', '厂商与账号', 'orange'),
   OEM_INTERNAL_RECIPIENT_RESTORE_ALL: action('恢复通知名单', 'DIRECTORY', '厂商与账号', 'green'),

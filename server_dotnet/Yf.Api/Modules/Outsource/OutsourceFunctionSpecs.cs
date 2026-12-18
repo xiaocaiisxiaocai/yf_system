@@ -11,7 +11,7 @@ using Yf.Api.Modules.Outsource.Ipms.Mes;
 namespace Yf.Api.Modules.Outsource;
 
 /// <summary>The 功能规范书 of a work order: its name and its files (the export first, then the 附件 in IPMS order).</summary>
-public sealed record OutsourceFunctionSpecResponse(string? Name, OutsourceFunctionSpecFileResponse[] Files);
+public sealed record OutsourceFunctionSpecResponse(string? Name, OutsourceFunctionSpecFileResponse[] Files, bool CanDownload = false, bool CanPreview = false);
 
 /// <summary><paramref name="Kind"/> is EXPORT (the specification itself) or ATTACHMENT; <paramref name="SizeBytes"/> is known once cached.</summary>
 public sealed record OutsourceFunctionSpecFileResponse(ulong Id, string Name, string Kind, long? SizeBytes);
@@ -213,12 +213,13 @@ public sealed partial class OutsourceFunctionSpecService(
 
     // ---- API ----
 
-    /// <summary>Internal staff who can see the list see every item's specification.</summary>
+    /// <summary>Return download availability from the same authorization check used to read the specification.</summary>
     public async Task<OutsourceFunctionSpecResponse> ForItemAsync(CurrentUser actor, ulong itemId, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
-        var workOrderNo = await InternalWorkOrderAsync(context, actor, itemId, ct);
-        return WarmUp(workOrderNo, await ListAsync(context, workOrderNo, ct));
+        var (workOrderNo, canDownload, canPreview) = await InternalWorkOrderAsync(context, actor, itemId, ct);
+        var response = (await ListAsync(context, workOrderNo, ct)) with { CanDownload = canDownload, CanPreview = canPreview };
+        return canPreview ? WarmUp(workOrderNo, response) : response;
     }
 
     /// <summary>
@@ -283,17 +284,57 @@ public sealed partial class OutsourceFunctionSpecService(
     public async Task<OutsourceFunctionSpecContent> OpenForItemAsync(CurrentUser actor, ulong itemId, ulong fileId, CancellationToken ct)
     {
         string workOrderNo;
+        bool canPreview;
         await using (var context = await dbFactory.CreateDbContextAsync(ct))
-            workOrderNo = await InternalWorkOrderAsync(context, actor, itemId, ct);
+            (workOrderNo, _, canPreview) = await InternalWorkOrderAsync(context, actor, itemId, ct);
+        if (!canPreview) throw ApiException.Forbidden("没有预览功能规范书的权限");
         return await OpenAsync(workOrderNo, fileId, ct);
     }
 
-    private static async Task<string> InternalWorkOrderAsync(YfDbContext context, CurrentUser actor, ulong itemId, CancellationToken ct)
+    internal async Task<OutsourceFunctionSpecContent> DownloadForItemAsync(CurrentUser actor, ulong itemId, ulong fileId, CancellationToken ct)
     {
-        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.SpecView);
+        string workOrderNo;
+        bool canDownload;
+        await using (var context = await dbFactory.CreateDbContextAsync(ct))
+            (workOrderNo, canDownload, _) = await InternalWorkOrderAsync(context, actor, itemId, ct);
+        if (!canDownload) throw ApiException.Forbidden("没有下载功能规范书的权限");
+        return await DownloadAsync(workOrderNo, fileId, ct);
+    }
+
+    internal async Task<(OutsourceFunctionSpecContent Content, bool CanPreview)> ArchiveForItemAsync(
+        CurrentUser actor, ulong itemId, ulong fileId, CancellationToken ct)
+    {
+        string workOrderNo;
+        bool canPreview;
+        await using (var context = await dbFactory.CreateDbContextAsync(ct))
+            (workOrderNo, _, canPreview) = await InternalWorkOrderAsync(context, actor, itemId, ct);
+        return (await ArchiveForOrderAsync(workOrderNo, fileId, ct), canPreview);
+    }
+
+    internal async Task<OutsourceFunctionSpecContent> ArchiveForOrderAsync(string workOrderNo, ulong fileId, CancellationToken ct)
+    {
+        // Validate the actual attachment before fetching or converting anything for a directory request.
+        await using (var context = await dbFactory.CreateDbContextAsync(ct))
+        {
+            var name = await context.MesFunctionSpecFiles.AsNoTracking()
+                .Where(x => x.Id == fileId && x.WorkOrderNo == workOrderNo)
+                .Select(x => x.FileName).SingleOrDefaultAsync(ct);
+            if (name == null || !SpecArchiveService.IsArchive(name))
+                throw ApiException.BadRequest("请选择 ZIP、RAR 或 7Z 压缩包");
+        }
+        return await OpenAsync(workOrderNo, fileId, ct);
+    }
+
+    private static async Task<(string WorkOrderNo, bool CanDownload, bool CanPreview)> InternalWorkOrderAsync(YfDbContext context, CurrentUser actor, ulong itemId, CancellationToken ct)
+    {
+        var grants = await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.View);
+        var canDownload = grants.Contains(OutsourcePermissions.SpecDownload);
+        var canPreview = grants.Contains(OutsourcePermissions.SpecView);
+        if (!canDownload && !canPreview) throw ApiException.Forbidden();
         await (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).RequireItemAsync(context, itemId, ct);
-        return await context.OutsourceItems.AsNoTracking().Where(x => x.Id == itemId).Select(x => x.WorkOrderNo).SingleOrDefaultAsync(ct)
+        var no = await context.OutsourceItems.AsNoTracking().Where(x => x.Id == itemId).Select(x => x.WorkOrderNo).SingleOrDefaultAsync(ct)
             ?? throw ApiException.NotFound("外协记录不存在或已被删除");
+        return (no, canDownload, canPreview);
     }
 
     // ---- read ----
@@ -325,23 +366,37 @@ public sealed partial class OutsourceFunctionSpecService(
     /// The cached file, fetching it from IPMS first when it is not cached yet. Only one request per file downloads it;
     /// others wait for that download.
     /// </summary>
-    internal async Task<OutsourceFunctionSpecContent> OpenAsync(string workOrderNo, ulong fileId, CancellationToken ct, bool preparing = false)
+    internal Task<OutsourceFunctionSpecContent> DownloadAsync(string workOrderNo, ulong fileId, CancellationToken ct) =>
+        GetContentAsync(workOrderNo, fileId, ct, preparing: false, original: true);
+
+    internal Task<OutsourceFunctionSpecContent> OpenAsync(string workOrderNo, ulong fileId, CancellationToken ct, bool preparing = false) =>
+        GetContentAsync(workOrderNo, fileId, ct, preparing, original: false);
+
+    private async Task<OutsourceFunctionSpecContent> GetContentAsync(string workOrderNo, ulong fileId, CancellationToken ct, bool preparing, bool original)
     {
         var key = fileId == ExportFileId ? $"export:{workOrderNo.ToUpperInvariant()}" : $"file:{fileId}";
         var gate = downloads.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
         await gate.WaitAsync(ct);
         try
         {
-            var content = fileId == ExportFileId ? await OpenExportAsync(workOrderNo, ct) : await OpenAttachmentAsync(workOrderNo, fileId, ct);
+            var content = fileId == ExportFileId ? await OpenExportAsync(workOrderNo, ct) : await OpenAttachmentAsync(workOrderNo, fileId, original, ct);
             if (preparing) return content;
-            await using var context = await dbFactory.CreateDbContextAsync(ct);
-            var name = await context.MesFunctionSpecs.Where(x => x.WorkOrderNo == workOrderNo)
-                .Select(x => x.SpecificationName ?? x.SpecificationId).SingleOrDefaultAsync(ct);
-            // Identify exactly the bytes delivered, including converted previews.
-            var version = await ModelMeshService.VersionAsync(content.Path, ct);
-            var result = content with { WorkOrderNo = workOrderNo, SpecificationName = name, Version = version };
-            return ModelMeshService.Supports(result.FileName)
-                ? await ModelMeshService.RenderAsync(result, version, ct) : result;
+            try
+            {
+                await using var context = await dbFactory.CreateDbContextAsync(ct);
+                var name = await context.MesFunctionSpecs.Where(x => x.WorkOrderNo == workOrderNo)
+                    .Select(x => x.SpecificationName ?? x.SpecificationId).SingleOrDefaultAsync(ct);
+                // Identify exactly the bytes delivered, including converted previews.
+                var version = await ModelMeshService.VersionAsync(content.Path, ct);
+                var result = content with { WorkOrderNo = workOrderNo, SpecificationName = name, Version = version };
+                return !original && ModelMeshService.Supports(result.FileName)
+                    ? await ModelMeshService.RenderAsync(result, version, ct) : result;
+            }
+            catch
+            {
+                if (content.TemporaryDirectory is { } directory) SpecArchiveService.DeleteTemporary(directory);
+                throw;
+            }
         }
         finally { gate.Release(); }
     }
@@ -366,13 +421,16 @@ public sealed partial class OutsourceFunctionSpecService(
         return Content(relative, name);
     }
 
-    private async Task<OutsourceFunctionSpecContent> OpenAttachmentAsync(string workOrderNo, ulong fileId, CancellationToken ct)
+    private async Task<OutsourceFunctionSpecContent> OpenAttachmentAsync(string workOrderNo, ulong fileId, bool original, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         var file = await context.MesFunctionSpecFiles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == fileId && x.WorkOrderNo == workOrderNo, ct)
             ?? throw ApiException.NotFound("附件不存在或已更新，请重新打开功能规范书");
+        // Legacy Word attachments cache a PDF, never hand those bytes out as an original .doc.
+        if (original && IsWordDocument(file.FileName))
+            return await WordOriginalAsync(file, ct);
         if (file.CachePath is { } cached && storage.Exists(cached))
-            return (IsWordDocument(file.FileName) ? Content(cached, Path.GetFileNameWithoutExtension(file.FileName) + ".pdf", "application/pdf")
+            return original ? Content(cached, file.FileName) : (IsWordDocument(file.FileName) ? Content(cached, Path.GetFileNameWithoutExtension(file.FileName) + ".pdf", "application/pdf")
                 : await PreviewAsync(cached, file.FileName, ct)) with { OriginalFileName = file.FileName };
         // A legacy .doc is cached as the PDF IPMS's preview service makes of it (with its logo and layout), not as the original.
         var asPdf = IsWordDocument(file.FileName);
@@ -386,8 +444,29 @@ public sealed partial class OutsourceFunctionSpecService(
                 .SetProperty(x => x.CachedAt, now), ct);
         if (saved == 0) { DeleteCached(relative); throw ApiException.NotFound("附件不存在或已更新，请重新打开功能规范书"); }
         if (file.CachePath is { } replaced) DeleteCached(replaced);
-        return (asPdf ? Content(relative, Path.GetFileNameWithoutExtension(file.FileName) + ".pdf", "application/pdf")
+        return original ? Content(relative, file.FileName) : (asPdf ? Content(relative, Path.GetFileNameWithoutExtension(file.FileName) + ".pdf", "application/pdf")
             : await PreviewAsync(relative, file.FileName, ct)) with { OriginalFileName = file.FileName };
+    }
+
+    private async Task<OutsourceFunctionSpecContent> WordOriginalAsync(MesFunctionSpecFile file, CancellationToken ct)
+    {
+        var directory = SpecArchiveService.CreateTemporary();
+        try
+        {
+            var path = Path.Combine(directory, "original.doc");
+            await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
+                await ipms.DownloadAttachmentAsync(file.Url, output, MaximumAttachmentBytes, ct);
+            await using var context = await dbFactory.CreateDbContextAsync(ct);
+            if (!await context.MesFunctionSpecFiles.AnyAsync(x => x.Id == file.Id && x.Url == file.Url && x.WorkOrderNo == file.WorkOrderNo, ct))
+                throw ApiException.NotFound("附件不存在或已更新，请重新打开功能规范书");
+            return new(path, file.FileName, "application/octet-stream", TemporaryDirectory: directory);
+        }
+        catch (Exception error)
+        {
+            SpecArchiveService.DeleteTemporary(directory);
+            if (error is IpmsUnavailableException) throw ApiException.Unavailable(error.Message);
+            throw;
+        }
     }
 
     private static bool IsWordDocument(string fileName) => string.Equals(Path.GetExtension(fileName), ".doc", StringComparison.OrdinalIgnoreCase);

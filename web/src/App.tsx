@@ -5,7 +5,7 @@ import { Result, Spin } from '@arco-design/web-react'
 import SessionRecoveryScreen from './components/SessionRecoveryScreen'
 import { useAuth } from './store/auth'
 import { bootAuth, refreshSessionPermissions, isOemPortalPath, isSafeLoginReturnPath, retryBootAuth } from './api/client'
-import { OEM_SETTINGS_PERMISSIONS, OUTSOURCE_MANAGEMENT_PATH, OUTSOURCE_MANAGEMENT_PERMISSIONS } from './oem/oemNavigation'
+import { OEM_LOG_PERMISSIONS, OEM_SETTINGS_PERMISSIONS, OUTSOURCE_MANAGEMENT_PATH, OUTSOURCE_MANAGEMENT_PERMISSIONS } from './oem/oemNavigation'
 import { OUTSOURCE_PERMISSIONS, OUTSOURCE_SETTINGS_PAGE_PERMISSIONS } from './outsource/outsourceNavigation'
 import { OEM_UI_ENABLED } from './features'
 import { decideAuthStorageSync } from './store/authStorageSync'
@@ -180,7 +180,7 @@ export default function App() {
             <Route path={OUTSOURCE_MANAGEMENT_PATH} element={<Guard anyPermission={OUTSOURCE_MANAGEMENT_PERMISSIONS}><OutsourceManagement /></Guard>} />
             <Route path="admin/flow-templates" element={<Navigate to="/oem/approvals?tab=flow" replace />} />
             <Route path="admin/retention" element={<Navigate to="/oem/approvals?tab=retention" replace />} />
-            <Route path="records" element={<Guard anyPermission={[OUTSOURCE_PERMISSIONS.mailView, 'oem:audit_view']}><OemRecords /></Guard>} />
+            <Route path="records" element={<Guard anyPermission={[OUTSOURCE_PERMISSIONS.mailView, ...OEM_LOG_PERMISSIONS]}><OemRecords /></Guard>} />
           </Route>
           <Route path="/oem-portal/login" element={<PortalLogin />} />
           <Route path="/oem-portal/change-password" element={<PortalChangePassword />} />

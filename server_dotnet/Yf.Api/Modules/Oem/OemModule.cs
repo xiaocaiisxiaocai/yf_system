@@ -122,7 +122,11 @@ public static class OemModule
             {
                 var actor = OemActorAccessor.Get(c);
                 return audit.ArchiveAsync(c, actor, id, fileId, async () =>
-                    await Outsource.SpecArchiveService.ListAsync(await s.OpenFunctionSpecAsync(actor, id, fileId, ct), ct), ct);
+                {
+                    var (content, canPreview) = await s.ListFunctionSpecArchiveAsync(actor, id, fileId, ct);
+                    var (_, listing) = await Outsource.SpecArchiveService.ListAsync(content, ct);
+                    return (content, listing, canPreview);
+                }, ct);
             });
         secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/archive/{entryId:int}/content",
             (ulong id, ulong fileId, int entryId, string version, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
@@ -130,6 +134,19 @@ public static class OemModule
                 var actor = OemActorAccessor.Get(c);
                 return audit.OpenAsync(c, actor, id, fileId, async () =>
                     await Outsource.SpecArchiveService.OpenAsync(await s.OpenFunctionSpecAsync(actor, id, fileId, ct), entryId, version, ct), ct);
+            });
+        secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/download",
+            (ulong id, ulong fileId, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = OemActorAccessor.Get(c);
+                return audit.Download(actor, id, fileId, () => s.DownloadFunctionSpecAsync(actor, id, fileId, ct));
+            });
+        secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/archive/{entryId:int}/download",
+            (ulong id, ulong fileId, int entryId, string version, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = OemActorAccessor.Get(c);
+                return audit.Download(actor, id, fileId, async () =>
+                    await Outsource.SpecArchiveService.DownloadMemberAsync(await s.DownloadFunctionSpecAsync(actor, id, fileId, ct), entryId, version, ct), entryId, version);
             });
         secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/content",
             (ulong id, ulong fileId, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>

@@ -47,11 +47,10 @@ public sealed class OutsourceType
     public string Status { get; set; } = null!;
     public int SortNo { get; set; }
     /// <summary>
-    /// Whether the vendor portal shows the 功能规范书 of this type's work orders (2026-12-17, 外协清单契约 → 功能规范书按外发类型对厂商开放).
-    /// Off hides it from vendors whatever the type's status; internal staff are governed by outsource:spec_view alone, and IPMS
-    /// still fetches every specification.
+    /// Whether the vendor can preview specifications. Download access is independent of preview.
     /// </summary>
     public bool VendorSpecVisible { get; set; } = true;
+    public bool VendorSpecDownloadable { get; set; } = true;
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }
@@ -318,6 +317,7 @@ public sealed class OutsourceTypeConfig : IEntityTypeConfiguration<OutsourceType
         b.Property(x => x.Name).HasColumnName("name").HasMaxLength(64).IsRequired();
         b.Property(x => x.Status).HasColumnName("status").HasMaxLength(16).IsRequired().HasDefaultValue(AccountStatuses.Active);
         b.Property(x => x.SortNo).HasColumnName("sort_no").HasDefaultValue(0);
+        b.Property(x => x.VendorSpecDownloadable).HasColumnName("vendor_spec_downloadable").HasDefaultValue(true).HasSentinel(true);
         b.Property(x => x.VendorSpecVisible).HasColumnName("vendor_spec_visible").HasDefaultValue(true).HasSentinel(true);
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)").ValueGeneratedOnAddOrUpdate();

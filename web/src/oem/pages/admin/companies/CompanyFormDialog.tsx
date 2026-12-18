@@ -9,8 +9,8 @@ import { useDiscardGuard } from '../../../../hooks/useDiscardGuard'
 export default function CompanyFormDialog({ company, onClose, onSaved }: {
   company: Company | null
   onClose: () => void
-  /** 保存成功后由页面刷新列表；新建时带回新厂商 id 以便选中。 */
-  onSaved: (createdId?: number) => Promise<void>
+  /** 保存成功后由页面刷新列表；新建时带回新厂商以便直接维护账号与联络人。 */
+  onSaved: (created?: Company) => Promise<void>
 }) {
   const { api } = useOem()
   const [form] = Form.useForm()
@@ -25,15 +25,15 @@ export default function CompanyFormDialog({ company, onClose, onSaved }: {
       const values = await form.validate().catch(() => null)
       if (!values) return
       setSaving(true)
-      let createdId: number | undefined
+      let created: Company | undefined
       if (company) {
         await api.updateCompany(company.id, values)
       } else {
-        createdId = (await api.createCompany(values))?.id
+        created = await api.createCompany(values)
       }
       Message.success('已保存')
       onClose()
-      await onSaved(createdId)
+      await onSaved(created)
     } finally {
       saveInFlight.current = false
       setSaving(false)

@@ -892,6 +892,11 @@ export interface OemChangePasswordRequest {
   newPassword: string
 }
 
+export interface OemCompanyContactDelete {
+  expectedEmail: string
+  syncVendorEmail: boolean
+}
+
 export interface OemCompanyContactImportRequest {
   rows: Array<OemCompanyContactImportRow>
 }
@@ -919,6 +924,9 @@ export interface OemCompanyContactUpsert {
   name: string
   email?: string | null
   sortNo?: number | null
+  syncVendorEmail: boolean
+  expectedEmail?: string | null
+  replaceVendorEmail: boolean
 }
 
 export interface OemCompanyExportRow {
@@ -1746,6 +1754,8 @@ export interface OutsourceFunctionSpecFileResponse {
 export interface OutsourceFunctionSpecResponse {
   name: string | null
   files: Array<OutsourceFunctionSpecFileResponse>
+  canDownload: boolean
+  canPreview: boolean
 }
 
 export interface OutsourceImportPreviewResponse {
@@ -2169,6 +2179,7 @@ export interface OutsourceTypeCreate {
   sortNo?: number | null
   vendorIds?: Array<number> | null
   vendorSpecVisible?: boolean | null
+  vendorSpecDownloadable?: boolean | null
 }
 
 export interface OutsourceTypeOptionResponse {
@@ -2194,6 +2205,7 @@ export interface OutsourceTypeResponse {
   importOwners: Array<OutsourceTypeOwnerResponse>
   sendOwners: Array<OutsourceTypeOwnerResponse>
   vendorSpecVisible: boolean
+  vendorSpecDownloadable: boolean
 }
 
 export interface OutsourceTypeUpsert {
@@ -2203,6 +2215,7 @@ export interface OutsourceTypeUpsert {
   vendorIds?: Array<number> | null
   status?: string | null
   vendorSpecVisible?: boolean | null
+  vendorSpecDownloadable?: boolean | null
 }
 
 export interface OutsourceVendorColumn {
@@ -3262,6 +3275,7 @@ export interface ApiResponses {
   "PUT /oem/companies/{id}/electrical-handoff": OemCompanyResponse
   "PUT /oem/companies/{id}/status": OemCompanyResponse
   "GET /oem/company-contacts/export": Array<OemContactExportRow>
+  "DELETE /oem/company-contacts/{id}": EmptyResponse
   "PUT /oem/company-contacts/{id}": OemCompanyContactResponse
   "PUT /oem/company-contacts/{id}/status": OemCompanyContactResponse
   "GET /oem/company-options": Array<OemCompanyOptionResponse>
@@ -3298,7 +3312,9 @@ export interface ApiResponses {
   "GET /oem/outsource-items/{id}/function-spec": OutsourceFunctionSpecResponse
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
+  "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": Blob
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/content": Blob
+  "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/download": Blob
   "POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events": void
   "GET /oem/retention-template-options": Array<OemRetentionTemplateResponse>
   "GET /oem/retention-templates": Array<OemRetentionTemplateResponse>
@@ -3366,7 +3382,9 @@ export interface ApiResponses {
   "GET /outsource/items/{id}/function-spec": OutsourceFunctionSpecResponse
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
+  "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": Blob
   "GET /outsource/items/{id}/function-spec/files/{fileId}/content": Blob
+  "GET /outsource/items/{id}/function-spec/files/{fileId}/download": Blob
   "POST /outsource/items/{id}/function-spec/files/{fileId}/events": void
   "GET /outsource/mails": PageResponseOfOutsourceMailResponse
   "POST /outsource/mails/preview": OutsourceMailPreviewResponse
@@ -3409,6 +3427,7 @@ export interface ApiResponses {
   "DELETE /outsource/settings/vendor-emails/{id}": EmptyResponse
   "PUT /outsource/settings/vendor-emails/{id}": OutsourceVendorEmailResponse
   "GET /outsource/settings/vendors": Array<OutsourceVendorResponse>
+  "GET /outsource/settings/vendors/{id}/email-suggestions": Array<string>
   "GET /outsource/sync-control": OutsourceSyncStatusResponse
   "GET /outsource/sync-status": OutsourceSyncStatusResponse
   "GET /permissions": Array<PermissionResponse>

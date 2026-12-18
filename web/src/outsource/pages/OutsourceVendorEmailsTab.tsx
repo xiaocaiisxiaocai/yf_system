@@ -12,6 +12,7 @@ import ExcelImportDialog, { type ImportBatchOutcome, type ImportPreviewRow, type
 import LoadError from '../../components/LoadError'
 import ResizableTable from '../../components/ResizableTable'
 import { DEFAULT_PAGE_SIZE, TABLE_PAGINATION } from '../../components/tablePagination'
+import { useAuth } from '../../store/auth'
 import { downloadExcelWorkbook, type ExcelImportRow, type ExcelWorkbookSheet } from '../../utils/excelWorkbook'
 
 type Vendor = ApiResponses['GET /outsource/settings/vendors'][number]
@@ -22,6 +23,8 @@ interface ImportPayload { rowNumber: number; vendorName: string; email: string }
 const ACTIVE = 'ACTIVE'
 const MAXIMUM_PER_VENDOR = 50
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const uniqueEmails = (values: string[]) =>
+  [...new Map(values.map(value => value.trim()).filter(Boolean).map(value => [value.toLowerCase(), value])).values()]
 const IMPORT_HEADERS = ['厂商名称', '邮箱'] as const
 const WORKBOOK: ExcelWorkbookSheet[] = [
   { name: '数据', headers: IMPORT_HEADERS, rows: [['示例厂商', 'example@example.com']] },
@@ -43,6 +46,9 @@ export default function OutsourceVendorEmailsTab() {
   const [error, setError] = useState(false)
   const [vendorId, setVendorId] = useState<number>()
   const [email, setEmail] = useState('')
+  const [selected, setSelected] = useState<string[]>([])
+  const [suggestions, setSuggestions] = useState<string[]>([])
+  const canSuggest = useAuth(state => state.permissions.includes('oem:contact_manage'))
   const [adding, setAdding] = useState(false)
   const [editing, setEditing] = useState<VendorEmail | null>(null)
   const [saving, setSaving] = useState(false)
@@ -74,6 +80,16 @@ export default function OutsourceVendorEmailsTab() {
     return () => { active = false; sequence.current += 1 }
   }, [load])
 
+  useEffect(() => {
+    if (vendorId === undefined || !canSuggest) return
+    const controller = new AbortController()
+    void http.get<ApiResponses['GET /outsource/settings/vendors/{id}/email-suggestions']>(
+      `/outsource/settings/vendors/${vendorId}/email-suggestions`, { signal: controller.signal })
+      .then(({ data }) => { if (!controller.signal.aborted) setSuggestions(uniqueEmails(data)) })
+      .catch(() => { /* 联想失败仍可手填，请求层已提示。 */ })
+    return () => controller.abort()
+  }, [vendorId, canSuggest])
+
   // One vendor's addresses sit together so the vendor cell can span them. The span is stored on each row (the table
   // may keep the first column closures) and counted inside one page, so a vendor split by a page boundary still
   // shows its name at the top of the next page.
@@ -96,17 +112,35 @@ export default function OutsourceVendorEmailsTab() {
     return activeVendors.filter((vendor) => !served.has(vendor.id))
   }, [rows, activeVendors])
 
+  const existing = new Set(rows.filter(row => row.vendorId === vendorId).map(row => row.email.toLowerCase()))
+  const pending = uniqueEmails(canSuggest ? [...selected, email] : [email])
+  const options = uniqueEmails([...suggestions, ...selected, ...(EMAIL_PATTERN.test(email.trim()) ? [email] : [])])
+    .map(address => {
+      const disabled = existing.has(address.toLowerCase())
+      return { value: address, label: disabled ? address + '（已添加）' : address, disabled }
+    })
+
   const add = async () => {
-    const address = email.trim()
-    if (vendorId === undefined || !address || adding) return
-    if (!EMAIL_PATTERN.test(address)) { Message.warning('邮箱格式不正确'); return }
+    if (vendorId === undefined || !pending.length || adding) return
+    if (pending.some(address => !EMAIL_PATTERN.test(address) || address.length > 128)) { Message.warning('邮箱格式不正确'); return }
+    if (pending.some(address => existing.has(address.toLowerCase()))) { Message.warning('该厂商已有这个外协邮箱'); return }
+    if (existing.size + pending.length > MAXIMUM_PER_VENDOR) { Message.warning(`每个厂商最多维护 ${MAXIMUM_PER_VENDOR} 个外协邮箱`); return }
     setAdding(true)
+    let created = 0
     try {
-      await http.post<ApiResponses['POST /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails', { vendorId, email: address })
-      Message.success('外协邮箱已添加'); setEmail(''); await load()
+      // 始终按所选厂商 ID 写入，避免厂商改名后按名称匹配到其他厂商。
+      for (const address of pending) {
+        await http.post<ApiResponses['POST /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails', { vendorId, email: address })
+        created++
+      }
+      Message.success('外协邮箱已添加'); setEmail(''); setSelected([])
     } catch {
-      // 统一请求层提示，保留输入
+      if (canSuggest) {
+        setSelected(pending.slice(created)); setEmail('')
+        if (created) Message.warning(`已添加 ${created} 个邮箱，其余邮箱请核对后再提交`)
+      }
     } finally {
+      await load()
       setAdding(false)
     }
   }
@@ -215,12 +249,19 @@ export default function OutsourceVendorEmailsTab() {
       content={`以下厂商还没有外协邮箱，不能给它们发送外协邮件：${withoutEmail.map((vendor) => vendor.name).join('、')}`} />}
     <div className="page-toolbar responsive-toolbar outsource-settings-toolbar">
       <Space wrap>
-        <Select aria-label="选择厂商" placeholder="选择厂商（ODM/OEMA）" showSearch allowClear style={{ width: 260 }} value={vendorId} onChange={setVendorId}
+        <Select aria-label="选择厂商" placeholder="选择厂商（ODM/OEMA）" showSearch allowClear style={{ width: 260 }} value={vendorId} disabled={adding}
+          onChange={(id) => { setVendorId(id); setSuggestions([]); setSelected([]); setEmail('') }}
           filterOption={(input, option) => String((option as { props?: { children?: unknown } }).props?.children ?? '')
             .toLowerCase().includes(input.trim().toLowerCase())}
           options={activeVendors.map((vendor) => ({ label: vendor.name, value: vendor.id }))} />
-        <Input aria-label="邮箱" placeholder="外协邮箱" style={{ width: 'min(280px, 100%)' }} value={email} maxLength={128} onChange={setEmail} onPressEnter={() => void add()} />
-        <Button type="primary" icon={<IconPlus />} loading={adding} disabled={vendorId === undefined || !email.trim()} onClick={() => void add()}>加入</Button>
+        {canSuggest ? <Select key={vendorId} aria-label="邮箱" placeholder="输入或选择邮箱" style={{ width: 320 }} mode="multiple" showSearch allowClear
+          disabled={adding || vendorId === undefined} maxTagCount={2} options={options} value={selected} inputValue={email}
+          onInputValueChange={(value, reason) => { if (reason !== 'optionListHide') setEmail(value) }}
+          onChange={(values: string[]) => { setSelected(uniqueEmails(values)); setEmail('') }}
+          filterOption={(input, option) => String(option.props.value).toLowerCase().includes(input.trim().toLowerCase())} />
+          : <Input aria-label="邮箱" placeholder="外协邮箱" style={{ width: 'min(280px, 100%)' }} disabled={adding || vendorId === undefined}
+            value={email} maxLength={128} onChange={setEmail} onPressEnter={() => void add()} />}
+        <Button type="primary" icon={<IconPlus />} loading={adding} disabled={vendorId === undefined || !pending.length || loading || error} onClick={() => void add()}>加入</Button>
       </Space>
       <Space wrap>
         <Button onClick={() => setImportOpen(true)}>导入</Button>

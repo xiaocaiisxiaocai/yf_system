@@ -108,7 +108,20 @@ export class OemApi {
       : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content']>(
         `/oem/outsource-items/${id}/function-spec/files/${fileId}/archive/${entryId}/content`, options)
   }
-  reportSpecEvent = (id: number, fileId: number, event: { action: 'preview' | 'download'; result: 'success' | 'failure'; ticket: string }) =>
+  downloadSpec = (realm: 'internal' | 'oem', id: number, fileId: number, entry?: { id: number; version: string }) => {
+    const options: AxiosRequestConfig = { responseType: 'blob', timeout: 0, params: entry && { version: entry.version } }
+    if (entry) return realm === 'internal'
+      ? this.http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/download']>(
+        `/outsource/items/${id}/function-spec/files/${fileId}/archive/${entry.id}/download`, options)
+      : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/download']>(
+        `/oem/outsource-items/${id}/function-spec/files/${fileId}/archive/${entry.id}/download`, options)
+    return realm === 'internal'
+      ? this.http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/download']>(
+        `/outsource/items/${id}/function-spec/files/${fileId}/download`, options)
+      : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/download']>(
+        `/oem/outsource-items/${id}/function-spec/files/${fileId}/download`, options)
+  }
+  reportSpecEvent = (id: number, fileId: number, event: { action: 'preview'; result: 'success' | 'failure'; ticket: string }) =>
     this.http.post<ApiResponses['POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events']>(`/oem/outsource-items/${id}/function-spec/files/${fileId}/events`, event)
   setOutsourceElectricalHandoff = (id: number, body: Api.OutsourceElectricalHandoffRequest) =>
     this.post<'POST /oem/outsource-items/{id}/electrical-handoff', Api.OutsourceVendorRow>(`/oem/outsource-items/${id}/electrical-handoff`, body)
@@ -235,6 +248,11 @@ export class OemApi {
   createAccount = (companyId: number, body: AccountCreate) =>
     this.post<'POST /oem/companies/{id}/accounts', VendorAccount>(`/oem/companies/${companyId}/accounts`, body)
   updateContact = (id: number, body: Api.OemCompanyContactUpsert) => this.put<'PUT /oem/company-contacts/{id}', CompanyContact>(`/oem/company-contacts/${id}`, body)
+  deleteContact = async (id: number, expectedEmail: string, syncVendorEmail: boolean) => {
+    await this.http.delete<ApiResponses['DELETE /oem/company-contacts/{id}']>(`/oem/company-contacts/${id}`, {
+      data: { expectedEmail, syncVendorEmail },
+    })
+  }
   setContactStatus = (id: number, status: 'ACTIVE' | 'DISABLED') => this.put<'PUT /oem/company-contacts/{id}/status', CompanyContact>(`/oem/company-contacts/${id}/status`, { status })
   contacts = (companyId: number) => this.get<'GET /oem/companies/{id}/contacts', CompanyContact[]>(`/oem/companies/${companyId}/contacts`)
   importContacts = (companyId: number, rows: Api.OemCompanyContactImportRow[]) =>

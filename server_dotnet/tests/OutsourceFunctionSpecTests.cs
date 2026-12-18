@@ -267,7 +267,7 @@ public sealed class OutsourceFunctionSpecTests
             Assert.Contains("放板机", await File.ReadAllTextAsync(remade.Path, ct), StringComparison.Ordinal);
             Assert.EndsWith(".preview2.dxf", remade.Path, StringComparison.Ordinal);
 
-            // A legacy Word file is cached as the PDF IPMS's preview service makes of it; the original is never fetched.
+            // Legacy Word preview fetches only the IPMS PDF.
             var docId = files.Single(x => x.Name == "协议.doc").Id;
             var word = await service.OpenAsync("W-CAD", docId, ct);
             Assert.Equal(("协议.pdf", "application/pdf", "%PDF-1.6 converted by IPMS"), (word.FileName, word.ContentType, await File.ReadAllTextAsync(word.Path, ct)));
@@ -275,7 +275,25 @@ public sealed class OutsourceFunctionSpecTests
             Assert.Single(ipms.Calls, call => call.StartsWith("pdf:", StringComparison.Ordinal));
             Assert.DoesNotContain(ipms.Calls, call => call == "file:http://ipms.invalid:6015/2026/04/16/协议.doc");
 
-            // A model is converted once into a display mesh; the original file is never handed out.
+            // Explicit downloads deliver the source even after a preview has populated a converted cache.
+            ipms.Bytes["http://ipms.invalid:6015/2026/04/16/协议.doc"] = "original DOC"u8.ToArray();
+            foreach (var item in files.Where(x => x.Kind == OutsourceFunctionSpecService.AttachmentKind))
+            {
+                var source = await service.DownloadAsync("W-CAD", item.Id, ct);
+                try
+                {
+                    Assert.Null(source.Mesh);
+                    Assert.Equal(item.Name, source.FileName);
+                    Assert.Equal(ipms.Bytes["http://ipms.invalid:6015/2026/04/16/" + item.Name], await File.ReadAllBytesAsync(source.Path, ct));
+                }
+                finally
+                {
+                    if (source.TemporaryDirectory is { } directory) SpecArchiveService.DeleteTemporary(directory);
+                }
+            }
+            Assert.Equal("%PDF-1.6 converted by IPMS", await File.ReadAllTextAsync((await service.OpenAsync("W-CAD", docId, ct)).Path, ct));
+
+            // Previewing a model still delivers its display mesh.
             if (ModelMeshServiceTests.NodeAvailable())
             {
                 var stlId = files.Single(x => x.Name == "零件.stl").Id;

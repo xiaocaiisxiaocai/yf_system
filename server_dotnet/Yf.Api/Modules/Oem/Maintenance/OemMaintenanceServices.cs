@@ -8,6 +8,7 @@ using Yf.Api.Modules.Oem.Policies;
 using Yf.Api.Modules.Oem.Storage;
 using Yf.Api.Modules.Oem.Transfers;
 using Yf.Api.Modules.Oem.Validation;
+using Yf.Api.Modules.Outsource;
 
 namespace Yf.Api.Modules.Oem.Maintenance;
 
@@ -903,10 +904,34 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
     {
         var (page, size, offset) = QueryValues.Page(request);
         await using var uow = await OemUnitOfWork.ReadAsync(dbFactory, ct);
-        await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.AuditView, ct);
+        var action = request.Query["action"].ToString().Trim();
+        var permission = action switch
+        {
+            "OEM_SPEC" => OutsourcePermissions.SpecReadLog,
+            "OEM_SPEC_DOWNLOAD" => OutsourcePermissions.SpecDownloadLog,
+            _ => OemPermissions.AuditView,
+        };
+        var current = await OemAuthorizer.RequireInternalAsync(uow, actor, permission, ct);
         var query = uow.Db.AuditLogs.AsNoTracking().Where(log => log.ActorRealm == AuditScopes.OemRealm
             || log.Action.StartsWith(AuditScopes.OemActionPrefix) || log.Action.StartsWith("OUTSOURCE_")
             || log.Action == "DEPT_LEADER_CHANGE");
+        if (permission == OemPermissions.AuditView)
+        {
+            // Also exclude raw actions for explicit filters: SQL collation can match
+            // spellings that differ from the exact action checked for permission above.
+            query = query.Where(log => !log.Action.StartsWith("OEM_SPEC_"));
+        }
+        else
+        {
+            // Use the vendor recorded at access time. A work order can be reassigned or deleted.
+            var scope = await OutsourceVendorScope.LoadAsync(uow.Db, current.Id, ct);
+            if (!scope.All)
+            {
+                var vendors = scope.VendorIds.Select(id => id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
+                query = vendors.Length == 0 ? query.Where(log => false) : query.Where(log => log.Detail != null &&
+                    vendors.Contains(EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.vendorId"))));
+            }
+        }
         query = FilterAuditFields(query, request);
         var targetId = request.Query["targetId"].ToString().Trim();
         if (targetId.Length > 0) query = query.Where(log => log.TargetId == targetId);
@@ -926,7 +951,7 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
             var utc = at.UtcDateTime;
             query = name == "start" ? query.Where(log => log.CreatedAt >= utc) : query.Where(log => log.CreatedAt <= utc);
         }
-        if (request.Query["action"].ToString().Trim() == "OEM_SPEC")
+        if (action == "OEM_SPEC")
             return await SpecificationReadsAsync(query, page, size, offset, ct);
         var total = (ulong)await query.LongCountAsync(ct);
         var rows = await query.OrderByDescending(log => log.Id).Page(offset, size)
@@ -956,7 +981,7 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
                 Entry = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.entryId")),
                 Archive = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.archiveVersion")),
             })
-            .Select(group => new { Id = group.Max(x => x.Id), First = group.Min(x => x.CreatedAt), Last = group.Max(x => x.CreatedAt) });
+            .Select(group => new { Id = group.Max(x => x.Id), First = group.Min(x => x.CreatedAt), Last = group.Max(x => x.CreatedAt), Count = group.LongCount() });
         var total = (ulong)await reads.LongCountAsync(ct);
         var groups = await reads.OrderByDescending(x => x.Last).ThenByDescending(x => x.Id).Page(offset, size).ToArrayAsync(ct);
         var ids = groups.Select(x => x.Id).ToArray();
@@ -971,7 +996,7 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
                 vendorName = detail.TryGetProperty("vendorName", out var vendor) ? vendor.GetString() : null,
                 workOrderNo = detail.TryGetProperty("workOrderNo", out var order) ? order.GetString() : null,
                 fileName = detail.TryGetProperty("fileName", out var file) ? file.GetString() : null,
-                firstReadAt = group.First, lastReadAt = group.Last,
+                firstReadAt = group.First, lastReadAt = group.Last, readCount = group.Count,
             });
             return new OemAuditLogResponse(row.Id, row.Action, row.ActorRealm ?? OemRealms.Internal,
                 row.ActorAccountId ?? row.UserId, row.EmployeeNo, null, null, null, group.Last, summary);
@@ -982,16 +1007,19 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
         IQueryable<Yf.Api.Infrastructure.Entities.AuditLog> query, HttpRequest request)
     {
         var action = request.Query["action"].ToString().Trim();
-        if (action.Length == 0) query = query.Where(log => !log.Action.StartsWith("OEM_SPEC_"));
-        else if (action == "OEM_SPEC")
+        if (action is "OEM_SPEC" or "OEM_SPEC_DOWNLOAD")
         {
-            query = query.Where(log => log.Action == "OEM_SPEC_PREVIEW");
+            // Old browser callbacks were not proof of a download. Only report server delivery events.
+            query = action == "OEM_SPEC"
+                ? query.Where(log => log.Action == "OEM_SPEC_PREVIEW")
+                : query.Where(log => log.Action == "OEM_SPEC_DOWNLOAD" && log.Detail != null &&
+                    EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail, "$.source")) == "server");
             var member = request.Query.ContainsKey("entryId") || request.Query.ContainsKey("archiveVersion");
             if (request.Query.ContainsKey("itemId") || request.Query.ContainsKey("fileId") || member)
             {
                 if (!ulong.TryParse(request.Query["itemId"], out var item) || item == 0 ||
                     !ulong.TryParse(request.Query["fileId"], out var file))
-                    throw ApiException.BadRequest("阅读明细需要有效的工令及文件编号");
+                    throw ApiException.BadRequest("访问记录需要有效的工令及文件编号");
                 var itemKey = item.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 var fileKey = file.ToString(System.Globalization.CultureInfo.InvariantCulture);
                 query = query.Where(log => log.Detail != null &&
@@ -1002,7 +1030,7 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
                     var version = request.Query["archiveVersion"].ToString();
                     if (file == 0 || !int.TryParse(request.Query["entryId"], out var entryId) || entryId < 1 ||
                         version.Length != 64 || !version.All(char.IsAsciiHexDigit))
-                        throw ApiException.BadRequest("包内阅读明细需要有效的文件编号和压缩包版本");
+                        throw ApiException.BadRequest("包内访问记录需要有效的文件编号和压缩包版本");
                     // Recorded versions are upper-case hex (SHA-256); the JSON comparison is case-sensitive.
                     version = version.ToUpperInvariant();
                     var entryKey = entryId.ToString(System.Globalization.CultureInfo.InvariantCulture);

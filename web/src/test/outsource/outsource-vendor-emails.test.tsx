@@ -43,7 +43,8 @@ function CurrentAddress() {
 }
 
 async function openTab(user: ReturnType<typeof userEvent.setup>) {
-  render(<MemoryRouter initialEntries={['/oem/admin/outsource-settings']}><OutsourceManagementPage /></MemoryRouter>)
+  const route = useAuth.getState().permissions.includes('oem:contact_manage') ? '/oem/admin/outsource-settings?tab=emails' : '/oem/admin/outsource-settings'
+  render(<MemoryRouter initialEntries={[route]}><OutsourceManagementPage /></MemoryRouter>)
   await user.click(await screen.findByRole('tab', { name: '外协邮箱' }))
   await screen.findByText('a@vendor.test')
 }
@@ -118,6 +119,57 @@ describe('外协管理设定 → 外协邮箱', () => {
     // 停用厂 cannot be picked for a new address.
     await user.click(screen.getByRole('combobox', { name: '选择厂商' }))
     expect(screen.queryByRole('option', { name: '停用厂' })).not.toBeInTheDocument()
+  })
+
+  it('只联想本厂商邮箱，忽略大小写去重、禁用已添加项，支持多选和手填', async () => {
+    const user = userEvent.setup()
+    setSession()
+    useAuth.setState(state => ({ permissions: [...state.permissions, 'oem:contact_manage'] }))
+    const get = vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({
+      data: url.endsWith('/vendor-emails') ? emails : url.endsWith('/vendors') ? vendors :
+        ['a@vendor.test', 'pick@d.test', 'PICK@d.test', 'two@d.test'],
+    } as never))
+    const post = vi.spyOn(http, 'post').mockResolvedValue({ data: {} } as never)
+    await openTab(user)
+    await user.click(screen.getByRole('combobox', { name: '选择厂商' }))
+    fireEvent.click(await screen.findByRole('option', { name: '鼎亚' }))
+    await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/settings/vendors/1/email-suggestions', expect.anything()))
+    const email = screen.getByRole('combobox', { name: '邮箱' })
+    await user.click(email)
+    const duplicate = await screen.findByRole('option', { name: 'a@vendor.test（已添加）' })
+    fireEvent.click(within(duplicate).getByText('a@vendor.test（已添加）'))
+    expect(screen.getByRole('button', { name: '加入' })).toBeDisabled()
+    fireEvent.click(screen.getByText('PICK@d.test'))
+    fireEvent.click(screen.getByText('two@d.test'))
+    expect(screen.getAllByRole('option', { selected: true, name: /@d\.test/ })).toHaveLength(2)
+    const input = email.querySelector('input')!
+    await user.type(input, 'manual@d.test')
+    await user.click(screen.getByRole('button', { name: '加入' }))
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3))
+    expect(post.mock.calls.map(([, body]) => body)).toEqual(['PICK@d.test', 'two@d.test', 'manual@d.test'].map(email => ({ vendorId: 1, email })))
+  })
+
+  it('更换厂商后清空输入，忽略前一家厂商的迟到结果', async () => {
+    const user = userEvent.setup()
+    setSession()
+    useAuth.setState(state => ({ permissions: [...state.permissions, 'oem:contact_manage'] }))
+    let resolveFirst!: (result: never) => void
+    const delayed = new Promise<never>(resolve => { resolveFirst = resolve })
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => url.endsWith('/1/email-suggestions') ? delayed : ({
+      data: url.endsWith('/vendor-emails') ? emails : url.endsWith('/vendors') ? vendors : ['new@d.test'],
+    } as never))
+    await openTab(user)
+    const vendor = screen.getByRole('combobox', { name: '选择厂商' })
+    await user.click(vendor)
+    fireEvent.click(await screen.findByRole('option', { name: '鼎亚' }))
+    await user.type(screen.getByRole('combobox', { name: '邮箱' }).querySelector('input')!, 'old@d.test')
+    await user.click(vendor)
+    fireEvent.click(await screen.findByRole('option', { name: '元控' }))
+    resolveFirst({ data: ['late@d.test'] } as never)
+    await user.click(screen.getByRole('combobox', { name: '邮箱' }))
+    expect(await screen.findByRole('option', { name: 'new@d.test' })).toBeInTheDocument()
+    expect(screen.queryByRole('option', { name: 'late@d.test' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '加入' })).toBeDisabled()
   })
 
   it('编辑只改邮箱，删除需要确认', async () => {

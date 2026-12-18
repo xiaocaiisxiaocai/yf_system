@@ -6,8 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Yf.Api.Infrastructure.Migrations;
 
 /// <summary>
-/// New actions require an explicit grant. The only carry-over for ordinary accounts is the existing
-/// ability to inspect storage and backup settings, including personal exclusions for those same settings.
+/// Carry forward old capabilities only when the corresponding action is first created.
 /// </summary>
 [DbContext(typeof(YfDbContext))]
 [Migration("20261216090000_SplitPermissionBoundaries")]
@@ -54,7 +53,8 @@ public sealed class SplitPermissionBoundaries : Migration
                 ('mail:retry','全局重试通知邮件','ACTION',(SELECT id FROM permissions WHERE code='system:config'),142),
                 ('user:access_view','查看用户授权详情','ACTION',(SELECT id FROM permissions WHERE code='org:user'),143),
                 ('announcement:view','阅读公告','ACTION',(SELECT id FROM permissions WHERE code='announcement'),144),
-                ('announcement:external','对厂商发布公告','ACTION',(SELECT id FROM permissions WHERE code='announcement'),145);
+                ('announcement:external','对厂商发布公告','ACTION',(SELECT id FROM permissions WHERE code='announcement'),145),
+                ('outsource:sync_view','查看 IPMS 同步明细','ACTION',(SELECT id FROM permissions WHERE code='outsource'),146);
 
             DELETE added FROM yf_new_boundary_actions added
             LEFT JOIN permissions existing ON existing.code=added.code
@@ -93,8 +93,104 @@ public sealed class SplitPermissionBoundaries : Migration
                 JOIN permissions target ON target.code=added.code;
                 """);
         }
+        PreserveLegacyAccess(migrationBuilder);
         migrationBuilder.Sql("DROP TEMPORARY TABLE yf_new_boundary_actions;");
     }
+
+    // Only the pre-split upgrade has yf_new_boundary_actions rows. Include sync_view here
+    // so the later AddOutsourceSyncView (also used by partially upgraded sites) is a no-op.
+    // Each rule is an AND; multiple paths to the same action are alternatives.
+    private static void PreserveLegacyAccess(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.Sql("""
+            DROP TEMPORARY TABLE IF EXISTS yf_legacy_paths, yf_legacy_ids, yf_legacy_roles;
+            CREATE TEMPORARY TABLE yf_legacy_paths(
+                target_code varchar(100), source_code varchar(100), required_code varchar(100)
+            ) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+            INSERT INTO yf_legacy_paths VALUES
+                ('project:review','project:view',NULL),
+                ('project:copy','project:create','project:view'),
+                ('supplier:account_import','supplier:account',NULL),
+                ('supplier:contact_import','supplier:manage',NULL),
+                ('outsource:history','outsource:view',NULL),
+                ('outsource:spec_view','outsource:view',NULL),
+                ('outsource:file_download','outsource:file_view','outsource:view'),
+                ('outsource:sync_all','outsource:sync','outsource:view'),
+                ('outsource:sync_all','outsource:sync','outsource:ipms_settings'),
+                ('outsource:sync_view','outsource:view',NULL),
+                ('outsource:sync_view','outsource:ipms_settings',NULL),
+                ('outsource:skip_notice','outsource:send','outsource:view'),
+                ('outsource:import_update','outsource:import','outsource:view'),
+                ('outsource:field_access','outsource:field_settings',NULL),
+                ('outsource:contact_view','outsource:view',NULL),
+                ('outsource:contact_view','outsource:contact_manage',NULL),
+                ('outsource:contact_export','outsource:view',NULL),
+                ('outsource:contact_export','outsource:contact_manage',NULL),
+                ('outsource:mail_attachment','outsource:mail_view',NULL),
+                ('outsource:recipient_settings','outsource:settings',NULL),
+                ('oem:account_reset','oem:account_manage',NULL),
+                ('oem:account_status','oem:account_manage',NULL),
+                ('oem:account_import','oem:account_manage',NULL),
+                ('oem:account_export','oem:account_manage',NULL),
+                ('oem:company_import','oem:company_manage',NULL),
+                ('oem:company_export','oem:company_manage',NULL),
+                ('oem:contact_import','oem:contact_manage',NULL),
+                ('oem:contact_export','oem:contact_manage',NULL),
+                ('oem:recipient_manage','oem:company_manage',NULL),
+                ('oem:receive','oem:transfer_view','oem:file_download'),
+                ('oem:transfer_withdraw','oem:transfer_create',NULL),
+                ('backup:run','backup:manage',NULL),
+                ('mail:retry','mail:manage',NULL),
+                ('user:access_view','user:view',NULL),
+                ('user:access_view','user:manage',NULL),
+                ('announcement:external','announcement:publish',NULL);
+
+            CREATE TEMPORARY TABLE yf_legacy_ids AS
+            SELECT t.id target_id, s.id source_id, q.id required_id
+            FROM yf_legacy_paths m
+            JOIN yf_new_boundary_actions added ON added.code=m.target_code
+            JOIN permissions t ON t.code=m.target_code
+            JOIN permissions s ON s.code=m.source_code
+            LEFT JOIN permissions q ON q.code=m.required_code
+            WHERE m.required_code IS NULL OR q.id IS NOT NULL;
+
+            -- Unassigned templates may be supplier roles. Never make a supplier role internal.
+            CREATE TEMPORARY TABLE yf_legacy_roles AS
+            SELECT r.id FROM roles r
+            JOIN user_roles ur ON ur.role_id=r.id JOIN users u ON u.id=ur.user_id
+            WHERE NOT (r.is_built_in=1 AND r.name IN ('系统管理员','供应商人员'))
+            GROUP BY r.id HAVING MIN(u.user_type='INTERNAL')=1;
+
+            INSERT INTO role_permissions(role_id,permission_id)
+            SELECT DISTINCT r.id, m.target_id FROM yf_legacy_roles r
+            JOIN role_permissions src ON src.role_id=r.id
+            JOIN yf_legacy_ids m ON m.source_id=src.permission_id
+            LEFT JOIN role_permissions req ON req.role_id=r.id AND req.permission_id=m.required_id
+            WHERE m.required_id IS NULL OR req.permission_id IS NOT NULL;
+
+            INSERT INTO role_permissions(role_id,permission_id)
+            SELECT r.id,p.id FROM yf_legacy_roles r
+            JOIN yf_new_boundary_actions a ON a.code='announcement:view'
+            JOIN permissions p ON p.code=a.code;
+
+            -- One role per account. Re-evaluate every path with personal GRANT/DENY applied
+            -- before comparing with the inherited result. Never pin ordinary role grants to users.
+            INSERT INTO user_permission_overrides(user_id,permission_id,effect)
+            SELECT ur.user_id,m.target_id,
+                IF(MAX((COALESCE(os.effect='GRANT',src.permission_id IS NOT NULL))
+                    AND (m.required_id IS NULL OR COALESCE(oq.effect='GRANT',req.permission_id IS NOT NULL))),
+                    'GRANT','DENY') AS new_effect
+            FROM yf_legacy_roles r JOIN user_roles ur ON ur.role_id=r.id
+            CROSS JOIN yf_legacy_ids m
+            LEFT JOIN role_permissions src ON src.role_id=r.id AND src.permission_id=m.source_id
+            LEFT JOIN role_permissions req ON req.role_id=r.id AND req.permission_id=m.required_id
+            LEFT JOIN role_permissions inherited ON inherited.role_id=r.id AND inherited.permission_id=m.target_id
+            LEFT JOIN user_permission_overrides os ON os.user_id=ur.user_id AND os.permission_id=m.source_id
+            LEFT JOIN user_permission_overrides oq ON oq.user_id=ur.user_id AND oq.permission_id=m.required_id
+            GROUP BY ur.user_id,m.target_id
+            HAVING (new_effect='GRANT') <> MAX(inherited.permission_id IS NOT NULL);
+
+            DROP TEMPORARY TABLE yf_legacy_paths, yf_legacy_ids, yf_legacy_roles;
+            """);
 
     // Earlier releases have no representation for these selections. Preserve them for re-upgrade.
     protected override void Down(MigrationBuilder migrationBuilder) { }

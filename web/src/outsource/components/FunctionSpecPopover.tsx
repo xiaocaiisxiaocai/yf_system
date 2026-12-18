@@ -1,3 +1,4 @@
+import SpecDownload from './SpecDownload'
 import SpecArchive from './SpecArchive'
 import { SpecReadDetails } from './SpecReadDetails'
 import { useSpecReceipt, type ReportEvent, type LoadBlob } from './useSpecReceipt'
@@ -19,7 +20,7 @@ type SpecLoad = { status: 'loading' } | { status: 'error'; message: string } | {
 /**
  * 功能规范书 cell (外协清单契约 → 功能规范书): the IPMS specification's name; clicking it lists the specification as IPMS
  * exports it and its attachments. The server fetches each file from IPMS the first time it is opened, so the first
- * preview can take a while. Files are only previewed in the page, never offered for download.
+ * preview can take a while.
  */
 export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpec, loadBlob, reportEvent }: {
   itemId?: number
@@ -33,11 +34,13 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
   const { realm, permissions } = useOem()
   const [archive, setArchive] = useState<{ id: number; name: string } | null>(null)
   const [readerFile, setReaderFile] = useState<{ id: number; name: string } | null>(null)
-  const canReadDetails = itemId != null && realm === 'internal' && permissions.has('oem:audit_view')
+  const canReadDetails = itemId != null && realm === 'internal' && (permissions.has('outsource:spec_read_log') || permissions.has('outsource:spec_download_log'))
   const [visible, setVisible] = useState(false)
   const [load, setLoad] = useState<SpecLoad>({ status: 'loading' })
   const [preview, setPreview] = useState<(OemPreviewFile & { kind: FilePreviewKind }) | null>(null)
   const request = useRef(0)
+  const canDownload = load.status === 'ready' && load.response.canDownload && (realm === 'oem' || permissions.has('outsource:spec_download'))
+  const canPreview = load.status === 'ready' && load.response.canPreview && (realm === 'oem' || permissions.has('outsource:spec_view'))
 
   const fetchSpec = async () => {
     const sequence = ++request.current
@@ -86,14 +89,15 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
                 <div className="outsource-files-details">
                   <span>{file.sizeBytes == null ? '' : fmtSize(file.sizeBytes)}</span>
                   <Space size={4} className="outsource-files-actions">
-                    <Tooltip content={previewDisabledReason} disabled={!previewDisabledReason} trigger={['hover', 'click']}>
-                      <Button type="text" size="mini" aria-label={`预览 ${file.name}`} disabled={Boolean(previewDisabledReason)}
+                    {(canPreview || (canDownload && isArchive)) && <Tooltip content={previewDisabledReason} disabled={!previewDisabledReason} trigger={['hover', 'click']}>
+                      <Button type="text" size="mini" aria-label={`${canPreview ? '预览' : '目录'} ${file.name}`} disabled={Boolean(previewDisabledReason)}
                         onClick={() => {
                           if (isArchive) setArchive(file)
                           else if (kind) setPreview({ id: file.id, originalName: file.name, ext, kind })
-                        }}>预览</Button>
-                    </Tooltip>
-                    {canReadDetails && <Button type="text" size="mini" onClick={() => setReaderFile(file)}>阅读明细</Button>}
+                        }}>{canPreview ? '预览' : '目录'}</Button>
+                    </Tooltip>}
+                    {canDownload && itemId != null && <SpecDownload itemId={itemId} fileId={file.id} name={file.name} />}
+                    {canReadDetails && <Button type="text" size="mini" onClick={() => setReaderFile(file)}>访问记录</Button>}
                   </Space>
                 </div>
               </li>
@@ -104,10 +108,10 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
         <span className="table-cell-text">{name}</span>
       </Button>
     </Popover>
-    {archive && itemId != null && <SpecArchive itemId={itemId} file={archive} onClose={() => setArchive(null)}
-      reportEvent={reportEvent} canReadDetails={canReadDetails} />}
+    {(canDownload || canPreview) && archive && itemId != null && <SpecArchive itemId={itemId} file={archive} onClose={() => setArchive(null)}
+      canDownload={canDownload} canPreview={canPreview} reportEvent={reportEvent} canReadDetails={canReadDetails} />}
     {canReadDetails && readerFile && <SpecReadDetails itemId={itemId} file={readerFile} onClose={() => setReaderFile(null)} />}
-    {preview && <PreviewOutcomeContext.Provider value={report}>
+    {canPreview && preview && <PreviewOutcomeContext.Provider value={report}>
       <FileBlobPreview file={preview} kind={preview.kind} realm={realm} loadBlob={previewBlob} onClose={() => setPreview(null)} />
     </PreviewOutcomeContext.Provider>}
   </>

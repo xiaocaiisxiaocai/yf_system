@@ -13,6 +13,9 @@ namespace Yf.Api.Modules.Outsource;
 internal static class OutsourcePermissions
 {
     internal const string History = "outsource:history";
+    internal const string SpecDownload = "outsource:spec_download";
+    internal const string SpecReadLog = "outsource:spec_read_log";
+    internal const string SpecDownloadLog = "outsource:spec_download_log";
     internal const string SpecView = "outsource:spec_view";
     internal const string FileView = "outsource:file_view";
     internal const string FileDownload = "outsource:file_download";
@@ -117,6 +120,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         {
             Code = input.Code, Name = input.Name, SortNo = input.SortNo, Status = AccountStatuses.Active,
             VendorSpecVisible = request.VendorSpecVisible ?? true,
+            VendorSpecDownloadable = request.VendorSpecDownloadable ?? request.VendorSpecVisible ?? true,
         };
         context.OutsourceTypes.Add(type);
         await SaveUniqueAsync(context, "已有相同代码的外发类型", ct);
@@ -124,6 +128,7 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         {
             new("code", "类型代码", null, type.Code),
             new("name", "中文名称", null, type.Name),
+            new("vendorSpecDownloadable", VendorDownloadTitle, null, VendorDownloadLabel(type.VendorSpecDownloadable)),
             new("vendorSpecVisible", VendorSpecTitle, null, VendorSpecLabel(type.VendorSpecVisible)),
         };
         if (request.VendorIds is { } vendorIds && await ApplyTypeVendorsAsync(context, type.Id, vendorIds, ct) is { } vendorsChange)
@@ -151,9 +156,11 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         try
         {
             var vendorSpecVisible = request.VendorSpecVisible ?? before.VendorSpecVisible;
+            var vendorSpecDownloadable = request.VendorSpecDownloadable ?? before.VendorSpecDownloadable;
             await context.OutsourceTypes.Where(x => x.Id == id).ExecuteUpdateAsync(s => s
                 .SetProperty(x => x.Code, input.Code).SetProperty(x => x.Name, input.Name)
-                .SetProperty(x => x.SortNo, input.SortNo).SetProperty(x => x.VendorSpecVisible, vendorSpecVisible), ct);
+                .SetProperty(x => x.SortNo, input.SortNo).SetProperty(x => x.VendorSpecVisible, vendorSpecVisible)
+                .SetProperty(x => x.VendorSpecDownloadable, vendorSpecDownloadable), ct);
         }
         catch (MySqlException error) when (error.Number == 1062) { throw ApiException.Conflict("已有相同代码的外发类型"); }
         var changes = new List<AuditChange>
@@ -161,6 +168,8 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
             new("code", "类型代码", before.Code, input.Code),
             new("name", "中文名称", before.Name, input.Name),
             new("sortNo", "排序", before.SortNo, input.SortNo),
+            new("vendorSpecDownloadable", VendorDownloadTitle, VendorDownloadLabel(before.VendorSpecDownloadable),
+                VendorDownloadLabel(request.VendorSpecDownloadable ?? before.VendorSpecDownloadable)),
             new("vendorSpecVisible", VendorSpecTitle, VendorSpecLabel(before.VendorSpecVisible),
                 VendorSpecLabel(request.VendorSpecVisible ?? before.VendorSpecVisible)),
         };
@@ -569,7 +578,10 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
 
     private static OutsourceTypeResponse Json(OutsourceType type, IEnumerable<ulong> vendorIds, OutsourceTypeOwners.Lookup owners) =>
         new(type.Id, type.Code, type.Name, type.Status, type.SortNo, vendorIds.Order().ToArray(),
-            owners.Of(type.Id, OutsourceTypeActions.Import), owners.Of(type.Id, OutsourceTypeActions.Send), type.VendorSpecVisible);
+            owners.Of(type.Id, OutsourceTypeActions.Import), owners.Of(type.Id, OutsourceTypeActions.Send), type.VendorSpecVisible, type.VendorSpecDownloadable);
+
+    private const string VendorDownloadTitle = "厂商下载功能规范书";
+    private static string VendorDownloadLabel(bool allowed) => allowed ? "允许" : "禁止";
 
     internal const string VendorSpecTitle = "厂商看功能规范书";
 

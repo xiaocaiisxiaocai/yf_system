@@ -10,7 +10,7 @@
 .spec-archive-scroll tr:hover td { background: var(--color-fill-1); }
 .spec-archive-scroll th:nth-child(2) { width: 80px; }
 .spec-archive-scroll th:nth-child(3) { width: 90px; }
-.spec-archive-scroll th:nth-child(4) { width: 178px; }
+.spec-archive-scroll th:nth-child(4) { width: 222px; }
 .spec-archive-scroll td:first-child button { font: inherit; background: none; border: 0; padding: 0; color: inherit; cursor: pointer; text-align: left; }
 .spec-archive-scroll td:first-child svg { color: rgb(var(--primary-6)); vertical-align: middle; }
 .spec-archive-scroll td:first-child > div > svg { margin-left: 18px; color: var(--color-text-3); }
