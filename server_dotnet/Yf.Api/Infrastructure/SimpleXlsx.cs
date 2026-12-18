@@ -77,13 +77,19 @@ public static class SimpleXlsx
         return buffer.ToArray();
     }
 
-    /// <summary>One worksheet inside a workbook written by <see cref="WriteMany"/>.</summary>
+    /// <summary>
+    /// One worksheet inside a workbook written by <see cref="WriteMany"/>. <paramref name="HeaderRows"/> counts the header plus the
+    /// first rows of <paramref name="Rows"/> that are styled and frozen as headers too; <paramref name="CenteredColumns"/>, when set,
+    /// replaces the workbook-wide centered columns for this sheet.
+    /// </summary>
     public sealed record XlsxSheet(
         string Name,
         IReadOnlyList<string> Headers,
         IReadOnlyList<XlsxRow> Rows,
         IReadOnlyList<double>? Widths = null,
-        IReadOnlyList<XlsxMerge>? Merges = null);
+        IReadOnlyList<XlsxMerge>? Merges = null,
+        int HeaderRows = 1,
+        IReadOnlySet<int>? CenteredColumns = null);
 
     public static byte[] WriteMany(IReadOnlyList<XlsxSheet> sheets, bool gridBorders = false, IReadOnlySet<int>? centeredColumns = null)
     {
@@ -100,7 +106,8 @@ public static class SimpleXlsx
                 overrides.Append($"""<Override PartName="/xl/worksheets/sheet{id}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
                 workbookSheets.Append($"""<sheet name="{Escape(sheets[i].Name)}" sheetId="{id}" r:id="rId{id}"/>""");
                 relationships.Append($"""<Relationship Id="rId{id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{id}.xml"/>""");
-                Add(zip, $"xl/worksheets/sheet{id}.xml", Sheet(sheets[i].Headers, sheets[i].Rows, sheets[i].Widths, sheets[i].Merges, gridBorders, centeredColumns));
+                Add(zip, $"xl/worksheets/sheet{id}.xml", Sheet(sheets[i].Headers, sheets[i].Rows, sheets[i].Widths, sheets[i].Merges, gridBorders,
+                    sheets[i].CenteredColumns ?? centeredColumns, headerRows: Math.Clamp(sheets[i].HeaderRows, 1, sheets[i].Rows.Count + 1)));
             }
             relationships.Append($"""<Relationship Id="rId{sheets.Count + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>""");
             Add(zip, "[Content_Types].xml", $"""
@@ -128,11 +135,13 @@ public static class SimpleXlsx
     }
 
     private static string Sheet(IReadOnlyList<string> headers, IReadOnlyList<XlsxRow> rows,
-        IReadOnlyList<double>? widths, IReadOnlyList<XlsxMerge>? merges, bool gridBorders, IReadOnlySet<int>? centeredColumns, bool table = false)
+        IReadOnlyList<double>? widths, IReadOnlyList<XlsxMerge>? merges, bool gridBorders, IReadOnlySet<int>? centeredColumns, bool table = false,
+        int headerRows = 1)
     {
         var xml = new StringBuilder();
         xml.Append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">""");
-        xml.Append("""<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>""");
+        xml.Append(System.FormattableString.Invariant(
+            $"""<sheetViews><sheetView workbookViewId="0"><pane ySplit="{headerRows}" topLeftCell="A{headerRows + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>"""));
         if (widths is { Count: > 0 })
         {
             xml.Append("<cols>");
@@ -145,6 +154,11 @@ public static class SimpleXlsx
         for (var index = 0; index < rows.Count; index++)
         {
             var row = rows[index];
+            if (index < headerRows - 1)
+            {
+                AppendRow(xml, index + 2, row.Cells, _ => gridBorders ? 2 : HeaderStyle);
+                continue;
+            }
             AppendRow(xml, index + 2, row.Cells, column => gridBorders
                 ? (centeredColumns?.Contains(column) == true ? 1 : 0)
                 : (row.HighlightedCells?.Contains(column) == true ? (int)row.HighlightFill
