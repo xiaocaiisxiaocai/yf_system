@@ -135,6 +135,12 @@ public static class OemModule
                 return audit.OpenAsync(c, actor, id, fileId, async () =>
                     await Outsource.SpecArchiveService.OpenAsync(await s.OpenFunctionSpecAsync(actor, id, fileId, ct), entryId, version, ct), ct);
             });
+        secured.MapPost("/outsource-items/{id:long}/function-spec/batch-download",
+            (ulong id, Outsource.SpecBatchDownloadRequest request, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = OemActorAccessor.Get(c);
+                return audit.DownloadBatch(actor, id, request, fileId => s.DownloadFunctionSpecAsync(actor, id, fileId, ct));
+            });
         secured.MapGet("/outsource-items/{id:long}/function-spec/files/{fileId:long}/download",
             (ulong id, ulong fileId, HttpContext c, Outsource.OutsourceVendorViewService s, Outsource.SpecAccessAudit audit, CancellationToken ct) =>
             {

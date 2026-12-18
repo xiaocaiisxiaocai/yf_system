@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using System.Xml.Linq;
 using Dapper;
@@ -76,6 +77,9 @@ public sealed class OemOutsourceViewTests
         var viewer = await host.LoginInternalAsync("dl_view", "Viewer#2026", ct);
         Assert.False((await viewer.GetAsync(staff, ct).Ok())["canDownload"]!.GetValue<bool>());
         await viewer.GetAsync(staff + download, ct).Status(HttpStatusCode.Forbidden);
+        var batch = new { fileIds = new ulong[] { 0, attachment, attachment } };
+        await viewer.PostAsync(staff + "/batch-download", batch, ct).Status(HttpStatusCode.Forbidden);
+        await other.PostAsync(portal + "/batch-download", batch, ct).Status(HttpStatusCode.NotFound);
         await using (var conn = await host.OpenAsync(ct))
             await conn.ExecuteAsync("""
                 INSERT INTO user_permission_overrides(user_id,permission_id,effect)
@@ -88,6 +92,7 @@ public sealed class OemOutsourceViewTests
             Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
         await vendor.GetAsync(portal + download, ct).Status(HttpStatusCode.Forbidden);
         await vendor.GetAsync(member, ct).Status(HttpStatusCode.Forbidden);
+        await vendor.PostAsync(portal + "/batch-download", batch, ct).Status(HttpStatusCode.Forbidden);
         var staffListing = await viewer.GetAsync(staff, ct).Ok();
         Assert.False(staffListing["canPreview"]!.GetValue<bool>());
         Assert.True(staffListing["canDownload"]!.GetValue<bool>());
@@ -111,15 +116,34 @@ public sealed class OemOutsourceViewTests
         }
         await Download(vendor, portal + download, bytes, "drawing.pdf");
         await Download(vendor, member, bytes, "part.dwg");
+        await viewer.PostAsync(staff + "/batch-download", new { fileIds = Array.Empty<ulong>() }, ct).Status(HttpStatusCode.BadRequest);
+        await viewer.PostAsync(staff + "/batch-download", new { fileIds = new ulong[] { 0, ulong.MaxValue } }, ct)
+            .Status(HttpStatusCode.NotFound);
+        foreach (var (client, path) in new[] { (viewer, staff), (vendor, portal) })
+        {
+            using var response = await client.Http.PostAsJsonAsync(path + "/batch-download", batch, ct);
+            response.EnsureSuccessStatusCode();
+            Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+            Assert.Equal("application/zip", response.Content.Headers.ContentType?.MediaType);
+            using var archive = new ZipArchive(new MemoryStream(await response.Content.ReadAsByteArrayAsync(ct)));
+            Assert.Equal(["drawing.pdf", "assembly.zip"], archive.Entries.Select(entry => entry.FullName));
+            for (var i = 0; i < archive.Entries.Count; i++)
+            {
+                await using var input = archive.Entries[i].Open();
+                using var extracted = new MemoryStream();
+                await input.CopyToAsync(extracted, ct);
+                Assert.Equal(i == 0 ? bytes : await File.ReadAllBytesAsync(zip, ct), extracted.ToArray());
+            }
+        }
         await using var db = await host.OpenAsync(ct);
         // The last response can reach the client before the server commits the delivery result.
         const string successes = """
             SELECT COUNT(*) FROM audit_logs WHERE action='OEM_SPEC_DOWNLOAD'
                 AND JSON_UNQUOTE(JSON_EXTRACT(detail,'$.result'))='success'
             """;
-        for (var retry = 0; retry < 30 && await db.ExecuteScalarAsync<int>(successes) < 7; retry++)
+        for (var retry = 0; retry < 30 && await db.ExecuteScalarAsync<int>(successes) < 11; retry++)
             await Task.Delay(100, ct);
-        Assert.Equal(7, await db.ExecuteScalarAsync<int>(successes));
+        Assert.Equal(11, await db.ExecuteScalarAsync<int>(successes));
     }
 
     [Fact(Timeout = 180_000)]

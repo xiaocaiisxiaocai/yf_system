@@ -121,6 +121,14 @@ export class OemApi {
       : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/download']>(
         `/oem/outsource-items/${id}/function-spec/files/${fileId}/download`, options)
   }
+  downloadSpecBatch = (realm: 'internal' | 'oem', id: number, fileIds: number[], signal: AbortSignal) => {
+    const options: AxiosRequestConfig = { responseType: 'blob', timeout: 0, signal }
+    return realm === 'internal'
+      ? this.http.post<ApiResponses['POST /outsource/items/{id}/function-spec/batch-download']>(
+        `/outsource/items/${id}/function-spec/batch-download`, { fileIds }, options)
+      : this.http.post<ApiResponses['POST /oem/outsource-items/{id}/function-spec/batch-download']>(
+        `/oem/outsource-items/${id}/function-spec/batch-download`, { fileIds }, options)
+  }
   reportSpecEvent = (id: number, fileId: number, event: { action: 'preview'; result: 'success' | 'failure'; ticket: string }) =>
     this.http.post<ApiResponses['POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events']>(`/oem/outsource-items/${id}/function-spec/files/${fileId}/events`, event)
   setOutsourceElectricalHandoff = (id: number, body: Api.OutsourceElectricalHandoffRequest) =>

@@ -153,6 +153,12 @@ public static class OutsourceModule
                 return audit.OpenAsync(c, actor, id, fileId, async () =>
                     await SpecArchiveService.OpenAsync(await s.OpenForItemAsync(actor.User, id, fileId, ct), entryId, version, ct), ct);
             });
+        items.MapPost("/{id:long}/function-spec/batch-download",
+            (ulong id, SpecBatchDownloadRequest request, HttpContext c, OutsourceFunctionSpecService s, SpecAccessAudit audit, CancellationToken ct) =>
+            {
+                var actor = SpecAccessAudit.Internal(c);
+                return audit.DownloadBatch(actor, id, request, fileId => s.DownloadForItemAsync(actor.User, id, fileId, ct));
+            });
         items.MapGet("/{id:long}/function-spec/files/{fileId:long}/download",
             (ulong id, ulong fileId, HttpContext c, OutsourceFunctionSpecService s, SpecAccessAudit audit, CancellationToken ct) =>
             {

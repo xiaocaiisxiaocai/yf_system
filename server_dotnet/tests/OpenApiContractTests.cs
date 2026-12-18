@@ -36,6 +36,8 @@ public sealed class OpenApiContractTests
         "GET /api/v1/files/{id}/content",
         "GET /api/v1/files/{id}/media",
         "POST /api/v1/files/batch-download",
+        "POST /api/v1/outsource/items/{id}/function-spec/batch-download",
+        "POST /api/v1/oem/outsource-items/{id}/function-spec/batch-download",
         "GET /api/v1/messages/{messageId}/images/{imageId}",
         "GET /api/v1/oem/files/{id}/content",
         "GET /api/v1/oem/files/{id}/download",

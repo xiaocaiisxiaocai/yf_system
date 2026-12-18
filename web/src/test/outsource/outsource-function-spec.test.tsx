@@ -75,7 +75,30 @@ describe('外发工令功能规范书', () => {
     expect(within(rows[3]).getByRole('button', { name: '预览 技术协议.doc' })).toBeEnabled()
 
     expect(screen.queryByRole('button', { name: /^下载/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /批量下载/ })).toBeNull()
     expect(screen.queryByText('访问记录')).toBeNull()
+  })
+
+  it('同一工令可勾选正文与附件并下载一个 ZIP', async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 })
+    const archive = new Blob(['zip'], { type: 'application/zip' })
+    const save = vi.spyOn(downloads, 'saveBlob').mockImplementation(() => undefined)
+    const post = vi.spyOn(http, 'post').mockResolvedValue({
+      data: archive, headers: { 'content-disposition': "attachment; filename*=UTF-8''spec%20files.zip" },
+    })
+    renderList([item(1, 'Test-2026-1')])
+    useAuth.setState({ permissions: ['outsource:view', 'outsource:spec_download'] })
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: '功能规范书：Test-2026-1' }))
+    expect(await screen.findByRole('button', { name: '批量下载' })).toBeDisabled()
+    await user.click(screen.getByRole('checkbox', { name: '全选文件' }))
+    expect(screen.getByRole('button', { name: '批量下载（4）' })).toBeEnabled()
+    await user.click(screen.getByRole('checkbox', { name: '选择 资料包.rar' }))
+    await user.click(screen.getByRole('checkbox', { name: '选择 技术协议.doc' }))
+    await user.click(screen.getByRole('button', { name: '批量下载（2）' }))
+    expect(post).toHaveBeenCalledWith('/outsource/items/1/function-spec/batch-download', { fileIds: [0, 42] },
+      expect.objectContaining({ responseType: 'blob', timeout: 0 }))
+    expect(save).toHaveBeenCalledWith(archive, 'spec files.zip')
   })
 
   it('通用审计不再有规范书记录权限，下载权限可下载原件', async () => {

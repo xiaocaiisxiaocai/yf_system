@@ -3,16 +3,7 @@ import { Button, Message } from '@arco-design/web-react'
 import { requestErrorMessage } from '../../api/requestError'
 import { useOem } from '../../oem/OemContext'
 import { saveBlob } from '../../utils/saveBlob'
-
-// The first IPMS export may resolve to a different extension than the listing suggested.
-function downloadName(header: unknown, fallback: string) {
-  const encoded = typeof header === 'string' && /filename\*=UTF-8''([^;]+)/i.exec(header)?.[1]
-  let name = fallback
-  if (encoded) {
-    try { name = decodeURIComponent(encoded) } catch { /* Keep the name from the listing. */ }
-  }
-  return name.split(/[\\/]/).pop() || '功能规范书'
-}
+import { downloadName } from './specDownloadName'
 
 export default function SpecDownload({ itemId, fileId, name, entry, onStale }: {
   itemId: number; fileId: number; name: string; entry?: { id: number; version: string }; onStale?: () => void

@@ -2808,6 +2808,10 @@ export interface SpecArchiveResponse {
   entries: Array<SpecArchiveEntry>
 }
 
+export interface SpecBatchDownloadRequest {
+  fileIds?: Array<number> | null
+}
+
 export interface SpecEventRequest {
   action: string
   result: string
@@ -3310,6 +3314,7 @@ export interface ApiResponses {
   "POST /oem/outsource-items/{id}/electrical-handoff": OutsourceVendorRow
   "GET /oem/outsource-items/{id}/files": OutsourceItemFilesResponse
   "GET /oem/outsource-items/{id}/function-spec": OutsourceFunctionSpecResponse
+  "POST /oem/outsource-items/{id}/function-spec/batch-download": Blob
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": Blob
@@ -3380,6 +3385,7 @@ export interface ApiResponses {
   "GET /outsource/items/{id}/changes": Array<OutsourceItemChangeResponse>
   "GET /outsource/items/{id}/files": OutsourceItemFilesResponse
   "GET /outsource/items/{id}/function-spec": OutsourceFunctionSpecResponse
+  "POST /outsource/items/{id}/function-spec/batch-download": Blob
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": Blob
