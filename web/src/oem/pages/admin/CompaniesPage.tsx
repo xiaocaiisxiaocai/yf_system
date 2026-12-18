@@ -128,14 +128,16 @@ export default function CompaniesPage() {
   const [mailboxVendors, setMailboxVendors] = useState<Map<number, Set<string>>>()
   const [mailRefresh, setMailRefresh] = useState(0)
   useEffect(() => {
-    setMailboxVendors(undefined)
-    if (!canSeeMailboxes) return undefined
     const controller = new AbortController()
-    const options = { signal: controller.signal }
-    void Promise.all([
-      http.get<ApiResponses['GET /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails', options),
-      http.get<ApiResponses['GET /outsource/settings/vendors']>('/outsource/settings/vendors', options),
-    ]).then(([emails, vendors]) => {
+    void Promise.resolve().then(async () => {
+      if (controller.signal.aborted) return
+      setMailboxVendors(undefined)
+      if (!canSeeMailboxes) return
+      const options = { signal: controller.signal }
+      const [emails, vendors] = await Promise.all([
+        http.get<ApiResponses['GET /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails', options),
+        http.get<ApiResponses['GET /outsource/settings/vendors']>('/outsource/settings/vendors', options),
+      ])
       if (controller.signal.aborted) return
       const byVendor = new Map(vendors.data.map(row => [row.id, new Set<string>()]))
       for (const row of emails.data) byVendor.get(row.vendorId)?.add(row.email.trim().toLowerCase())
