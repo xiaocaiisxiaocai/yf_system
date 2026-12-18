@@ -165,6 +165,8 @@ public static class ApiApplication
         var app = builder.Build();
         var webSocketOptions = new WebSocketOptions();
         foreach (var origin in options.AllowedWebOrigins) webSocketOptions.AllowedOrigins.Add(origin);
+        var webRoot = app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot");
+        var appBuild = AppBuildStamp.Read(webRoot);
         FileLogging.UseRequestLogging(app, fileLogger);
         app.UseWebSockets(webSocketOptions);
         app.UseMiddleware<ApiErrorMiddleware>();
@@ -191,6 +193,8 @@ public static class ApiApplication
             if (context.Request.Path.StartsWithSegments("/api"))
             {
                 context.Response.Headers.CacheControl = "private, no-store";
+                // Lets a tab still running an older release notice the new one (web/src/api/appBuild.ts).
+                if (appBuild is not null) context.Response.Headers[AppBuildStamp.HeaderName] = appBuild;
                 var limit = context.Features.Get<IHttpMaxRequestBodySizeFeature>();
                 if (limit is { IsReadOnly: false }
                     && !ApiRequestPolicy.IsChunkUpload(context.Request))
@@ -222,7 +226,7 @@ public static class ApiApplication
             return db && storage ? Results.Json(body) : Results.Json(body, statusCode: 503);
         });
         app.Map("/api/{**path}", () => Results.Json(new ApiErrorResponse(40401, "接口不存在"), statusCode: 404));
-        if (File.Exists(Path.Combine(app.Environment.WebRootPath ?? Path.Combine(app.Environment.ContentRootPath, "wwwroot"), "index.html")))
+        if (File.Exists(Path.Combine(webRoot, "index.html")))
             // Deep links get the same revalidation as index.html itself, or a stale shell outlives a release.
             app.MapFallbackToFile("index.html", new StaticFileOptions
             {
