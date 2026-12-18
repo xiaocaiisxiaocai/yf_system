@@ -334,7 +334,8 @@ public sealed class OutsourceFilesTests
         const string fields = "/api/v1/outsource/settings/fields";
         var listed = (await admin.GetAsync(fields, ct).Ok())["fields"]!.AsArray();
         var field = Assert.Single(listed, x => x!["key"]!.GetValue<string>() == "files")!;
-        Assert.Equal("workOrderNo", listed[listed.IndexOf(field) - 1]!["key"]!.GetValue<string>());
+        // 档案 follows the frozen columns, the last of which is 机型 (工令, 客户, 机型 since 2026-12-17).
+        Assert.Equal("machineModel", listed[listed.IndexOf(field) - 1]!["key"]!.GetValue<string>());
         Assert.Equal(("档案", "TEXT", "FIXED", "NONE"), (field["label"]!.GetValue<string>(), field["dataType"]!.GetValue<string>(),
             field["category"]!.GetValue<string>(), field["editorScope"]!.GetValue<string>()));
         Assert.True(field["builtIn"]!.GetValue<bool>());
