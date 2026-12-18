@@ -60,7 +60,7 @@ const FIELD_ORDER: [string, string, string, boolean][] = [
 const fieldLayout = {
   fields: FIELD_ORDER.map(([key, label, category, canEdit]) => ({
     key, label, dataType: key === 'electricalHandoff' ? 'BOOLEAN' : 'TEXT', options: [] as string[], category,
-    pinned: ['outsourceDate', 'status', 'electricalHandoff', 'workOrderNo'].includes(key),
+    pinned: ['outsourceDate', 'status', 'workOrderNo', 'customer', 'machineModel'].includes(key),
     vendorVisible: true, vendorEditable: false, canEdit,
   })),
 }
@@ -107,8 +107,40 @@ async function openWorkOrderImport(user: ReturnType<typeof userEvent.setup>, ord
 
 describe('外发工令页面', () => {
   afterEach(() => {
+    localStorage.removeItem('yf:table-columns:outsource-items:7')
     vi.restoreAllMocks()
     useAuth.setState({ token: null, user: null, permissions: [], })
+  })
+
+  it('升级后以新版顺序冻结列，保留已有宽度、隐藏列及其余列的排序', async () => {
+    setSession([])
+    mockApi(readOnlyLayout)
+    localStorage.setItem('yf:table-columns:outsource-items:7', JSON.stringify({
+      hidden: ['remark'],
+      widths: { customer: 211 },
+      order: ['machineModel', 'type', 'workOrderNo', 'electricalHandoff', 'customer'],
+      pinned: ['serialNo', 'outsourceDate', 'status', 'electricalHandoff', 'workOrderNo'],
+    }))
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    await screen.findByRole('columnheader', { name: /客户/ })
+    const headers = screen.getAllByRole('columnheader')
+    const frozen = headers.filter(header => header.classList.contains('arco-table-col-fixed-left'))
+    expect(frozen.map(header => header.textContent)).toEqual(['序号', '外发日期', '状态', '工令', '客户', '机型'])
+    expect(parseFloat(frozen[5].style.left) - parseFloat(frozen[4].style.left)).toBe(211)
+    const type = screen.getByRole('columnheader', { name: /外发类型/ })
+    const handoff = screen.getByRole('columnheader', { name: /转迅得研发电控设计/ })
+    expect(headers.indexOf(type)).toBeLessThan(headers.indexOf(handoff))
+    expect(screen.queryByRole('columnheader', { name: /备注/ })).toBeNull()
+  })
+
+  it('新版默认冻结的机型列此前已隐藏时仍保持隐藏', async () => {
+    setSession([])
+    mockApi(readOnlyLayout)
+    localStorage.setItem('yf:table-columns:outsource-items:7', JSON.stringify({ hidden: ['machineModel'], widths: {} }))
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+    expect(await screen.findByRole('columnheader', { name: /客户/ })).toHaveClass('arco-table-col-fixed-left')
+    expect(screen.queryByRole('columnheader', { name: /机型/ })).toBeNull()
   })
 
   it('导入日期支持年份在前和 Excel 默认的月/日/年格式', () => {
@@ -514,7 +546,7 @@ describe('外发工令页面', () => {
     }))
   })
 
-  it('转迅得电控列紧跟状态，显示签名与时间，管理员也没有编辑入口', async () => {
+  it('转迅得电控列位于冻结列之后，显示签名与时间，管理员也没有编辑入口', async () => {
     const user = userEvent.setup()
     setSession(['outsource:fill', 'outsource:sync', 'outsource:settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     useAuth.setState({ user: { ...useAuth.getState().user!, isSystemAdmin: true } })
@@ -522,8 +554,8 @@ describe('外发工令页面', () => {
     render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
 
     const handoff = await screen.findByRole('columnheader', { name: /转迅得研发电控设计/ })
-    expect(handoff.previousElementSibling).toHaveTextContent('状态')
-    expect(handoff.nextElementSibling).toHaveTextContent('工令')
+    expect(handoff.previousElementSibling).toHaveTextContent('机型')
+    expect(handoff).not.toHaveClass('arco-table-col-fixed-left')
     const first = within(screen.getByText('21089901').closest('tr')!)
     const second = within(screen.getByText('21089961').closest('tr')!)
     expect(first.getByText('否')).toBeInTheDocument()

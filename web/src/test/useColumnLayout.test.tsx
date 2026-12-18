@@ -27,6 +27,20 @@ const SPECS: readonly ColumnLayoutSpec[] = [
 describe('useColumnLayout', () => {
   beforeEach(() => { localStorage.clear() })
 
+  it('保留升级后的冻结偏好，且不迁移其他表格的冻结设置', () => {
+    const key = columnLayoutStorageKey('outsource-items', 1)
+    const legacy = { hidden: ['due'], widths: { owner: 181 }, pinned: ['owner'] }
+    localStorage.setItem(key, JSON.stringify(legacy))
+    const { result, unmount } = renderHook(() => useColumnLayout(key, SPECS))
+    expect(result.current.layout).toEqual({ hidden: ['due'], widths: { owner: 181 } })
+    act(() => result.current.pin('owner', true, []))
+    unmount()
+    expect(renderHook(() => useColumnLayout(key, SPECS)).result.current.layout).toMatchObject(legacy)
+    const other = columnLayoutStorageKey('t', 1)
+    localStorage.setItem(other, JSON.stringify(legacy))
+    expect(renderHook(() => useColumnLayout(other, SPECS)).result.current.layout).toEqual(legacy)
+  })
+
   it('keeps layouts per user and never hides a locked column', () => {
     const first = renderHook(() => useColumnLayout(columnLayoutStorageKey('t', 1), SPECS))
     act(() => { first.result.current.toggle('owner', false) })
