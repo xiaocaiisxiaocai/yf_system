@@ -568,7 +568,7 @@ function DepartmentGrid({
             </tr>
             <tr className="contact-sheet-head-row">
               {columns.map((column, columnIndex) => (
-                <th key={column.id} className={column.kind === 'people' ? 'is-people' : undefined}
+                <th key={column.id} className={column.kind === 'people' ? 'is-people' : column.kind === 'project' || column.kind === 'vendorProject' ? 'is-project' : undefined}
                   style={widths[column.id] ? { width: widths[column.id], minWidth: widths[column.id], maxWidth: widths[column.id] } : undefined}
                   onDoubleClick={() => { if (manage) setDraft({ key: `column:${column.id}`, value: column.name }) }}>
                   {draft?.key === `column:${column.id}` ? (

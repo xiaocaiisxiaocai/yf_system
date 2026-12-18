@@ -337,8 +337,13 @@ describe('ContactSheetPanel', () => {
     startEditing()
     await user.click(screen.getByRole('button', { name: '窗口列操作' }))
     await user.click(await screen.findByRole('menuitem', { name: '左移' }))
-    const headers = [...screen.getByRole('table', { name: '迅得联络表' }).querySelectorAll('.contact-sheet-head-row th')].map((th) => th.textContent)
+    const headerCells = [...screen.getByRole('table', { name: '迅得联络表' }).querySelectorAll('.contact-sheet-head-row th')]
+    const headers = headerCells.map((th) => th.textContent)
     expect(headers[0]).toContain('窗口')
+    // 项目列的最小宽度挂在列类型上：移到第二列后仍是它，厂商侧的厂商项目名也有
+    expect(headerCells[0]).not.toHaveClass('is-project')
+    expect(headerCells[1]).toHaveClass('is-project')
+    expect(screen.getByRole('table', { name: '外包联络表' }).querySelector('.contact-sheet-head-row th')).toHaveClass('is-project')
     saveDraft()
     await waitFor(() => expect(post).toHaveBeenCalledWith(SAVE, {
       expectedSheetVersion: 1, departments: [{ id: 3, version: 4 }], rows: [],
