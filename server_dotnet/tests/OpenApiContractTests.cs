@@ -46,9 +46,13 @@ public sealed class OpenApiContractTests
         "POST /api/v1/outsource/items/export",
         "GET /api/v1/outsource/mails/{id}/attachment",
         "GET /api/v1/outsource/items/{id}/function-spec/files/{fileId}/content",
+        "GET /api/v1/outsource/items/{id}/function-spec/files/{fileId}/download",
         "GET /api/v1/outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/content",
+        "GET /api/v1/outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/download",
         "GET /api/v1/oem/outsource-items/{id}/function-spec/files/{fileId}/content",
+        "GET /api/v1/oem/outsource-items/{id}/function-spec/files/{fileId}/download",
         "GET /api/v1/oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content",
+        "GET /api/v1/oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/download",
     };
 
     [Fact]

@@ -40,6 +40,17 @@ public sealed class SpecArchiveTests
         Assert.False(Directory.Exists(file.TemporaryDirectory));
         var binary = listing.Entries.Single(x => x.Path.EndsWith(".bin", StringComparison.Ordinal));
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(archive, binary.Id, listing.Version, ct))).Status);
+        var raw = await SpecArchiveService.DownloadMemberAsync(archive, binary.Id, listing.Version, ct);
+        try
+        {
+            Assert.Equal(Path.GetFileName(binary.Path), raw.FileName);
+            Assert.Equal(binary.SizeBytes, new FileInfo(raw.Path).Length);
+            Assert.Equal(name + "/" + binary.Path, raw.OriginalFileName);
+            Assert.Equal(binary.Id, raw.EntryId);
+            Assert.Equal(listing.Version, raw.ArchiveVersion);
+        }
+        finally { SpecArchiveService.DeleteTemporary(raw.TemporaryDirectory!); }
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.DownloadMemberAsync(archive, binary.Id, "stale", ct))).Status);
         Assert.Equal(404, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(archive, 99, listing.Version, ct))).Status);
         Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(archive, image.Id, "stale", ct))).Status);
     }
@@ -53,11 +64,13 @@ public sealed class SpecArchiveTests
         {
             var drawing = new ACadSharp.CadDocument(ACadSharp.ACadVersion.AC1032);
             drawing.Entities.Add(new ACadSharp.Entities.Line(new CSMath.XYZ(0, 0, 0), new CSMath.XYZ(100, 50, 0)));
+            byte[] original;
             using (var zip = ZipFile.Open(path, ZipArchiveMode.Update))
             {
                 using var dwg = new MemoryStream();
                 using (var writer = new ACadSharp.IO.DwgWriter(dwg, drawing)) writer.Write();
-                using (var target = zip.CreateEntry("图纸/大板.DWG").Open()) target.Write(dwg.ToArray());
+                original = dwg.ToArray();
+                using (var target = zip.CreateEntry("图纸/大板.DWG").Open()) target.Write(original);
                 zip.CreateEntry("内部.zip");
                 using var large = zip.CreateEntry("大文件.pdf").Open();
                 var block = new byte[1024 * 1024];
@@ -71,6 +84,14 @@ public sealed class SpecArchiveTests
                 Assert.Contains("LINE", await File.ReadAllTextAsync(preview.Path, ct));
             }
             finally { SpecArchiveService.DeleteTemporary(preview.TemporaryDirectory!); }
+            var download = await SpecArchiveService.DownloadMemberAsync(parent, 1, "test", ct);
+            try
+            {
+                Assert.Equal("大板.DWG", download.FileName);
+                Assert.Equal(original, await File.ReadAllBytesAsync(download.Path, ct));
+            }
+            finally { SpecArchiveService.DeleteTemporary(download.TemporaryDirectory!); }
+            Assert.Contains("50 MB", (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.DownloadMemberAsync(parent, 3, "test", ct))).Message);
             Assert.Contains("不支持", (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(parent, 2, "test", ct))).Message);
             Assert.Contains("50 MB", (await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(parent, 3, "test", ct))).Message);
         }

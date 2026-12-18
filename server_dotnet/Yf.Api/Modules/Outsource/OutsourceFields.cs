@@ -217,7 +217,8 @@ internal sealed class OutsourceFieldLayout
     internal static bool CanRead(string key, string[] grants) => key switch
     {
         OutsourceBuiltInFields.FilesKey => grants.Contains(OutsourcePermissions.FileView),
-        OutsourceBuiltInFields.FunctionSpecKey => grants.Contains(OutsourcePermissions.SpecView),
+        OutsourceBuiltInFields.FunctionSpecKey => grants.Contains(OutsourcePermissions.SpecView)
+            || grants.Contains(OutsourcePermissions.SpecDownload),
         _ => true,
     };
 

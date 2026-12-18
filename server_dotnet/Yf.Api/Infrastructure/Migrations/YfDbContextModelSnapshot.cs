@@ -2666,6 +2666,12 @@ namespace Yf.Api.Infrastructure.Migrations
 
                     MySqlPropertyBuilderExtensions.UseMySqlComputedColumn(b.Property<DateTime>("UpdatedAt"));
 
+                    b.Property<bool>("VendorSpecDownloadable")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(true)
+                        .HasColumnName("vendor_spec_downloadable");
+
                     b.Property<bool>("VendorSpecVisible")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("tinyint(1)")

@@ -53,7 +53,7 @@ it.each([false, true])('厂商模型预览保留水印和只读限制，首帧�
   const path = '/oem/outsource-items/7/function-spec/files/8'
   const view = render(<OemProvider value={{ api, base: '', realm: 'oem', permissions: new Set(), userId: 31, queryScope: [] }}>
     <FunctionSpecPopover name="设备" itemId={7}
-      loadSpec={async () => ({ name: '设备', files: [{ id: 8, name, kind: 'ATTACHMENT', sizeBytes: 800 }] })}
+      loadSpec={async () => ({ name: '设备', canPreview: true, canDownload: false, files: [{ id: 8, name, kind: 'ATTACHMENT', sizeBytes: 800 }] })}
       loadBlob={(id, signal, progress) => api.itemFunctionSpecBlob(7, id, signal, progress)}
       reportEvent={(id, event) => api.reportSpecEvent(7, id, event)} />
   </OemProvider>)

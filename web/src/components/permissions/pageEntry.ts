@@ -1,6 +1,6 @@
 import { ANNOUNCEMENT_CENTER_PERMISSIONS } from '../../announcements/announcementPermissions'
 import { pageGuard } from '../../layouts/navigation'
-import { OEM_DIRECTORY_PERMISSIONS, OEM_SETTINGS_PERMISSIONS } from '../../oem/oemNavigation'
+import { OEM_LOG_PERMISSIONS, OEM_DIRECTORY_PERMISSIONS, OEM_SETTINGS_PERMISSIONS } from '../../oem/oemNavigation'
 import { OUTSOURCE_SETTINGS_PAGE_PERMISSIONS } from '../../outsource/outsourceNavigation'
 
 // 页面入口按完整授权判断，不受当前搜索结果影响。页签和记录本身仍有各自的业务限制。
@@ -20,7 +20,7 @@ const entries: Record<string, readonly string[]> = {
   vendor: OEM_DIRECTORY_PERMISSIONS,
   'outsource-settings': OUTSOURCE_SETTINGS_PAGE_PERMISSIONS,
   ipms: ['outsource:ipms_view'],
-  records: ['outsource:mail_view', 'oem:audit_view'],
+  records: ['outsource:mail_view', ...OEM_LOG_PERMISSIONS],
 }
 
 export function pageEntry(page: string, selected: ReadonlySet<string>) {

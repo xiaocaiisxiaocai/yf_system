@@ -31,7 +31,7 @@ function setInternalSession(permissions: string[]) {
 const vendors = [{
   id: 1, name: '鼎亚', status: 'ACTIVE',
 }]
-const types = [{ id: 5, code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 10, vendorIds: [1], vendorSpecVisible: true,
+const types = [{ id: 5, code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 10, vendorIds: [1], vendorSpecVisible: true, vendorSpecDownloadable: true,
   importOwners: [] as { userId: number, realName: string, status: string }[],
   sendOwners: [{ userId: 9, realName: '采购甲', status: 'ACTIVE' }, { userId: 10, realName: '采购乙', status: 'DISABLED' }] }]
 const aliases = [
@@ -145,7 +145,7 @@ describe('工令协作入口与外发工令设定', () => {
     await user.type(create.getByRole('textbox', { name: '中文名称' }), '工程')
     await user.click(create.getByRole('checkbox', { name: '鼎亚' }))
     await user.click(create.getByRole('button', { name: '创建' }))
-    expect(post).toHaveBeenCalledWith('/outsource/settings/types', { code: 'ENG', name: '工程', sortNo: 20, vendorIds: [1], vendorSpecVisible: true })
+    expect(post).toHaveBeenCalledWith('/outsource/settings/types', { code: 'ENG', name: '工程', sortNo: 20, vendorIds: [1], vendorSpecVisible: true, vendorSpecDownloadable: true })
     const createdRow = within((await screen.findByText('ENG【工程】')).closest('tr')!)
     expect(createdRow.getByText('启用')).toBeInTheDocument()
     expect(createdRow.getByText('鼎亚')).toBeInTheDocument()
@@ -198,7 +198,7 @@ describe('工令协作入口与外发工令设定', () => {
     const confirmed = within(await screen.findByRole('dialog', { name: confirmationTitle }))
     await user.click(confirmed.getByRole('button', { name: '停用' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/types/5', {
-      code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: [1], status: 'DISABLED', vendorSpecVisible: null,
+      code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: [1], status: 'DISABLED', vendorSpecVisible: null, vendorSpecDownloadable: null,
     }))
     expect(await row.findByText('停用')).toBeInTheDocument()
     expect(row.getByText('鼎亚')).toBeInTheDocument()
@@ -209,7 +209,7 @@ describe('工令协作入口与外发工令设定', () => {
     expect(reopened.getByRole('switch', { name: '状态' })).not.toBeChecked()
   })
 
-  it('外发类型可设厂商看不看功能规范书：新增时默认可看，只在改动时提交开关', async () => {
+  it('外发类型可独立设置厂商预览和下载，支持仅下载和仅预览', async () => {
     const user = userEvent.setup()
     let savedTypes = [...types]
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
@@ -221,36 +221,41 @@ describe('工令协作入口与外发工令设定', () => {
       return { data: created } as never
     })
     const put = vi.spyOn(http, 'put').mockImplementation(async () => {
-      savedTypes = savedTypes.map((type) => type.id === 6 ? { ...type, vendorSpecVisible: true } : type)
+      savedTypes = savedTypes.map((type) => type.id === 6 ? { ...type, vendorSpecVisible: true, vendorSpecDownloadable: false } : type)
       return { data: savedTypes[1] } as never
     })
     render(<OutsourceTypesTab />)
 
-    expect(await screen.findByRole('columnheader', { name: /^厂商看规范书/ })).toBeInTheDocument()
-    expect(within((await screen.findByText('OEMA【进料+制造】')).closest('tr')!).getByText('可看')).toBeInTheDocument()
+    expect(await screen.findByRole('columnheader', { name: /^厂商预览规范书/ })).toBeInTheDocument()
+    expect(within((await screen.findByText('OEMA【进料+制造】')).closest('tr')!).getByText('可预览')).toBeInTheDocument()
 
     await user.click(screen.getByRole('button', { name: '新增外发类型' }))
     const create = within(await screen.findByRole('dialog', { name: '新增外发类型' }))
-    const spec = create.getByRole('switch', { name: '厂商看功能规范书' })
+    const spec = create.getByRole('switch', { name: '厂商预览功能规范书' })
     expect(spec).toBeChecked()
-    expect(create.getByText(/内部人员能否查看由「预览功能规范书」权限决定/)).toBeInTheDocument()
+    expect(create.getByRole('switch', { name: '厂商下载功能规范书' })).toBeChecked()
+    expect(create.getByText(/厂商预览和下载分别设置/)).toBeInTheDocument()
     await user.type(create.getByRole('textbox', { name: '类型代码' }), 'ODM')
     await user.type(create.getByRole('textbox', { name: '中文名称' }), '设计')
     await user.click(spec)
+    expect(create.getByRole('switch', { name: '厂商下载功能规范书' })).toBeChecked()
     await user.click(create.getByRole('button', { name: '创建' }))
-    expect(post).toHaveBeenCalledWith('/outsource/settings/types', { code: 'ODM', name: '设计', sortNo: 20, vendorIds: [], vendorSpecVisible: false })
+    expect(post).toHaveBeenCalledWith('/outsource/settings/types', { code: 'ODM', name: '设计', sortNo: 20, vendorIds: [], vendorSpecVisible: false, vendorSpecDownloadable: true })
     const odm = within((await screen.findByText('ODM【设计】')).closest('tr')!)
-    expect(odm.getByText('不可看')).toBeInTheDocument()
+    expect(odm.getByText('不可预览')).toBeInTheDocument()
+    expect(odm.getByText('可下载')).toBeInTheDocument()
 
     await user.click(odm.getByRole('button', { name: '编辑' }))
     const edit = within(await screen.findByRole('dialog', { name: '编辑外发类型' }))
-    expect(edit.getByRole('switch', { name: '厂商看功能规范书' })).not.toBeChecked()
-    await user.click(edit.getByRole('switch', { name: '厂商看功能规范书' }))
+    expect(edit.getByRole('switch', { name: '厂商预览功能规范书' })).not.toBeChecked()
+    await user.click(edit.getByRole('switch', { name: '厂商预览功能规范书' }))
+    await user.click(edit.getByRole('switch', { name: '厂商下载功能规范书' }))
     await user.click(edit.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/types/6', {
-      code: 'ODM', name: '设计', sortNo: 20, vendorIds: null, status: null, vendorSpecVisible: true,
+      code: 'ODM', name: '设计', sortNo: 20, vendorIds: null, status: null, vendorSpecVisible: true, vendorSpecDownloadable: false,
     }))
-    expect(await odm.findByText('可看')).toBeInTheDocument()
+    expect(await odm.findByText('可预览')).toBeInTheDocument()
+    expect(odm.getByText('不可下载')).toBeInTheDocument()
   })
 
   it('没有厂商可选时新增外发类型显示空状态', async () => {
@@ -280,7 +285,7 @@ describe('工令协作入口与外发工令设定', () => {
     await user.click(edit.getByRole('button', { name: '保存' }))
     expect(await row.findByText('启用')).toBeInTheDocument()
     expect(put).toHaveBeenCalledExactlyOnceWith('/outsource/settings/types/5', {
-      code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: null, status: 'ACTIVE', vendorSpecVisible: null,
+      code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: null, status: 'ACTIVE', vendorSpecVisible: null, vendorSpecDownloadable: null,
     })
   })
 

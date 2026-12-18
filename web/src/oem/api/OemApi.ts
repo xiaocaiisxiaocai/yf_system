@@ -108,7 +108,20 @@ export class OemApi {
       : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content']>(
         `/oem/outsource-items/${id}/function-spec/files/${fileId}/archive/${entryId}/content`, options)
   }
-  reportSpecEvent = (id: number, fileId: number, event: { action: 'preview' | 'download'; result: 'success' | 'failure'; ticket: string }) =>
+  downloadSpec = (realm: 'internal' | 'oem', id: number, fileId: number, entry?: { id: number; version: string }) => {
+    const options: AxiosRequestConfig = { responseType: 'blob', timeout: 0, params: entry && { version: entry.version } }
+    if (entry) return realm === 'internal'
+      ? this.http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/download']>(
+        `/outsource/items/${id}/function-spec/files/${fileId}/archive/${entry.id}/download`, options)
+      : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/download']>(
+        `/oem/outsource-items/${id}/function-spec/files/${fileId}/archive/${entry.id}/download`, options)
+    return realm === 'internal'
+      ? this.http.get<ApiResponses['GET /outsource/items/{id}/function-spec/files/{fileId}/download']>(
+        `/outsource/items/${id}/function-spec/files/${fileId}/download`, options)
+      : this.http.get<ApiResponses['GET /oem/outsource-items/{id}/function-spec/files/{fileId}/download']>(
+        `/oem/outsource-items/${id}/function-spec/files/${fileId}/download`, options)
+  }
+  reportSpecEvent = (id: number, fileId: number, event: { action: 'preview'; result: 'success' | 'failure'; ticket: string }) =>
     this.http.post<ApiResponses['POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events']>(`/oem/outsource-items/${id}/function-spec/files/${fileId}/events`, event)
   setOutsourceElectricalHandoff = (id: number, body: Api.OutsourceElectricalHandoffRequest) =>
     this.post<'POST /oem/outsource-items/{id}/electrical-handoff', Api.OutsourceVendorRow>(`/oem/outsource-items/${id}/electrical-handoff`, body)

@@ -1746,6 +1746,8 @@ export interface OutsourceFunctionSpecFileResponse {
 export interface OutsourceFunctionSpecResponse {
   name: string | null
   files: Array<OutsourceFunctionSpecFileResponse>
+  canDownload: boolean
+  canPreview: boolean
 }
 
 export interface OutsourceImportPreviewResponse {
@@ -2169,6 +2171,7 @@ export interface OutsourceTypeCreate {
   sortNo?: number | null
   vendorIds?: Array<number> | null
   vendorSpecVisible?: boolean | null
+  vendorSpecDownloadable?: boolean | null
 }
 
 export interface OutsourceTypeOptionResponse {
@@ -2194,6 +2197,7 @@ export interface OutsourceTypeResponse {
   importOwners: Array<OutsourceTypeOwnerResponse>
   sendOwners: Array<OutsourceTypeOwnerResponse>
   vendorSpecVisible: boolean
+  vendorSpecDownloadable: boolean
 }
 
 export interface OutsourceTypeUpsert {
@@ -2203,6 +2207,7 @@ export interface OutsourceTypeUpsert {
   vendorIds?: Array<number> | null
   status?: string | null
   vendorSpecVisible?: boolean | null
+  vendorSpecDownloadable?: boolean | null
 }
 
 export interface OutsourceVendorColumn {
@@ -3298,7 +3303,9 @@ export interface ApiResponses {
   "GET /oem/outsource-items/{id}/function-spec": OutsourceFunctionSpecResponse
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
+  "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": Blob
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/content": Blob
+  "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/download": Blob
   "POST /oem/outsource-items/{id}/function-spec/files/{fileId}/events": void
   "GET /oem/retention-template-options": Array<OemRetentionTemplateResponse>
   "GET /oem/retention-templates": Array<OemRetentionTemplateResponse>
@@ -3366,7 +3373,9 @@ export interface ApiResponses {
   "GET /outsource/items/{id}/function-spec": OutsourceFunctionSpecResponse
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
+  "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": Blob
   "GET /outsource/items/{id}/function-spec/files/{fileId}/content": Blob
+  "GET /outsource/items/{id}/function-spec/files/{fileId}/download": Blob
   "POST /outsource/items/{id}/function-spec/files/{fileId}/events": void
   "GET /outsource/mails": PageResponseOfOutsourceMailResponse
   "POST /outsource/mails/preview": OutsourceMailPreviewResponse

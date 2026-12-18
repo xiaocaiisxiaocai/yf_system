@@ -41,31 +41,42 @@ internal static class SpecArchiveService
         return (parent, listing);
     }
 
+    internal static async Task<OutsourceFunctionSpecContent> DownloadMemberAsync(OutsourceFunctionSpecContent parent,
+        int entryId, string version, CancellationToken ct)
+    {
+        // Even a malformed request targeting a non-archive (e.g. a temporary Word original) owns its source.
+        try { return await OpenAsync(parent, entryId, version, ct, download: true); }
+        finally
+        {
+            if (parent.TemporaryDirectory is { } directory) DeleteTemporary(directory);
+        }
+    }
+
     internal static Task<OutsourceFunctionSpecContent> OpenAsync(OutsourceFunctionSpecContent parent, int entryId,
-        string version, CancellationToken ct)
+        string version, CancellationToken ct, bool download = false)
     {
         if (string.IsNullOrEmpty(version) || version != parent.Version)
             throw ApiException.Conflict("压缩包已更新，请重新打开目录");
         var modelKey = version + ":" + entryId;
-        if (ModelMeshService.CachedMember(modelKey, parent, entryId) is { } cached) return Task.FromResult(cached);
+        if (!download && ModelMeshService.CachedMember(modelKey, parent, entryId) is { } cached) return Task.FromResult(cached);
         return ReadAsync(parent, async (archive, entries) =>
         {
             if (entryId < 1 || entryId > entries.Count) throw ApiException.NotFound("压缩包中找不到此文件");
             var (entry, info) = entries[entryId - 1];
             if (info.Directory) throw ApiException.BadRequest("请选择文件");
-            if (info.Encrypted) throw ApiException.BadRequest("加密文件无法在线预览");
-            if (info.SizeBytes > MaxMember) throw ApiException.BadRequest("文件超过 50 MB，无法在线预览");
+            if (info.Encrypted) throw ApiException.BadRequest("加密文件无法单独读取");
+            if (info.SizeBytes > MaxMember) throw ApiException.BadRequest("文件超过 50 MB，无法单独读取");
             var name = Path.GetFileName(info.Path);
             var ext = Path.GetExtension(name).ToLowerInvariant();
-            if (!ModelMeshService.Supports(name) && ext is not (".pdf" or ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp"
+            if (!download && !ModelMeshService.Supports(name) && ext is not (".pdf" or ".png" or ".jpg" or ".jpeg" or ".gif" or ".webp" or ".bmp"
                 or ".xls" or ".xlsx" or ".xlsm" or ".xlsb" or ".pptx" or ".docx" or ".dwg" or ".dxf"))
                 throw ApiException.BadRequest("暂不支持在线预览该格式");
 
             // No member-controlled path is ever used on disk. The response stream owns this directory.
-            var temp = Directory.CreateTempSubdirectory(TempPrefix).FullName;
+            var temp = CreateTemporary();
             try
             {
-                var path = Path.Combine(temp, "preview" + ext);
+                var path = Path.Combine(temp, download ? "original.bin" : "preview" + ext);
                 await using (var output = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, true))
                 {
                     if (archive.IsSolid)
@@ -99,7 +110,7 @@ internal static class SpecArchiveService
                     }
                 }
                 ct.ThrowIfCancellationRequested();
-                if (ModelMeshService.Supports(name))
+                if (!download && ModelMeshService.Supports(name))
                 {
                     var source = new OutsourceFunctionSpecContent(path, name, "application/octet-stream", null,
                         parent.SpecificationName, parent.WorkOrderNo, parent.FileName + "/" + info.Path, entryId, version);
@@ -109,7 +120,7 @@ internal static class SpecArchiveService
                 }
                 var mime = Types.TryGetContentType(name, out var type) ? type : "application/octet-stream";
                 if (ext == ".dxf") mime = "application/dxf";
-                if (SpecPreviewConverter.For(name) is { } conversion)
+                if (!download && SpecPreviewConverter.For(name) is { } conversion)
                 {
                     try { conversion.Convert(path, path + conversion.Suffix); }
                     catch (Exception e) when (e is not OperationCanceledException)
@@ -121,7 +132,7 @@ internal static class SpecArchiveService
                     mime = conversion.ContentType;
                 }
                 await using var file = File.OpenRead(path);
-                if (file.Length > MaxMember) throw ApiException.BadRequest("转换后的文件超过 50 MB，无法在线预览");
+                if (file.Length > MaxMember) throw ApiException.BadRequest("转换后的文件超过 50 MB，无法单独读取");
                 var hash = Convert.ToHexString(await SHA256.HashDataAsync(file, ct));
                 return new OutsourceFunctionSpecContent(path, name, mime, hash, parent.SpecificationName, parent.WorkOrderNo,
                     parent.FileName + "/" + info.Path, entryId, version, temp);
@@ -209,6 +220,12 @@ internal static class SpecArchiveService
         }
         catch (IOException) { }
         catch (UnauthorizedAccessException) { }
+    }
+
+    internal static string CreateTemporary()
+    {
+        SweepStaleTemporary();
+        return Directory.CreateTempSubdirectory(TempPrefix).FullName;
     }
 
     internal static void DeleteTemporary(string directory)

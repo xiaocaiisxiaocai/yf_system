@@ -26,7 +26,7 @@ it('reports only a rendered preview, separating a failed image from a successful
   const path = '/oem/outsource-items/7/function-spec/files/8'
   render(<OemProvider value={{ api, base: '', realm: 'oem', permissions: new Set(), userId: 1, queryScope: [] }}>
     <FunctionSpecPopover name="设备"
-      loadSpec={async () => ({ name: '设备', files: [{ id: 8, name: '图.png', kind: 'ATTACHMENT', sizeBytes: 10 }] })}
+      loadSpec={async () => ({ name: '设备', canPreview: true, canDownload: false, files: [{ id: 8, name: '图.png', kind: 'ATTACHMENT', sizeBytes: 10 }] })}
       loadBlob={(id, signal, progress) => api.itemFunctionSpecBlob(7, id, signal, progress)}
       reportEvent={(id, event) => api.reportSpecEvent(7, id, event)} />
   </OemProvider>)

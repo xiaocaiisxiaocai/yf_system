@@ -9203,6 +9203,107 @@
         }
       }
     },
+    "/api/v1/oem/outsource-items/{id}/function-spec/files/{fileId}/download": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/oem/outsource-items/{id}/function-spec/files/{fileId}/content": {
       "get": {
         "tags": [
@@ -10995,6 +11096,107 @@
       }
     },
     "/api/v1/outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "entryId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/outsource/items/{id}/function-spec/files/{fileId}/download": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "fileId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": {
       "get": {
         "tags": [
           "Yf.Api.Tests"
@@ -21341,6 +21543,8 @@
       },
       "OutsourceFunctionSpecResponse": {
         "required": [
+          "canDownload",
+          "canPreview",
           "files",
           "name"
         ],
@@ -21355,6 +21559,12 @@
             "items": {
               "$ref": "#/components/schemas/OutsourceFunctionSpecFileResponse"
             }
+          },
+          "canDownload": {
+            "type": "boolean"
+          },
+          "canPreview": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -23217,6 +23427,7 @@
           "name",
           "sortNo",
           "vendorIds",
+          "vendorSpecDownloadable",
           "vendorSpecVisible"
         ],
         "type": "object",
@@ -23243,6 +23454,10 @@
             "nullable": true
           },
           "vendorSpecVisible": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "vendorSpecDownloadable": {
             "type": "boolean",
             "nullable": true
           }
@@ -23305,6 +23520,7 @@
           "sortNo",
           "status",
           "vendorIds",
+          "vendorSpecDownloadable",
           "vendorSpecVisible"
         ],
         "type": "object",
@@ -23347,6 +23563,9 @@
           },
           "vendorSpecVisible": {
             "type": "boolean"
+          },
+          "vendorSpecDownloadable": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -23358,6 +23577,7 @@
           "sortNo",
           "status",
           "vendorIds",
+          "vendorSpecDownloadable",
           "vendorSpecVisible"
         ],
         "type": "object",
@@ -23388,6 +23608,10 @@
             "nullable": true
           },
           "vendorSpecVisible": {
+            "type": "boolean",
+            "nullable": true
+          },
+          "vendorSpecDownloadable": {
             "type": "boolean",
             "nullable": true
           }

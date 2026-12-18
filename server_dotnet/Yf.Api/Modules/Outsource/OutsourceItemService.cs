@@ -1066,7 +1066,7 @@ internal sealed class OutsourceReference
         var byId = items.ToDictionary(x => x.Id);
         var counts = grants.Contains(OutsourcePermissions.FileView)
             ? await OutsourceFiles.CountsAsync(context, byId.Keys, null, ct, archiveTime, ArchiveVendors) : [];
-        var showSpec = grants.Contains(OutsourcePermissions.SpecView);
+        var showSpec = OutsourceFieldLayout.CanRead(OutsourceBuiltInFields.FunctionSpecKey, grants);
         responses = responses.Select(response => response with
         {
             FunctionSpec = showSpec ? response.FunctionSpec : null,

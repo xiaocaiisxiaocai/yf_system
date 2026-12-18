@@ -55,7 +55,9 @@ public sealed class SpecAccessAuditTests
         }
 
         var listing = new SpecArchiveResponse(version, []);
-        Assert.Same(listing, await audit.ArchiveAsync(http, actor, 99, 10, () => Task.FromResult((archive, listing)), ct));
+        Assert.Same(listing, await audit.ArchiveAsync(http, actor, 99, 10, () => Task.FromResult((archive, listing, false)), ct));
+        Assert.False(http.Response.Headers.ContainsKey("X-Spec-Ticket"));
+        Assert.Same(listing, await audit.ArchiveAsync(http, actor, 99, 10, () => Task.FromResult((archive, listing, true)), ct));
         await ReportRenderedAsync();
         foreach (var (entryId, hash) in new[] { (1, version), (1, version), (2, version), (1, previous) })
         {
@@ -134,18 +136,18 @@ public sealed class SpecAccessAuditTests
             await Assert.ThrowsAsync<ApiException>(() => audit.ReportAsync(actor, 99, 11, report, ct));
             await Assert.ThrowsAsync<ApiException>(() => audit.ReportAsync(actor, 99, 10, report with { Ticket = "0" + ticket }, ct));
             await Task.WhenAll(audit.ReportAsync(actor, 99, 10, report, ct), audit.ReportAsync(actor, 99, 10, report, ct));
-            await audit.ReportAsync(actor, 99, 10, report with { Action = "download", Result = "failure" }, ct);
+            await Assert.ThrowsAsync<ApiException>(() => audit.ReportAsync(actor, 99, 10, report with { Action = "download" }, ct));
             await Assert.ThrowsAsync<ApiException>(() => audit.OpenAsync(http, other, 99, 10, () => throw ApiException.Forbidden(), ct));
             await using var db = await factory.CreateDbContextAsync(ct);
             var logs = await db.AuditLogs.Where(x => x.Action.StartsWith("OEM_SPEC_")).OrderBy(x => x.Id).ToArrayAsync(ct);
-            Assert.Equal(["OEM_SPEC_OPEN", "OEM_SPEC_PREVIEW", "OEM_SPEC_DOWNLOAD", "OEM_SPEC_OPEN"], logs.Select(x => x.Action));
+            Assert.Equal(["OEM_SPEC_OPEN", "OEM_SPEC_PREVIEW", "OEM_SPEC_OPEN"], logs.Select(x => x.Action));
             var filter = new DefaultHttpContext().Request;
             filter.QueryString = new("?action=OEM_SPEC_PREVIEW&actorName=V42&workOrderNo=W1");
             var matched = await Yf.Api.Modules.Oem.Maintenance.OemAuditQueryService.FilterAuditFields(db.AuditLogs, filter).SingleAsync(ct);
             Assert.Equal(logs[1].Id, matched.Id);
             Assert.Null(logs[1].UserId);
             Assert.Equal(actor.Id, logs[1].ActorAccountId);
-            Assert.Equal(other.Id, logs[3].UserId);
+            Assert.Equal(other.Id, logs[2].UserId);
             using var detail = JsonDocument.Parse(logs[1].Detail!);
             Assert.Equal("v1", detail.RootElement.GetProperty("version").GetString());
             Assert.Equal("W1", detail.RootElement.GetProperty("workOrderNo").GetString());
@@ -168,8 +170,9 @@ public sealed class SpecAccessAuditTests
             var summary = reader.Detail!.Value;
             Assert.Equal(logs[1].CreatedAt, summary.GetProperty("firstReadAt").GetDateTime());
             Assert.True(summary.GetProperty("lastReadAt").GetDateTime() >= logs[1].CreatedAt);
+            Assert.Equal(2, summary.GetProperty("readCount").GetInt32());
             Assert.False(summary.TryGetProperty("version", out _));
-            using var failure = JsonDocument.Parse(logs[3].Detail!);
+            using var failure = JsonDocument.Parse(logs[2].Detail!);
             Assert.Equal("failure", failure.RootElement.GetProperty("result").GetString());
         }
         finally { File.Delete(path); }

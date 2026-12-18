@@ -10,6 +10,7 @@ import { specPreviewKind } from './specPreviewKind'
 import { FileBlobPreview, type FilePreviewKind } from '../../oem/components/OemFilePreview'
 import { OEM_PREVIEW_MAX_BYTES } from '../../oem/components/oemPreview'
 import { extensionOf } from '../../utils/uploadExtensions'
+import SpecDownload from './SpecDownload'
 import { SpecReadDetails } from './SpecReadDetails'
 import { useSpecReceipt, type ReportEvent } from './useSpecReceipt'
 import './SpecArchive.css'
@@ -50,8 +51,8 @@ function directoryRows(entries: Entry[]) {
   })
 }
 
-export default function SpecArchive({ itemId, file, canReadDetails, reportEvent, onClose }: {
-  itemId: number; file: { id: number; name: string }; canReadDetails: boolean; reportEvent: ReportEvent; onClose: () => void
+export default function SpecArchive({ itemId, file, canDownload, canPreview, canReadDetails, reportEvent, onClose }: {
+  itemId: number; file: { id: number; name: string }; canReadDetails: boolean; canDownload: boolean; canPreview: boolean; reportEvent: ReportEvent; onClose: () => void
 }) {
   const { api, realm } = useOem()
   const [listing, setListing] = useState<{ data: Listing; ticket?: string }>()
@@ -74,10 +75,10 @@ export default function SpecArchive({ itemId, file, canReadDetails, reportEvent,
 
   const reported = useRef<string>()
   useEffect(() => {
-    if (!listing?.ticket || reported.current === listing.ticket) return
+    if (!canPreview || !listing?.ticket || reported.current === listing.ticket) return
     reported.current = listing.ticket
     void reportEvent(file.id, { action: 'preview', result: 'success', ticket: listing.ticket }).catch(() => {})
-  }, [listing, file.id, reportEvent])
+  }, [listing, file.id, reportEvent, canPreview])
   const { previewBlob, report } = useSpecReceipt(
     (id, signal, progress) => api.specArchiveBlob(realm, itemId, file.id, id, listing!.data.version, signal, progress).catch((reason: unknown) => {
       // The archive changed after the listing was read: the old version can never succeed, so read the listing again.
@@ -139,9 +140,16 @@ export default function SpecArchive({ itemId, file, canReadDetails, reportEvent,
                   <td>{entry ? ext.toUpperCase() || '文件' : '文件夹'}</td>
                   <td>{entry ? fmtSize(entry.sizeBytes) : '—'}</td>
                   <td>{entry && <>
-                    {reason ? <Tag>{reason}</Tag> : <Button type="text" size="mini" aria-label={'预览 ' + path}
-                      onClick={() => kind && setPreview({ entry, kind })}>预览</Button>}
-                    {canReadDetails && <Button type="text" size="mini" onClick={() => setRead(entry)}>阅读明细</Button>}
+                    {canPreview && (reason ? <Tag>{reason}</Tag> : <Button type="text" size="mini" aria-label={'预览 ' + path}
+                      onClick={() => kind && setPreview({ entry, kind })}>预览</Button>)}
+                    {canDownload && !entry.encrypted && entry.sizeBytes <= OEM_PREVIEW_MAX_BYTES &&
+                      <SpecDownload itemId={itemId} fileId={file.id} name={path}
+                        entry={{ id: entry.id, version: listing.data.version }} onStale={() => {
+                          setRead(undefined)
+                          setListing(undefined)
+                          setRetry(count => count + 1)
+                        }} />}
+                    {canReadDetails && <Button type="text" size="mini" onClick={() => setRead(entry)}>访问记录</Button>}
                   </>}</td>
                 </tr>
               })}</tbody>
@@ -151,7 +159,7 @@ export default function SpecArchive({ itemId, file, canReadDetails, reportEvent,
           {visible.length > pageSize && <Pagination current={current} total={visible.length} pageSize={pageSize} onChange={setPage} />}
         </>}
     </Modal>
-    {preview && <PreviewOutcomeContext.Provider value={report}>
+    {canPreview && preview && <PreviewOutcomeContext.Provider value={report}>
       <FileBlobPreview realm={realm} kind={preview.kind} onClose={() => setPreview(undefined)} loadBlob={previewBlob}
         file={{ id: preview.entry.id, originalName: preview.entry.path, ext: extensionOf(preview.entry.path) }} />
     </PreviewOutcomeContext.Provider>}

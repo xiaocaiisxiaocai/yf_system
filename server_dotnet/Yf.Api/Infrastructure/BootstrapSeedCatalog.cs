@@ -154,6 +154,9 @@ internal static class BootstrapSeedCatalog
         (303, "announcement:view", "阅读公告", "ACTION", 235, 144),
         (305, "outsource:sync_view", "查看 IPMS 同步明细", "ACTION", 217, 146),
         (304, "announcement:external", "对厂商发布公告", "ACTION", 235, 145),
+        (306, "outsource:spec_download", "下载功能规范书", "ACTION", 217, 147),
+        (307, "outsource:spec_read_log", "查看规范书阅读日志", "ACTION", 217, 148),
+        (308, "outsource:spec_download_log", "查看规范书下载日志", "ACTION", 217, 149),
     ];
 
     private static readonly (string Key, string Value, string Description)[] Configs =

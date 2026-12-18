@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef } from 'react'
 
 export type LoadBlob = (fileId: number, signal: AbortSignal, onProgress?: (loaded: number) => void) => Promise<{ data: Blob; headers: Record<string, unknown> }>
-export type ReportEvent = (fileId: number, event: { action: 'preview' | 'download'; result: 'success' | 'failure'; ticket: string }) => Promise<unknown>
+export type ReportEvent = (fileId: number, event: { action: 'preview'; result: 'success' | 'failure'; ticket: string }) => Promise<unknown>
 
 export function useSpecReceipt(loadBlob: LoadBlob, reportEvent: ReportEvent) {
   const pending = useRef<{ fileId: number; ticket: string } | null>(null)

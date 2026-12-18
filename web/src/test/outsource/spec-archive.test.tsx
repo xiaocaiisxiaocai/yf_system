@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import axios from 'axios'
 import { afterEach, expect, it, vi } from 'vitest'
+import * as downloads from '../../utils/saveBlob'
 import { OemApi } from '../../oem/api/OemApi'
 import { OemProvider } from '../../oem/OemContext'
 import FunctionSpecPopover from '../../outsource/components/FunctionSpecPopover'
@@ -29,7 +30,7 @@ it.each(['rar', 'ZIP', '7z'])('在厂商端浏览 %s，按需请求成员并单�
   const path = '/oem/outsource-items/7/function-spec/files/8'
   render(<OemProvider value={{ api, base: '', realm: 'oem', permissions: new Set(), userId: 1, queryScope: [] }}>
     <FunctionSpecPopover name="设备" itemId={7}
-      loadSpec={async () => ({ name: '设备', files: [{ id: 8, name: '图.' + ext, kind: 'ATTACHMENT', sizeBytes: 60 * 1024 * 1024 }] })}
+      loadSpec={async () => ({ name: '设备', canPreview: true, canDownload: false, files: [{ id: 8, name: '图.' + ext, kind: 'ATTACHMENT', sizeBytes: 60 * 1024 * 1024 }] })}
       loadBlob={(id, signal, progress) => api.itemFunctionSpecBlob(7, id, signal, progress)}
       reportEvent={(id, event) => api.reportSpecEvent(7, id, event)} />
   </OemProvider>)
@@ -42,7 +43,7 @@ it.each(['rar', 'ZIP', '7z'])('在厂商端浏览 %s，按需请求成员并单�
   expect(within(listing).getByText('机密.pdf').closest('tr')).toHaveTextContent('已加密')
   expect(within(listing).getByText('附件.7z').closest('tr')).toHaveTextContent('不支持预览')
   expect(within(listing).getByText('超大.xlsx').closest('tr')).toHaveTextContent('超过 50 MB')
-  expect(screen.queryByText('阅读明细')).toBeNull()
+  expect(screen.queryByText('访问记录')).toBeNull()
   expect(screen.queryByRole('button', { name: /下载/ })).toBeNull()
   await user.click(within(listing).getByRole('button', { name: '图纸' }))
   expect(within(listing).queryByText('装配.png')).toBeNull()
@@ -70,7 +71,7 @@ it('压缩包在目录读取后更新（409）时关闭预览并重新读取目�
     .mockResolvedValueOnce({ data: { version: 'b'.repeat(64), entries }, headers: {} })
   render(<OemProvider value={{ api, base: '', realm: 'oem', permissions: new Set(), userId: 1, queryScope: [] }}>
     <FunctionSpecPopover name="设备" itemId={7}
-      loadSpec={async () => ({ name: '设备', files: [{ id: 8, name: '图.zip', kind: 'ATTACHMENT', sizeBytes: 1024 }] })}
+      loadSpec={async () => ({ name: '设备', canPreview: true, canDownload: false, files: [{ id: 8, name: '图.zip', kind: 'ATTACHMENT', sizeBytes: 1024 }] })}
       loadBlob={(id, signal, progress) => api.itemFunctionSpecBlob(7, id, signal, progress)}
       reportEvent={(id, event) => api.reportSpecEvent(7, id, event)} />
   </OemProvider>)
@@ -82,4 +83,31 @@ it('压缩包在目录读取后更新（409）时关闭预览并重新读取目�
   await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3))
   expect(get).toHaveBeenLastCalledWith('/oem/outsource-items/7/function-spec/files/8/archive', expect.anything())
   expect(await screen.findByRole('table')).toBeInTheDocument()
+})
+
+it('厂商获准下载时单独下载压缩包原始成员并附带版本，不上报预览', async () => {
+  const user = userEvent.setup({ pointerEventsCheck: 0 })
+  const client = axios.create()
+  const api = new OemApi(client)
+  const reportEvent = vi.fn()
+  const save = vi.spyOn(downloads, 'saveBlob').mockImplementation(() => undefined)
+  const version = 'a'.repeat(64)
+  const get = vi.spyOn(client, 'get')
+    .mockResolvedValueOnce({ data: { version, entries }, headers: { 'x-spec-ticket': 'listing' } })
+    .mockResolvedValueOnce({ data: new Blob(['original']), headers: {} })
+  render(<OemProvider value={{ api, base: '', realm: 'oem', permissions: new Set(), userId: 1, queryScope: [] }}>
+    <FunctionSpecPopover name="设备" itemId={7}
+      loadSpec={async () => ({ name: '设备', canPreview: false, canDownload: true, files: [{ id: 8, name: '图.zip', kind: 'ATTACHMENT', sizeBytes: 1024 }] })}
+      loadBlob={vi.fn()} reportEvent={reportEvent} />
+  </OemProvider>)
+  await user.click(screen.getByRole('button', { name: '功能规范书：设备' }))
+  await user.click(await screen.findByRole('button', { name: '目录 图.zip' }))
+  const listing = await screen.findByRole('table')
+  expect(within(listing).queryByRole('button', { name: /^预览/ })).toBeNull()
+  expect(within(listing).queryByRole('button', { name: '下载 机密.pdf' })).toBeNull()
+  await user.click(within(listing).getByRole('button', { name: '下载 图纸/装配.png' }))
+  expect(get).toHaveBeenLastCalledWith('/oem/outsource-items/7/function-spec/files/8/archive/1/download',
+    expect.objectContaining({ params: { version }, responseType: 'blob' }))
+  expect(reportEvent).not.toHaveBeenCalled()
+  expect(save).toHaveBeenCalledWith(expect.any(Blob), '装配.png')
 })

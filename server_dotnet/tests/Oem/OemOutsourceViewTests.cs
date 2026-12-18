@@ -15,6 +15,113 @@ namespace Yf.Api.Tests.Oem;
 /// <summary>The outsourcing list in the ODM/OEMA vendor portal (外协清单契约 → 厂商查看).</summary>
 public sealed class OemOutsourceViewTests
 {
+    [Fact(Timeout = 240_000)]
+    public async Task SpecificationDownloadsRecheckBothRealmsAndKeepTheOriginalBytes()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        var vendor = await host.CreateVendorAsync(admin, "图纸下载", "dl_vendor", ct);
+        var company = await host.CompanyIdOfAsync("dl_vendor", ct);
+        var other = await host.CreateVendorAsync(admin, "其他厂商", "dl_other", ct);
+        const string types = "/api/v1/outsource/settings/types";
+        var type = await admin.PostAsync(types, new { code = "DRAW", name = "图纸", sortNo = 1, vendorIds = new[] { company } }, ct).Ok();
+        Assert.True(type["vendorSpecDownloadable"]!.GetValue<bool>());
+        var id = await host.CreateOutsourceItemAsync(company, "DRAW01", ct);
+        var root = Directory.CreateDirectory(Path.Combine(host.StorageRoot, "oem", "ipms-specs")).FullName;
+        var bytes = OemTestHost.Pdf("download-test");
+        await File.WriteAllBytesAsync(Path.Combine(root, "drawing.pdf"), bytes, ct);
+        var zip = Path.Combine(root, "assembly.zip");
+        using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+        {
+            await using var stream = archive.CreateEntry("folder/part.dwg").Open();
+            await stream.WriteAsync(bytes, ct);
+        }
+        ulong attachment;
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            attachment = await conn.ExecuteScalarAsync<ulong>("""
+                UPDATE outsource_items SET type_code='DRAW' WHERE id=@id;
+                INSERT INTO mes_function_specs(work_order_no,specification_id,specification_name,work_id,label_json,approved,
+                    fingerprint,fetched_at,export_path,export_file_name,export_size,export_cached_at)
+                VALUES ('DRAW01','1','图纸','2','{}',1,'f',UTC_TIMESTAMP(3),'ipms-specs/drawing.pdf','drawing.pdf',@size,UTC_TIMESTAMP(3));
+                INSERT INTO mes_function_spec_files(work_order_no,sort,file_name,url,cache_path,cache_size,cached_at)
+                VALUES ('DRAW01',1,'assembly.zip','test','ipms-specs/assembly.zip',@archiveSize,UTC_TIMESTAMP(3));
+                SELECT LAST_INSERT_ID();
+                """, new { id, size = bytes.Length, archiveSize = new FileInfo(zip).Length });
+        }
+        var portal = $"/api/v1/oem/outsource-items/{id}/function-spec";
+        var staff = $"/api/v1/outsource/items/{id}/function-spec";
+        const string download = "/files/0/download";
+        async Task Download(ApiClient client, string path, byte[] expected, string name)
+        {
+            using var response = await client.Http.GetAsync(path, ct);
+            response.EnsureSuccessStatusCode();
+            Assert.Equal("attachment", response.Content.Headers.ContentDisposition?.DispositionType);
+            Assert.Contains(name, response.Content.Headers.ContentDisposition?.ToString() ?? "", StringComparison.Ordinal);
+            Assert.Equal(expected, await response.Content.ReadAsByteArrayAsync(ct));
+        }
+        Assert.True((await vendor.GetAsync(portal, ct).Ok())["canDownload"]!.GetValue<bool>());
+        await Download(vendor, portal + download, bytes, "drawing.pdf");
+        await other.GetAsync(portal + download, ct).Status(HttpStatusCode.NotFound);
+        var file = $"{portal}/files/{attachment}";
+        await Download(vendor, file + "/download", await File.ReadAllBytesAsync(zip, ct), "assembly.zip");
+        var listing = await vendor.GetAsync(file + "/archive", ct).Ok();
+        var entry = $"{file}/archive/1/download?version=";
+        var member = entry + listing["version"]!.GetValue<string>();
+        await Download(vendor, member, bytes, "part.dwg");
+        await vendor.GetAsync(entry + new string('0', 64), ct).Status(HttpStatusCode.Conflict);
+
+        var viewerId = await host.CreateInternalUserAsync("dl_view", "Viewer#2026", ["outsource:view", "outsource:spec_view"], null, ct);
+        var viewer = await host.LoginInternalAsync("dl_view", "Viewer#2026", ct);
+        Assert.False((await viewer.GetAsync(staff, ct).Ok())["canDownload"]!.GetValue<bool>());
+        await viewer.GetAsync(staff + download, ct).Status(HttpStatusCode.Forbidden);
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("""
+                INSERT INTO user_permission_overrides(user_id,permission_id,effect)
+                SELECT @viewerId,id,'GRANT' FROM permissions WHERE code='outsource:spec_download'
+                UNION ALL SELECT @viewerId,id,'DENY' FROM permissions WHERE code='outsource:spec_view'
+                """, new { viewerId });
+        await admin.PutAsync($"{types}/{type.Id()}", new { code = "DRAW", name = "图纸", sortNo = 1, vendorSpecDownloadable = false }, ct).Ok();
+        Assert.False((await vendor.GetAsync(portal, ct).Ok())["canDownload"]!.GetValue<bool>());
+        using (var preview = await vendor.Http.GetAsync(portal + "/files/0/content", ct))
+            Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        await vendor.GetAsync(portal + download, ct).Status(HttpStatusCode.Forbidden);
+        await vendor.GetAsync(member, ct).Status(HttpStatusCode.Forbidden);
+        var staffListing = await viewer.GetAsync(staff, ct).Ok();
+        Assert.False(staffListing["canPreview"]!.GetValue<bool>());
+        Assert.True(staffListing["canDownload"]!.GetValue<bool>());
+        var page = await viewer.GetAsync("/api/v1/outsource/items", ct).Ok();
+        Assert.Equal("图纸", Assert.Single(page["list"]!.AsArray())!["functionSpec"]!.GetValue<string>());
+        await viewer.GetAsync(staff + "/files/0/content", ct).Status(HttpStatusCode.Forbidden);
+        await Download(viewer, staff + download, bytes, "drawing.pdf");
+        await admin.PutAsync($"{types}/{type.Id()}", new { code = "DRAW", name = "图纸", sortNo = 1, vendorSpecVisible = false }, ct).Ok();
+        await vendor.GetAsync(portal + download, ct).Status(HttpStatusCode.Forbidden);
+        await Download(admin, staff + download, bytes, "drawing.pdf");
+        await admin.PutAsync($"{types}/{type.Id()}", new { code = "DRAW", name = "图纸", sortNo = 1, vendorSpecVisible = false, vendorSpecDownloadable = true }, ct).Ok();
+        var downloadOnly = await vendor.GetAsync(portal, ct).Ok();
+        Assert.False(downloadOnly["canPreview"]!.GetValue<bool>());
+        Assert.True(downloadOnly["canDownload"]!.GetValue<bool>());
+        await vendor.GetAsync(portal + "/files/0/content", ct).Status(HttpStatusCode.Forbidden);
+        await vendor.GetAsync(file + "/archive/1/content?version=" + listing["version"]!.GetValue<string>(), ct).Status(HttpStatusCode.Forbidden);
+        using (var directory = await vendor.Http.GetAsync(file + "/archive", ct))
+        {
+            directory.EnsureSuccessStatusCode();
+            Assert.False(directory.Headers.Contains("X-Spec-Ticket"));
+        }
+        await Download(vendor, portal + download, bytes, "drawing.pdf");
+        await Download(vendor, member, bytes, "part.dwg");
+        await using var db = await host.OpenAsync(ct);
+        // The last response can reach the client before the server commits the delivery result.
+        const string successes = """
+            SELECT COUNT(*) FROM audit_logs WHERE action='OEM_SPEC_DOWNLOAD'
+                AND JSON_UNQUOTE(JSON_EXTRACT(detail,'$.result'))='success'
+            """;
+        for (var retry = 0; retry < 30 && await db.ExecuteScalarAsync<int>(successes) < 7; retry++)
+            await Task.Delay(100, ct);
+        Assert.Equal(7, await db.ExecuteScalarAsync<int>(successes));
+    }
+
     [Fact(Timeout = 180_000)]
     public async Task VendorsReadRecordsForTheirOwnCompany()
     {

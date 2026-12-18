@@ -123,7 +123,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
   const showSync = permissions.has(OUTSOURCE_PERMISSIONS.syncView)
   const showHistory = permissions.has(OUTSOURCE_PERMISSIONS.history)
   const showFiles = permissions.has(OUTSOURCE_PERMISSIONS.fileView)
-  const showSpec = permissions.has(OUTSOURCE_PERMISSIONS.specView)
+  const showSpec = permissions.has(OUTSOURCE_PERMISSIONS.specView) || permissions.has(OUTSOURCE_PERMISSIONS.specDownload)
   const canFill = permissions.has(OUTSOURCE_PERMISSIONS.edit)
   const canImportUpdate = permissions.has(OUTSOURCE_PERMISSIONS.importUpdate)
   const canSend = permissions.has(OUTSOURCE_PERMISSIONS.send)
