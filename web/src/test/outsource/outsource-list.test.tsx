@@ -127,7 +127,12 @@ describe('外发工令页面', () => {
     const headers = screen.getAllByRole('columnheader')
     const frozen = headers.filter(header => header.classList.contains('arco-table-col-fixed-left'))
     expect(frozen.map(header => header.textContent)).toEqual(['序号', '外发日期', '状态', '工令', '客户', '机型'])
-    expect(parseFloat(frozen[5].style.left) - parseFloat(frozen[4].style.left)).toBe(211)
+    // After the server columns mount, the layout hook reloads their saved widths and Arco recalculates sticky offsets.
+    await waitFor(() => {
+      const customer = screen.getByRole('columnheader', { name: /客户/ })
+      const model = screen.getByRole('columnheader', { name: /机型/ })
+      expect(parseFloat(model.style.left) - parseFloat(customer.style.left)).toBe(211)
+    })
     const type = screen.getByRole('columnheader', { name: /外发类型/ })
     const handoff = screen.getByRole('columnheader', { name: /转迅得研发电控设计/ })
     expect(headers.indexOf(type)).toBeLessThan(headers.indexOf(handoff))

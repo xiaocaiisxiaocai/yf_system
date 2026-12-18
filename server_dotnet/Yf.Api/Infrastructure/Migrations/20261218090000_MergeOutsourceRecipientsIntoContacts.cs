@@ -9,9 +9,11 @@ public sealed class MergeOutsourceRecipientsIntoContacts : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.AlterColumn<string>("email", "oem_company_contacts",
-            type: "varchar(254)", maxLength: 254, nullable: true,
-            oldClrType: typeof(string), oldType: "varchar(128)", oldMaxLength: 128, oldNullable: true);
+        // MySQL 8 normalizes a collation-only column when replaying SHOW CREATE TABLE.
+        migrationBuilder.Sql("""
+            ALTER TABLE oem_company_contacts
+            MODIFY COLUMN email varchar(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL;
+            """);
         migrationBuilder.AddColumn<bool>("outsource_recipient", "oem_company_contacts",
             type: "tinyint(1)", nullable: false, defaultValue: false);
         migrationBuilder.AddColumn<bool>("transfer_recipient", "oem_company_contacts",
@@ -117,8 +119,9 @@ public sealed class MergeOutsourceRecipientsIntoContacts : Migration
             """);
         migrationBuilder.DropColumn("outsource_recipient", "oem_company_contacts");
         migrationBuilder.DropColumn("transfer_recipient", "oem_company_contacts");
-        migrationBuilder.AlterColumn<string>("email", "oem_company_contacts",
-            type: "varchar(128)", maxLength: 128, nullable: true,
-            oldClrType: typeof(string), oldType: "varchar(254)", oldMaxLength: 254, oldNullable: true);
+        migrationBuilder.Sql("""
+            ALTER TABLE oem_company_contacts
+            MODIFY COLUMN email varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NULL;
+            """);
     }
 }
