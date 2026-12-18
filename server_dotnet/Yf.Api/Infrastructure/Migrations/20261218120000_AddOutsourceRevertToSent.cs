@@ -13,7 +13,13 @@ public sealed class AddOutsourceRevertToSent : Migration
 {
     protected override void Up(MigrationBuilder migrationBuilder)
     {
-        migrationBuilder.AddColumn<string>("last_sent_state", "outsource_items", type: "mediumtext", nullable: true);
+        migrationBuilder.AddColumn<string>(
+                name: "last_sent_state",
+                table: "outsource_items",
+                type: "mediumtext",
+                nullable: true,
+                collation: "utf8mb4_unicode_ci")
+            .Annotation("MySql:CharSet", "utf8mb4");
 
         // An empty database has no catalog yet: BootstrapSeedCatalog adds this row after the migration chain.
         migrationBuilder.Sql("""
