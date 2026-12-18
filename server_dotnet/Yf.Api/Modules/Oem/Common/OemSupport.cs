@@ -39,15 +39,14 @@ internal static class OemValidation
         return text;
     }
 
-    public static string Email(string? value)
+    public static string ContactEmail(string? value)
     {
         var text = value?.Trim() ?? string.Empty;
-        if (text.EnumerateRunes().Count() > 128 || !System.Net.Mail.MailAddress.TryCreate(text, out _))
-            throw ApiException.BadRequest("邮箱格式不正确或超过 128 字符");
+        if (text.Length == 0) throw ApiException.BadRequest("请输入邮箱");
+        if (text.EnumerateRunes().Count() > 254 || !System.Net.Mail.MailAddress.TryCreate(text, out _))
+            throw ApiException.BadRequest("邮箱格式不正确或超过 254 字符");
         return text;
     }
-
-    public static string? OptionalEmail(string? value) => string.IsNullOrWhiteSpace(value) ? null : Email(value);
 
     public static ulong ExpectedVersion(ulong? version) =>
         version ?? throw ApiException.BadRequest("缺少数据版本号，请刷新后重试");

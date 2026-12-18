@@ -13,8 +13,7 @@ interface DirectoryPanelProps {
   onAccountCreated: (company: Company) => Promise<void>
   onAccountStatusToggled: (company: Company, account: VendorAccount, nextStatus: 'ACTIVE' | 'DISABLED') => void
   onAccountDeleted: (company: Company, account: VendorAccount) => Promise<void>
-  vendorEmails?: ReadonlySet<string>
-  onContactsChanged: (synced?: boolean) => void
+  onContactsChanged: () => void
 }
 
 interface DirectoryRow {
@@ -38,7 +37,7 @@ export default function DirectoryPanel(props: DirectoryPanelProps) {
     onAccountCreated: props.onAccountCreated, onAccountStatusToggled: props.onAccountStatusToggled, onAccountDeleted: props.onAccountDeleted,
   })
   const contacts = useContactsSection({
-    company, vendorEmails: props.vendorEmails, enabled: showContacts, refreshVersion: props.contactsRefreshVersion, onChanged: props.onContactsChanged,
+    company, enabled: showContacts, refreshVersion: props.contactsRefreshVersion, onChanged: props.onContactsChanged,
   })
 
   const accountRows = showAccounts ? accounts.rows : []
@@ -82,7 +81,7 @@ export default function DirectoryPanel(props: DirectoryPanelProps) {
         {showContacts && contacts.notices}
         <ResizableTable tableId="oem-company-directory" className="account-table oem-account-table" size="small" rowKey="key"
           loading={loading} data={rows} pagination={false}
-          scroll={{ x: (showAccounts ? 604 : 0) + (showContacts ? 588 : 0) }}
+          scroll={{ x: (showAccounts ? 604 : 0) + (showContacts ? 670 : 0) }}
           noDataElement={<Empty description="暂无账号或联络人" />} columns={columns as never} />
         {showAccounts && accounts.modal}
         {showContacts && contacts.modal}

@@ -65,7 +65,20 @@ function storage(): Storage | undefined {
   try { return globalThis.localStorage ?? undefined } catch { return undefined }
 }
 
-type RawColumnLayout = { hidden?: unknown; widths?: unknown; order?: unknown; pinned?: unknown }
+type RawColumnLayout = { hidden?: unknown; widths?: unknown; order?: unknown; pinned?: unknown; arrangementVersion?: unknown }
+
+const OUTSOURCE_ARRANGEMENT_VERSION = 1
+const isOutsourceItemsLayout = (key: string) => /^yf:table-columns:outsource-items:[^:]+$/.test(key)
+const outsourceDefaultFrozenKeys = new Set(['serialNo', 'outsourceDate', 'status', 'workOrderNo', 'customer', 'machineModel'])
+
+function migrateColumnArrangement(storageKey: string, layout: RawColumnLayout): RawColumnLayout {
+  if (!isOutsourceItemsLayout(storageKey) || layout.arrangementVersion === OUTSOURCE_ARRANGEMENT_VERSION) return layout
+  // Read legacy preferences against the new page defaults. Keep other columns in the user's order.
+  const order = Array.isArray(layout.order)
+    ? layout.order.filter(key => !outsourceDefaultFrozenKeys.has(key))
+    : undefined
+  return { ...layout, pinned: undefined, order }
+}
 
 function readRawColumnLayout(storageKey: string): RawColumnLayout | null {
   try {
@@ -73,7 +86,7 @@ function readRawColumnLayout(storageKey: string): RawColumnLayout | null {
     if (!raw) return null
     const parsed: unknown = JSON.parse(raw)
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
-    return parsed as RawColumnLayout
+    return migrateColumnArrangement(storageKey, parsed as RawColumnLayout)
   } catch {
     return null
   }
@@ -145,6 +158,7 @@ export function writeColumnLayout(storageKey: string, layout: ColumnLayout, know
     if (!next.hidden.length && !Object.keys(next.widths).length && isDefaultArrangement(next)) store.removeItem(storageKey)
     else store.setItem(storageKey, JSON.stringify({
       hidden: next.hidden, widths: next.widths,
+      ...(isOutsourceItemsLayout(storageKey) ? { arrangementVersion: OUTSOURCE_ARRANGEMENT_VERSION } : {}),
       ...(next.order?.length ? { order: next.order } : {}),
       ...(next.pinned !== undefined ? { pinned: next.pinned } : {}),
     }))

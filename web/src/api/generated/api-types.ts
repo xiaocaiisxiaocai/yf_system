@@ -894,7 +894,6 @@ export interface OemChangePasswordRequest {
 
 export interface OemCompanyContactDelete {
   expectedEmail: string
-  syncVendorEmail: boolean
 }
 
 export interface OemCompanyContactImportRequest {
@@ -918,15 +917,16 @@ export interface OemCompanyContactResponse {
   status: string
   createdAt: string
   updatedAt: string
+  outsourceRecipient: boolean
+  transferRecipient: boolean
 }
 
 export interface OemCompanyContactUpsert {
   name: string
   email?: string | null
   sortNo?: number | null
-  syncVendorEmail: boolean
+  outsourceRecipient?: boolean | null
   expectedEmail?: string | null
-  replaceVendorEmail: boolean
 }
 
 export interface OemCompanyExportRow {
@@ -960,6 +960,7 @@ export interface OemCompanyListItemResponse {
   contactCount: number
   allowElectricalHandoff: boolean
   accountNames?: Array<string> | null
+  hasOutsourceRecipients?: boolean | null
 }
 
 export interface OemCompanyOptionResponse {
@@ -987,6 +988,7 @@ export interface OemCompanyResponse {
   createdAt: string
   updatedAt: string
   allowElectricalHandoff: boolean
+  hasOutsourceRecipients?: boolean | null
 }
 
 export interface OemCompanyUpsert {
@@ -2223,33 +2225,6 @@ export interface OutsourceVendorColumn {
   title: string
 }
 
-export interface OutsourceVendorEmailCreate {
-  vendorId?: number | null
-  email?: string | null
-}
-
-export interface OutsourceVendorEmailImportRequest {
-  rows?: Array<OutsourceVendorEmailImportRow> | null
-}
-
-export interface OutsourceVendorEmailImportRow {
-  rowNumber: number
-  vendorName?: string | null
-  email?: string | null
-}
-
-export interface OutsourceVendorEmailResponse {
-  id: number
-  vendorId: number
-  vendorName: string
-  email: string
-  updatedAt: string
-}
-
-export interface OutsourceVendorEmailUpdate {
-  email?: string | null
-}
-
 export interface OutsourceVendorPageResponse {
   columns: Array<OutsourceVendorColumn>
   list: Array<OutsourceVendorRow>
@@ -2273,6 +2248,34 @@ export interface OutsourceVendorRow {
   values: Record<string, string | null>
   fileCount: number
   purgedFileCount: number
+}
+
+export interface OutsourceVendorScopeBatchPreview {
+  userIds: Array<number>
+}
+
+export interface OutsourceVendorScopeBatchResponse {
+  users: Array<OutsourceVendorScopeBatchUser>
+  vendors: Array<OutsourceVendorResponse>
+  canGrantAll: boolean
+}
+
+export interface OutsourceVendorScopeBatchTarget {
+  userId: number
+  expectedVersion: number
+}
+
+export interface OutsourceVendorScopeBatchUpdate {
+  users: Array<OutsourceVendorScopeBatchTarget>
+  all: boolean
+  vendorIds: Array<number>
+}
+
+export interface OutsourceVendorScopeBatchUser {
+  userId: number
+  version: number
+  all: boolean
+  vendorIds: Array<number>
 }
 
 export interface OutsourceVendorScopeResponse {
@@ -2808,6 +2811,10 @@ export interface SpecArchiveResponse {
   entries: Array<SpecArchiveEntry>
 }
 
+export interface SpecBatchDownloadRequest {
+  fileIds?: Array<number> | null
+}
+
 export interface SpecEventRequest {
   action: string
   result: string
@@ -3177,6 +3184,8 @@ export interface ApiResponses {
   "GET /admin/users/export": PageResponseOfUserResponse
   "POST /admin/users/import": AdminImportResponse
   "POST /admin/users/scope-preview": Array<UserScopePreviewResponse>
+  "PUT /admin/users/vendor-scope/batch": EmptyResponse
+  "POST /admin/users/vendor-scope/batch/preview": OutsourceVendorScopeBatchResponse
   "DELETE /admin/users/{id}": EmptyResponse
   "PUT /admin/users/{id}": UserResponse
   "GET /admin/users/{id}/access": UserAccessResponse
@@ -3310,6 +3319,7 @@ export interface ApiResponses {
   "POST /oem/outsource-items/{id}/electrical-handoff": OutsourceVendorRow
   "GET /oem/outsource-items/{id}/files": OutsourceItemFilesResponse
   "GET /oem/outsource-items/{id}/function-spec": OutsourceFunctionSpecResponse
+  "POST /oem/outsource-items/{id}/function-spec/batch-download": Blob
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
   "GET /oem/outsource-items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": Blob
@@ -3380,6 +3390,7 @@ export interface ApiResponses {
   "GET /outsource/items/{id}/changes": Array<OutsourceItemChangeResponse>
   "GET /outsource/items/{id}/files": OutsourceItemFilesResponse
   "GET /outsource/items/{id}/function-spec": OutsourceFunctionSpecResponse
+  "POST /outsource/items/{id}/function-spec/batch-download": Blob
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive": SpecArchiveResponse
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/content": Blob
   "GET /outsource/items/{id}/function-spec/files/{fileId}/archive/{entryId}/download": Blob
@@ -3421,13 +3432,7 @@ export interface ApiResponses {
   "GET /outsource/settings/types": Array<OutsourceTypeResponse>
   "POST /outsource/settings/types": OutsourceTypeResponse
   "PUT /outsource/settings/types/{id}": OutsourceTypeResponse
-  "GET /outsource/settings/vendor-emails": Array<OutsourceVendorEmailResponse>
-  "POST /outsource/settings/vendor-emails": OutsourceVendorEmailResponse
-  "POST /outsource/settings/vendor-emails/import": AdminImportResponse
-  "DELETE /outsource/settings/vendor-emails/{id}": EmptyResponse
-  "PUT /outsource/settings/vendor-emails/{id}": OutsourceVendorEmailResponse
   "GET /outsource/settings/vendors": Array<OutsourceVendorResponse>
-  "GET /outsource/settings/vendors/{id}/email-suggestions": Array<string>
   "GET /outsource/sync-control": OutsourceSyncStatusResponse
   "GET /outsource/sync-status": OutsourceSyncStatusResponse
   "GET /permissions": Array<PermissionResponse>

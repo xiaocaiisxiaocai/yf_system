@@ -26,14 +26,14 @@ public sealed class OemNotificationTests
     }
 
     [Fact(Timeout = 240_000)]
-    public async Task MissingVendorContactsAreAuditedWithoutFallingBackToSharedAccountEmail()
+    public async Task OutsourceOnlyContactsNeverReceiveTransferMailOrFallBackToSharedAccountEmail()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
         var world = await OutboundWorldAsync(host, ct);
         await using (var connection = await host.OpenAsync(ct))
         {
-            await connection.ExecuteAsync("DELETE FROM oem_company_contacts WHERE oem_company_id=@CompanyId; UPDATE oem_accounts SET email='legacy-account@example.invalid' WHERE oem_company_id=@CompanyId", new { world.CompanyId });
+            await connection.ExecuteAsync("UPDATE oem_company_contacts SET outsource_recipient=1,transfer_recipient=0 WHERE oem_company_id=@CompanyId; UPDATE oem_accounts SET email='legacy-account@example.invalid' WHERE oem_company_id=@CompanyId", new { world.CompanyId });
         }
         var draft = await CreateOutboundAsync(world, "无联络人邮箱", ct);
         var id = TransferId(draft);
@@ -96,7 +96,12 @@ public sealed class OemNotificationTests
             "WHERE event_type='OEM_TRANSFER_RELEASED' ORDER BY id LIMIT 1", transaction: tx);
         Assert.True((await policy.EvaluateAsync(conn, tx, Info(vendorMail), ct)).Allowed);
         await conn.ExecuteAsync("""
-            UPDATE oem_company_contacts SET email='changed@vendor.invalid'
+            UPDATE oem_company_contacts SET transfer_recipient=0,outsource_recipient=1
+            WHERE oem_company_id=@CompanyId AND email=@RecipientEmail;
+            """, new { CompanyId = world.CompanyId, vendorMail.RecipientEmail }, tx);
+        Assert.False((await policy.EvaluateAsync(conn, tx, Info(vendorMail), ct)).Allowed);
+        await conn.ExecuteAsync("""
+            UPDATE oem_company_contacts SET transfer_recipient=1,email='changed@vendor.invalid'
             WHERE oem_company_id=@CompanyId AND email=@RecipientEmail;
             """, new { CompanyId = world.CompanyId, vendorMail.RecipientEmail }, tx);
         Assert.False((await policy.EvaluateAsync(conn, tx, Info(vendorMail), ct)).Allowed);

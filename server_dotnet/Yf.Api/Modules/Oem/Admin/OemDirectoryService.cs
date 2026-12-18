@@ -25,10 +25,9 @@ public sealed record OemCompanyContactUpsert(
     [property: JsonRequired] string Name,
     string? Email,
     int? SortNo = null,
-    bool SyncVendorEmail = false,
-    string? ExpectedEmail = null,
-    bool ReplaceVendorEmail = false);
-public sealed record OemCompanyContactDelete([property: JsonRequired] string ExpectedEmail, bool SyncVendorEmail = false);
+    bool? OutsourceRecipient = null,
+    string? ExpectedEmail = null);
+public sealed record OemCompanyContactDelete([property: JsonRequired] string ExpectedEmail);
 public sealed record OemAccountImportRow(
     int RowNumber,
     [property: JsonRequired] string CompanyName,
@@ -66,8 +65,7 @@ public sealed record OemRecipientRemovalRequest(bool Removed);
 /// <summary>People to put back on the notification list (re-import).</summary>
 public sealed record OemRecipientRestoreRequest(ulong[]? UserIds);
 
-public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory, OemAuditWriter audit,
-    OutsourceVendorEmailService vendorEmails)
+public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> dbFactory, OemAuditWriter audit)
 {
     internal const int MaximumCompanyImportRows = 500;
     internal const int MaximumAccountImportRows = 100;
@@ -115,6 +113,7 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
                 uow.Db.OemAccounts.LongCount(account => account.OemCompanyId == company.Id && account.Status == OemStatus.Active),
                 uow.Db.OemCompanyContacts.LongCount(contact => contact.OemCompanyId == company.Id),
                 company.AllowElectricalHandoff,
+                null,
                 null))
             .ToArrayAsync(ct);
         // Account names follow the account-list rule; contact-only managers keep seeing counts only.
@@ -127,6 +126,19 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
             var names = accounts.GroupBy(account => account.OemCompanyId)
                 .ToDictionary(group => group.Key, group => group.Select(account => account.EmployeeNo).ToArray());
             rows = rows.Select(row => row with { AccountNames = names.GetValueOrDefault(row.Id, []) }).ToArray();
+        }
+        if (rows.Length > 0 && codes.Contains(OutsourcePermissions.Settings) && codes.Contains(OutsourcePermissions.RecipientSettings))
+        {
+            var scope = await OutsourceVendorScope.LoadAsync(uow.Db, current.Id, ct);
+            var ids = rows.Where(row => scope.All || scope.VendorIds.Contains(row.Id)).Select(row => row.Id).ToArray();
+            if (ids.Length > 0)
+            {
+                var recipients = (await uow.Db.OemCompanyContacts.AsNoTracking()
+                    .Where(contact => ids.Contains(contact.OemCompanyId) && contact.OutsourceRecipient
+                        && contact.Email != null && contact.Email.Trim() != "")
+                    .Select(contact => contact.OemCompanyId).Distinct().ToArrayAsync(ct)).ToHashSet();
+                rows = rows.Select(row => ids.Contains(row.Id) ? row with { HasOutsourceRecipients = recipients.Contains(row.Id) } : row).ToArray();
+            }
         }
         return new OemPageResponse<OemCompanyListItemResponse>(rows, total, page, size);
     }
@@ -174,8 +186,15 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         uow.Db.OemCompanies.Add(company);
         await uow.Db.SaveChangesAsync(ct);
         await audit.WriteAsync(uow, current, "OEM_COMPANY_CREATE", "oem_company", company.Id, new { targetName = company.Name }, ct);
+        var codes = await OemAuthorizer.InternalPermissionsAsync(uow, current.Id, ct);
+        bool? hasRecipients = null;
+        if (codes.Contains(OutsourcePermissions.Settings) && codes.Contains(OutsourcePermissions.RecipientSettings))
+        {
+            var scope = await OutsourceVendorScope.LoadAsync(uow.Db, current.Id, ct);
+            if (scope.All || scope.VendorIds.Contains(company.Id)) hasRecipients = false;
+        }
         await uow.CommitAsync(ct);
-        return CompanyJson(company);
+        return CompanyJson(company) with { HasOutsourceRecipients = hasRecipients };
     }
 
     public async Task<OemImportResponse> ImportCompaniesAsync(OemActor actor, OemCompanyImportRequest request, CancellationToken ct)
@@ -446,6 +465,8 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         var current = await RequireDirectoryActionAsync(uow, actor, OemPermissions.ContactManage, importing ? OemPermissions.ContactImport : null, ct);
         var company = await LockCompanyAsync(uow, companyId, ct);
         if (company.Status != OemStatus.Active) throw ApiException.BadRequest("厂商已被停用，不能新增联络人");
+        var outsourceRecipient = request.OutsourceRecipient == true;
+        if (outsourceRecipient) await RequireOutsourceRecipientAsync(uow, current, companyId, ct);
         if (await uow.Db.OemCompanyContacts.LongCountAsync(contact => contact.OemCompanyId == companyId, ct) >= MaximumContactsPerCompany)
             throw ApiException.BadRequest($"每个厂商最多维护 {MaximumContactsPerCompany} 位联络人");
         if (await uow.Db.OemCompanyContacts.AnyAsync(contact => contact.OemCompanyId == companyId && contact.Name == input.Name, ct))
@@ -454,14 +475,12 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         {
             OemCompanyId = companyId, Name = input.Name, Email = input.Email,
             SortNo = input.SortNo, Status = OemStatus.Active, CreatedBy = current.User.Id,
-            CreatedAt = uow.Now, UpdatedAt = uow.Now,
+            CreatedAt = uow.Now, UpdatedAt = uow.Now, OutsourceRecipient = outsourceRecipient,
         };
         uow.Db.OemCompanyContacts.Add(contact);
         await uow.Db.SaveChangesAsync(ct);
-        if (request.SyncVendorEmail && !importing)
-            await vendorEmails.SyncContactAsync(uow, current.User, contact, null, input.Email, ct);
         await audit.WriteAsync(uow, current, "OEM_COMPANY_CONTACT_CREATE", "oem_company_contact", contact.Id,
-            new { companyId, companyName = company.Name, contact.Name, contact.Email }, ct);
+            new { companyId, companyName = company.Name, contact.Name, contact.Email, contact.OutsourceRecipient }, ct);
         await uow.CommitAsync(ct);
         return ContactJson(contact);
     }
@@ -473,19 +492,23 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
         var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
         var contact = await OemLocks.ForUpdate<OemCompanyContact>(uow.Db, id).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
-        if (request.SyncVendorEmail || request.ExpectedEmail is not null)
+        var previousOutsourceRecipient = contact.OutsourceRecipient;
+        var outsourceRecipient = request.OutsourceRecipient ?? previousOutsourceRecipient;
+        if (outsourceRecipient != previousOutsourceRecipient ||
+            (previousOutsourceRecipient && !string.Equals(contact.Email, input.Email, StringComparison.OrdinalIgnoreCase)))
+            await RequireOutsourceRecipientAsync(uow, current, contact.OemCompanyId, ct);
+        if (request.ExpectedEmail is not null)
             RequireExpectedEmail(contact, request.ExpectedEmail);
-        var previousEmail = contact.Email;
         if (await uow.Db.OemCompanyContacts.AnyAsync(item => item.OemCompanyId == contact.OemCompanyId && item.Id != id && item.Name == input.Name, ct))
             throw ApiException.Conflict("该厂商下已有同名联络人");
         contact.Name = input.Name;
         contact.Email = input.Email;
+        contact.OutsourceRecipient = outsourceRecipient;
         contact.SortNo = input.SortNo;
         contact.UpdatedAt = uow.Now;
         await uow.Db.SaveChangesAsync(ct);
-        if (request.SyncVendorEmail)
-            await vendorEmails.SyncContactAsync(uow, current.User, contact, request.ReplaceVendorEmail ? previousEmail : null, input.Email, ct);
-        await audit.WriteAsync(uow, current, "OEM_COMPANY_CONTACT_UPDATE", "oem_company_contact", id, new { contact.Name, contact.Email }, ct);
+        await audit.WriteAsync(uow, current, "OEM_COMPANY_CONTACT_UPDATE", "oem_company_contact", id,
+            new { contact.Name, contact.Email, previousOutsourceRecipient, contact.OutsourceRecipient }, ct);
         await uow.CommitAsync(ct);
         return ContactJson(contact);
     }
@@ -497,18 +520,26 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
             throw ApiException.Conflict("联络人邮箱已变更，请刷新后重试");
     }
 
+    private static async Task RequireOutsourceRecipientAsync(OemUnitOfWork uow, InternalOemActor actor, ulong companyId, CancellationToken ct)
+    {
+        var codes = await OemAuthorizer.InternalPermissionsAsync(uow, actor.Id, ct);
+        if (!codes.Contains(OutsourcePermissions.Settings) || !codes.Contains(OutsourcePermissions.RecipientSettings))
+            throw ApiException.Forbidden();
+        (await OutsourceVendorScope.LoadAsync(uow.Db, actor.Id, ct)).Require(companyId);
+    }
+
     public async Task DeleteCompanyContactAsync(OemActor actor, ulong id, OemCompanyContactDelete request, CancellationToken ct)
     {
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
         var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
         var contact = await OemLocks.ForUpdate<OemCompanyContact>(uow.Db, id).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
         RequireExpectedEmail(contact, request.ExpectedEmail);
-        if (request.SyncVendorEmail)
-            await vendorEmails.SyncContactAsync(uow, current.User, contact, contact.Email, null, ct);
+        if (contact.OutsourceRecipient)
+            await RequireOutsourceRecipientAsync(uow, current, contact.OemCompanyId, ct);
         uow.Db.OemCompanyContacts.Remove(contact);
         await uow.Db.SaveChangesAsync(ct);
         await audit.WriteAsync(uow, current, "OEM_COMPANY_CONTACT_DELETE", "oem_company_contact", id,
-            new { companyId = contact.OemCompanyId, contact.Name, contact.Email }, ct);
+            new { companyId = contact.OemCompanyId, contact.Name, contact.Email, contact.OutsourceRecipient }, ct);
         await uow.CommitAsync(ct);
     }
 
@@ -601,11 +632,10 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         results.Count(row => row.Status == "CREATED"), results.Count(row => row.Status == "SKIPPED"),
         results.Count(row => row.Status == "FAILED"), results);
 
-    private static (string Name, string? Email, int SortNo) ValidateCompanyContact(OemCompanyContactUpsert request)
+    private static (string Name, string Email, int SortNo) ValidateCompanyContact(OemCompanyContactUpsert request)
     {
         var name = OemValidation.RequiredText(request.Name, "联络人姓名", 64);
-        var email = OemValidation.OptionalEmail(request.Email);
-        if (email is null) throw ApiException.BadRequest("请输入邮箱");
+        var email = OemValidation.ContactEmail(request.Email);
         var sortNo = request.SortNo ?? 0;
         if (sortNo is < 0 or > 9999) throw ApiException.BadRequest("排序需为 0–9999");
         return (name, email, sortNo);
@@ -613,7 +643,7 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
 
     private static OemCompanyContactResponse ContactJson(OemCompanyContact contact) => new(
         contact.Id, contact.OemCompanyId, contact.Name, contact.Email, contact.SortNo,
-        contact.Status, contact.CreatedAt, contact.UpdatedAt);
+        contact.Status, contact.CreatedAt, contact.UpdatedAt, contact.OutsourceRecipient, contact.TransferRecipient);
 
     public async Task<IReadOnlyList<OemAccountResponse>> ListAccountsAsync(OemActor actor, ulong companyId, CancellationToken ct)
     {

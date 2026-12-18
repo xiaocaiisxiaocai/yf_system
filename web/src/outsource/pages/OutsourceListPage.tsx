@@ -779,6 +779,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
     </div>}
     {error ? <LoadError message="外发工令加载失败" onRetry={() => { void loadReference().catch(() => undefined); void load() }} />
       : <ResizableTable<Item> tableId="outsource-items" className="page-table outsource-table" rowKey="id" loading={loading} data={items} columns={columns}
+        lockedKeys={['serialNo', 'outsourceDate', 'status', 'workOrderNo', '操作']}
         rowClassName={(item) => [item.status === 'PAUSED' ? 'outsource-row--paused' : item.status === 'CANCELLED' ? 'outsource-row--cancelled' : 'outsource-row--normal',
           item.closed ? 'outsource-row--closed' : ''].filter(Boolean).join(' ')}
         onChange={(_, sorter, __, extra) => {

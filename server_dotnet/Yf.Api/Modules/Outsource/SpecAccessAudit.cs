@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -9,6 +10,7 @@ using Yf.Api.Modules.Oem.Common;
 namespace Yf.Api.Modules.Outsource;
 
 public sealed record SpecEventRequest(string Action, string Result, string Ticket);
+public sealed record SpecBatchDownloadRequest(ulong[]? FileIds);
 
 /// <summary>Only explicit HTTP requests enter this service. Background warm-ups never count as user activity.</summary>
 public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, AuditService audit)
@@ -144,6 +146,85 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
     internal IResult Download(OemActor actor, ulong id, ulong fileId, Func<Task<OutsourceFunctionSpecContent>> load,
         int? entryId = null, string? archiveVersion = null) =>
         new DownloadResult(this, actor, id, fileId, load, entryId, archiveVersion);
+
+    private const int MaxBatchFiles = 100;
+    private const long MaxBatchBytes = 500L * 1024 * 1024;
+    private static readonly SemaphoreSlim BatchSlots = new(2, 2);
+
+    internal IResult DownloadBatch(OemActor actor, ulong id, SpecBatchDownloadRequest request,
+        Func<ulong, Task<OutsourceFunctionSpecContent>> load)
+    {
+        if (request.FileIds is not { Length: >= 1 and <= MaxBatchFiles } requested)
+            throw ApiException.BadRequest($"每次请选择 1 到 {MaxBatchFiles} 个文件");
+        return new BatchDownloadResult(this, actor, id, requested.Distinct().ToArray(), load);
+    }
+
+    private sealed class BatchDownloadResult(SpecAccessAudit owner, OemActor actor, ulong id,
+        ulong[] files, Func<ulong, Task<OutsourceFunctionSpecContent>> load) : IResult
+    {
+        public async Task ExecuteAsync(HttpContext context)
+        {
+            var ct = context.RequestAborted;
+            if (!await BatchSlots.WaitAsync(0, ct))
+                throw new ApiException(503, 50301, "批量下载繁忙，请稍后重试");
+            string? directory = null;
+            var attempted = new Dictionary<ulong, OutsourceFunctionSpecContent?>();
+            var success = false;
+            try
+            {
+                directory = SpecArchiveService.CreateTemporary();
+                var zipPath = Path.Combine(directory, "download.zip");
+                long remaining = MaxBatchBytes;
+                var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                await using (var zip = File.Create(zipPath))
+                using (var archive = new ZipArchive(zip, ZipArchiveMode.Create, leaveOpen: true))
+                {
+                    foreach (var fileId in files)
+                    {
+                        ct.ThrowIfCancellationRequested();
+                        attempted.Add(fileId, null);
+                        var content = await load(fileId);
+                        attempted[fileId] = content;
+                        try
+                        {
+                            await using var input = File.OpenRead(content.Path);
+                            if (input.Length > remaining)
+                                throw ApiException.BadRequest("批量下载总大小不能超过 500 MB，请分批下载");
+                            remaining -= input.Length;
+                            var name = Path.GetFileName(content.FileName.Replace('\\', '/')).Replace(':', '_');
+                            if (name is "" or "." or "..") name = $"file-{fileId}";
+                            var entryName = name;
+                            for (int suffix = 2; !names.Add(entryName); suffix++)
+                                entryName = $"{Path.GetFileNameWithoutExtension(name)} ({suffix}){Path.GetExtension(name)}";
+                            await using var entry = archive.CreateEntry(entryName, CompressionLevel.NoCompression).Open();
+                            await input.CopyToAsync(entry, ct);
+                        }
+                        finally
+                        {
+                            if (content.TemporaryDirectory is { } temporary) SpecArchiveService.DeleteTemporary(temporary);
+                        }
+                    }
+                }
+                context.Response.Headers.CacheControl = "private, no-store";
+                context.Response.Headers.XContentTypeOptions = "nosniff";
+                await using var output = File.OpenRead(zipPath);
+                var workOrderNo = attempted.Values.First()?.WorkOrderNo;
+                var downloadName = $"功能规范书-{workOrderNo ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture)}.zip";
+                await Results.File(output, "application/zip", downloadName).ExecuteAsync(context);
+                success = context.Response.StatusCode == StatusCodes.Status200OK && !ct.IsCancellationRequested;
+            }
+            finally
+            {
+                try
+                {
+                    if (directory != null) SpecArchiveService.DeleteTemporary(directory);
+                    foreach (var (fileId, content) in attempted)
+                        await owner.RecordAsync(actor, id, fileId, content?.SpecificationName, content, success, CancellationToken.None, download: true);
+                }
+                finally { BatchSlots.Release(); }
+            }
+        }
+    }
 
     private sealed class DownloadResult(SpecAccessAudit owner, OemActor actor, ulong id, ulong fileId,
         Func<Task<OutsourceFunctionSpecContent>> load, int? entryId, string? archiveVersion) : IResult

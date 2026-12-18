@@ -101,7 +101,7 @@ export const PERMISSION_AREAS: PermissionArea[] = [
     { id: 'vendor', name: '厂商与账号', items: [
       see('oem:directory_view', '查看厂商与账号', '厂商与共享账号只读，不含厂商联络人或对接联络表。'),
       act('oem:company_manage', '维护厂商', '新增、编辑、启停厂商，调整转电控开关。'),
-      act('oem:contact_manage', '维护联络人', '新增、修改、启停和删除厂商联络人。同步外协邮箱另需业务设定和维护邮件收件人权限。'),
+      act('oem:contact_manage', '维护联络人', '新增、修改、启停和删除厂商联络人。设置外协收件或更改已指定的收件地址另需业务设定和维护邮件收件人权限。'),
       act('oem:account_manage', '维护账号', '维护厂商登录账号。启停、重置密码与批量导入导出另行授权。'),
       risk('oem:account_reset', '重置厂商账号密码', '为厂商登录账号重置密码。', { requires: 'oem:account_manage' }),
       risk('oem:account_status', '启停厂商账号', '启用或停用厂商登录账号。', { requires: 'oem:account_manage' }),
@@ -119,7 +119,7 @@ export const PERMISSION_AREAS: PermissionArea[] = [
       act('outsource:settings', '业务设定', '维护外发类型和客户简称。邮件收件人与抄送设置另行授权。'),
       act('outsource:field_settings', '栏位设定', '维护栏位和显示顺序。填写人、厂商可见范围和变更通知需另行授权。'),
       risk('outsource:field_access', '栏位权限与通知', '调整填写人、厂商可见性和变更通知。关闭通知可能将部分待通知工令改为已发送。', { requires: 'outsource:field_settings' }),
-      risk('outsource:recipient_settings', '维护邮件收件人', '维护厂商邮箱（外协管理设定 → 外协邮箱）和默认抄送，影响后续外发和电控交接邮件。', { requires: 'outsource:settings' }),
+      risk('outsource:recipient_settings', '维护邮件收件人', '维护默认抄送。另有维护联络人权限时，可在厂商联络人中指定外协收件，影响后续外发和电控交接邮件。', { requires: 'outsource:settings' }),
     ] },
     { id: 'ipms', name: 'IPMS 资料', note: '连接设置从「外发工令设定」进入，查看资料和同步工令各自授权。', items: [
       see('outsource:ipms_view', '查看 IPMS 资料', '查看 IPMS 工令资料与抓取进度。'),

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
 using Yf.Api.Infrastructure.Entities;
 using Yf.Api.Modules.Admin;
+using Yf.Api.Modules.Oem.Data;
 
 namespace Yf.Api.Modules.Outsource;
 
@@ -165,8 +166,8 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         var to = await ModuleRecipientsAsync(context, OutsourceDefaultCcModules.ElectricalHandoff, ct);
         if (to.Length == 0) return false;
 
-        var vendorEmails = await context.OutsourceVendorEmails.AsNoTracking().Where(x => x.VendorId == item.VendorId)
-            .OrderBy(x => x.Id).Select(x => x.Email).ToArrayAsync(ct);
+        var vendorEmails = await RecipientContacts(context).Where(x => x.OemCompanyId == item.VendorId)
+            .OrderBy(x => x.Id).Select(x => x.Email!).ToArrayAsync(ct);
         // This prefix is outside the format accepted for a purchasing confirmation requestKey.
         var requestKey = $"electrical:{Guid.NewGuid():N}";
         var vendorVisible = (await OutsourceFieldLayout.LoadAsync(context, ct)).VendorColumns.Select(column => column.Key)
@@ -186,11 +187,16 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         context.OutsourceMails.Add(mail);
         await context.SaveChangesAsync(ct);
         context.OutsourceMailRecipients.AddRange(to.Select(x => Recipient(mail.Id, "TO", x, "MODULE"))
-            .Concat(vendorEmails.Select(email => Recipient(mail.Id, "CC", new Address(email.Trim(), null, null), "VENDOR"))));
+            .Concat(vendorEmails.Select(email => email.Trim()).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(email => Recipient(mail.Id, "CC", new Address(email, null, null), "VENDOR"))));
         context.OutsourceMailItems.Add(new OutsourceMailItem { MailId = mail.Id, ItemId = item.Id, WorkOrderNo = item.WorkOrderNo });
         await context.SaveChangesAsync(ct);
         return true;
     }
+
+    private static IQueryable<OemCompanyContact> RecipientContacts(YfDbContext context) =>
+        context.OemCompanyContacts.AsNoTracking()
+            .Where(contact => contact.OutsourceRecipient && contact.Email != null && contact.Email.Trim() != "");
 
     private static IQueryable<OutsourceMail> VisibleMail(YfDbContext context, OutsourceVendorScope scope)
     {
@@ -214,11 +220,12 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         await reference.LoadValuesAsync(context, items, ct);
         var responses = items.ToDictionary(x => x.Id, reference.Json);
         var vendorFields = reference.Layout.MailWorkbookFields();
-        // Vendors are the ODM/OEMA directory; recipients are each vendor's own outsourcing addresses (外协邮箱),
-        // not its ODM/OEMA contacts.
+        // Only the contacts selected for outsourcing belong on this recipient list.
         var vendors = await context.OemCompanies.AsNoTracking().ToDictionaryAsync(x => x.Id, ct);
-        var contacts = (await context.OutsourceVendorEmails.AsNoTracking()
-            .OrderBy(x => x.Id).ToArrayAsync(ct)).ToLookup(x => x.VendorId);
+        var companyIds = rows.Select(row => row.VendorId).Concat(rows.Where(row => row.NotifiedVendorId != null)
+            .Select(row => row.NotifiedVendorId!.Value)).Distinct().ToArray();
+        var contacts = (await RecipientContacts(context).Where(contact => companyIds.Contains(contact.OemCompanyId))
+            .OrderBy(x => x.Id).Select(x => new { x.OemCompanyId, x.Email }).ToArrayAsync(ct)).ToLookup(x => x.OemCompanyId);
 
         var problems = new List<string>();
         foreach (var item in items)
@@ -234,12 +241,12 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
             .GroupBy(x => x.NotifiedVendorId!.Value).OrderBy(g => g.Key).ToArray();
         foreach (var vendorId in notices.Select(g => g.Key).Concat(withdrawals.Select(g => g.Key)).Distinct())
         {
-            if (!contacts[vendorId].Any()) problems.Add($"厂商「{vendors[vendorId].Name}」没有外协邮箱，请在「外协管理设定 → 外协邮箱」中维护");
+            if (!contacts[vendorId].Any()) problems.Add($"厂商「{vendors[vendorId].Name}」未指定外协收件人，请在「外协管理设定 → 厂商与账号」中维护");
         }
         if (problems.Count > 0) throw ApiException.BadRequest(string.Join("；", problems.Take(10)) + (problems.Count > 10 ? $"……共 {problems.Count} 项" : ""));
 
         var defaultCc = await ModuleRecipientsAsync(context, OutsourceDefaultCcModules.Notice, ct);
-        Address[] To(ulong vendorId) => contacts[vendorId].Select(x => new Address(x.Email.Trim(), null, null))
+        Address[] To(ulong vendorId) => contacts[vendorId].Select(x => new Address(x.Email!.Trim(), null, null))
             .DistinctBy(x => x.Email, StringComparer.OrdinalIgnoreCase).ToArray();
 
         var drafts = new List<Draft>();

@@ -4686,8 +4686,8 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnName("created_by");
 
                     b.Property<string>("Email")
-                        .HasMaxLength(128)
-                        .HasColumnType("varchar(128)")
+                        .HasMaxLength(254)
+                        .HasColumnType("varchar(254)")
                         .HasColumnName("email");
 
                     b.Property<string>("Name")
@@ -4699,6 +4699,12 @@ namespace Yf.Api.Infrastructure.Migrations
                     b.Property<ulong>("OemCompanyId")
                         .HasColumnType("bigint unsigned")
                         .HasColumnName("oem_company_id");
+
+                    b.Property<bool>("OutsourceRecipient")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(false)
+                        .HasColumnName("outsource_recipient");
 
                     b.Property<int>("SortNo")
                         .ValueGeneratedOnAdd()
@@ -4713,6 +4719,12 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("varchar(16)")
                         .HasDefaultValue("ACTIVE")
                         .HasColumnName("status");
+
+                    b.Property<bool>("TransferRecipient")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("tinyint(1)")
+                        .HasDefaultValue(true)
+                        .HasColumnName("transfer_recipient");
 
                     b.Property<DateTime>("UpdatedAt")
                         .HasColumnType("datetime(3)")

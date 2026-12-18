@@ -1,9 +1,10 @@
 import SpecDownload from './SpecDownload'
+import { downloadName } from './specDownloadName'
 import SpecArchive from './SpecArchive'
 import { SpecReadDetails } from './SpecReadDetails'
 import { useSpecReceipt, type ReportEvent, type LoadBlob } from './useSpecReceipt'
-import { useRef, useState } from 'react'
-import { Button, Empty, Popover, Space, Spin, Tag, Tooltip } from '@arco-design/web-react'
+import { useEffect, useRef, useState } from 'react'
+import { Button, Checkbox, Empty, Message, Popover, Space, Spin, Tag, Tooltip } from '@arco-design/web-react'
 import type { OutsourceFunctionSpecResponse } from '../../api/generated/api-types'
 import { requestErrorMessage } from '../../api/requestError'
 import { fmtSize } from '../../api/types'
@@ -14,8 +15,11 @@ import { FileBlobPreview, type FilePreviewKind, type OemPreviewFile } from '../.
 import { OEM_PREVIEW_MAX_BYTES } from '../../oem/components/oemPreview'
 import { useOem } from '../../oem/OemContext'
 import { extensionOf } from '../../utils/uploadExtensions'
+import { saveBlob } from '../../utils/saveBlob'
 
 type SpecLoad = { status: 'loading' } | { status: 'error'; message: string } | { status: 'ready'; response: OutsourceFunctionSpecResponse }
+
+const MAX_BATCH_FILES = 100
 
 /**
  * 功能规范书 cell (外协清单契约 → 功能规范书): the IPMS specification's name; clicking it lists the specification as IPMS
@@ -31,7 +35,7 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
   loadBlob: LoadBlob
   reportEvent: ReportEvent
 }) {
-  const { realm, permissions } = useOem()
+  const { api, realm, permissions } = useOem()
   const [archive, setArchive] = useState<{ id: number; name: string } | null>(null)
   const [readerFile, setReaderFile] = useState<{ id: number; name: string } | null>(null)
   const canReadDetails = itemId != null && realm === 'internal' && (permissions.has('outsource:spec_read_log') || permissions.has('outsource:spec_download_log'))
@@ -39,8 +43,38 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
   const [load, setLoad] = useState<SpecLoad>({ status: 'loading' })
   const [preview, setPreview] = useState<(OemPreviewFile & { kind: FilePreviewKind }) | null>(null)
   const request = useRef(0)
+  const [selected, setSelected] = useState<number[]>([])
+  const [downloading, setDownloading] = useState(false)
+  const downloadRequest = useRef<AbortController | null>(null)
   const canDownload = load.status === 'ready' && load.response.canDownload && (realm === 'oem' || permissions.has('outsource:spec_download'))
   const canPreview = load.status === 'ready' && load.response.canPreview && (realm === 'oem' || permissions.has('outsource:spec_view'))
+  const fileIds = load.status === 'ready' ? load.response.files.map(file => file.id) : []
+  const selectedIds = fileIds.filter(id => selected.includes(id))
+  const hasBatchDownload = canDownload && itemId != null && fileIds.length > 1
+  const overBatchLimit = selectedIds.length > MAX_BATCH_FILES
+
+  useEffect(() => () => { downloadRequest.current?.abort() }, [])
+
+  const downloadSelected = async () => {
+    if (!hasBatchDownload || itemId == null || !selectedIds.length || overBatchLimit || downloadRequest.current) return
+    const controller = new AbortController()
+    downloadRequest.current = controller
+    setDownloading(true)
+    try {
+      const response = await api.downloadSpecBatch(realm, itemId, selectedIds, controller.signal)
+      if (!controller.signal.aborted) {
+        const fallback = workOrderNo ? `功能规范书-${workOrderNo}.zip` : '功能规范书.zip'
+        saveBlob(response.data, downloadName(response.headers?.['content-disposition'], fallback))
+      }
+    } catch (error) {
+      if (!controller.signal.aborted) Message.error(requestErrorMessage(error, '批量下载失败'))
+    } finally {
+      if (downloadRequest.current === controller) {
+        downloadRequest.current = null
+        setDownloading(false)
+      }
+    }
+  }
 
   const fetchSpec = async () => {
     const sequence = ++request.current
@@ -57,7 +91,10 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
     // A preview, archive or read-detail window is outside the popover: clicking in it must not close the list behind it.
     if (!next && (preview || archive || readerFile)) return
     setVisible(next)
-    if (next) void fetchSpec()
+    if (next) {
+      setSelected([])
+      void fetchSpec()
+    }
     else request.current += 1
   }
 
@@ -70,7 +107,15 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
         {load.status === 'loading' && <div role="status" aria-label="正在加载功能规范书"><Spin /></div>}
         {load.status === 'error' && <LoadError message={load.message} onRetry={() => void fetchSpec()} />}
         {load.status === 'ready' && (load.response.files.length === 0 ? <Empty description="暂无功能规范书" />
-          : <ul className="outsource-files-list">
+          : <>
+          {hasBatchDownload && <Space className="outsource-files-batch">
+            <Checkbox checked={selectedIds.length === fileIds.length} indeterminate={selectedIds.length > 0 && selectedIds.length < fileIds.length}
+              disabled={downloading} onChange={checked => setSelected(checked ? fileIds : [])}>全选文件</Checkbox>
+            <Button size="mini" type="primary" loading={downloading} disabled={!selectedIds.length || overBatchLimit}
+              onClick={() => void downloadSelected()}>批量下载{selectedIds.length > 0 ? `（${selectedIds.length}）` : ''}</Button>
+            {overBatchLimit && <span role="status">每次最多下载 {MAX_BATCH_FILES} 份文件</span>}
+          </Space>}
+          <ul className="outsource-files-list">
             {load.response.files.map((file) => {
               const ext = extensionOf(file.name)
               const kind = specPreviewKind(ext)
@@ -83,6 +128,8 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
                   : undefined
               return <li key={file.id} className="outsource-files-row">
                 <div className="outsource-files-summary">
+                  {hasBatchDownload && <Checkbox aria-label={`选择 ${file.name}`} disabled={downloading} checked={selectedIds.includes(file.id)}
+                    onChange={checked => setSelected(current => checked ? [...current, file.id] : current.filter(id => id !== file.id))} />}
                   <span>{file.name}</span>
                   {file.kind === 'EXPORT' && <Tag size="small" color="arcoblue">规范书</Tag>}
                 </div>
@@ -102,7 +149,7 @@ export default function FunctionSpecPopover({ itemId, workOrderNo, name, loadSpe
                 </div>
               </li>
             })}
-          </ul>)}
+          </ul></>)}
       </div>}>
       <Button type="text" size="mini" aria-label={`功能规范书：${name}`} aria-expanded={visible} className="outsource-spec-trigger">
         <span className="table-cell-text">{name}</span>

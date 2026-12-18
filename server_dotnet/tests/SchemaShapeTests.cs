@@ -134,6 +134,7 @@ public sealed class SchemaShapeTests
         "20261216090200_AddOutsourceSyncView",
         "20261217083845_AddOutsourceTypeVendorSpecVisibility",
         "20261218043000_AddSpecDownloadsAndLogs",
+        "20261218090000_MergeOutsourceRecipientsIntoContacts",
     ];
 
     [Fact]

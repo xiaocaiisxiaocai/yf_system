@@ -26,7 +26,8 @@ public sealed record OemCompanyListItemResponse(
     long ActiveAccountCount,
     long ContactCount,
     bool AllowElectricalHandoff,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? AccountNames = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? AccountNames = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasOutsourceRecipients = null);
 
 /// <summary>A person a vendor may choose to notify when sending files: name only, no employee number.</summary>
 public sealed record OemRecipientChoiceResponse(ulong UserId, string RealName);
@@ -52,7 +53,8 @@ public sealed record OemCompanyResponse(
     string Status,
     DateTime CreatedAt,
     DateTime UpdatedAt,
-    bool AllowElectricalHandoff);
+    bool AllowElectricalHandoff,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasOutsourceRecipients = null);
 
 public sealed record OemAccountResponse(
     ulong Id,
@@ -73,7 +75,9 @@ public sealed record OemCompanyContactResponse(
     int SortNo,
     string Status,
     DateTime CreatedAt,
-    DateTime UpdatedAt);
+    DateTime UpdatedAt,
+    bool OutsourceRecipient,
+    bool TransferRecipient);
 
 public sealed record OemRetentionTemplateResponse(
     ulong Id,

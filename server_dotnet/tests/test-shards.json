@@ -105,7 +105,6 @@
       "Yf.Api.Tests.Oem.OemWriteEntryLimitTests",
       "Yf.Api.Tests.OemIdentityRouteSecurityTests",
       "Yf.Api.Tests.OutsourceSettingsTests",
-      "Yf.Api.Tests.OutsourceVendorEmailTests",
       "Yf.Api.Tests.OutsourceWorkbookTests",
       "Yf.Api.Tests.ProjectMetadataTests",
       "Yf.Api.Tests.SessionMigrationTests"

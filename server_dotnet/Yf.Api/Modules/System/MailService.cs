@@ -203,7 +203,7 @@ public sealed class MailService
             context.AuditLogs.Where(log => Enumerable.Contains(failureActions, log.Action)), 0, 1, ct)).FirstOrDefault();
         var missingOemContacts = scope == "collaboration" ? 0UL : checked((ulong)await context.OemCompanies.LongCountAsync(
             company => company.Status == "ACTIVE" && !context.OemCompanyContacts.Any(contact => contact.OemCompanyId == company.Id
-                && contact.Status == "ACTIVE" && contact.Email != null && contact.Email.Trim() != ""), ct));
+                && contact.TransferRecipient && contact.Status == "ACTIVE" && contact.Email != null && contact.Email.Trim() != ""), ct));
         return new MailStatusResponse(
             configured,
             configured ? cfg.Host : null,

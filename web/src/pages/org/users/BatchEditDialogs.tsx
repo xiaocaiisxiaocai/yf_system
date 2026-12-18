@@ -7,12 +7,13 @@ import {
 } from './shared'
 
 /** 选中账号后出现的批量操作条。 */
-export function BatchToolbar({ batch, selectedCount, onClear, rolesReady, organizationsReady }: {
+export function BatchToolbar({ batch, selectedCount, onClear, rolesReady, organizationsReady, onVendorScope }: {
   batch: BatchEdit
   selectedCount: number
   onClear: () => void
   rolesReady: boolean
   organizationsReady: boolean
+  onVendorScope?: () => void
 }) {
   const { canManage, canGrant, canStatus, pending, disabled, open, submit } = batch
   return (
@@ -26,6 +27,7 @@ export function BatchToolbar({ batch, selectedCount, onClear, rolesReady, organi
             {BATCH_EDIT_LABELS.roleId}
           </Button>
         )}
+        {onVendorScope && <Button size="small" disabled={disabled} onClick={onVendorScope}>批量设置厂商范围</Button>}
         {canManage && <>
           <Button size="small" disabled={disabled} onClick={() => open('networkScope')}>
             {BATCH_EDIT_LABELS.networkScope}

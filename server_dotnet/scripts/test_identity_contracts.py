@@ -597,7 +597,7 @@ def run_identity_lifecycle_checks(client, Client, conn, check):
 
     # An administrator reset and disable must revoke an already active internal session.
     refresh2 = _refresh_cookie(actor)
-    password3 = _password()
+    password3 = "123456"
     client.call("PUT", f"/api/v1/admin/users/{user_id}/password", {"newPassword": password3})
     actor.call("GET", "/api/v1/auth/profile", expected=401)
     Client(client.base).call("POST", "/api/v1/auth/refresh",

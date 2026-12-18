@@ -7,7 +7,6 @@ import { describe, expect, it, vi } from 'vitest'
 import { TABLE_PAGINATION } from '../../components/tablePagination'
 import { OemProvider } from '../../oem/OemContext'
 import { OemApi } from '../../oem/api/OemApi'
-import http from '../../api/client'
 import type { Company, CompanyContact, Page, VendorAccount } from '../../oem/api/types'
 import CompaniesPage from '../../oem/pages/admin/CompaniesPage'
 
@@ -56,6 +55,8 @@ function contact(overrides: Partial<CompanyContact> = {}): CompanyContact {
     companyId: 7,
     name: '陈志明',
     email: 'zm.chen@example.test',
+    outsourceRecipient: false,
+    transferRecipient: true,
     sortNo: 1,
     status: 'ACTIVE',
     createdAt: '2026-10-05T00:00:00Z',
@@ -135,47 +136,67 @@ function findContactsPanel() {
 }
 
 describe('ODM/OEMA 厂商与账号目录', () => {
-  it('新增、编辑及删除联络人均单独确认外协邮箱同步', async () => {
+  it('通过联络人维护多个外协收件人，新增默认不勾选，编辑保留原标记', async () => {
     const user = userEvent.setup()
-    const get = vi.spyOn(http, 'get').mockImplementation(async url => ({
-      data: url.endsWith('/vendors') ? [{ id: 7 }] : [{ vendorId: 7, email: 'zm.chen@example.test' }],
-    } as never))
     const deleteContact = vi.fn().mockResolvedValue(undefined)
     const updateContact = vi.fn().mockResolvedValue(contact())
     const createContact = vi.fn().mockResolvedValue(contact())
-    try {
-      renderDirectory(baseApi({ deleteContact, updateContact, createContact }),
-        ['oem:company_manage', 'oem:contact_manage', 'outsource:settings', 'outsource:recipient_settings'])
-      const panel = await findContactsPanel()
-      await within(panel).findByText('陈志明')
-      await user.click(within(panel).getByRole('button', { name: '新增联络人' }))
-      const create = within(await screen.findByRole('dialog', { name: '新增联络人' }))
-      await user.type(create.getByLabelText('姓名'), '甲')
-      await user.type(create.getByLabelText('邮箱'), 'new@vendor.test')
-      expect(create.getByRole('checkbox')).not.toBeChecked()
-      await user.click(create.getByText('同时添加至外协邮箱'))
-      await user.click(create.getByRole('button', { name: '确定' }))
-      await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, expect.objectContaining({ syncVendorEmail: true })))
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      await user.click(within(panel).getByRole('button', { name: '编辑' }))
-      const edit = within(await screen.findByRole('dialog', { name: '编辑联络人' }))
-      expect(await edit.findByText('已加入外协邮箱')).toBeVisible()
-      await user.clear(edit.getByLabelText('邮箱'))
-      await user.type(edit.getByLabelText('邮箱'), 'next@vendor.test')
-      expect(edit.getByRole('checkbox')).not.toBeChecked()
-      await user.click(edit.getByText('同时更新外协邮箱'))
-      await user.click(edit.getByRole('button', { name: '确定' }))
-      await waitFor(() => expect(updateContact).toHaveBeenCalledWith(41, expect.objectContaining({
-        syncVendorEmail: true, expectedEmail: 'zm.chen@example.test', replaceVendorEmail: true,
-      })))
-      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
-      await user.click(within(panel).getByRole('button', { name: '删除联络人 陈志明' }))
-      const remove = within(await screen.findByRole('dialog', { name: '删除联络人' }))
-      expect(remove.getByRole('checkbox')).not.toBeChecked()
-      await user.click(remove.getByRole('button', { name: '删除' }))
-      await waitFor(() => expect(deleteContact).toHaveBeenCalledWith(41, 'zm.chen@example.test', false))
-    } finally { get.mockRestore() }
+    renderDirectory(baseApi({
+      deleteContact, updateContact, createContact,
+      companies: vi.fn().mockResolvedValue(page([company({ hasOutsourceRecipients: true })])),
+      contacts: vi.fn().mockResolvedValue([
+        contact({ outsourceRecipient: true }),
+        contact({ id: 42, name: '外协负责人', email: 'recipient@example.test', sortNo: 9999, outsourceRecipient: true, transferRecipient: false }),
+      ]),
+    }),
+      ['oem:company_manage', 'oem:contact_manage', 'outsource:settings', 'outsource:recipient_settings'])
+    const panel = await findContactsPanel()
+    await within(panel).findByText('陈志明')
+    expect(within(panel).getByRole('columnheader', { name: /^外协收件/ })).toBeVisible()
+    expect(within(panel).getAllByText('是', { exact: true })).toHaveLength(2)
+    await user.click(within(panel).getByRole('button', { name: '新增联络人' }))
+    const create = within(await screen.findByRole('dialog', { name: '新增联络人' }))
+    await user.type(create.getByLabelText('姓名'), '甲')
+    await user.type(create.getByLabelText('邮箱'), 'new@vendor.test')
+    expect(create.getByRole('checkbox', { name: '外协收件' })).not.toBeChecked()
+    await user.click(create.getByRole('checkbox', { name: '外协收件' }))
+    await user.click(create.getByRole('button', { name: '确定' }))
+    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, expect.objectContaining({ outsourceRecipient: true, sortNo: 9999 })))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await user.click(within(screen.getByRole('row', { name: /陈志明/ })).getByRole('button', { name: '编辑' }))
+    const edit = within(await screen.findByRole('dialog', { name: '编辑联络人' }))
+    const flag = edit.getByRole('checkbox', { name: '外协收件' })
+    expect(flag).toBeChecked()
+    await user.clear(edit.getByLabelText('邮箱'))
+    await user.type(edit.getByLabelText('邮箱'), 'next@vendor.test')
+    expect(flag).toBeChecked()
+    await user.click(flag)
+    await user.click(edit.getByRole('button', { name: '确定' }))
+    await waitFor(() => expect(updateContact).toHaveBeenCalledWith(41, expect.objectContaining({
+      outsourceRecipient: false, expectedEmail: 'zm.chen@example.test',
+    })))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    await user.click(within(panel).getByRole('button', { name: '删除联络人 陈志明' }))
+    const remove = within(await screen.findByRole('dialog', { name: '删除联络人' }))
+    expect(remove.queryByRole('checkbox')).not.toBeInTheDocument()
+    expect(remove.getByText('删除后，该联络人将从外协收件人中移除。')).toBeVisible()
+    await user.click(remove.getByRole('button', { name: '删除' }))
+    await waitFor(() => expect(deleteContact).toHaveBeenCalledWith(41, 'zm.chen@example.test'))
   }, 20000)
+
+  it('厂商不在外协收件管理范围内时，只能看标记和编辑其他资料', async () => {
+    const user = userEvent.setup()
+    renderDirectory(baseApi({ contacts: vi.fn().mockResolvedValue([contact({ outsourceRecipient: true })]) }),
+      ['oem:contact_manage', 'outsource:settings', 'outsource:recipient_settings'])
+    const panel = within(await findContactsPanel())
+    expect(await panel.findByText('是', { exact: true })).toBeVisible()
+    expect(panel.getByRole('button', { name: '删除联络人 陈志明' })).toBeDisabled()
+    await user.click(panel.getByRole('button', { name: '编辑' }))
+    const edit = within(await screen.findByRole('dialog', { name: '编辑联络人' }))
+    expect(edit.getByLabelText('姓名')).not.toBeDisabled()
+    expect(edit.getByLabelText('邮箱')).toBeDisabled()
+    expect(edit.queryByRole('checkbox', { name: '外协收件' })).not.toBeInTheDocument()
+  })
 
   it('仅厂商管理可维护厂商及联络人，不渲染或请求账号列表', async () => {
     const api = baseApi()
@@ -378,7 +399,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await user.type(within(dialog).getByLabelText('姓名'), '新人')
     await user.type(within(dialog).getByLabelText('邮箱'), 'new@example.test')
     await user.click(within(dialog).getByRole('button', { name: '确定' }))
-    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, { name: '新人', email: 'new@example.test', sortNo: 15, syncVendorEmail: false, replaceVendorEmail: false }))
+    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, { name: '新人', email: 'new@example.test', sortNo: 15 }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     await user.click(within(panel).getByRole('button', { name: '编辑' }))

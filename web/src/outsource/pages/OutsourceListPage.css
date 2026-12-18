@@ -207,6 +207,11 @@
   width: min(440px, calc(100vw - 48px));
 }
 
+.outsource-files-batch {
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border-2);
+}
+
 /* 功能规范书 cell: the name is the trigger and stays inside the column. */
 .outsource-spec-trigger {
   max-width: 100%;
