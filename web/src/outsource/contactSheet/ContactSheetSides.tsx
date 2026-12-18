@@ -7,6 +7,7 @@ import { parseClipboardText, parsePeople, stripExcelQuotes, toClipboardText } fr
 import { growToContent } from './growTextarea'
 import { blockAt, blockTextEdits, expandRange, isCovered, isSingleBlock, mergeBlockEdits, splitBlockEdits, type BlockEdit, type BlockGrid } from './sheetBlocks'
 import PeopleEditDialog from './PeopleEditDialog'
+import { useAlignedSideRows } from './alignRows'
 import { lockTextSelectionWhileRangeDragging } from './rangeDrag'
 import {
   sheetApi,
@@ -16,6 +17,25 @@ import {
   deletionSummary, MAX_COLUMN_NAME_LENGTH, MAX_COLUMNS_PER_SIDE, MAX_DEPARTMENTS, MAX_ROWS_PER_SHEET, MAX_SAVE_OPERATIONS,
   PROJECT_CLEAR_HINT, PROJECT_RULE, replayOps, saveRequestOf, STANDARD_COLUMNS, validProject, type SheetOp, type SideName,
 } from './sheetDraft'
+
+/** 本页内最近一次复制的单元格（跨部门、跨厂商可用），系统剪贴板读不到时作为后备。 */
+let sheetClipboard = ''
+const rememberCopied = (text: string) => { sheetClipboard = text }
+const lastCopied = () => sheetClipboard
+
+async function writeSystemClipboard(text: string) {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true }
+  } catch { /* 非 HTTPS 或未授权，改用下面的旧方法 */ }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  document.body.append(area)
+  area.select()
+  try { return document.execCommand('copy') } catch { return false } finally { area.remove() }
+}
 
 type LayoutName = 'row' | 'column'
 const LAYOUT_KEY = 'yf:contact-sheet-layout'
@@ -274,6 +294,37 @@ function DepartmentGrid({
   const [focus, setFocus] = useState<CellPos | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number; side: SideName } | null>(null)
   const [project, setProject] = useState('')
+  // 右键菜单：点到别处、鼠标移开菜单、滚动、改窗口大小或按 Esc 都关闭。
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const close = () => setMenu(null)
+    const onPointerDown = (event: Event) => { if (!(event.target instanceof Node && menuRef.current?.contains(event.target))) close() }
+    // 菜单出现在光标处，光标未必进过菜单，所以按距离判断而不是靠 mouseleave。
+    const onMove = (event: globalThis.MouseEvent) => {
+      const box = menuRef.current?.getBoundingClientRect()
+      if (!box) return
+      const gap = 48
+      if (event.clientX < box.left - gap || event.clientX > box.right + gap || event.clientY < box.top - gap || event.clientY > box.bottom + gap) close()
+    }
+    const onKey = (event: globalThis.KeyboardEvent) => { if (event.key === 'Escape') close() }
+    window.addEventListener('mousedown', onPointerDown, true)
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    window.addEventListener('blur', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onPointerDown, true)
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('resize', close)
+      window.removeEventListener('blur', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu])
+  const pairRef = useRef<HTMLDivElement>(null)
+  useAlignedSideRows(pairRef, layout === 'row', department)
   const sheetManage = canManage && !vendorMode && vendorId !== undefined
   /** 编辑中才能改；只有自己部门的那一页可编辑，别的部门只读。 */
   const editSheet = sheetManage && editing
@@ -411,18 +462,51 @@ function DepartmentGrid({
     if (text === null) return
     event.preventDefault()
     event.clipboardData.setData('text/plain', text)
+    rememberCopied(text)
+  }
+  /** 右键「复制单元格」：写系统剪贴板（内网 HTTP 下可能不可用），同时留一份给本页的「粘贴单元格」。 */
+  const copyCells = (side: SideName) => {
+    const text = selectedText(side)
+    if (text === null) return
+    rememberCopied(text)
+    void writeSystemClipboard(text).then((ok) => Message.success(ok ? '已复制' : '已复制，可在联络表内用右键粘贴'))
+  }
+  /** 右键「粘贴单元格」：优先读系统剪贴板，读不到（未授权或非 HTTPS）时用本页复制的内容。 */
+  const pasteCells = async (side: SideName, columns: ContactColumn[]) => {
+    let text = lastCopied()
+    try {
+      const system = await navigator.clipboard?.readText?.()
+      if (system) text = system
+    } catch { /* 浏览器不允许读剪贴板 */ }
+    if (!text) { Message.info('请先复制单元格，或用 Ctrl+V 粘贴'); return }
+    pasteText(side, columns, text)
   }
   const pasteInto = (event: ClipboardEvent<HTMLDivElement>, side: SideName, columns: ContactColumn[]) => {
     if (event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLInputElement) return
     event.stopPropagation()
     if (!range || range.side !== side) return
     event.preventDefault()
-    const matrix = parseClipboardText(event.clipboardData.getData('text/plain'))
+    pasteText(side, columns, event.clipboardData.getData('text/plain'))
+  }
+  const pasteText = (side: SideName, columns: ContactColumn[], text: string) => {
+    if (!range || range.side !== side) return
+    const matrix = parseClipboardText(text)
+    const targets: TextTarget[] = []
+    // 只复制了一格时铺满整个选区（和 Excel 一样），方便把同一个人填到多个项目。
+    if (matrix.length === 1 && matrix[0].length === 1) {
+      for (let rowIndex = range.r0; rowIndex <= range.r1; rowIndex += 1) {
+        for (let columnIndex = range.c0; columnIndex <= range.c1; columnIndex += 1) {
+          const column = columns[columnIndex]
+          if (column && editable(column)) targets.push({ rowIndex, column, text: matrix[0][0] })
+        }
+      }
+      writeText(targets)
+      return
+    }
     if (matrix.length + range.r0 > department.rows.length || matrix.some(line => line.length + range.c0 > columns.length)) {
       Message.warning('粘贴内容超出当前表格，请缩小范围后重试')
       return
     }
-    const targets: TextTarget[] = []
     matrix.forEach((line, rowOffset) => {
       const row = department.rows[range.r0 + rowOffset]
       if (!row) return
@@ -537,7 +621,7 @@ function DepartmentGrid({
         onPaste={(event) => pasteInto(event, side, columns)}>
         <table className="contact-sheet is-side" aria-label={side === 'INTERNAL' ? '迅得联络表' : '外包联络表'}>
           <thead>
-            <tr>
+            <tr data-align-row="title">
               <th colSpan={columns.length + (showAdd ? 1 : 0)} className={side === 'INTERNAL' ? 'contact-sheet-group-internal' : 'contact-sheet-group-vendor'}
                 onDoubleClick={() => { if (manage) setDraft({ key: `title:${side}`, value: title }); else hintEdit() }}>
                 {draft?.key === `title:${side}` ? (
@@ -547,7 +631,7 @@ function DepartmentGrid({
                 ) : (title || (side === 'INTERNAL' ? `迅得${department.name}窗口` : `${vendorName}窗口`))}
               </th>
             </tr>
-            <tr className="contact-sheet-note-row">
+            <tr className="contact-sheet-note-row" data-align-row="note">
               <td colSpan={columns.length + (showAdd ? 1 : 0)}
                 onDoubleClick={() => {
                   if (vendorMode ? side === 'VENDOR' : manage) setDraft({ key: noteKey, value: note })
@@ -566,7 +650,7 @@ function DepartmentGrid({
                 ) : (note || ((vendorMode ? side === 'VENDOR' : manage) ? <span className="contact-sheet-muted-inline">双击填写（如网址、部门主管）</span> : null))}
               </td>
             </tr>
-            <tr className="contact-sheet-head-row">
+            <tr className="contact-sheet-head-row" data-align-row="head">
               {columns.map((column, columnIndex) => (
                 <th key={column.id} className={column.kind === 'people' ? 'is-people' : column.kind === 'project' || column.kind === 'vendorProject' ? 'is-project' : undefined}
                   style={widths[column.id] ? { width: widths[column.id], minWidth: widths[column.id], maxWidth: widths[column.id] } : undefined}
@@ -606,7 +690,7 @@ function DepartmentGrid({
           </thead>
           <tbody>
             {department.rows.map((row, index) => (
-              <tr key={row.id}>
+              <tr key={row.id} data-align-row={`row:${row.id}`}>
                 {columns.map((column, columnIndex) => {
                   if (isCovered(grids[side], index, columnIndex)) return null
                   const { rows: span, cols: columnSpan } = blockAt(grids[side], index, columnIndex)
@@ -699,12 +783,12 @@ function DepartmentGrid({
           {editBar}
         </span>
       </div>
-      <div className={`contact-sheet-pair${layout === 'column' ? ' is-stacked' : ''}`}>
+      <div ref={pairRef} className={`contact-sheet-pair${layout === 'column' ? ' is-stacked' : ''}`}>
         {sideTable('INTERNAL')}
         {sideTable('VENDOR')}
       </div>
       {menu && range?.side === menu.side && (
-        <div className="contact-sheet-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+        <div ref={menuRef} className="contact-sheet-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
           {menuEntries(menu.side).map((item) => (
             <button key={item.key} type="button" role="menuitem" onClick={() => { setMenu(null); item.run() }}>{item.label}</button>
           ))}
@@ -716,7 +800,10 @@ function DepartmentGrid({
   function menuEntries(side: SideName) {
     if (!department || !manage || !range || range.side !== side) return []
     const columns = side === 'INTERNAL' ? department.internalColumns : department.vendorColumns
-    const items: { key: string; label: string; run: () => void }[] = []
+    const items: { key: string; label: string; run: () => void }[] = [
+      { key: 'copy', label: '复制单元格', run: () => copyCells(side) },
+      { key: 'paste', label: '粘贴单元格', run: () => { void pasteCells(side, columns) } },
+    ]
     // 合并/拆分按块进行：选区扩成整块后合成一个格子；跨列合并只在可横向合并的列上提供
     const grid = grids[side]
     const mergeable = range.c0 === range.c1 || columns.slice(range.c0, range.c1 + 1).every((column) => column.kind !== 'project' && column.kind !== 'vendorProject')
