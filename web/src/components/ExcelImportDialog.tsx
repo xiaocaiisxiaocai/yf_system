@@ -59,6 +59,11 @@ interface ExcelImportDialogProps<T> {
   notice?: ReactNode
   /** Title of the row key column. */
   keyTitle?: string
+  /**
+   * Shown between the notice and the preview, such as a choice of which parts of the file to import. `repreview` previews the
+   * rows already read again (call it after that choice changed); `busy` is true while a file is read, previewed or saved.
+   */
+  extra?: (controls: { repreview: () => void; busy: boolean }) => ReactNode
 }
 
 const STATUS_LABEL: Record<ImportPreviewStatus, string> = {
@@ -83,7 +88,7 @@ const STATUS_COLOR: Record<ImportPreviewStatus, string> = {
 
 export default function ExcelImportDialog<T>({
   visible, title, templateName, requiredHeaders, optionalHeaders = [], matchHeadersByName, readTable, previewFields, headerAliases, templateSheets = [], maxRows,
-  prepare, commit, onImported, onClose, notice, keyTitle = '账号 / 厂商', updateExisting = false,
+  prepare, commit, onImported, onClose, notice, keyTitle = '账号 / 厂商', updateExisting = false, extra,
 }: ExcelImportDialogProps<T>) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [fileName, setFileName] = useState('')
@@ -294,6 +299,7 @@ export default function ExcelImportDialog<T>({
       <Typography.Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
         {notice ?? <>仅新增记录；已存在或文件内重复的账号/厂商会跳过。账号初始密码仅用于本次导入，导出文件不含密码；新账号首次登录须修改密码。最多 {maxRows} 行。</>}
       </Typography.Text>
+      {extra?.({ busy: parsing || saving, repreview: () => { if (!parsing && !saving && source.length > 0) void repreview() } })}
       {previewError && <Alert type="error" content={previewError} style={{ marginBottom: 12 }} />}
       {prepared && (
         <>
