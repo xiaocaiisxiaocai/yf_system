@@ -323,7 +323,7 @@ describe('供应商与分页列表行为', () => {
     expect(await within(panel).findByText('fixture-account')).toBeVisible()
   })
 
-  it('password reset dialogs discard a cancelled password before another account opens', async () => {
+  it('confirms the fixed internal reset and discards a cancelled supplier password', async () => {
     mocks.permissions = [...mocks.permissions, 'user:reset_password']
     const rows = [
       { id: 11, employeeNo: 'user-a', realName: '甲', email: 'a@example.invalid', status: 'ACTIVE', createdAt: '' },
@@ -338,11 +338,15 @@ describe('供应商与分页列表行为', () => {
     let view = render(<MemoryRouter><UserList /></MemoryRouter>)
     let row = (await screen.findByText('user-a')).closest('tr')!
     await user.click(within(row).getByRole('button', { name: '重置密码' }))
-    await user.type(screen.getByPlaceholderText('5-20 位'), 'Secret#2026')
+    expect(within(screen.getByRole('dialog', { name: '重置密码 · user-a' })).getByText('123456')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '取消' }))
+    expect(mocks.put).not.toHaveBeenCalled()
     row = screen.getByText('user-b').closest('tr')!
     await user.click(within(row).getByRole('button', { name: '重置密码' }))
-    expect(screen.getByPlaceholderText('5-20 位')).toHaveValue('')
+    const reset = screen.getByRole('dialog', { name: '重置密码 · user-b' })
+    expect(within(reset).getByText('123456')).toBeVisible()
+    await user.click(within(reset).getByRole('button', { name: '确认重置' }))
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/users/12/password', { newPassword: '123456' }))
     view.unmount()
 
     const accounts = [account(21, 'supplier-a'), account(22, 'supplier-b')]
