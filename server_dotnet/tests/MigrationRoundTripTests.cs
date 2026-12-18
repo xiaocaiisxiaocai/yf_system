@@ -31,7 +31,65 @@ public sealed class MigrationRoundTripTests
     private const string BeforeOutsourceItemPermissions = "20261128114631_AddOutsourceContacts";
     /// <summary>Older upgrade checks stop here: the catalog reorganisation is covered by UserPermissionOverrideTests.</summary>
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
-    private const string Latest = "20261218043000_AddSpecDownloadsAndLogs";
+    private const string BeforeContactRecipients = "20261218043000_AddSpecDownloadsAndLogs";
+    private const string Latest = "20261218090000_MergeOutsourceRecipientsIntoContacts";
+
+    [Fact(Timeout = 180_000)]
+    public async Task MergesLegacyOutsourceRecipientsWithoutExpandingTransferRecipients()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_recipient_migration", ct);
+        await using var context = await EfTestSupport.DbContextFactory(database.Options).CreateDbContextAsync(ct);
+        var migrator = context.GetService<IMigrator>();
+        await migrator.MigrateAsync(BeforeContactRecipients, ct);
+        await database.ExecuteAsync("""
+            INSERT INTO oem_companies(id,name,status,created_at,updated_at) VALUES
+                (810,'元控','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (811,'新厂商','ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (812,REPEAT('长',128),'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO oem_company_contacts(oem_company_id,name,email,status,sort_no,created_at,updated_at) VALUES
+                (810,'旧窗口停用','BOTH@example.invalid','DISABLED',0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (810,'已有窗口','both@example.invalid','ACTIVE',1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (810,'元控负责人','ordinary@example.invalid','ACTIVE',2,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (810,'已停用','old@example.invalid','DISABLED',3,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (811,'其他厂窗口','both@example.invalid','ACTIVE',1,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO outsource_vendor_emails(vendor_id,email,created_at,updated_at) VALUES
+                (810,'Both@example.invalid',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (810,'old@example.invalid',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (810,'first@example.invalid',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (810,'second@example.invalid',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (811,'new@example.invalid',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),
+                (812,CONCAT(REPEAT('x',56),'@',REPEAT('a',60),'.',REPEAT('b',40),'.invalid'),UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            """, ct);
+        await migrator.MigrateAsync(Latest, ct);
+        await using (var conn = await database.Database.OpenAsync(ct))
+        {
+            var contacts = (await conn.QueryAsync<(ulong Vendor, string Name, string Email, bool Outsource, bool Transfer, string Status)>(
+                "SELECT oem_company_id,name,email,outsource_recipient,transfer_recipient,status FROM oem_company_contacts")).ToDictionary(x => x.Name);
+            Assert.True(contacts["已有窗口"].Outsource);
+            Assert.False(contacts["旧窗口停用"].Outsource);
+            Assert.True(contacts["已停用"].Outsource);
+            Assert.Equal("DISABLED", contacts["已停用"].Status);
+            Assert.True(contacts["已停用"].Transfer);
+            Assert.False(contacts["其他厂窗口"].Outsource);
+            Assert.False(contacts["元控负责人"].Outsource);
+            Assert.True(contacts["元控负责人"].Transfer);
+            Assert.Equal("first@example.invalid", contacts["元控负责人 2"].Email);
+            Assert.Equal("second@example.invalid", contacts["元控负责人 3"].Email);
+            Assert.Equal(811UL, contacts["新厂商负责人"].Vendor);
+            var longName = Assert.Single(contacts.Values.Where(x => x.Vendor == 812));
+            Assert.Equal(64, longName.Name.Length);
+            Assert.True(longName.Email.Length > 128);
+            var generated = contacts.Values.Where(x => !x.Transfer).ToArray();
+            Assert.Equal(4, generated.Length);
+            Assert.All(generated, row => Assert.True(row.Outsource));
+        }
+        var refused = await Assert.ThrowsAsync<MySqlConnector.MySqlException>(() => migrator.MigrateAsync(BeforeContactRecipients, ct));
+        Assert.Contains("restore_pre_upgrade_backup_for_recipient_rollback", refused.Message, StringComparison.Ordinal);
+        Assert.Equal(Latest, await LastMigrationAsync(database, ct));
+        await using var after = await database.Database.OpenAsync(ct);
+        Assert.Equal(9, await after.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM oem_company_contacts"));
+    }
 
     /// <summary>Every permission the upgrade must add (the fresh-install catalog's OEM/leader codes).</summary>
     private static readonly string[] OemAndLeaderCodes =
@@ -532,7 +590,8 @@ public sealed class MigrationRoundTripTests
             "SELECT label FROM outsource_fields WHERE field_key='electricalHandoff'", cancellationToken: ct));
     }
 
-    [Fact(Timeout = 180_000)]
+    // This test traverses the full migration history repeatedly, including over the remote test database tunnel.
+    [Fact(Timeout = 420_000)]
     public async Task NewestMigrationsRoundTripAndTheValidationMigrationRefusesToRollBack()
     {
         var ct = TestContext.Current.CancellationToken;

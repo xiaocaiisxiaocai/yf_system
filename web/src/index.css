@@ -849,7 +849,25 @@ body.table-col-resizing * { cursor: col-resize !important; user-select: none !im
 .action-slot > .arco-select { width: 100%; }
 .action-slot--empty { visibility: hidden; }
 /* 文字较长或带图标的操作位。 */
+.action-slots--user {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+.action-slots--user > .action-slot {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+}
+.action-slots--user .arco-btn {
+  max-width: 100%;
+  height: auto;
+  min-height: 24px;
+  line-height: 1.2;
+  white-space: normal;
+}
 .action-slots--user > .action-slot:nth-child(2),
+.action-slots--user > .action-slot:nth-child(3),
+.action-slots--user > .action-slot:nth-child(4),
 .action-slots--account > .action-slot:nth-child(1),
 .action-slots--role > .action-slot:nth-child(1),
 .action-slots--file > .action-slot { --action-slot-width: 52px; }

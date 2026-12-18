@@ -23,7 +23,6 @@ public static class OutsourceModule
         .AddSingleton<OutsourceItemService>()
         .AddSingleton<OutsourceContactService>()
         .AddSingleton<OutsourceContactVendorService>()
-        .AddSingleton<OutsourceVendorEmailService>()
         .AddSingleton<OutsourceDateImportService>()
         // The HTTP source serves both interfaces over one IPMS session; any other mirror source has no task calls.
         .AddSingleton<IIpmsTaskSource>(provider => provider.GetRequiredService<IMesSource>() as IIpmsTaskSource ?? new UnconfiguredMesSource())
@@ -45,24 +44,15 @@ public static class OutsourceModule
             s.GetAsync(AccessService.GetCurrent(c), id, ct));
         endpoints.MapPut(vendorScope, (ulong id, OutsourceVendorScopeUpdate body, HttpContext c, OutsourceVendorScopeService s, CancellationToken ct) =>
             s.SaveAsync(AccessService.GetCurrent(c), id, body, ct));
+        const string batchVendorScope = "/api/v1/admin/users/vendor-scope/batch";
+        endpoints.MapPost(batchVendorScope + "/preview", (OutsourceVendorScopeBatchPreview body, HttpContext c, OutsourceVendorScopeService s, CancellationToken ct) =>
+            s.PreviewBatchAsync(AccessService.GetCurrent(c), body, ct));
+        endpoints.MapPut(batchVendorScope, (OutsourceVendorScopeBatchUpdate body, HttpContext c, OutsourceVendorScopeService s, CancellationToken ct) =>
+            s.SaveBatchAsync(AccessService.GetCurrent(c), body, ct));
 
         var settings = endpoints.MapGroup("/api/v1/outsource/settings");
         settings.MapGet("/vendors", (HttpContext c, OutsourceSettingsService s, CancellationToken ct) =>
             s.VendorsAsync(AccessService.GetCurrent(c), ct));
-        settings.MapGet("/vendors/{id:long}/email-suggestions", (ulong id, HttpContext c, OutsourceVendorEmailService s, CancellationToken ct) =>
-            s.SuggestionsAsync(AccessService.GetCurrent(c), id, ct)).Produces<string[]>();
-
-        // Each vendor's outsourcing mail addresses (外协清单契约 → 外协邮箱); vendors are the ODM/OEMA companies.
-        settings.MapGet("/vendor-emails", (HttpContext c, OutsourceVendorEmailService s, CancellationToken ct) =>
-            s.ListAsync(AccessService.GetCurrent(c), ct));
-        settings.MapPost("/vendor-emails", (OutsourceVendorEmailCreate r, HttpContext c, OutsourceVendorEmailService s, CancellationToken ct) =>
-            s.CreateAsync(AccessService.GetCurrent(c), r, ct));
-        settings.MapPost("/vendor-emails/import", (OutsourceVendorEmailImportRequest r, HttpContext c, OutsourceVendorEmailService s, CancellationToken ct) =>
-            s.ImportAsync(AccessService.GetCurrent(c), r, ct)).Produces<AdminImportResponse>();
-        settings.MapPut("/vendor-emails/{id:long}", (ulong id, OutsourceVendorEmailUpdate r, HttpContext c, OutsourceVendorEmailService s, CancellationToken ct) =>
-            s.UpdateAsync(AccessService.GetCurrent(c), id, r, ct));
-        settings.MapDelete("/vendor-emails/{id:long}", (ulong id, HttpContext c, OutsourceVendorEmailService s, CancellationToken ct) =>
-            s.DeleteAsync(AccessService.GetCurrent(c), id, ct));
         settings.MapGet("/customers", (HttpContext c, OutsourceSettingsService s, CancellationToken ct) =>
             s.CustomerAliasesAsync(AccessService.GetCurrent(c), ct));
         settings.MapGet("/customers/missing", (HttpContext c, OutsourceSettingsService s, CancellationToken ct) =>

@@ -37,10 +37,14 @@ public sealed class AdminLifecycleTests
         // Resetting one's own password would skip the old-password check of self-service change.
         var selfReset = await Assert.ThrowsAsync<ApiException>(() => users.ResetPasswordAsync(actor, actor.Id, "New#2026pass", ct));
         Assert.Equal(400, selfReset.Status);
+        await users.ResetPasswordAsync(actor, 7002, "123456", ct);
 
         await using var conn = await database.Database.OpenAsync(ct);
-        Assert.Equal("DISABLED", await conn.QuerySingleAsync<string>(
-            "SELECT status FROM users WHERE id=7002"));
+        var account = await conn.QuerySingleAsync<(string Status, bool MustChange, string PasswordHash)>(
+            "SELECT status,must_change_password,password_hash FROM users WHERE id=7002");
+        Assert.Equal("DISABLED", account.Status);
+        Assert.True(account.MustChange);
+        Assert.True(await PasswordService.VerifyAsync("123456", account.PasswordHash, ct));
     }
 
     [Fact(Timeout = 120_000)]

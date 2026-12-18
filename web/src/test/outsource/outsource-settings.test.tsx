@@ -96,7 +96,7 @@ describe('工令协作入口与外发工令设定', () => {
     expect(screen.queryByRole('button', { name: 'ODM/OEM工令协作' })).not.toBeInTheDocument()
   })
 
-  it('外发工令设定默认显示客户简称，加载默认抄送；外发类型与外协邮箱在外协管理设定', async () => {
+  it('外发工令设定默认显示客户简称，加载默认抄送，外发类型在外协管理设定', async () => {
     const user = userEvent.setup()
     setInternalSession(['outsource:settings', 'outsource:recipient_settings', 'outsource:field_settings', 'outsource:ipms_settings'])
     const get = mockSettings()

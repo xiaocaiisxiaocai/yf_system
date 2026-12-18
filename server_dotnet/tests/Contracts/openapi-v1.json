@@ -359,6 +359,84 @@
         }
       }
     },
+    "/api/v1/admin/users/vendor-scope/batch/preview": {
+      "post": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceVendorScopeBatchPreview"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutsourceVendorScopeBatchResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/vendor-scope/batch": {
+      "put": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OutsourceVendorScopeBatchUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/outsource/fields": {
       "get": {
         "tags": [
@@ -9722,245 +9800,6 @@
         }
       }
     },
-    "/api/v1/outsource/settings/vendors/{id}/email-suggestions": {
-      "get": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/settings/vendor-emails": {
-      "get": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/OutsourceVendorEmailResponse"
-                  }
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OutsourceVendorEmailCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceVendorEmailResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/settings/vendor-emails/import": {
-      "post": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OutsourceVendorEmailImportRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AdminImportResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/v1/outsource/settings/vendor-emails/{id}": {
-      "put": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OutsourceVendorEmailUpdate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OutsourceVendorEmailResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "delete": {
-        "tags": [
-          "Yf.Api.Tests"
-        ],
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EmptyResponse"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/outsource/settings/customers": {
       "get": {
         "tags": [
@@ -18248,16 +18087,12 @@
       },
       "OemCompanyContactDelete": {
         "required": [
-          "expectedEmail",
-          "syncVendorEmail"
+          "expectedEmail"
         ],
         "type": "object",
         "properties": {
           "expectedEmail": {
             "type": "string"
-          },
-          "syncVendorEmail": {
-            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -18316,8 +18151,10 @@
           "email",
           "id",
           "name",
+          "outsourceRecipient",
           "sortNo",
           "status",
+          "transferRecipient",
           "updatedAt"
         ],
         "type": "object",
@@ -18351,6 +18188,12 @@
           "updatedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "outsourceRecipient": {
+            "type": "boolean"
+          },
+          "transferRecipient": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -18360,9 +18203,8 @@
           "email",
           "expectedEmail",
           "name",
-          "replaceVendorEmail",
-          "sortNo",
-          "syncVendorEmail"
+          "outsourceRecipient",
+          "sortNo"
         ],
         "type": "object",
         "properties": {
@@ -18378,15 +18220,13 @@
             "format": "int32",
             "nullable": true
           },
-          "syncVendorEmail": {
-            "type": "boolean"
+          "outsourceRecipient": {
+            "type": "boolean",
+            "nullable": true
           },
           "expectedEmail": {
             "type": "string",
             "nullable": true
-          },
-          "replaceVendorEmail": {
-            "type": "boolean"
           }
         },
         "additionalProperties": false
@@ -18522,6 +18362,10 @@
               "type": "string"
             },
             "nullable": true
+          },
+          "hasOutsourceRecipients": {
+            "type": "boolean",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -18626,6 +18470,10 @@
           },
           "allowElectricalHandoff": {
             "type": "boolean"
+          },
+          "hasOutsourceRecipients": {
+            "type": "boolean",
+            "nullable": true
           }
         },
         "additionalProperties": false
@@ -23840,108 +23688,6 @@
         },
         "additionalProperties": false
       },
-      "OutsourceVendorEmailCreate": {
-        "required": [
-          "email",
-          "vendorId"
-        ],
-        "type": "object",
-        "properties": {
-          "vendorId": {
-            "type": "integer",
-            "format": "int64",
-            "nullable": true
-          },
-          "email": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceVendorEmailImportRequest": {
-        "required": [
-          "rows"
-        ],
-        "type": "object",
-        "properties": {
-          "rows": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/OutsourceVendorEmailImportRow"
-            },
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceVendorEmailImportRow": {
-        "required": [
-          "email",
-          "rowNumber",
-          "vendorName"
-        ],
-        "type": "object",
-        "properties": {
-          "rowNumber": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "vendorName": {
-            "type": "string",
-            "nullable": true
-          },
-          "email": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceVendorEmailResponse": {
-        "required": [
-          "email",
-          "id",
-          "updatedAt",
-          "vendorId",
-          "vendorName"
-        ],
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "vendorId": {
-            "type": "integer",
-            "format": "int64"
-          },
-          "vendorName": {
-            "type": "string"
-          },
-          "email": {
-            "type": "string"
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "additionalProperties": false
-      },
-      "OutsourceVendorEmailUpdate": {
-        "required": [
-          "email"
-        ],
-        "type": "object",
-        "properties": {
-          "email": {
-            "type": "string",
-            "nullable": true
-          }
-        },
-        "additionalProperties": false
-      },
       "OutsourceVendorPageResponse": {
         "required": [
           "columns",
@@ -24043,6 +23789,123 @@
           "purgedFileCount": {
             "type": "integer",
             "format": "int32"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceVendorScopeBatchPreview": {
+        "required": [
+          "userIds"
+        ],
+        "type": "object",
+        "properties": {
+          "userIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceVendorScopeBatchResponse": {
+        "required": [
+          "canGrantAll",
+          "users",
+          "vendors"
+        ],
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceVendorScopeBatchUser"
+            }
+          },
+          "vendors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceVendorResponse"
+            }
+          },
+          "canGrantAll": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceVendorScopeBatchTarget": {
+        "required": [
+          "expectedVersion",
+          "userId"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceVendorScopeBatchUpdate": {
+        "required": [
+          "all",
+          "users",
+          "vendorIds"
+        ],
+        "type": "object",
+        "properties": {
+          "users": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OutsourceVendorScopeBatchTarget"
+            }
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "vendorIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "OutsourceVendorScopeBatchUser": {
+        "required": [
+          "all",
+          "userId",
+          "vendorIds",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "all": {
+            "type": "boolean"
+          },
+          "vendorIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
           }
         },
         "additionalProperties": false

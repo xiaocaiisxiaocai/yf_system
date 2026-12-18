@@ -343,8 +343,10 @@ public sealed class OemOutsourceViewTests
             await conn.ExecuteAsync("""
                 UPDATE users SET status='DISABLED' WHERE id=@disabledUser;
                 UPDATE users SET email='' WHERE id=@blankEmailUser;
-                INSERT INTO outsource_vendor_emails(vendor_id,email,created_at,updated_at) VALUES
-                  (@company,'outsourcing@vendor.invalid',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)),(@otherCompany,'other@vendor.invalid',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+                INSERT INTO oem_company_contacts(oem_company_id,name,email,sort_no,status,created_at,updated_at,outsource_recipient,transfer_recipient) VALUES
+                  (@company,'外协甲','outsourcing@vendor.invalid',0,'DISABLED',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),1,0),
+                  (@company,'外协重复','OUTSOURCING@vendor.invalid',0,'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),1,0),
+                  (@otherCompany,'外协乙','other@vendor.invalid',0,'ACTIVE',UTC_TIMESTAMP(3),UTC_TIMESTAMP(3),1,0);
                 INSERT INTO outsource_customer_aliases(full_name,short_name,manual,updated_at)
                   VALUES('客户电控全称','客户简称',1,UTC_TIMESTAMP(3));
                 INSERT INTO outsource_items(work_order_no,serial_no,outsource_date,vendor_id,customer,machine_model,type_code,status,

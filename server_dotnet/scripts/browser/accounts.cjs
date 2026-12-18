@@ -28,7 +28,6 @@ function flattenDepartments(nodes, result = []) {
     const marker = crypto.randomBytes(5).toString('hex');
     const password = () => 'Ui9!' + crypto.randomBytes(6).toString('base64url');
     const userPassword = password();
-    const userResetPassword = password();
     const accountPassword = password();
     const accountResetPassword = password();
     const userNo = 'uiuser_' + marker;
@@ -282,7 +281,7 @@ function flattenDepartments(nodes, result = []) {
 
       await userRow().getByRole('button', { name: '重置密码', exact: true }).click();
       modal = currentModal();
-      await modal.getByPlaceholder('5-20 位', { exact: true }).fill(userResetPassword);
+      await modal.getByText('123456', { exact: true }).waitFor();
       const reset = await action(page, '/admin/users/' + user.id + '/password', 'PUT', () => (
         modal.getByRole('button', { name: '确认重置', exact: true }).click()
       ));

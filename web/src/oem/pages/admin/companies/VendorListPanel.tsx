@@ -14,7 +14,7 @@ type Props = {
   selectedId: number | undefined
   onSelect: (id: number) => void
   onPageChange: (page: number, pageSize: number) => void
-  /** 启用中的厂商缺少哪些必需资料（账号、联络人、外协邮箱）；没有问题返回空数组。 */
+  /** 返回启用厂商缺少的账号、联络人和外协收件设置，资料齐全时返回空数组。 */
   problemsOf?: (row: Company) => string[]
   /** 折叠整个列表，把宽度让给右侧详情。 */
   onCollapse?: () => void

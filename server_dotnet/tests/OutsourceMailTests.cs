@@ -74,7 +74,7 @@ public sealed class OutsourceMailTests
 
         var dingya = await OutsourceTestVendors.CreateAsync(factory, "鼎亚", ct);
         var duopu = await OutsourceTestVendors.CreateAsync(factory, "多普", ct);
-        // Outsourcing mail goes to each vendor's 外协邮箱, never to its ODM/OEMA contacts.
+        // Outsourcing mail goes to each vendor's explicitly selected outsourcing contacts.
         await OutsourceTestVendors.AddOutsourceEmailAsync(factory, dingya.Id, "d1@vendor.invalid", ct);
         await OutsourceTestVendors.AddOutsourceEmailAsync(factory, dingya.Id, "d2@vendor.invalid", ct);
         await OutsourceTestVendors.AddOutsourceEmailAsync(factory, duopu.Id, "p1@vendor.invalid", ct);

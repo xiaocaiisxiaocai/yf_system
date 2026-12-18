@@ -92,6 +92,17 @@ describe('外协管理设定路由', () => {
     expect(screen.getByLabelText('当前地址').textContent).toBe(`${settingsPath}?tab=types`)
   })
 
+  it.each([settingsPath, '/outsource/settings'])('旧外协邮箱链接 %s 转到联络人管理入口', async (path) => {
+    openRoute([...bothPermissions, 'oem:contact_manage', 'outsource:recipient_settings'], [`${path}?tab=emails&vendor=7`])
+    expect(await screen.findByRole('tab', { name: '厂商与账号', selected: true })).toBeVisible()
+    expect(screen.queryByRole('tab', { name: '外协邮箱' })).not.toBeInTheDocument()
+    const address = new URL(screen.getByLabelText('当前地址').textContent!, 'http://localhost')
+    expect(address.pathname).toBe(settingsPath)
+    expect(address.searchParams.get('tab')).toBe('companies')
+    expect(address.searchParams.get('detail')).toBe('contacts')
+    expect(address.searchParams.get('vendor')).toBe('7')
+  })
+
   it('缺少四项授权时拒绝直接访问，不加载任一分区的数据', async () => {
     const get = openRoute(['oem:audit_view'], [`${settingsPath}?tab=types`])
     expect(await screen.findByText('无操作权限')).toBeVisible()

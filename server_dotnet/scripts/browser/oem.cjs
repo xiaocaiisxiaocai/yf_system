@@ -178,10 +178,14 @@ async function openReleasedFile(page, url, fileName) {
         const email = `oem-contact-${index}-${marker}@vendor.invalid`;
         await modal.getByLabel('姓名', { exact: true }).fill(name);
         await modal.getByLabel('邮箱', { exact: true }).fill(email);
+        const outsourceRecipient = modal.getByRole('checkbox', { name: '外协收件', exact: true });
+        assert.equal(await outsourceRecipient.isChecked(), false, 'new contacts do not receive outsourcing mail by default');
+        if (index === 2) await outsourceRecipient.check();
         const created = await action(page, `/oem/companies/${company.id}/contacts`, 'POST',
           () => modal.getByRole('button', { name: '确定', exact: true }).click());
         assert.equal(created.name, name);
         assert.equal(created.email, email);
+        assert.equal(created.outsourceRecipient, index === 2);
         contactRows.push({ id: created.id, name, email });
       }
       f.oem.contacts = contactRows;

@@ -119,7 +119,7 @@ internal static class OemRecipients
         var result = new List<MailRecipient>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var contacts = await db.OemCompanyContacts.AsNoTracking()
-            .Where(contact => contact.OemCompanyId == companyId && contact.Status == OemStatus.Active && contact.Email != null)
+            .Where(contact => contact.OemCompanyId == companyId && contact.TransferRecipient && contact.Status == OemStatus.Active && contact.Email != null)
             .OrderBy(contact => contact.SortNo).ThenBy(contact => contact.Id)
             .Select(contact => new { contact.Id, contact.Name, contact.Email }).ToArrayAsync(ct);
         foreach (var contact in contacts)
@@ -347,7 +347,7 @@ public sealed class OemOutboxPolicy : IOutboxRecipientPolicy
                     .AnyAsync(account => account.OemCompanyId == transfer.OemCompanyId && account.Status == OemStatus.Active, ct);
             if (!companyCanReceive || !System.Net.Mail.MailAddress.TryCreate(email, out _)) return Stale();
             var emailIsCurrentContact = await db.OemCompanyContacts.AsNoTracking().AnyAsync(contact => contact.OemCompanyId == transfer.OemCompanyId
-                    && contact.Status == OemStatus.Active && contact.Email == email, ct);
+                    && contact.TransferRecipient && contact.Status == OemStatus.Active && contact.Email == email, ct);
             if (!emailIsCurrentContact) return Stale();
             if (mail.EventType == OemMailEvents.TransferReleased
                 && (transfer.Direction != TransferDirections.InternalToOem || transfer.LifecycleStatus != TransferLifecycle.Released))

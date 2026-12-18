@@ -58,7 +58,7 @@ export function buildUserColumns({ canManage, canResetPassword, canStatus, canDe
     { title: '最近登录', dataIndex: 'lastLoginAt', width: 160, render: fmtTime },
     {
       title: '操作',
-      width: (onVendorScope ? 280 : 200) + (onAccess ? 84 : 0),
+      width: onVendorScope || onAccess ? 320 : 280,
       fixed: 'right' as const,
       render: (_: unknown, r: UserRow) => {
         const protectedAccount = r.employeeNo === 'admin' || r.id === currentUserId

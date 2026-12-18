@@ -70,6 +70,8 @@ public sealed class OemCompanyContact
     public ulong OemCompanyId { get; set; }
     public string Name { get; set; } = null!;
     public string? Email { get; set; }
+    public bool OutsourceRecipient { get; set; }
+    public bool TransferRecipient { get; set; } = true;
     public int SortNo { get; set; }
     public string Status { get; set; } = null!;
     public ulong? CreatedBy { get; set; }

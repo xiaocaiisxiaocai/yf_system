@@ -17,6 +17,7 @@ import ExcelImportDialog, { type ImportBatchOutcome } from '../../components/Exc
 import { BatchEditDialogs, BatchToolbar } from './users/BatchEditDialogs'
 import AccessDetails from './users/AccessDetails'
 import VendorScopeDialog from './users/VendorScopeDialog'
+import BatchVendorScopeDialog from './users/BatchVendorScopeDialog'
 import ResetPasswordDialog from './users/ResetPasswordDialog'
 import UserFormDialog from './users/UserFormDialog'
 import { buildUserColumns } from './users/userColumns'
@@ -26,7 +27,7 @@ import {
 } from './users/userExcel'
 import { useBatchEdit } from './users/useBatchEdit'
 import {
-  departmentSections, EMPTY_ROLE_OPTIONS, filterTreeNodeByTitle, isAuthorizationError, toTreeData,
+  departmentSections, EMPTY_ROLE_OPTIONS, filterTreeNodeByTitle, isAuthorizationError, MAX_BATCH_USERS, toTreeData,
   type DeptNode, type RoleOpt, type UserRow,
 } from './users/shared'
 
@@ -73,6 +74,8 @@ export default function UserList() {
   const [formTarget, setFormTarget] = useState<{ editing: UserRow | null } | null>(null)
   const canAssignVendors = canGrant && auth.permissions.includes('outsource:vendor_scope')
   const [vendorTarget, setVendorTarget] = useState<UserRow | null>(null)
+  const [batchVendorIds, setBatchVendorIds] = useState<number[] | null>(null)
+  if (batchVendorIds && !canAssignVendors) setBatchVendorIds(null)
   const [resetTarget, setResetTarget] = useState<UserRow | null>(null)
   const usersQueryKey = useMemo(() => ['admin-users', sessionScope] as const, [sessionScope])
   const optionsQueryKey = useMemo(() => ['admin-user-options', sessionScope] as const, [sessionScope])
@@ -297,6 +300,9 @@ export default function UserList() {
           onClear={() => setSelectedIds([])}
           rolesReady={!optionsUnready && roles.length > 0}
           organizationsReady={!optionsUnready && activeOrganizations.length > 0}
+          onVendorScope={canAssignVendors ? () => {
+            if (!batch.inFlight.current && selectedIds.length > 0 && selectedIds.length <= MAX_BATCH_USERS) setBatchVendorIds([...selectedIds])
+          } : undefined}
         />
       )}
       {refreshError && (
@@ -385,6 +391,14 @@ export default function UserList() {
       {canSeeAccess && accessTarget && <AccessDetails key={accessTarget.id} user={accessTarget} onClose={() => setAccessTarget(null)} />}
       {canAssignVendors && vendorTarget && (
         <VendorScopeDialog key={vendorTarget.id} user={vendorTarget} onClose={() => setVendorTarget(null)} />
+      )}
+      {canAssignVendors && batchVendorIds && (
+        <BatchVendorScopeDialog userIds={batchVendorIds} onClose={() => setBatchVendorIds(null)}
+          onSaved={() => {
+            setSelectedIds(ids => ids.filter(id => !batchVendorIds.includes(id)))
+            setBatchVendorIds(null)
+            void invalidateUsers()
+          }} />
       )}
       {canResetPassword && resetTarget && (
         <ResetPasswordDialog user={resetTarget} onClose={() => setResetTarget(null)} onDone={() => void invalidateUsers()} />

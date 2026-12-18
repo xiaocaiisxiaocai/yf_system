@@ -256,9 +256,9 @@ export class OemApi {
   createAccount = (companyId: number, body: AccountCreate) =>
     this.post<'POST /oem/companies/{id}/accounts', VendorAccount>(`/oem/companies/${companyId}/accounts`, body)
   updateContact = (id: number, body: Api.OemCompanyContactUpsert) => this.put<'PUT /oem/company-contacts/{id}', CompanyContact>(`/oem/company-contacts/${id}`, body)
-  deleteContact = async (id: number, expectedEmail: string, syncVendorEmail: boolean) => {
+  deleteContact = async (id: number, expectedEmail: string) => {
     await this.http.delete<ApiResponses['DELETE /oem/company-contacts/{id}']>(`/oem/company-contacts/${id}`, {
-      data: { expectedEmail, syncVendorEmail },
+      data: { expectedEmail },
     })
   }
   setContactStatus = (id: number, status: 'ACTIVE' | 'DISABLED') => this.put<'PUT /oem/company-contacts/{id}/status', CompanyContact>(`/oem/company-contacts/${id}/status`, { status })

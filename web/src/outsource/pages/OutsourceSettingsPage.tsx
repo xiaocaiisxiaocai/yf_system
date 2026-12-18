@@ -40,9 +40,14 @@ const DEFAULT_CC_MODULES = [
 
 /** Purchasing-maintained reference data of the outsourcing list (外协清单契约 → 设定维护). */
 export default function OutsourceSettingsPage() {
-  // 外协邮箱 moved to 外协管理设定 (2026-12-16); old bookmarks of the tab follow it there.
+  // 旧外协邮箱链接定位到现在维护收件标记的联络人区。
   const [params] = useSearchParams()
-  if (params.get('tab') === 'emails') return <Navigate to={`${OUTSOURCE_MANAGEMENT_PATH}?tab=emails`} replace />
+  if (params.get('tab') === 'emails') {
+    const next = new URLSearchParams(params)
+    next.set('tab', 'companies')
+    next.set('detail', 'contacts')
+    return <Navigate to={{ pathname: OUTSOURCE_MANAGEMENT_PATH, search: next.toString() }} replace />
+  }
   return <OutsourceSettingsTabs />
 }
 

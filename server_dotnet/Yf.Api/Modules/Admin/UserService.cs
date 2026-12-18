@@ -606,7 +606,8 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
     {
         // Changing one's own password must prove the old one (self-service); a stolen access token must not skip that.
         if (id == actor.Id) throw ApiException.BadRequest("不能重置自己的密码，请在个人设置中修改密码");
-        PasswordService.Validate(password);
+        // The management UI uses a fixed temporary password. This path always forces a change on the next login.
+        if (password != "123456") PasswordService.Validate(password);
         await using var context = await dbFactory.CreateDbContextAsync(ct);
         await ManagementAuthorization.PrecheckAsync(context, actor, "user:reset_password", ct);
         var hash = await PasswordService.HashAsync(password, ct);

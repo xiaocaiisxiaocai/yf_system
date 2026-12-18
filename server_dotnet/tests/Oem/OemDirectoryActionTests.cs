@@ -6,64 +6,100 @@ namespace Yf.Api.Tests.Oem;
 public sealed class OemDirectoryActionTests
 {
     [Fact(Timeout = 240_000)]
-    public async Task VendorMailSuggestionsAndContactChangesAreScopedAndOptIn()
+    public async Task BatchVendorScopeUsesEachVersionAndNeverAppliesOnlyPartOfTheSelection()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        const string batch = "/api/v1/admin/users/vendor-scope/batch";
+        const string users = "/api/v1/admin/users";
+        const string password = "BatchScope#2026";
+        var first = await host.CreateInternalUserAsync("scope_one", password, ["outsource:view"], null, ct);
+        var second = await host.CreateInternalUserAsync("scope_two", password, ["outsource:view"], null, ct);
+        var vendor = (await admin.PostAsync("/api/v1/oem/companies", new { name = "批量范围测试厂商" }, ct).Ok()).Id();
+        var preview = await admin.PostAsync(batch + "/preview", new { userIds = new[] { first, second } }, ct).Ok();
+        Assert.True(preview["canGrantAll"]!.GetValue<bool>());
+        Assert.Contains(preview["vendors"]!.AsArray(), row => row!.Id() == vendor);
+        Assert.Equal([first, second], preview["users"]!.AsArray().Select(row => row!.Id("userId")));
+        Assert.All(preview["users"]!.AsArray(), row => Assert.Equal(0UL, row!.Id("version")));
+        await admin.PostAsync(batch + "/preview", new { userIds = new[] { first, first } }, ct).Status(HttpStatusCode.BadRequest);
+        await admin.PostAsync(batch + "/preview", new { userIds = new[] { first, 1UL } }, ct).Status(HttpStatusCode.Forbidden);
+
+        object Batch(ulong firstVersion, ulong secondVersion) => new
+        {
+            users = new[] { new { userId = first, expectedVersion = firstVersion }, new { userId = second, expectedVersion = secondVersion } },
+            all = false, vendorIds = new[] { vendor },
+        };
+        await admin.PutAsync($"{users}/{second}/vendor-scope", new
+        {
+            expectedVersion = 0, all = false, vendorIds = Array.Empty<ulong>(),
+        }, ct).Ok();
+
+        await admin.PutAsync(batch, Batch(0, 0), ct).Status(HttpStatusCode.Conflict);
+        var unchanged = await admin.GetAsync($"{users}/{first}/vendor-scope", ct).Ok();
+        Assert.True(unchanged["all"]!.GetValue<bool>());
+        Assert.Equal(0UL, unchanged.Id("version"));
+        await admin.PutAsync(batch, Batch(0, 1), ct).Ok();
+        await admin.PutAsync(batch, Batch(1, 2), ct).Ok(); // no-op does not advance either version
+        var saved = await admin.PostAsync(batch + "/preview", new { userIds = new[] { first, second } }, ct).Ok();
+        Assert.Equal([1UL, 2UL], saved["users"]!.AsArray().Select(row => row!.Id("version")));
+        Assert.All(saved["users"]!.AsArray(), row => Assert.Equal(vendor, Assert.Single(row!["vendorIds"]!.AsArray())!.GetValue<ulong>()));
+        await using var conn = await host.OpenAsync(ct);
+        Assert.Equal(3, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='USER_OUTSOURCE_VENDOR_SCOPE'"));
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task OutsourceRecipientAssignmentIsScopedAndOptIn()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
         var admin = await host.LoginAdminAsync(ct);
         const string companies = "/api/v1/oem/companies";
         const string contacts = "/api/v1/oem/company-contacts";
-        const string settings = "/api/v1/outsource/settings";
-        var id = (await admin.PostAsync(companies, new { name = "厂商甲" }, ct).Ok()).Id();
+        var created = await admin.PostAsync(companies, new { name = "厂商甲" }, ct).Ok();
+        var id = created.Id();
+        Assert.False(created["hasOutsourceRecipients"]!.GetValue<bool>());
         var other = (await admin.PostAsync(companies, new { name = "厂商乙" }, ct).Ok()).Id();
         var list = $"{companies}/{id}/contacts";
-        var suggestions = $"{settings}/vendors/{id}/email-suggestions";
-        async Task<string[]> Addresses() => (await admin.GetAsync($"{settings}/vendor-emails", ct).Ok())
-            .AsArray().Where(x => x!.Id("vendorId") == id).Select(x => x!["email"]!.GetValue<string>()).Order().ToArray();
         const string first = "one@vendor.test";
         const string second = "two@vendor.test";
-        var a = (await admin.PostAsync(list, new { name = "甲", email = first }, ct).Ok()).Id();
-        Assert.Empty(await Addresses());
-        await admin.PostAsync($"{companies}/{other}/contacts", new { name = "乙", email = "other@vendor.test" }, ct).Ok();
-        var b = (await admin.PostAsync(list, new { name = "共享", email = first, syncVendorEmail = true }, ct).Ok()).Id();
-        Assert.Equal(first, Assert.Single((await admin.GetAsync(suggestions, ct).Ok()).AsArray())!.GetValue<string>());
-        Assert.Equal([first], await Addresses());
-        await admin.PutAsync($"{contacts}/{a}", new { name = "甲", email = second, syncVendorEmail = true,
-            expectedEmail = first, replaceVendorEmail = true }, ct).Ok();
-        Assert.Equal([first, second], await Addresses());
-        await admin.SendAsync(HttpMethod.Delete, $"{contacts}/{a}", new { expectedEmail = first, syncVendorEmail = true }, ct)
-            .Status(HttpStatusCode.Conflict);
-        await admin.SendAsync(HttpMethod.Delete, $"{contacts}/{b}", new { expectedEmail = first }, ct).Ok();
-        Assert.Equal([first, second], await Addresses());
-        await admin.PutAsync($"{contacts}/{a}", new { name = "甲", email = first, syncVendorEmail = true,
-            expectedEmail = second, replaceVendorEmail = true }, ct).Ok();
-        Assert.Equal([first], await Addresses());
-        await admin.PutAsync($"{contacts}/{a}", new { name = "甲", email = second }, ct).Ok();
-        Assert.Equal([first], await Addresses());
-        await admin.PutAsync($"{contacts}/{a}/status", new { status = "DISABLED" }, ct).Ok();
-        Assert.Empty((await admin.GetAsync(suggestions, ct).Ok()).AsArray());
-        await admin.SendAsync(HttpMethod.Delete, $"{contacts}/{a}", new { expectedEmail = second }, ct).Ok();
-        var c = (await admin.PostAsync(list, new { name = "丙", email = first, syncVendorEmail = true }, ct).Ok()).Id();
-        await admin.SendAsync(HttpMethod.Delete, $"{contacts}/{c}", new { expectedEmail = first, syncVendorEmail = true }, ct).Ok();
-        Assert.Empty(await Addresses());
+        var a = await admin.PostAsync(list, new { name = "甲", email = first }, ct).Ok();
+        Assert.False(a["outsourceRecipient"]!.GetValue<bool>());
+        Assert.True(a["transferRecipient"]!.GetValue<bool>());
+        var b = await admin.PostAsync(list, new { name = "第二位", email = second, outsourceRecipient = true }, ct).Ok();
+        Assert.True(b["outsourceRecipient"]!.GetValue<bool>());
+        var aUpdated = await admin.PutAsync($"{contacts}/{a.Id()}",
+            new { name = "甲", email = first, outsourceRecipient = true }, ct).Ok();
+        Assert.True(aUpdated["outsourceRecipient"]!.GetValue<bool>());
+        Assert.All((await admin.GetAsync(list, ct).Ok()).AsArray(), contact =>
+            Assert.True(contact!["outsourceRecipient"]!.GetValue<bool>()));
 
         const string password = "Contact#2026";
         var userId = await host.CreateInternalUserAsync("sync_staff", password, ["oem:contact_manage"], null, ct);
         var staff = await host.LoginInternalAsync("sync_staff", password, ct);
-        await staff.GetAsync(suggestions, ct).Status(HttpStatusCode.Forbidden);
-        await staff.PostAsync(list, new { name = "越权", email = first, syncVendorEmail = true }, ct).Status(HttpStatusCode.Forbidden);
-        Assert.Empty((await admin.GetAsync(list, ct).Ok()).AsArray());
+        await staff.PostAsync(list, new { name = "越权", email = first, outsourceRecipient = true }, ct).Status(HttpStatusCode.Forbidden);
+        await staff.PutAsync($"{contacts}/{a.Id()}", new { name = "甲", email = second }, ct).Status(HttpStatusCode.Forbidden);
+        await staff.PutAsync($"{contacts}/{a.Id()}", new { name = "甲", email = first, outsourceRecipient = false }, ct).Status(HttpStatusCode.Forbidden);
+        await staff.SendAsync(HttpMethod.Delete, $"{contacts}/{b.Id()}", new { expectedEmail = second }, ct).Status(HttpStatusCode.Forbidden);
+        await staff.PutAsync($"{contacts}/{a.Id()}", new { name = "新姓名", email = first }, ct).Ok();
+
         await using var conn = await host.OpenAsync(ct);
         await conn.ExecuteAsync("""
             INSERT INTO user_permission_overrides(user_id,permission_id,effect)
             SELECT @userId,id,'GRANT' FROM permissions WHERE code IN ('outsource:settings','outsource:recipient_settings');
             INSERT INTO outsource_vendor_scopes(user_id,vendor_ids,version) VALUES(@userId,JSON_ARRAY(@other),1);
             """, new { userId, other });
-        await staff.GetAsync(suggestions, ct).Status(HttpStatusCode.Forbidden);
-        await staff.PostAsync(list, new { name = "超范围", email = first, syncVendorEmail = true }, ct).Status(HttpStatusCode.Forbidden);
-        Assert.Empty((await admin.GetAsync(list, ct).Ok()).AsArray());
-        Assert.Single((await staff.GetAsync($"{settings}/vendors/{other}/email-suggestions", ct).Ok()).AsArray());
-        Assert.Equal(3, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OEM_COMPANY_CONTACT_DELETE'"));
+        await staff.PostAsync(list, new { name = "超范围", email = first, outsourceRecipient = true }, ct).Status(HttpStatusCode.Forbidden);
+        await staff.PostAsync($"{companies}/{other}/contacts", new { name = "授权范围内", email = first, outsourceRecipient = true }, ct).Ok();
+        var directory = (await staff.GetAsync(companies, ct).Ok())["list"]!.AsArray();
+        Assert.Null(directory.Single(row => row!.Id() == id)!["hasOutsourceRecipients"]);
+        Assert.True(directory.Single(row => row!.Id() == other)!["hasOutsourceRecipients"]!.GetValue<bool>());
+
+        await admin.PutAsync($"{contacts}/{a.Id()}", new { name = "新姓名", email = first, outsourceRecipient = false }, ct).Ok();
+        await admin.SendAsync(HttpMethod.Delete, $"{contacts}/{b.Id()}", new { expectedEmail = first }, ct).Status(HttpStatusCode.Conflict);
+        await admin.SendAsync(HttpMethod.Delete, $"{contacts}/{b.Id()}", new { expectedEmail = second }, ct).Ok();
+        Assert.False(Assert.Single((await admin.GetAsync(list, ct).Ok()).AsArray())!["outsourceRecipient"]!.GetValue<bool>());
+        Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OEM_COMPANY_CONTACT_DELETE'"));
     }
 
     [Fact(Timeout = 180_000)]

@@ -92,7 +92,9 @@ public sealed class OemCompanyContactConfig : IEntityTypeConfiguration<OemCompan
         b.Table("oem_company_contacts").HasKey(x => x.Id);
         b.Property(x => x.OemCompanyId).HasColumnName("oem_company_id");
         b.Property(x => x.Name).Text("name", 64);
-        b.Property(x => x.Email).OptionalText("email", 128);
+        b.Property(x => x.Email).OptionalText("email", 254);
+        b.Property(x => x.OutsourceRecipient).HasColumnName("outsource_recipient").HasDefaultValue(false);
+        b.Property(x => x.TransferRecipient).HasColumnName("transfer_recipient").HasDefaultValue(true);
         b.Property(x => x.SortNo).HasColumnName("sort_no").HasDefaultValue(0);
         b.Property(x => x.Status).Text("status", 16).HasDefaultValue("ACTIVE");
         b.Property(x => x.CreatedBy).HasColumnName("created_by");
