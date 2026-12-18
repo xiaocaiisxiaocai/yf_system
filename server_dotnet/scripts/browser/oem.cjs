@@ -180,7 +180,11 @@ async function openReleasedFile(page, url, fileName) {
         await modal.getByLabel('邮箱', { exact: true }).fill(email);
         const outsourceRecipient = modal.getByRole('checkbox', { name: '外协收件', exact: true });
         assert.equal(await outsourceRecipient.isChecked(), false, 'new contacts do not receive outsourcing mail by default');
-        if (index === 2) await outsourceRecipient.check();
+        if (index === 2) {
+          // Arco hides the native checkbox. Click its visible label as a user would.
+          await modal.getByText('外协收件', { exact: true }).click();
+          assert.equal(await outsourceRecipient.isChecked(), true);
+        }
         const created = await action(page, `/oem/companies/${company.id}/contacts`, 'POST',
           () => modal.getByRole('button', { name: '确定', exact: true }).click());
         assert.equal(created.name, name);
