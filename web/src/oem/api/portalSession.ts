@@ -9,6 +9,7 @@ import {
 } from '../../api/client'
 import { withPortalAuthLock } from './portalAuthLock'
 import { isQuietRequestError } from '../../api/quietRequest'
+import { noteServerBuild } from '../../api/appBuild'
 import { oemRequestError } from './requestError'
 import { createAppQueryClient } from '../../api/queryClient'
 import type { AccountBrief, ApiResponses } from './types'
@@ -253,11 +254,13 @@ portalHttp.interceptors.request.use((config) => {
 
 portalHttp.interceptors.response.use(
   (response) => {
+    noteServerBuild(response.headers)
     if (!isCurrentSession(response.config as PortalSessionConfig)) throw new SessionChangedError('ODM/OEMA 登录状态已变化，请重新操作')
     return response
   },
   async (error: SessionChangedError | AxiosError<{ code?: number; message?: string }>) => {
     if (error instanceof SessionChangedError) return Promise.reject(error)
+    noteServerBuild(error.response?.headers)
     if (error.code === 'ERR_CANCELED') return Promise.reject(error)
     const config = error.config as PortalSessionConfig | undefined
     if (!isCurrentSession(config)) return Promise.reject(error)

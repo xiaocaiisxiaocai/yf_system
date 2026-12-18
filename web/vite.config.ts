@@ -3,6 +3,7 @@ import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { pdfAssets } from './pdf-assets.ts'
 import { contentSecurityPolicyPlugin } from './csp.ts'
+import { buildStampPlugin } from './build-stamp.ts'
 
 const LARGE_CHUNK_BYTES = 600 * 1024
 const knownLargeChunks = [
@@ -33,7 +34,7 @@ function largeChunkPolicy(): Plugin {
 }
 
 export default defineConfig({
-  plugins: [react(), pdfAssets(), contentSecurityPolicyPlugin(), largeChunkPolicy()],
+  plugins: [react(), pdfAssets(), contentSecurityPolicyPlugin(), buildStampPlugin(), largeChunkPolicy()],
   // 懒加载路由里的依赖若首次访问才被发现，Vite 会重新预构建并让已加载页面拿到 504 Outdated Optimize Dep；
   // 启动时扫描全部源码，一次性预构建。
   optimizeDeps: {

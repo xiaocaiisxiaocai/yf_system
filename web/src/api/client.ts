@@ -4,6 +4,7 @@ import { Message } from '@arco-design/web-react'
 import { useAuth, type AuthLoginResponse, type AuthProfileResponse } from '../store/auth'
 import type { ApiErrorResponse } from './generated/api-types'
 import { isQuietRequestError } from './quietRequest'
+import { noteServerBuild } from './appBuild'
 
 export const http = axios.create({ baseURL: '/api/v1', timeout: 60000 })
 
@@ -373,11 +374,13 @@ http.interceptors.request.use((config) => {
 
 http.interceptors.response.use(
   (resp) => {
+    noteServerBuild(resp.headers)
     if (!isCurrentSession(resp.config)) throw new SessionChangedError()
     return resp
   },
   async (error: SessionChangedError | AxiosError<{ code?: number; message?: string; requestId?: string }>) => {
     if (error instanceof SessionChangedError) return Promise.reject(error)
+    noteServerBuild(error.response?.headers)
     if (error.code === 'ERR_CANCELED') return Promise.reject(error)
     const cfg = error.config as SessionConfig
     if (!isCurrentSession(cfg)) return Promise.reject(error)

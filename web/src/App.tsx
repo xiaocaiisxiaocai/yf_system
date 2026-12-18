@@ -13,6 +13,7 @@ import RouteErrorBoundary from './components/RouteErrorBoundary'
 import { isStorageOnly, pageGuard } from './layouts/navigation'
 import UploadLeaveGuard from './components/UploadLeaveGuard'
 import UploadNavigationGuard from './components/UploadNavigationGuard'
+import AppUpdateNotice from './components/AppUpdateNotice'
 
 const AdminLayout = lazy(() => import('./layouts/AdminLayout'))
 const Login = lazy(() => import('./pages/Login'))
@@ -159,6 +160,7 @@ export default function App() {
 
   return (
     <>
+    <AppUpdateNotice />
     <UploadLeaveGuard />
     <UploadNavigationGuard>
     <RouteErrorBoundary>

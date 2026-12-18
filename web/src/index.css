@@ -67,6 +67,8 @@ html, body, #root {
 .app-boot { height: 100dvh; flex-direction: column; gap: 20px; background: #f7f9fc; }
 .app-boot img { width: 72px; height: 34px; object-fit: contain; }
 .page-loader { min-height: 240px; }
+/* 新版本提示：右下角常驻，不挡住页面主要操作。 */
+.app-update-notice { position: fixed; right: 24px; bottom: 24px; z-index: 1100; width: min(360px, calc(100vw - 32px)); box-shadow: 0 4px 16px rgba(0, 0, 0, .12); border-radius: 4px; }
 
 /* 登录与改密页：品牌与科技场景在左，表单保持简洁地落在右侧。 */
 .auth-page {
