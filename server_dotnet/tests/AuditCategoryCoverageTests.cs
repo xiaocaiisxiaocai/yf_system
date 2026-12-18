@@ -57,6 +57,7 @@ public sealed class AuditCategoryCoverageTests
             "OUTSOURCE_ITEM_COMPLETE",
             "OUTSOURCE_ITEM_REOPEN",
             "OUTSOURCE_ITEM_SKIP_NOTICE",
+            "OUTSOURCE_ITEM_REVERT_TO_SENT",
             "OUTSOURCE_FIELD_UPDATE",
             "OUTSOURCE_FIELD_STATUS",
             "OUTSOURCE_FIELD_ORDER",

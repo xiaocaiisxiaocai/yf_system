@@ -2069,6 +2069,10 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("text")
                         .HasColumnName("last_sent_snapshot");
 
+                    b.Property<string>("LastSentState")
+                        .HasColumnType("mediumtext")
+                        .HasColumnName("last_sent_state");
+
                     b.Property<DateOnly?>("LatestDueDate")
                         .HasColumnType("date")
                         .HasColumnName("latest_due_date");

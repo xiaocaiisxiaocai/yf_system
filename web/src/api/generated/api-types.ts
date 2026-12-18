@@ -1970,6 +1970,10 @@ export interface OutsourceMissingCustomerResponse {
   outsourceItems: number
 }
 
+export interface OutsourceRevertToSentRequest {
+  items?: Array<OutsourceItemVersion> | null
+}
+
 export interface OutsourceSendQueueResponse {
   count: number
   blockedTypeCodes: Array<string>
@@ -3384,6 +3388,7 @@ export interface ApiResponses {
   "POST /outsource/items/import": OutsourceImportResponse
   "POST /outsource/items/import/preview": OutsourceImportPreviewResponse
   "POST /outsource/items/query": PageResponseOfOutsourceItemResponse
+  "PUT /outsource/items/revert-to-sent": OutsourceBatchResponse
   "PUT /outsource/items/skip-notice": OutsourceBatchResponse
   "POST /outsource/items/sync": OutsourceSyncStatusResponse
   "PUT /outsource/items/{id}": OutsourceItemResponse

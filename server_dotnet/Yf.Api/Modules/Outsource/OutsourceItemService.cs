@@ -659,6 +659,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         var baseline = await OutsourceReference.LoadAsync(context, ct);
         await baseline.LoadValuesAsync(context, locked, ct);
         var vendorFields = baseline.Layout.MailWorkbookFields();
+        var states = await OutsourceRevertState.CaptureAsync(context, locked, ct);
         foreach (var before in locked)
         {
             var after = before.SendStatus == OutsourceSendStatuses.PendingNotice ? OutsourceSendStatuses.Sent : OutsourceSendStatuses.NotNeeded;
@@ -669,7 +670,8 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
                 await context.OutsourceItems.Where(x => x.Id == before.Id).ExecuteUpdateAsync(s => s
                     .SetProperty(x => x.SendStatus, after)
                     .SetProperty(x => x.NotifiedVendorId, before.VendorId)
-                    .SetProperty(x => x.LastSentSnapshot, snapshot), ct);
+                    .SetProperty(x => x.LastSentSnapshot, snapshot)
+                    .SetProperty(x => x.LastSentState, states[before.Id]), ct);
             }
             else await context.OutsourceItems.Where(x => x.Id == before.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, after), ct);
             AuditChange[] changes = [new("sendStatus", "发送状态", OutsourceSendStatuses.Label(before.SendStatus), SkipNoticeLabel)];

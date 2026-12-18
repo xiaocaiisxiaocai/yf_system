@@ -180,6 +180,7 @@ export const ACTIONS: Record<string, ActionMeta> = {
   OUTSOURCE_ITEM_COMPLETE: action('标记外发工令完成', 'OUTSOURCE', '外发工令', 'green'),
   OUTSOURCE_ITEM_REOPEN: action('重新开启外发工令', 'OUTSOURCE', '外发工令', 'orange'),
   OUTSOURCE_ITEM_SKIP_NOTICE: action('外发工令无需通知', 'OUTSOURCE', '外发工令', 'gray'),
+  OUTSOURCE_ITEM_REVERT_TO_SENT: action('外发工令回退到上次发送', 'OUTSOURCE', '外发工令', 'orange'),
   OUTSOURCE_ITEM_DATE_IMPORT: action('导入BOM与发图时间', 'OUTSOURCE', '外发工令', 'arcoblue'),
   OUTSOURCE_IPMS_SYNC: action('IPMS 同步工令', 'OUTSOURCE', '外发工令', 'cyan'),
   OUTSOURCE_MAIL_SEND: action('提交外发邮件', 'OUTSOURCE', '外发工令', 'arcoblue'),

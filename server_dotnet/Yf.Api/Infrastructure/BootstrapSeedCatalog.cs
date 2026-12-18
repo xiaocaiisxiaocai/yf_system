@@ -157,6 +157,7 @@ internal static class BootstrapSeedCatalog
         (306, "outsource:spec_download", "下载功能规范书", "ACTION", 217, 147),
         (307, "outsource:spec_read_log", "查看规范书阅读日志", "ACTION", 217, 148),
         (308, "outsource:spec_download_log", "查看规范书下载日志", "ACTION", 217, 149),
+        (309, "outsource:revert_to_sent", "回退工令到上次发送", "ACTION", 217, 150),
     ];
 
     private static readonly (string Key, string Value, string Description)[] Configs =

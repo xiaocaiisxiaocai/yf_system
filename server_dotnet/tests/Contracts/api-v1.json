@@ -298,6 +298,7 @@
   "PUT /api/v1/oem/transfers/{}",
   "PUT /api/v1/oem/uploads/{}/chunks/{}",
   "PUT /api/v1/outsource/items/batch",
+  "PUT /api/v1/outsource/items/revert-to-sent",
   "PUT /api/v1/outsource/items/skip-notice",
   "PUT /api/v1/outsource/items/{}",
   "PUT /api/v1/outsource/settings/customers/{}",
