@@ -101,7 +101,7 @@ export const PERMISSION_AREAS: PermissionArea[] = [
     { id: 'vendor', name: '厂商与账号', items: [
       see('oem:directory_view', '查看厂商与账号', '厂商与共享账号只读，不含厂商联络人或对接联络表。'),
       act('oem:company_manage', '维护厂商', '新增、编辑、启停厂商，调整转电控开关。'),
-      act('oem:contact_manage', '维护联络人', '维护厂商邮件通知联络人，不含对接联络表。'),
+      act('oem:contact_manage', '维护联络人', '新增、修改、启停和删除厂商联络人。同步外协邮箱另需业务设定和维护邮件收件人权限。'),
       act('oem:account_manage', '维护账号', '维护厂商登录账号。启停、重置密码与批量导入导出另行授权。'),
       risk('oem:account_reset', '重置厂商账号密码', '为厂商登录账号重置密码。', { requires: 'oem:account_manage' }),
       risk('oem:account_status', '启停厂商账号', '启用或停用厂商登录账号。', { requires: 'oem:account_manage' }),

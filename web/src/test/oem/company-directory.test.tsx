@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { TABLE_PAGINATION } from '../../components/tablePagination'
 import { OemProvider } from '../../oem/OemContext'
 import { OemApi } from '../../oem/api/OemApi'
+import http from '../../api/client'
 import type { Company, CompanyContact, Page, VendorAccount } from '../../oem/api/types'
 import CompaniesPage from '../../oem/pages/admin/CompaniesPage'
 
@@ -134,6 +135,48 @@ function findContactsPanel() {
 }
 
 describe('ODM/OEMA 厂商与账号目录', () => {
+  it('新增、编辑及删除联络人均单独确认外协邮箱同步', async () => {
+    const user = userEvent.setup()
+    const get = vi.spyOn(http, 'get').mockImplementation(async url => ({
+      data: url.endsWith('/vendors') ? [{ id: 7 }] : [{ vendorId: 7, email: 'zm.chen@example.test' }],
+    } as never))
+    const deleteContact = vi.fn().mockResolvedValue(undefined)
+    const updateContact = vi.fn().mockResolvedValue(contact())
+    const createContact = vi.fn().mockResolvedValue(contact())
+    try {
+      renderDirectory(baseApi({ deleteContact, updateContact, createContact }),
+        ['oem:company_manage', 'oem:contact_manage', 'outsource:settings', 'outsource:recipient_settings'])
+      const panel = await findContactsPanel()
+      await within(panel).findByText('陈志明')
+      await user.click(within(panel).getByRole('button', { name: '新增联络人' }))
+      const create = within(await screen.findByRole('dialog', { name: '新增联络人' }))
+      await user.type(create.getByLabelText('姓名'), '甲')
+      await user.type(create.getByLabelText('邮箱'), 'new@vendor.test')
+      expect(create.getByRole('checkbox')).not.toBeChecked()
+      await user.click(create.getByText('同时添加至外协邮箱'))
+      await user.click(create.getByRole('button', { name: '确定' }))
+      await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, expect.objectContaining({ syncVendorEmail: true })))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await user.click(within(panel).getByRole('button', { name: '编辑' }))
+      const edit = within(await screen.findByRole('dialog', { name: '编辑联络人' }))
+      expect(await edit.findByText('已加入外协邮箱')).toBeVisible()
+      await user.clear(edit.getByLabelText('邮箱'))
+      await user.type(edit.getByLabelText('邮箱'), 'next@vendor.test')
+      expect(edit.getByRole('checkbox')).not.toBeChecked()
+      await user.click(edit.getByText('同时更新外协邮箱'))
+      await user.click(edit.getByRole('button', { name: '确定' }))
+      await waitFor(() => expect(updateContact).toHaveBeenCalledWith(41, expect.objectContaining({
+        syncVendorEmail: true, expectedEmail: 'zm.chen@example.test', replaceVendorEmail: true,
+      })))
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await user.click(within(panel).getByRole('button', { name: '删除联络人 陈志明' }))
+      const remove = within(await screen.findByRole('dialog', { name: '删除联络人' }))
+      expect(remove.getByRole('checkbox')).not.toBeChecked()
+      await user.click(remove.getByRole('button', { name: '删除' }))
+      await waitFor(() => expect(deleteContact).toHaveBeenCalledWith(41, 'zm.chen@example.test', false))
+    } finally { get.mockRestore() }
+  }, 20000)
+
   it('仅厂商管理可维护厂商及联络人，不渲染或请求账号列表', async () => {
     const api = baseApi()
     renderDirectory(api, ['oem:company_manage', 'oem:contact_manage'])
@@ -335,7 +378,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await user.type(within(dialog).getByLabelText('姓名'), '新人')
     await user.type(within(dialog).getByLabelText('邮箱'), 'new@example.test')
     await user.click(within(dialog).getByRole('button', { name: '确定' }))
-    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, { name: '新人', email: 'new@example.test', sortNo: 15 }))
+    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, { name: '新人', email: 'new@example.test', sortNo: 15, syncVendorEmail: false, replaceVendorEmail: false }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     await user.click(within(panel).getByRole('button', { name: '编辑' }))
@@ -690,6 +733,9 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     fireEvent.click(confirm)
     await waitFor(() => expect(createCompany).toHaveBeenCalledTimes(1))
     await act(async () => pending.resolve(company({ id: 99, name: '新厂商' })))
+    const setup = await screen.findByRole('dialog', { name: '账号与联络人 · 新厂商' })
+    expect(within(setup).getByRole('button', { name: '新增联络人' })).toBeVisible()
+    expect(within(setup).queryByRole('button', { name: '新增账号' })).toBeNull()
   })
 
   it('切换厂商后忽略骏创迟到响应并只删除元控账号', async () => {

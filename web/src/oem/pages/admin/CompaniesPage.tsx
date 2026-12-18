@@ -39,9 +39,10 @@ const LIST_COLLAPSED_KEY = 'yf:oem-vendor-list-collapsed'
 const readListCollapsed = () => { try { return localStorage.getItem(LIST_COLLAPSED_KEY) === '1' } catch { return false } }
 
 export default function CompaniesPage() {
-  const { api } = useOem()
+  const { api, permissions: grants } = useOem()
   const can = useCan()
   const [rows, setRows] = useState<Company[]>([])
+  const [setupCompany, setSetupCompany] = useState<Company | null>(null)
   const [detailTab, setDetailTab] = useState<'sheet' | 'accounts'>('sheet')
   const [listCollapsed, setListCollapsed] = useState(readListCollapsed)
   const toggleList = (collapsed: boolean) => {
@@ -123,22 +124,31 @@ export default function CompaniesPage() {
   const permissions = useAuth((state) => state.permissions)
   const canViewSheet = permissions.includes(OUTSOURCE_PERMISSIONS.contactView)
   const canManageSheet = permissions.includes(OUTSOURCE_PERMISSIONS.contactManage)
-  const canSeeMailboxes = permissions.includes(OUTSOURCE_PERMISSIONS.settings) && permissions.includes(OUTSOURCE_PERMISSIONS.recipientSettings)
-  const [mailboxVendors, setMailboxVendors] = useState<ReadonlySet<number> | null>(null)
+  const canSeeMailboxes = grants.has(OUTSOURCE_PERMISSIONS.settings) && grants.has(OUTSOURCE_PERMISSIONS.recipientSettings)
+  const [mailboxVendors, setMailboxVendors] = useState<Map<number, Set<string>>>()
+  const [mailRefresh, setMailRefresh] = useState(0)
   useEffect(() => {
+    setMailboxVendors(undefined)
     if (!canSeeMailboxes) return undefined
     const controller = new AbortController()
-    void http.get<ApiResponses['GET /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails', { signal: controller.signal })
-      .then((response) => { if (!controller.signal.aborted) setMailboxVendors(new Set(response.data.map((row) => row.vendorId))) })
-      .catch(() => undefined)
+    const options = { signal: controller.signal }
+    void Promise.all([
+      http.get<ApiResponses['GET /outsource/settings/vendor-emails']>('/outsource/settings/vendor-emails', options),
+      http.get<ApiResponses['GET /outsource/settings/vendors']>('/outsource/settings/vendors', options),
+    ]).then(([emails, vendors]) => {
+      if (controller.signal.aborted) return
+      const byVendor = new Map(vendors.data.map(row => [row.id, new Set<string>()]))
+      for (const row of emails.data) byVendor.get(row.vendorId)?.add(row.email.trim().toLowerCase())
+      setMailboxVendors(byVendor)
+    }).catch(() => undefined)
     return () => controller.abort()
-  }, [canSeeMailboxes])
+  }, [canSeeMailboxes, mailRefresh])
   const problemsOf = (row: Company) => {
     if (row.status !== 'ACTIVE') return []
     const problems: string[] = []
     if (can.viewAccounts && row.accountCount !== undefined && (row.activeAccountCount ?? 0) === 0) problems.push('没有启用的账号，厂商无法登录门户')
     if (can.manageContacts && row.contactCount !== undefined && row.contactCount === 0) problems.push('没有联络人，收不到文件传递邮件')
-    if (canSeeMailboxes && mailboxVendors && !mailboxVendors.has(row.id)) problems.push('没有外协邮箱，不能发送外发工令邮件')
+    if (canSeeMailboxes && mailboxVendors?.get(row.id)?.size === 0) problems.push('没有外协邮箱，不能发送外发工令邮件')
     return problems
   }
 
@@ -274,6 +284,27 @@ export default function CompaniesPage() {
     await load()
   }, [load])
 
+  const directory = (company: Company) => (
+    <DirectoryPanel
+      key={`${company.id}-${can.viewAccounts}-${can.manageAccounts}-${can.resetAccounts}-${can.statusAccounts}-${can.deleteAccounts}-${can.manageContacts}`}
+      company={company}
+      showAccounts={can.viewAccounts}
+      showContacts={can.manageContacts}
+      accountsRefreshVersion={accountsRefreshVersion}
+      contactsRefreshVersion={contactsRefreshVersion}
+      onAccountCreated={handleAccountCreated}
+      onAccountStatusToggled={handleAccountStatusToggled}
+      onAccountDeleted={handleAccountDeleted}
+      vendorEmails={canSeeMailboxes ? mailboxVendors?.get(company.id) : undefined}
+      onContactsChanged={(synced) => {
+        if (synced) setMailRefresh(value => value + 1)
+        void load().catch(() => undefined)
+      }}
+    />
+  )
+  const canSetup = can.manageCompanies && (can.manageAccounts || can.manageContacts)
+  if (setupCompany && !canSetup) setSetupCompany(null)
+
   return (
     <>
       <div className="page-toolbar responsive-toolbar">
@@ -393,18 +424,7 @@ export default function CompaniesPage() {
                     )}
                     {showDirectory && (
                       <div hidden={tab !== 'accounts'} className="oem-detail-pane">
-                        <DirectoryPanel
-                          key={`${selectedCompany.id}-${can.viewAccounts}-${can.manageAccounts}-${can.resetAccounts}-${can.statusAccounts}-${can.deleteAccounts}-${can.manageContacts}`}
-                          company={selectedCompany}
-                          showAccounts={can.viewAccounts}
-                          showContacts={can.manageContacts}
-                          accountsRefreshVersion={accountsRefreshVersion}
-                          contactsRefreshVersion={contactsRefreshVersion}
-                          onAccountCreated={handleAccountCreated}
-                          onAccountStatusToggled={handleAccountStatusToggled}
-                          onAccountDeleted={handleAccountDeleted}
-                          onContactsChanged={() => void load().catch(() => undefined)}
-                        />
+                        {!setupCompany && directory(selectedCompany)}
                       </div>
                     )}
                     {canViewSheet && (
@@ -465,12 +485,25 @@ export default function CompaniesPage() {
         onImported={() => { setContactsRefreshVersion((version) => version + 1); void load().catch(() => undefined) }}
         onClose={() => setContactImportOpen(false)}
       />}
+      {setupCompany && canSetup && (
+        <Modal visible title={`账号与联络人 · ${setupCompany.name}`} footer={null} unmountOnExit
+          style={{ width: 'min(1280px, 96vw)' }} onCancel={() => setSetupCompany(null)}>
+          {directory(setupCompany)}
+        </Modal>
+      )}
       {formTarget && (
         <CompanyFormDialog
           company={formTarget.company}
           onClose={() => setFormTarget(null)}
-          onSaved={async (createdId) => {
-            if (createdId) selectCompany(createdId)
+          onSaved={async created => {
+            if (created) {
+              selectCompany(created.id)
+              setMailRefresh(value => value + 1)
+              if (canSetup) {
+                setDetailTab('accounts')
+                setSetupCompany(created)
+              }
+            }
             await load()
           }}
         />

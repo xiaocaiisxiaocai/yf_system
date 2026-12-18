@@ -31,6 +31,21 @@ public sealed class OutsourceVendorEmailService(IDbContextFactory<YfDbContext> d
     internal const int MaximumPerVendor = 50;
     internal const int MaximumImportRows = 500;
 
+    public async Task<string[]> SuggestionsAsync(CurrentUser actor, ulong vendorId, CancellationToken ct)
+    {
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.Settings,
+            OutsourcePermissions.RecipientSettings, OemPermissions.ContactManage);
+        (await OutsourceVendorScope.LoadAsync(context, actor.Id, ct)).Require(vendorId);
+        // The directory and outsourcing recipient lists are independent. Never expose contact names here.
+        return await (from contact in context.OemCompanyContacts.AsNoTracking()
+                      join company in context.OemCompanies on contact.OemCompanyId equals company.Id
+                      where company.Id == vendorId && company.Status == AccountStatuses.Active
+                          && contact.Status == AccountStatuses.Active && contact.Email != null && contact.Email.Trim() != ""
+                      select contact.Email!.Trim())
+            .Distinct().OrderBy(email => email).ToArrayAsync(ct);
+    }
+
     public async Task<OutsourceVendorEmailResponse[]> ListAsync(CurrentUser actor, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
@@ -208,6 +223,60 @@ public sealed class OutsourceVendorEmailService(IDbContextFactory<YfDbContext> d
         await transaction.CommitAsync(ct);
         return new(results.Count(x => x.Status == "CREATED"), results.Count(x => x.Status == "SKIPPED"),
             results.Count(x => x.Status == "FAILED"), results);
+    }
+
+    // Participate in the contact transaction. The management lock serializes contact changes;
+    // locking this vendor's mailbox rows also protects against direct edits to the recipient list.
+    internal async Task SyncContactAsync(OemUnitOfWork uow, CurrentUser actor, OemCompanyContact contact,
+        string? previous, string? next, CancellationToken ct)
+    {
+        var db = uow.Db;
+        actor = await OutsourceItemService.AuthorizeWriteAsync(db, actor, ct,
+            OutsourcePermissions.Settings, OutsourcePermissions.RecipientSettings);
+        var vendorId = contact.OemCompanyId;
+        (await OutsourceVendorScope.LoadAsync(db, actor.Id, ct)).Require(vendorId);
+        var vendor = await LockVendorAsync(db, vendorId, ct);
+        if (next != null && vendor.Status != AccountStatuses.Active)
+            throw ApiException.BadRequest("厂商已停用，不能新增外协邮箱");
+        var rows = await db.OutsourceVendorEmails
+            .FromSqlInterpolated($"SELECT * FROM outsource_vendor_emails WHERE vendor_id={vendorId} FOR UPDATE")
+            .ToListAsync(ct);
+        var old = rows.SingleOrDefault(x => string.Equals(x.Email, previous, StringComparison.OrdinalIgnoreCase));
+        var exists = rows.Any(x => string.Equals(x.Email, next, StringComparison.OrdinalIgnoreCase));
+        var remove = old != null && !string.Equals(previous, next, StringComparison.OrdinalIgnoreCase)
+            && !await db.OemCompanyContacts.AnyAsync(x => x.OemCompanyId == vendorId && x.Id != contact.Id && x.Email == previous, ct);
+        if (remove && old != null)
+        {
+            if (next != null && !exists)
+            {
+                old.Email = OemValidation.Email(next);
+                old.UpdatedAt = uow.Now;
+                await SaveAsync(db, ct);
+                await WriteAuditAsync(db, actor, "OUTSOURCE_VENDOR_EMAIL_UPDATE", old.Id,
+                    new { targetName = vendor.Name, vendor = vendor.Name, oldEmail = previous, email = next, contactId = contact.Id }, ct);
+            }
+            else
+            {
+                db.OutsourceVendorEmails.Remove(old);
+                await SaveAsync(db, ct);
+                await WriteAuditAsync(db, actor, "OUTSOURCE_VENDOR_EMAIL_DELETE", old.Id,
+                    new { targetName = vendor.Name, vendor = vendor.Name, old.Email, contactId = contact.Id }, ct);
+            }
+        }
+        else if (next != null && !exists)
+        {
+            if (rows.Count >= MaximumPerVendor)
+                throw ApiException.BadRequest($"每个厂商最多维护 {MaximumPerVendor} 个外协邮箱");
+            var row = new OutsourceVendorEmail
+            {
+                VendorId = vendorId, Email = OemValidation.Email(next), CreatedBy = actor.Id,
+                CreatedAt = uow.Now, UpdatedAt = uow.Now,
+            };
+            db.OutsourceVendorEmails.Add(row);
+            await SaveAsync(db, ct);
+            await WriteAuditAsync(db, actor, "OUTSOURCE_VENDOR_EMAIL_CREATE", row.Id,
+                new { targetName = vendor.Name, vendor = vendor.Name, row.Email, contactId = contact.Id }, ct);
+        }
     }
 
     private static Task<OemCompany?> TryLockVendorAsync(YfDbContext context, ulong id, CancellationToken ct) =>

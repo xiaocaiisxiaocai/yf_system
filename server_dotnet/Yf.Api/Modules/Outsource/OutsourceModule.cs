@@ -49,6 +49,8 @@ public static class OutsourceModule
         var settings = endpoints.MapGroup("/api/v1/outsource/settings");
         settings.MapGet("/vendors", (HttpContext c, OutsourceSettingsService s, CancellationToken ct) =>
             s.VendorsAsync(AccessService.GetCurrent(c), ct));
+        settings.MapGet("/vendors/{id:long}/email-suggestions", (ulong id, HttpContext c, OutsourceVendorEmailService s, CancellationToken ct) =>
+            s.SuggestionsAsync(AccessService.GetCurrent(c), id, ct)).Produces<string[]>();
 
         // Each vendor's outsourcing mail addresses (外协清单契约 → 外协邮箱); vendors are the ODM/OEMA companies.
         settings.MapGet("/vendor-emails", (HttpContext c, OutsourceVendorEmailService s, CancellationToken ct) =>

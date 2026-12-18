@@ -7014,6 +7014,54 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OemCompanyContactDelete"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EmptyResponse"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/oem/company-contacts/{id}/status": {
@@ -9613,6 +9661,49 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/OutsourceVendorResponse"
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/outsource/settings/vendors/{id}/email-suggestions": {
+      "get": {
+        "tags": [
+          "Yf.Api.Tests"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
                   }
                 }
               }
@@ -18069,6 +18160,22 @@
         },
         "additionalProperties": false
       },
+      "OemCompanyContactDelete": {
+        "required": [
+          "expectedEmail",
+          "syncVendorEmail"
+        ],
+        "type": "object",
+        "properties": {
+          "expectedEmail": {
+            "type": "string"
+          },
+          "syncVendorEmail": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
       "OemCompanyContactImportRequest": {
         "required": [
           "rows"
@@ -18165,8 +18272,11 @@
       "OemCompanyContactUpsert": {
         "required": [
           "email",
+          "expectedEmail",
           "name",
-          "sortNo"
+          "replaceVendorEmail",
+          "sortNo",
+          "syncVendorEmail"
         ],
         "type": "object",
         "properties": {
@@ -18181,6 +18291,16 @@
             "type": "integer",
             "format": "int32",
             "nullable": true
+          },
+          "syncVendorEmail": {
+            "type": "boolean"
+          },
+          "expectedEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "replaceVendorEmail": {
+            "type": "boolean"
           }
         },
         "additionalProperties": false

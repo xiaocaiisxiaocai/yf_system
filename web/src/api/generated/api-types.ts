@@ -892,6 +892,11 @@ export interface OemChangePasswordRequest {
   newPassword: string
 }
 
+export interface OemCompanyContactDelete {
+  expectedEmail: string
+  syncVendorEmail: boolean
+}
+
 export interface OemCompanyContactImportRequest {
   rows: Array<OemCompanyContactImportRow>
 }
@@ -919,6 +924,9 @@ export interface OemCompanyContactUpsert {
   name: string
   email?: string | null
   sortNo?: number | null
+  syncVendorEmail: boolean
+  expectedEmail?: string | null
+  replaceVendorEmail: boolean
 }
 
 export interface OemCompanyExportRow {
@@ -3267,6 +3275,7 @@ export interface ApiResponses {
   "PUT /oem/companies/{id}/electrical-handoff": OemCompanyResponse
   "PUT /oem/companies/{id}/status": OemCompanyResponse
   "GET /oem/company-contacts/export": Array<OemContactExportRow>
+  "DELETE /oem/company-contacts/{id}": EmptyResponse
   "PUT /oem/company-contacts/{id}": OemCompanyContactResponse
   "PUT /oem/company-contacts/{id}/status": OemCompanyContactResponse
   "GET /oem/company-options": Array<OemCompanyOptionResponse>
@@ -3418,6 +3427,7 @@ export interface ApiResponses {
   "DELETE /outsource/settings/vendor-emails/{id}": EmptyResponse
   "PUT /outsource/settings/vendor-emails/{id}": OutsourceVendorEmailResponse
   "GET /outsource/settings/vendors": Array<OutsourceVendorResponse>
+  "GET /outsource/settings/vendors/{id}/email-suggestions": Array<string>
   "GET /outsource/sync-control": OutsourceSyncStatusResponse
   "GET /outsource/sync-status": OutsourceSyncStatusResponse
   "GET /permissions": Array<PermissionResponse>
