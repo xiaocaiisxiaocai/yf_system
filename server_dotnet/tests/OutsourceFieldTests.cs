@@ -415,7 +415,8 @@ public sealed class OutsourceFieldTests
         await using var _ = f.Database;
 
         var settings = await f.Fields.SettingsAsync(f.Admin, ct);
-        Assert.Equal(["outsourceDate", "status", "workOrderNo", "files", "functionSpec", "customer", "machineModel", "hasRobotV", "type", "vendor", "electricalHandoff",
+        // The frozen columns lead in their fixed order (客户 and 机型 since 2026-12-17), although 档案 and 功能规范书 have lower sort numbers.
+        Assert.Equal(["outsourceDate", "status", "workOrderNo", "customer", "machineModel", "files", "functionSpec", "hasRobotV", "type", "vendor", "electricalHandoff",
                 "supervisor", "mechanicalOwner", "electricalOwner", "workOrderIssuedOn", "bomOn", "drawingReleasedOn",
                 "originalDueDate", "latestDueDate", "quantity", "remark"],
             settings.Fields.Select(x => x.Key));
@@ -489,7 +490,8 @@ public sealed class OutsourceFieldTests
         // Pinned columns stay left; the rest follow the given order.
         var movable = (await f.Fields.SettingsAsync(f.Admin, ct)).Fields.Where(x => !x.Pinned).Select(x => x.Id).Reverse().ToArray();
         var ordered = await f.Fields.SetOrderAsync(f.Admin, new(movable), ct);
-        Assert.Equal(["outsourceDate", "status", "workOrderNo", hidden.Key], ordered.Fields.Take(4).Select(x => x.Key));
+        Assert.Equal(["outsourceDate", "status", "workOrderNo", "customer", "machineModel", hidden.Key], ordered.Fields.Take(6).Select(x => x.Key));
+        Assert.Equal(5, ordered.Fields.Count(x => x.Pinned));
         Assert.Equal(409, await StatusOfAsync(() => f.Fields.SetOrderAsync(f.Admin, new(movable[1..]), ct)));
 
         // A type with values can no longer change, and an option in use cannot be removed.

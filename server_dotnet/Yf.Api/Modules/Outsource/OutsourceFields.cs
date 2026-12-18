@@ -80,8 +80,8 @@ internal static class OutsourceBuiltInFields
         new("workOrderNo", OutsourceFieldCategories.Fixed, 12, x => x.WorkOrderNo, Pinned: true, AlwaysVendorVisible: true),
         new(FilesKey, OutsourceFieldCategories.Fixed, 12, _ => null, AlwaysVendorVisible: true),
         new(FunctionSpecKey, OutsourceFieldCategories.Fixed, 24, x => x.FunctionSpec, AlwaysVendorVisible: true),
-        new("customer", OutsourceFieldCategories.Ipms, 18, x => x.Customer),
-        new("machineModel", OutsourceFieldCategories.Ipms, 14, x => x.MachineModel),
+        new("customer", OutsourceFieldCategories.Ipms, 18, x => x.Customer, Pinned: true),
+        new("machineModel", OutsourceFieldCategories.Ipms, 14, x => x.MachineModel, Pinned: true),
         new("type", OutsourceFieldCategories.Process, 24, x => x.TypeLabel ?? x.TypeCode),
         new("vendor", OutsourceFieldCategories.Process, 14, x => x.VendorName),
         new("supervisor", OutsourceFieldCategories.Ipms, 14, x => x.Supervisor),
@@ -97,6 +97,13 @@ internal static class OutsourceBuiltInFields
     ];
 
     internal static readonly IReadOnlyDictionary<string, OutsourceBuiltInField> ByKey = All.ToDictionary(x => x.Key, StringComparer.Ordinal);
+
+    /// <summary>
+    /// The columns frozen on the left of the list (外发日期, 状态, 工令, 客户, 机型 since 2026-12-17), by their place there: they
+    /// always lead, in this order, whatever their stored sort numbers; the field settings page only reorders the others.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, int> PinnedOrder = All.Where(x => x.Pinned)
+        .Select((field, index) => (field.Key, index)).ToDictionary(x => x.Key, x => x.index, StringComparer.Ordinal);
 }
 
 /// <summary>Parsing and display of custom field values (stored as text, at most 500 characters).</summary>
@@ -257,7 +264,8 @@ internal sealed class OutsourceFieldLayout
                 NotifyOnChange = missing.Key is OutsourceBuiltInFields.StatusKey or OutsourceBuiltInFields.VendorKey,
             }, missing, new HashSet<ulong>(), new HashSet<ulong>(), []));
         }
-        return new(columns);
+        // Frozen columns lead in their fixed order; the others keep the configured order (a stable sort).
+        return new(columns.OrderBy(column => column.Pinned ? OutsourceBuiltInFields.PinnedOrder[column.Key] : OutsourceBuiltInFields.PinnedOrder.Count).ToList());
     }
 
     internal static string[] Options(string? json)
