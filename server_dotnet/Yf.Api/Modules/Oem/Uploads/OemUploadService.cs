@@ -342,6 +342,7 @@ public sealed partial class OemUploadService(
                 locked.UpdatedAt = uow.Now;
                 OemTransferProgression.Touch(uow, transfer);
                 await uow.Db.SaveChangesAsync(ct);
+                await OemTransferListing.RefreshFilesPurgedAsync(uow.Db, session.TransferId, ct);
                 await audit.WriteAsync(uow, current, "OEM_FILE_UPLOAD", "oem_file", file.Id, new
                 {
                     targetName = file.OriginalName, transferId = file.TransferId, file.SizeBytes, file.Sha256,

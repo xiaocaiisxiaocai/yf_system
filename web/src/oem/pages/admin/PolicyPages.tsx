@@ -456,7 +456,7 @@ function AuditResults({ general, read, download }: { general: boolean; read: boo
         ))}
       </div>
 
-      <AuditResultBar total={total} onRefresh={() => void load()} />
+      <AuditResultBar total={total} hint={filters.keyword && !filters.range.length ? '关键词默认搜索最近 30 天' : undefined} onRefresh={() => void load()} />
 
       {loadError ? <AuditLoadError onRetry={() => void load()} /> : isSpecFilter(filters.action) ? (
         <SpecReadTable downloads={filters.action === 'OEM_SPEC_DOWNLOAD'} rows={rows} loading={loading} total={total} page={page} pageSize={pageSize}

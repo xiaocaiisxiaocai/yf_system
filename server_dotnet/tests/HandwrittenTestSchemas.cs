@@ -58,7 +58,9 @@ internal static class HandwrittenTestSchemas
             responsible_user_id BIGINT UNSIGNED NULL, section_id BIGINT UNSIGNED NULL,
             material_review_status VARCHAR(16) NULL, material_review_file_id BIGINT UNSIGNED NULL,
             material_review_reason VARCHAR(500) NULL, material_file_floor BIGINT UNSIGNED NULL,
-            due_soon_notified_for DATE NULL, overdue_notified_for DATE NULL
+            due_soon_notified_for DATE NULL, overdue_notified_for DATE NULL,
+            requirement_started_at DATETIME(3) NULL,
+            updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
         );
         CREATE TABLE departments(
             id BIGINT UNSIGNED PRIMARY KEY, parent_id BIGINT UNSIGNED NULL,
@@ -233,7 +235,9 @@ internal static class HandwrittenTestSchemas
             status VARCHAR(32) NOT NULL, section_id BIGINT UNSIGNED NULL,
             material_review_status VARCHAR(16) NULL, material_review_file_id BIGINT UNSIGNED NULL,
             material_review_reason VARCHAR(500) NULL, material_file_floor BIGINT UNSIGNED NULL,
-            due_soon_notified_for DATE NULL, overdue_notified_for DATE NULL
+            due_soon_notified_for DATE NULL, overdue_notified_for DATE NULL,
+            requirement_started_at DATETIME(3) NULL,
+            updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
         );
         CREATE TABLE departments(
             id BIGINT UNSIGNED PRIMARY KEY, parent_id BIGINT UNSIGNED NULL,

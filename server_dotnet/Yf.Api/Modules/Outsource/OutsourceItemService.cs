@@ -422,37 +422,48 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     }
 
     /// <summary>List and export order (外协清单契约 → 清单排序): vendor name, then newest outsourcing date, then work order.</summary>
-    private static IOrderedQueryable<OutsourceItem> ListOrder(YfDbContext context, IQueryable<OutsourceItem> items, OutsourceItemQuery query)
+    internal static IQueryable<OutsourceItem> ListOrder(YfDbContext context, IQueryable<OutsourceItem> items, OutsourceItemQuery query)
     {
+        // The vendor name is joined in (vendor_id is a required foreign key) instead of a per-row subquery in
+        // ORDER BY: with closed items included the sort covers the whole history, and a dependent subquery for
+        // every row costs far more than a primary-key join.
+        var rows = items.Join(context.OemCompanies, item => item.VendorId, company => company.Id,
+            (item, company) => new OrderedItem { Item = item, VendorName = company.Name });
         // A chosen column leads (empty cells always last); the default order breaks ties.
         var desc = query.SortDescending;
-        IOrderedQueryable<OutsourceItem>? sorted = query.SortField switch
+        IOrderedQueryable<OrderedItem>? sorted = query.SortField switch
         {
-            "outsourceDate" => desc ? items.OrderByDescending(x => x.OutsourceDate) : items.OrderBy(x => x.OutsourceDate),
-            "workOrderNo" => desc ? items.OrderByDescending(x => x.WorkOrderNo) : items.OrderBy(x => x.WorkOrderNo),
-            "quantity" => desc ? items.OrderBy(x => x.Quantity == null).ThenByDescending(x => x.Quantity)
-                : items.OrderBy(x => x.Quantity == null).ThenBy(x => x.Quantity),
-            "workOrderIssuedOn" => desc ? items.OrderBy(x => x.WorkOrderIssuedOn == null).ThenByDescending(x => x.WorkOrderIssuedOn)
-                : items.OrderBy(x => x.WorkOrderIssuedOn == null).ThenBy(x => x.WorkOrderIssuedOn),
-            "bomOn" => desc ? items.OrderBy(x => x.BomOn == null).ThenByDescending(x => x.BomOn)
-                : items.OrderBy(x => x.BomOn == null).ThenBy(x => x.BomOn),
-            "drawingReleasedOn" => desc ? items.OrderBy(x => x.DrawingReleasedOn == null).ThenByDescending(x => x.DrawingReleasedOn)
-                : items.OrderBy(x => x.DrawingReleasedOn == null).ThenBy(x => x.DrawingReleasedOn),
-            "originalDueDate" => desc ? items.OrderBy(x => x.OriginalDueDate == null).ThenByDescending(x => x.OriginalDueDate)
-                : items.OrderBy(x => x.OriginalDueDate == null).ThenBy(x => x.OriginalDueDate),
-            "latestDueDate" => desc ? items.OrderBy(x => x.LatestDueDate == null).ThenByDescending(x => x.LatestDueDate)
-                : items.OrderBy(x => x.LatestDueDate == null).ThenBy(x => x.LatestDueDate),
-            "importedAt" => desc ? items.OrderByDescending(x => x.CreatedAt) : items.OrderBy(x => x.CreatedAt),
-            "modifiedAt" => desc ? items.OrderByDescending(x => x.ModifiedAt) : items.OrderBy(x => x.ModifiedAt),
-            "machineModel" => desc ? items.OrderBy(x => x.MachineModel == null || x.MachineModel == "").ThenByDescending(x => x.MachineModel)
-                : items.OrderBy(x => x.MachineModel == null || x.MachineModel == "").ThenBy(x => x.MachineModel),
+            "outsourceDate" => desc ? rows.OrderByDescending(x => x.Item.OutsourceDate) : rows.OrderBy(x => x.Item.OutsourceDate),
+            "workOrderNo" => desc ? rows.OrderByDescending(x => x.Item.WorkOrderNo) : rows.OrderBy(x => x.Item.WorkOrderNo),
+            "quantity" => desc ? rows.OrderBy(x => x.Item.Quantity == null).ThenByDescending(x => x.Item.Quantity)
+                : rows.OrderBy(x => x.Item.Quantity == null).ThenBy(x => x.Item.Quantity),
+            "workOrderIssuedOn" => desc ? rows.OrderBy(x => x.Item.WorkOrderIssuedOn == null).ThenByDescending(x => x.Item.WorkOrderIssuedOn)
+                : rows.OrderBy(x => x.Item.WorkOrderIssuedOn == null).ThenBy(x => x.Item.WorkOrderIssuedOn),
+            "bomOn" => desc ? rows.OrderBy(x => x.Item.BomOn == null).ThenByDescending(x => x.Item.BomOn)
+                : rows.OrderBy(x => x.Item.BomOn == null).ThenBy(x => x.Item.BomOn),
+            "drawingReleasedOn" => desc ? rows.OrderBy(x => x.Item.DrawingReleasedOn == null).ThenByDescending(x => x.Item.DrawingReleasedOn)
+                : rows.OrderBy(x => x.Item.DrawingReleasedOn == null).ThenBy(x => x.Item.DrawingReleasedOn),
+            "originalDueDate" => desc ? rows.OrderBy(x => x.Item.OriginalDueDate == null).ThenByDescending(x => x.Item.OriginalDueDate)
+                : rows.OrderBy(x => x.Item.OriginalDueDate == null).ThenBy(x => x.Item.OriginalDueDate),
+            "latestDueDate" => desc ? rows.OrderBy(x => x.Item.LatestDueDate == null).ThenByDescending(x => x.Item.LatestDueDate)
+                : rows.OrderBy(x => x.Item.LatestDueDate == null).ThenBy(x => x.Item.LatestDueDate),
+            "importedAt" => desc ? rows.OrderByDescending(x => x.Item.CreatedAt) : rows.OrderBy(x => x.Item.CreatedAt),
+            "modifiedAt" => desc ? rows.OrderByDescending(x => x.Item.ModifiedAt) : rows.OrderBy(x => x.Item.ModifiedAt),
+            "machineModel" => desc ? rows.OrderBy(x => x.Item.MachineModel == null || x.Item.MachineModel == "").ThenByDescending(x => x.Item.MachineModel)
+                : rows.OrderBy(x => x.Item.MachineModel == null || x.Item.MachineModel == "").ThenBy(x => x.Item.MachineModel),
             _ => null,
         };
-        var vendorName = (Expression<Func<OutsourceItem, string?>>)(x =>
-            context.OemCompanies.Where(c => c.Id == x.VendorId).Select(c => c.Name).FirstOrDefault());
-        var ordered = query.SortField == "vendor" && desc ? items.OrderByDescending(vendorName)
-            : sorted is null ? items.OrderBy(vendorName) : sorted.ThenBy(vendorName);
-        return ordered.ThenBy(x => x.VendorId).ThenByDescending(x => x.OutsourceDate).ThenBy(x => x.WorkOrderNo).ThenBy(x => x.Id);
+        var ordered = query.SortField == "vendor" && desc ? rows.OrderByDescending(x => x.VendorName)
+            : sorted is null ? rows.OrderBy(x => x.VendorName) : sorted.ThenBy(x => x.VendorName);
+        return ordered.ThenBy(x => x.Item.VendorId).ThenByDescending(x => x.Item.OutsourceDate)
+            .ThenBy(x => x.Item.WorkOrderNo).ThenBy(x => x.Item.Id)
+            .Select(x => x.Item);
+    }
+
+    private sealed class OrderedItem
+    {
+        public required OutsourceItem Item { get; init; }
+        public required string VendorName { get; init; }
     }
 
     private static async Task<IQueryable<OutsourceItem>> FilterAsync(

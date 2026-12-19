@@ -59,14 +59,16 @@ internal static class OutsourceFiles
 
     internal static IQueryable<OutsourceItem> FilterItems(YfDbContext db, IQueryable<OutsourceItem> items, string state, DateTime now, ulong[]? allowed = null)
     {
+        // Correlated per work order (links by outsource_item_id, files by transfer_id), so the filter reads the
+        // listed work orders' own archives instead of collecting every released transfer file in history first.
         var files = Query(db, null, null, now, allowed);
-        var available = files.Where(f => f.State == PayloadStatuses.Available).Select(f => f.ItemId);
-        var purged = files.Where(f => f.State == PayloadStatuses.Purged).Select(f => f.ItemId);
         return state switch
         {
-            "available" => items.Where(x => available.Contains(x.Id)),
-            "purged" => items.Where(x => !available.Contains(x.Id) && purged.Contains(x.Id)),
-            "none" => items.Where(x => !available.Contains(x.Id) && !purged.Contains(x.Id)),
+            "available" => items.Where(x => files.Any(f => f.ItemId == x.Id && f.State == PayloadStatuses.Available)),
+            "purged" => items.Where(x => !files.Any(f => f.ItemId == x.Id && f.State == PayloadStatuses.Available)
+                && files.Any(f => f.ItemId == x.Id && f.State == PayloadStatuses.Purged)),
+            "none" => items.Where(x => !files.Any(f => f.ItemId == x.Id
+                && (f.State == PayloadStatuses.Available || f.State == PayloadStatuses.Purged))),
             _ => throw ApiException.BadRequest("请求参数错误: files"),
         };
     }

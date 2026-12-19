@@ -260,7 +260,9 @@ public sealed class MailService
         await using var conn = await db.OpenAsync(ct);
         await using var context = EfDb.Use(conn);
         var query = context.AuditLogs.Where(log => Enumerable.Contains(actions, log.Action));
-        var total = checked((ulong)await query.LongCountAsync(ct));
+        // Counting stops at the audit sentinel (shown as "10000+"), so raising the retention does not make
+        // every page load count the whole mail history.
+        var total = checked((ulong)await query.Take(SystemService.MaximumReportedAuditTotal).LongCountAsync(ct));
         var list = await ReadMailLogsAsync(context, query, offset, size, ct);
         return new(list, total, actualPage, size);
     }

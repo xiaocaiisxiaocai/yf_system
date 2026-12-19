@@ -46,7 +46,7 @@
   -SiteRoot 'C:\inetpub\yf_system_dotnet'
 ```
 
-脚本核对包文件 SHA-256、程序包/站点/配置/存储独立路径、证书、Hosting Bundle 和运行时，然后创建新应用池、新 HTTPS 站点。应用池会被明确设置并回读验证为 `processModel.maxProcesses=1`；无法保持单 worker 时安装停止。复制包后会清空站点内 `appsettings.json` 和 `appsettings.Production.json` 的凭据回退，正式站点只使用 `YF_CONFIG_PATH` 指向的外部配置；升级和恢复也执行同样处理。清空凭据回退时只清除 `App` 下的连接串、JWT、存储/日志路径、初始密码和 SMTP 密码并关闭自动初始化，`Logging`、`Serilog`、`AllowedHosts` 等非敏感设置保持发布包原值；`web.config` 中的 `YF_CONFIG_PATH`、`ASPNETCORE_ENVIRONMENT`、`DOTNET_ENVIRONMENT` 按名称替换为唯一一项（重复键会让 IIS 整站报 500.19）。它关闭配置文件 ACL 继承，只保留当前管理员、SYSTEM、Administrators 完全控制和应用池身份只读；程序目录关闭继承并递归清除包内显式访问项，只保留 SYSTEM、Administrators 完全控制和应用池 `ReadAndExecute`，不会保留父目录的 `Users`/`Authenticated Users` 写权限。前后端同站点、同来源，不需要 ARR、URL Rewrite 或 Rust Windows 服务。
+脚本核对包文件 SHA-256、程序包/站点/配置/存储独立路径、证书、Hosting Bundle 和运行时，然后创建新应用池、新 HTTPS 站点。应用池会被明确设置并回读验证为 `processModel.maxProcesses=1`；无法保持单 worker 时安装停止。安装同时关闭 IIS 默认每 29 小时一次的定时回收（`recycling.periodicRestart.time=00:00:00`，回读验证）：应用池禁止新旧进程重叠，每次回收都是一次短暂停机，会断开实时连接、作废下载授权、中断进行中的传输，并重跑启动时的文件校验。已有站点执行 Upgrade/Restore 时，若仍开启定时回收会给出警告和关闭命令，脚本不自动修改。复制包后会清空站点内 `appsettings.json` 和 `appsettings.Production.json` 的凭据回退，正式站点只使用 `YF_CONFIG_PATH` 指向的外部配置；升级和恢复也执行同样处理。清空凭据回退时只清除 `App` 下的连接串、JWT、存储/日志路径、初始密码和 SMTP 密码并关闭自动初始化，`Logging`、`Serilog`、`AllowedHosts` 等非敏感设置保持发布包原值；`web.config` 中的 `YF_CONFIG_PATH`、`ASPNETCORE_ENVIRONMENT`、`DOTNET_ENVIRONMENT` 按名称替换为唯一一项（重复键会让 IIS 整站报 500.19）。它关闭配置文件 ACL 继承，只保留当前管理员、SYSTEM、Administrators 完全控制和应用池身份只读；程序目录关闭继承并递归清除包内显式访问项，只保留 SYSTEM、Administrators 完全控制和应用池 `ReadAndExecute`，不会保留父目录的 `Users`/`Authenticated Users` 写权限。前后端同站点、同来源，不需要 ARR、URL Rewrite 或 Rust Windows 服务。
 
 业务存储目录（`App.StorageRoot`）、OEM 文件目录（非空 `App.OemStorageRoot`）和日志目录（`App.LogDirectory`，见下文“日志”）使用显式 ACL：关闭继承并丢弃根目录原有的继承/显式项，只保留 `SYSTEM` 与 `BUILTIN\Administrators` 完全控制（管理员不会被锁在目录外）以及 `IIS AppPool\<应用池名>` 修改权限。新建或空目录会自动规范；非空既有目录在安装或 Upgrade/Restore 停池前递归检查根目录的有效 ACE 和全部子项显式 ACE，只允许上述三类身份。发现 `Users`、`Authenticated Users`、旧服务账号或其他主体的读写权限时，脚本在不修改任何 ACL 的情况下列出路径和 SID 并停止；管理员须先确认这些权限是否仍有业务依据，再移除或改为受控的独立备份流程后重试。脚本不会为求通过而静默删除可能属于运维流程的子项 ACE。
 
@@ -209,7 +209,7 @@ Restore 使用备份内的程序和 schema，不接受 `-MigrateDatabase`。若�
 - 打开根页面，首次改密后检查菜单、权限、项目流程与资料确认，以及真实 PDF 预览和下载。
 - 从项目详情提交一次复制，确认 `POST /api/v1/projects/{id}/copy` 返回 202，复制任务列表（`GET /api/v1/project-copy-jobs`）显示文件/字节进度；回收应用池后确认未完成任务从持久队列恢复，成功任务可进入目标项目。同一 `idempotencyKey` 重试必须指向同一任务。
 - 配置 SMTP 后检查管理员邮件状态与实际收件；后台邮件有持久队列、认领租约和重试。发送采用至少一次语义，极端断电可能重复，不能当作严格一次投递。
-- 应用池使用 `maxProcesses=1`、AlwaysRunning、无空闲退出和站点预加载；同时核对同一业务环境没有第二个 API 副本。仍需监控应用池、数据库、磁盘和邮件失败。
+- 应用池使用 `maxProcesses=1`、AlwaysRunning、无空闲退出、无定时回收和站点预加载；同时核对同一业务环境没有第二个 API 副本。仍需监控应用池、数据库、磁盘和邮件失败。
 - 每次备份、升级或恢复后检查受保护备份的清单和日志；升级/恢复还要完成浏览器业务验收。若执行过数据库迁移，回退必须按该版本的数据库备份计划成套处理。
 
 应用只公开 `wwwroot` 静态资源，配置、DLL 和数据库不作为静态文件暴露。部署脚本在开发阶段只做语法与包检查；当前开发机没有创建或操作真实 IIS 站点，仅可读取 Microsoft.Web.Administration 默认配置。开发机的构建/隔离测试不能证明目标服务器的 IIS 站点、专属应用池、证书、网络或 SMTP 已验收。

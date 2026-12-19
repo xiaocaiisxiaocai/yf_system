@@ -181,6 +181,8 @@ export default function OutsourceMailsPage() {
     }
   }
 
+  const purgedNote = (mail: Mail) => `附件已超过保留期限，于 ${fmtTime(mail.contentPurgedAt).slice(0, 10)} 清除`
+
   const columns: TableColumnProps<Mail>[] = [
     { title: '时间', width: 176, render: (_, mail) => fmtTime(mail.createdAt) },
     {
@@ -211,10 +213,16 @@ export default function OutsourceMailsPage() {
       title: '操作', width: 192, align: 'center', fixed: 'right',
       render: (_, mail) => actionSlots([
         <Button key="detail" type="text" size="mini" onClick={() => setViewing(mail)}>详情</Button>,
-        canDownload && <Button key="attachment" type="text" size="mini"
-          loading={busy?.id === mail.id && busy.kind === 'download'}
-          disabled={!mail.attachmentName || (busy?.id === mail.id && busy.kind === 'retry')}
-          onClick={() => void download(mail)}>附件</Button>,
+        // A Tooltip wraps a disabled button in a span, so only the always-disabled purged button gets one: wrapping the live
+        // button would remount it whenever a retry briefly disables it.
+        canDownload && (mail.contentPurgedAt && mail.attachmentName
+          ? <Tooltip key="attachment" content={purgedNote(mail)}>
+            <Button type="text" size="mini" disabled>附件</Button>
+          </Tooltip>
+          : <Button key="attachment" type="text" size="mini"
+            loading={busy?.id === mail.id && busy.kind === 'download'}
+            disabled={!mail.attachmentName || (busy?.id === mail.id && busy.kind === 'retry')}
+            onClick={() => void download(mail)}>附件</Button>),
         canRetry && <Tooltip key="retry" content="含有其他人员负责发送的外发类型，只有对应的发送人员可以重新发送" disabled={mail.canSend !== false || mail.status !== 'FAILED'}>
           <Button type="text" size="mini"
             loading={busy?.id === mail.id && busy.kind === 'retry'}
@@ -268,7 +276,12 @@ export default function OutsourceMailsPage() {
             { label: '发送状态', value: STATUS[viewing.status]?.label ?? viewing.status },
             ...(viewing.lastError ? [{ label: '失败原因', value: viewing.lastError }] : []),
             { label: '发送人', value: viewing.createdByName || '-' },
-            { label: '附件名称', value: viewing.attachmentName || '无附件' },
+            {
+              label: '附件名称',
+              value: viewing.attachmentName
+                ? viewing.contentPurgedAt ? `${viewing.attachmentName}（${purgedNote(viewing)}）` : viewing.attachmentName
+                : '无附件',
+            },
           ]}
         />
       )}

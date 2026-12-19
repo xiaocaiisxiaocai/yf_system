@@ -88,18 +88,45 @@ public sealed class OutsourceMailWorker(
     internal const int MaximumAttempts = 8;
     private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan StaleSending = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan ContentRetentionInterval = TimeSpan.FromHours(1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!options.WorkerEnabled) return;
+        var nextContentRetention = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await RunOnceAsync(stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception error) { logger.LogWarning(error, "Outsourcing mail delivery cycle failed; retrying."); }
+            if (DateTime.UtcNow >= nextContentRetention)
+            {
+                nextContentRetention = DateTime.UtcNow + ContentRetentionInterval;
+                try { await PurgeContentAsync(stoppingToken); }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
+                catch (Exception error) { logger.LogWarning(error, "Outsourcing mail content retention failed; retrying next cycle."); }
+            }
             try { await signal.WaitAsync(PollInterval, stoppingToken); }
             catch (OperationCanceledException) { break; }
         }
+    }
+
+    /// <summary>
+    /// Applies the content retention period once (<see cref="OutsourceMailRetention"/>); an audit row records how many
+    /// delivered mails lost their body and attachment.
+    /// </summary>
+    internal async Task<int> PurgeContentAsync(CancellationToken ct)
+    {
+        var retentionDays = options.OutsourceMailContentRetentionDays;
+        if (retentionDays <= 0) return 0;
+        await using var context = await dbFactory.CreateDbContextAsync(ct);
+        await context.Database.OpenConnectionAsync(ct);
+        var (cutoff, purged) = await OutsourceMailRetention.PurgeContentAsync(context, retentionDays, ct);
+        if (purged == 0) return 0;
+        await audit.WriteAsync(context.Database.Connection(), null, null, "OUTSOURCE_MAIL_CONTENT_PURGE", "outsource_mail", null,
+            new { targetName = "外发邮件内容", purged, retentionDays, cutoff }, null, ct);
+        logger.LogInformation("Cleared the content of {Count} outsourcing mails delivered more than {Days} days ago.", purged, retentionDays);
+        return purged;
     }
 
     /// <summary>Sends every due queued mail once; returns how many were attempted.</summary>

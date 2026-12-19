@@ -160,6 +160,8 @@ public sealed partial class UploadService
             ef.Files.Add(file);
             await ef.SaveChangesAsync(ct);
             var fileId = file.Id;
+            if (direction == "C2S")
+                await ProjectRequirementStart.RecordAsync(ef, session.ProjectId, now, ct);
             await EnqueueFileNoticeAsync(conn, tx, project.Id, fileId, session.FileName, direction, current, ct);
             await audit.WriteAsync(conn, tx, current.Id, "FILE_UPLOAD", "file", fileId,
                 new

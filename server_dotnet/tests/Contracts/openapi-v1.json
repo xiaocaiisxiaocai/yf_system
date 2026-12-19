@@ -22454,6 +22454,7 @@
           "attempts",
           "batchKey",
           "canSend",
+          "contentPurgedAt",
           "createdAt",
           "createdByName",
           "id",
@@ -22531,6 +22532,11 @@
           },
           "canSend": {
             "type": "boolean"
+          },
+          "contentPurgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
           }
         },
         "additionalProperties": false

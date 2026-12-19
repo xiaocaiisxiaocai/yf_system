@@ -55,6 +55,11 @@ public sealed class AppOptions
     public int MailPendingTtlDays { get; set; } = 3;
     /// <summary>Terminal upload-session rows and their temporary directories are retained for recovery before deletion.</summary>
     public int UploadSessionRetentionDays { get; set; } = 90;
+    /// <summary>
+    /// Delivered (sent or partly sent) outsourcing mails keep their frozen body and Excel attachment this many days after
+    /// delivery; the record itself stays. 0 keeps the content forever.
+    /// </summary>
+    public int OutsourceMailContentRetentionDays { get; set; } = 365;
     /// <summary>Maximum unexpired UPLOADING/MERGING upload sessions one account may hold at once.</summary>
     public int UploadMaxActiveSessionsPerUser { get; set; } = 20;
     /// <summary>Maximum declared bytes of one account's unexpired, not yet merged upload sessions.</summary>
@@ -154,6 +159,8 @@ public sealed class AppOptions
         if (MailRetentionDays is < 1 or > 3650) throw new InvalidOperationException("App:MailRetentionDays must be between 1 and 3650.");
         if (MailPendingTtlDays is < 1 or > 365) throw new InvalidOperationException("App:MailPendingTtlDays must be between 1 and 365.");
         if (UploadSessionRetentionDays is < 30 or > 3650) throw new InvalidOperationException("App:UploadSessionRetentionDays must be between 30 and 3650.");
+        if (OutsourceMailContentRetentionDays is < 0 or > 3650)
+            throw new InvalidOperationException("App:OutsourceMailContentRetentionDays must be between 0 and 3650.");
         if (UploadMaxActiveSessionsPerUser is < 1 or > 1000)
             throw new InvalidOperationException("App:UploadMaxActiveSessionsPerUser must be between 1 and 1000.");
         if (UploadMaxPendingBytesPerUser is < 1024L * 1024 * 1024 or > 16L * 1024 * 1024 * 1024 * 1024)

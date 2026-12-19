@@ -2335,6 +2335,10 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("mediumtext")
                         .HasColumnName("body_text");
 
+                    b.Property<DateTime?>("ContentPurgedAt")
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("content_purged_at");
+
                     b.Property<DateTime>("CreatedAt")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("datetime(3)")
@@ -2404,6 +2408,9 @@ namespace Yf.Api.Infrastructure.Migrations
 
                     b.HasIndex("VendorId", "Id")
                         .HasDatabaseName("idx_outsource_mails_vendor");
+
+                    b.HasIndex("ContentPurgedAt", "SentAt", "Id")
+                        .HasDatabaseName("idx_outsource_mails_content_retention");
 
                     b.HasIndex("Status", "NextAttemptAt", "Id")
                         .HasDatabaseName("idx_outsource_mails_queue");
@@ -3069,6 +3076,10 @@ namespace Yf.Api.Infrastructure.Migrations
                     b.Property<ulong?>("PriorityId")
                         .HasColumnType("bigint unsigned")
                         .HasColumnName("priority_id");
+
+                    b.Property<DateTime?>("RequirementStartedAt")
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("requirement_started_at");
 
                     b.Property<ulong?>("ResponsibleUserId")
                         .HasColumnType("bigint unsigned")
@@ -5755,6 +5766,10 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasColumnType("datetime(3)")
                         .HasColumnName("expires_at");
 
+                    b.Property<bool>("FilesPurged")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("files_purged");
+
                     b.Property<ulong?>("InternalSenderUserId")
                         .HasColumnType("bigint unsigned")
                         .HasColumnName("internal_sender_user_id");
@@ -5764,6 +5779,14 @@ namespace Yf.Api.Infrastructure.Migrations
                         .HasMaxLength(24)
                         .HasColumnType("varchar(24)")
                         .HasColumnName("lifecycle_status");
+
+                    b.Property<DateTime>("ListedAt")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("datetime(3)")
+                        .HasColumnName("listed_at")
+                        .HasComputedColumnSql("COALESCE(`sent_at`,`created_at`)", true);
+
+                    MySqlPropertyBuilderExtensions.UseMySqlComputedColumn(b.Property<DateTime>("ListedAt"));
 
                     b.Property<string>("ManifestSha256")
                         .HasMaxLength(64)
@@ -5848,6 +5871,9 @@ namespace Yf.Api.Infrastructure.Migrations
 
                     b.HasIndex("OemCompanyId", "LifecycleStatus")
                         .HasDatabaseName("idx_oem_transfers_company_status");
+
+                    b.HasIndex("FilesPurged", "ListedAt", "Id")
+                        .HasDatabaseName("idx_oem_transfers_listing");
 
                     b.ToTable("oem_transfers", (string)null);
 

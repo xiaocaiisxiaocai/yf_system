@@ -33,7 +33,7 @@ public sealed class MigrationRoundTripTests
     private const string BeforeCatalogReorganisation = "20261211073059_AddOemCompanySortNo";
     private const string BeforeContactRecipients = "20261218043000_AddSpecDownloadsAndLogs";
     private const string AfterContactRecipients = "20261218090000_MergeOutsourceRecipientsIntoContacts";
-    private const string Latest = "20261218120000_AddOutsourceRevertToSent";
+    private const string Latest = "20261219120902_AddOutsourceMailContentRetention";
 
     [Fact(Timeout = 180_000)]
     public async Task MergesLegacyOutsourceRecipientsWithoutExpandingTransferRecipients()
@@ -617,7 +617,9 @@ public sealed class MigrationRoundTripTests
         var beforeElectricalHandoff = await SchemaAsync(database, ct);
         foreach (var prefix in new[] { "table|outsource_vendor_scopes|", "table|mes_function_spec_revisions|", "column|outsource_items|ipms_refresh_token|",
                      "column|outsource_sync_state|last_report_json|", "column|outsource_sync_state|manual_job_json|",
-                     "column|outsource_types|vendor_spec_visible|", "column|outsource_types|vendor_spec_downloadable|" })
+                     "column|outsource_types|vendor_spec_visible|", "column|outsource_types|vendor_spec_downloadable|",
+                     "column|projects|requirement_started_at|", "column|oem_transfers|files_purged|", "column|oem_transfers|listed_at|",
+                     "column|outsource_mails|content_purged_at|" })
         {
             Assert.Contains(latestSchema, line => line.StartsWith(prefix, StringComparison.Ordinal));
             Assert.DoesNotContain(beforeElectricalHandoff, line => line.StartsWith(prefix, StringComparison.Ordinal));

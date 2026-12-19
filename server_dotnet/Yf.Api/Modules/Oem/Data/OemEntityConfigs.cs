@@ -222,6 +222,10 @@ public sealed class OemTransferConfig : IEntityTypeConfiguration<OemTransfer>
         b.Property(x => x.CreatedAt).Clock("created_at");
         b.Property(x => x.UpdatedAt).Clock("updated_at");
         b.Property(x => x.ConcurrencyVersion).Version();
+        b.Property(x => x.FilesPurged).HasColumnName("files_purged");
+        b.Property(x => x.ListedAt).HasColumnName("listed_at").HasColumnType(OemMapping.Millis)
+            .HasComputedColumnSql("COALESCE(`sent_at`,`created_at`)", stored: true);
+        b.HasIndex(x => new { x.FilesPurged, x.ListedAt, x.Id }).HasDatabaseName("idx_oem_transfers_listing");
         b.HasIndex(x => new { x.OemCompanyId, x.LifecycleStatus }).HasDatabaseName("idx_oem_transfers_company_status");
         b.HasIndex(x => x.OutsourceItemId).HasDatabaseName("idx_oem_transfers_outsource_item");
         b.HasIndex(x => x.InternalSenderUserId).HasDatabaseName("idx_oem_transfers_internal_sender");

@@ -187,6 +187,7 @@ export const ACTIONS: Record<string, ActionMeta> = {
   OUTSOURCE_MAIL_SENT: action('外发邮件已发送', 'OUTSOURCE', '外发工令', 'green'),
   OUTSOURCE_MAIL_FAILED: action('外发邮件失败', 'OUTSOURCE', '外发工令', 'red'),
   OUTSOURCE_MAIL_RETRY: action('重试外发邮件', 'OUTSOURCE', '外发工令', 'orange'),
+  OUTSOURCE_MAIL_CONTENT_PURGE: action('清除过期外发邮件内容', 'OUTSOURCE', '外发工令', 'gray'),
   OUTSOURCE_NOTICE: action('通知厂商变更', 'OUTSOURCE', '外发工令', 'arcoblue'),
   OUTSOURCE_TYPE_CREATE: action('创建外发类型', 'OUTSOURCE', '外发工令', 'arcoblue'),
   OUTSOURCE_TYPE_UPDATE: action('更新外发类型', 'OUTSOURCE', '外发工令', 'purple'),

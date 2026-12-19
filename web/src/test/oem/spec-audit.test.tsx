@@ -45,3 +45,14 @@ it('仅下载日志权限忽略网址指定的阅读动作并展示逐笔下载�
   expect(screen.queryByText('首次打开时间')).toBeNull()
   expect(api.auditLogs.mock.calls.every(([params]) => params.action === 'OEM_SPEC_DOWNLOAD')).toBe(true)
 })
+
+it('关键词未选时间时提示默认搜索最近 30 天，超过上限的总数显示为 10000+', async () => {
+  api.permissions = new Set(['oem:audit_view'])
+  api.auditLogs.mockClear().mockResolvedValue({ total: 10_001, list: [{
+    id: 3, action: 'OEM_TRANSFER_SEND', actorRealm: 'oem', employeeNo: 'vendor1', createdAt: '2026-12-10T02:00:00Z', detail: {},
+  }] })
+  const f = encodeURIComponent(JSON.stringify({ keyword: '图纸' }))
+  render(<MemoryRouter initialEntries={['/?f=' + f]}><AuditPage /></MemoryRouter>)
+  expect(await screen.findByText('10000+ 条记录，请缩小筛选范围查看完整结果；关键词默认搜索最近 30 天')).toBeInTheDocument()
+  expect(api.auditLogs).toHaveBeenLastCalledWith(expect.objectContaining({ keyword: '图纸', start: undefined, end: undefined }))
+})

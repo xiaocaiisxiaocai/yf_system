@@ -44,6 +44,12 @@ public sealed class Project
     public ulong? MaterialFileFloor { get; set; }
     /// <summary>Set when material approval completes the project; cleared when it leaves COMPLETED.</summary>
     public DateTime? CompletedAt { get; set; }
+    /// <summary>
+    /// Requirement start: when an internal account first put a file or message on the project (withdrawn or deleted
+    /// ones included; files carried over by a copy excluded). Written once by <c>ProjectRequirementStart</c>, so list
+    /// reads never scan a project's files and messages.
+    /// </summary>
+    public DateTime? RequirementStartedAt { get; set; }
 }
 
 public sealed class ProjectWorkOrder
@@ -174,6 +180,7 @@ public sealed class ProjectConfig : IEntityTypeConfiguration<Project>
         b.Property(x => x.OverdueNotifiedFor).HasColumnName("overdue_notified_for").HasColumnType("date");
         b.Property(x => x.MaterialFileFloor).HasColumnName("material_file_floor");
         b.Property(x => x.CompletedAt).HasColumnName("completed_at").HasColumnType("datetime(3)");
+        b.Property(x => x.RequirementStartedAt).HasColumnName("requirement_started_at").HasColumnType("datetime(3)");
         b.HasIndex(x => x.Name).IsUnique().HasDatabaseName("uk_projects_name");
         b.HasIndex(x => x.SupplierId).HasDatabaseName("idx_projects_supplier");
         b.HasIndex(x => x.Status).HasDatabaseName("idx_projects_status");

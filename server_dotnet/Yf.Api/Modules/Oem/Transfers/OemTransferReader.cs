@@ -70,6 +70,19 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
         return new OemSendOptionsResponse(settings.AllowSendWithoutWorkOrder(current is OemAccountActor));
     }
 
+    /// <summary>Above this many candidate transfers a narrow range falls back to testing the visibility predicate on every row.</summary>
+    internal const int MaximumListCandidates = 5_000;
+
+    /// <summary>
+    /// One tab of the list, newest first by submit time (drafts by creation time). Both keys are stored and indexed
+    /// together (idx_oem_transfers_listing), so a wide range reads a page in index order instead of testing every
+    /// historical transfer's files and sorting the whole history. The flag is compared with a parameter: an equality
+    /// the index can seek on, which a bare `NOT files_purged` is not guaranteed to be.
+    /// </summary>
+    internal static IOrderedQueryable<OemTransfer> InTab(IQueryable<OemTransfer> query, bool purgedTab) =>
+        query.Where(transfer => transfer.FilesPurged == purgedTab)
+            .OrderByDescending(transfer => transfer.ListedAt).ThenByDescending(transfer => transfer.Id);
+
     public async Task<OemPageResponse<OemTransferSummaryResponse>> ListAsync(OemActor actor, HttpRequest request, CancellationToken ct)
     {
         var (page, size, offset) = QueryValues.Page(request);
@@ -122,6 +135,35 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                     && transfer.Direction == TransferDirections.InternalToOem
                     && transfer.LifecycleStatus == TransferLifecycle.Sealed
                     && blockedTransfers.Contains(transfer.Id)));
+            if (!seesAll)
+            {
+                // A narrow range sees few transfers, but the predicate above (an OR over subqueries) can only be tested
+                // row by row, i.e. against the whole history. Each branch is collected through its own index first and
+                // only those rows are tested; the predicate still decides what is visible.
+                var candidates = new HashSet<ulong>(await db.OemTransfers.Where(transfer => transfer.InternalSenderUserId == userId)
+                    .Select(transfer => transfer.Id).ToArrayAsync(ct));
+                if (canView)
+                {
+                    candidates.UnionWith(await notified.ToArrayAsync(ct));
+                    if (scopedUserIds.Length > 0)
+                    {
+                        candidates.UnionWith(await db.OemTransfers.Where(transfer => transfer.InternalSenderUserId != null
+                                && Enumerable.Contains(scopedUserIds, transfer.InternalSenderUserId.Value))
+                            .Select(transfer => transfer.Id).ToArrayAsync(ct));
+                        candidates.UnionWith(await db.OemTransferInternalRecipients
+                            .Where(item => Enumerable.Contains(scopedUserIds, item.UserId)).Select(item => item.TransferId).ToArrayAsync(ct));
+                    }
+                }
+                if (canApprove) candidates.UnionWith(await taskTransfers.ToArrayAsync(ct));
+                if (canRecover && approvalStatus == FlowInstanceStatuses.ApprovalBlocked)
+                    candidates.UnionWith(await blockedTransfers.ToArrayAsync(ct));
+                // A very wide organisation range keeps the plain scan rather than sending a huge IN list.
+                if (candidates.Count <= MaximumListCandidates)
+                {
+                    var ids = candidates.ToArray();
+                    query = query.Where(transfer => Enumerable.Contains(ids, transfer.Id));
+                }
+            }
         }
         // An unfinished transfer (the short-lived record behind a send that has not completed or failed) is never listed.
         query = query.Where(transfer => transfer.LifecycleStatus != TransferLifecycle.Draft);
@@ -184,18 +226,9 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
         // from the server. Files removed from a draft by the sender never count.
         var scope = request.Query["scope"].ToString();
         if (scope is not ("" or "latest" or "purged")) throw ApiException.BadRequest("请求参数错误: scope");
-        var live = db.OemTransferFiles.Where(file => file.PurgeReason == null || file.PurgeReason != PurgeReasons.FileRemoved);
-        var fullyPurged = db.OemTransfers.Where(transfer =>
-            live.Any(file => file.TransferId == transfer.Id && file.PayloadStatus == PayloadStatuses.Purged)
-            && !live.Any(file => file.TransferId == transfer.Id && file.PayloadStatus != PayloadStatuses.Purged))
-            .Select(transfer => transfer.Id);
-        query = scope == "purged"
-            ? query.Where(transfer => fullyPurged.Contains(transfer.Id))
-            : query.Where(transfer => !fullyPurged.Contains(transfer.Id));
+        query = InTab(query, scope == "purged");
         var total = (ulong)await query.LongCountAsync(ct);
-        // Newest first by submit time (drafts by creation time).
-        var rows = await query.OrderByDescending(transfer => transfer.SentAt ?? transfer.CreatedAt).ThenByDescending(transfer => transfer.Id)
-            .Page(offset, size).AsNoTracking().ToArrayAsync(ct);
+        var rows = await query.Page(offset, size).AsNoTracking().ToArrayAsync(ct);
         var summaries = await SummariesAsync(uow, rows, current, ct);
         return new OemPageResponse<OemTransferSummaryResponse>(rows.Select(transfer => summaries[transfer.Id]).ToArray(), total, page, size);
     }

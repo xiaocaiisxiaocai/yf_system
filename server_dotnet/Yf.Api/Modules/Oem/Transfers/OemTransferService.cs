@@ -376,6 +376,7 @@ public sealed class OemTransferService(
         file.UpdatedAt = uow.Now;
         OemTransferProgression.Touch(uow, transfer);
         await uow.Db.SaveChangesAsync(ct);
+        await OemTransferListing.RefreshFilesPurgedAsync(uow.Db, transferId, ct);
         await audit.WriteAsync(uow, current, "OEM_FILE_REMOVE", "oem_file", fileId,
             new { targetName = file.OriginalName, transferId, file.Sha256, file.SizeBytes }, ct);
         await dispatcher.CommitAsync(uow, ct);

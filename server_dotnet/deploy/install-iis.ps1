@@ -185,6 +185,9 @@ try {
     Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.maxProcesses -Value 1
     # A recycle must not start the new worker before the old one exits: both would run the background jobs.
     Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.disallowOverlappingRotation -Value $true
+    # No time-based recycle (IIS defaults to every 29 hours): with overlap disallowed each recycle is an outage at a
+    # random hour that drops SignalR, download grants and in-flight transfers, and re-runs the startup file checks.
+    Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
     Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name startMode -Value AlwaysRunning
     Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)
     Set-ItemProperty "IIS:\AppPools\$AppPoolName" -Name enable32BitAppOnWin64 -Value $false
@@ -192,6 +195,9 @@ try {
     Assert-YfApplicationPoolProcessModel ($installedPool.processModel.identityType.ToString()) ([bool]$installedPool.processModel.loadUserProfile) ([int]$installedPool.processModel.maxProcesses)
     if (-not [bool]$installedPool.recycling.disallowOverlappingRotation) {
         throw 'Deployment requires an application pool that does not overlap worker processes on recycle (disallowOverlappingRotation).'
+    }
+    if ([TimeSpan]$installedPool.recycling.periodicRestart.time -ne [TimeSpan]::Zero) {
+        throw 'Deployment requires an application pool without a time-based recycle (recycling.periodicRestart.time=00:00:00).'
     }
     $identity = 'IIS AppPool\' + $AppPoolName
     Set-YfApplicationDirectoryReadAcl $SiteRoot $identity

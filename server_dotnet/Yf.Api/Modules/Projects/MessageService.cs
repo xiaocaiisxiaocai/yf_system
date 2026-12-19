@@ -180,6 +180,8 @@ internal sealed class MessageService(
                     db.Messages.Add(entity);
                     await db.SaveChangesAsync(ct);
                     var createdId = entity.Id;
+                    if (current.SupplierId is null)
+                        await ProjectRequirementStart.RecordAsync(db, projectId, databaseNow, ct);
                     db.MessageImages.AddRange(stored.Select(image => new MessageImage
                     {
                         MessageId = createdId,
