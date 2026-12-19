@@ -289,6 +289,11 @@ public sealed class OutsourceMail
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public DateTime? SentAt { get; set; }
+    /// <summary>
+    /// When the body and attachment of this delivered mail were cleared after the content retention period
+    /// (<see cref="Yf.Api.Modules.Outsource.OutsourceMailRetention"/>); the record itself is kept.
+    /// </summary>
+    public DateTime? ContentPurgedAt { get; set; }
 }
 
 public sealed class OutsourceMailRecipient
@@ -572,7 +577,10 @@ public sealed class OutsourceMailConfig : IEntityTypeConfiguration<OutsourceMail
         b.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)");
         b.Property(x => x.UpdatedAt).HasColumnName("updated_at").HasColumnType("datetime(3)").HasDefaultValueSql("CURRENT_TIMESTAMP(3)").ValueGeneratedOnAddOrUpdate();
         b.Property(x => x.SentAt).HasColumnName("sent_at").HasColumnType("datetime(3)");
+        b.Property(x => x.ContentPurgedAt).HasColumnName("content_purged_at").HasColumnType("datetime(3)");
         b.HasIndex(x => new { x.Status, x.NextAttemptAt, x.Id }).HasDatabaseName("idx_outsource_mails_queue");
+        // The retention sweep reads only the unpurged mails delivered before its cutoff, however long the history grows.
+        b.HasIndex(x => new { x.ContentPurgedAt, x.SentAt, x.Id }).HasDatabaseName("idx_outsource_mails_content_retention");
         b.HasIndex(x => x.BatchKey).HasDatabaseName("idx_outsource_mails_batch");
         b.HasIndex(x => new { x.VendorId, x.Id }).HasDatabaseName("idx_outsource_mails_vendor");
         b.HasOne<OutsourceMailBatch>().WithMany().HasForeignKey(x => x.BatchKey)

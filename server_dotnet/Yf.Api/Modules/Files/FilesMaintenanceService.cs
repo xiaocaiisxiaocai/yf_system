@@ -272,15 +272,9 @@ public sealed class FilesMaintenanceService(
         }
         var cutoff = DateTime.UtcNow.AddHours(-24);
         var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-        var scan = EnumerateRegularFiles(blobRoot, ct);
-        if (orphanScanAfterPath is not null)
-        {
-            // Resume strictly after the cursor by ordinal position, so a cursor file deleted in the
-            // meantime (for example the orphan this scan just removed) does not restart the scan.
-            var after = ScanKey(orphanScanAfterPath);
-            scan = scan.SkipWhile(path => string.CompareOrdinal(ScanKey(path), after) <= 0);
-        }
-        var candidates = scan.Take(100).ToArray();
+        // Resume strictly after the cursor by ordinal position, so a cursor file deleted in the
+        // meantime (for example the orphan this scan just removed) does not restart the scan.
+        var candidates = EnumerateRegularFiles(blobRoot, orphanScanAfterPath, ct).Take(100).ToArray();
         if (candidates.Length == 0)
         {
             orphanScanAfterPath = null;
@@ -480,13 +474,7 @@ public sealed class FilesMaintenanceService(
             return;
         }
         var cutoff = DateTime.UtcNow.AddHours(-24);
-        var scan = EnumerateRegularFiles(imageRoot, ct);
-        if (orphanImageScanAfterPath is not null)
-        {
-            var after = ScanKey(orphanImageScanAfterPath);
-            scan = scan.SkipWhile(path => string.CompareOrdinal(ScanKey(path), after) <= 0);
-        }
-        var candidates = scan.Take(100).ToArray();
+        var candidates = EnumerateRegularFiles(imageRoot, orphanImageScanAfterPath, ct).Take(100).ToArray();
         if (candidates.Length == 0)
         {
             orphanImageScanAfterPath = null;
@@ -600,7 +588,16 @@ public sealed class FilesMaintenanceService(
         }
     }
 
-    private static IEnumerable<string> EnumerateRegularFiles(string directory, CancellationToken ct)
+    /// <summary>
+    /// Regular files under <paramref name="directory"/> in <see cref="ScanKey"/> order, starting strictly after
+    /// <paramref name="afterPath"/> when given. A subtree that sorts entirely at or before the cursor is skipped
+    /// without being opened, so resuming a scan costs the path down to the cursor instead of re-walking every
+    /// directory before it (blobs fan out over up to 65,536 two-level directories).
+    /// </summary>
+    internal static IEnumerable<string> EnumerateRegularFiles(string directory, string? afterPath, CancellationToken ct) =>
+        EnumerateRegularFilesAfter(directory, afterPath is null ? null : ScanKey(afterPath), ct);
+
+    private static IEnumerable<string> EnumerateRegularFilesAfter(string directory, string? after, CancellationToken ct)
     {
         foreach (var entry in new DirectoryInfo(directory).EnumerateFileSystemInfos()
                      .OrderBy(entry => entry.FullName, StringComparer.Ordinal))
@@ -609,9 +606,23 @@ public sealed class FilesMaintenanceService(
             if ((entry.Attributes & FileAttributes.ReparsePoint) != 0) continue;
             if (entry is DirectoryInfo child)
             {
-                foreach (var nested in EnumerateRegularFiles(child.FullName, ct)) yield return nested;
+                // Every key below the child starts with this prefix and sorts before the child's later siblings.
+                var prefix = ScanKey(child.FullName) + '\u0001';
+                string? nestedAfter = null;
+                if (after is not null)
+                {
+                    if (after.StartsWith(prefix, StringComparison.Ordinal)) nestedAfter = after;
+                    else if (string.CompareOrdinal(after, prefix) > 0) continue;
+                }
+                foreach (var nested in EnumerateRegularFilesAfter(child.FullName, nestedAfter, ct)) yield return nested;
             }
-            else yield return entry.FullName;
+            else
+            {
+                if (after is not null && string.CompareOrdinal(ScanKey(entry.FullName), after) <= 0) continue;
+                yield return entry.FullName;
+            }
+            // Everything after the first entry past the cursor sorts after it as well.
+            after = null;
         }
     }
 

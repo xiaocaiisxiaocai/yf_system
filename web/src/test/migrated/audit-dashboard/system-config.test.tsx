@@ -142,7 +142,8 @@ describe('系统参数与 SMTP 生产界面', () => {
     mocks.get.mockImplementation(async (url: string) => {
       if (url === '/admin/system/configs') return { data: [{ key: 'storage.warn_percent', value: '85' }] }
       if (url === '/admin/system/mail-settings') return { data: { ...baseSmtp, configured: false, hasPassword: false } }
-      if (url === '/admin/system/mail-logs') return { data: { page: 1, pageSize: 20, total: 3, list: [
+      // The server stops counting at 10,001; the pager shows that sentinel as 10000+.
+      if (url === '/admin/system/mail-logs') return { data: { page: 1, pageSize: 20, total: 10_001, list: [
         { id: 11, action: 'EMAIL_FAILED', targetType: 'email_outbox', targetId: '11', detail: { error: 'SMTP 连接失败' }, createdAt: '2026-09-09T02:00:00Z' },
         { id: 12, action: 'EMAIL_CANCELLED_STALE', targetType: 'email_outbox', targetId: '12', detail: { reason: '项目状态已变化' }, createdAt: '2026-09-09T03:00:00Z' },
         { id: 13, action: 'EMAIL_FUTURE_ACTION', targetType: 'email_outbox', targetId: '13', detail: {}, createdAt: '2026-09-09T04:00:00Z' },
@@ -176,6 +177,8 @@ describe('系统参数与 SMTP 生产界面', () => {
     expect(await screen.findByText('发送失败')).toBeVisible()
     expect(screen.getByText('已取消：事件失效')).toBeVisible()
     expect(screen.getByText('未知动作：EMAIL_FUTURE_ACTION')).toBeVisible()
+    expect(within(document.querySelector<HTMLElement>('.system-mail-log')!).getByText('10000+ 条')).toBeVisible()
+    expect(screen.queryByText('共 10001 条')).not.toBeInTheDocument()
   })
 
   it('mail log explains the current SMTP failure, filters by result and pages through older records', async () => {
@@ -212,6 +215,7 @@ describe('系统参数与 SMTP 生产界面', () => {
     expect(await within(log).findByText(/发送失败：连接与加密：服务器中途断开连接（ConnectionReset）。11 封待发送/)).toBeVisible()
     expect(await within(log).findByText(/^连接与加密：服务器中途断开连接（ConnectionReset）；暂停发送，不计入重试次数；下次 .+；收件人 u\*\*\*@example\.invalid$/)).toBeVisible()
     expect(logCalls.at(-1)).toEqual({ scope: 'collaboration', result: 'all', page: 1, pageSize: 100 })
+    expect(within(log).getByText('共 145 条')).toBeVisible()
     expect(within(log).getByText('连接检测：正常').closest('.arco-tag')).toHaveClass('arco-tag-green')
     expect(within(log).getByText('连接检测：失败').closest('.arco-tag')).toHaveClass('arco-tag-red')
 

@@ -66,16 +66,8 @@ internal static class ProjectQueries
                         && (project.MaterialFileFloor == null || file.Id > project.MaterialFileFloor))
                     .Select(file => (ulong?)file.Id).Max()
                 : null,
-            // Requirement start: the first file or message an internal account put on the project, withdrawn or
-            // deleted ones included. Files carried over by a project copy are not the copier's own content.
-            FirstInternalFileAt = db.Files
-                .Where(file => file.ProjectId == project.Id && file.Direction == "C2S"
-                    && !db.FileCopyRefs.Any(reference => reference.TargetFileId == file.Id))
-                .Select(file => (DateTime?)file.CreatedAt).Min(),
-            FirstInternalMessageAt = (from message in db.Messages
-                    join sender in db.Users on message.SenderId equals sender.Id
-                    where message.ProjectId == project.Id && sender.SupplierId == null
-                    select (DateTime?)message.CreatedAt).Min(),
+            // Stored when the content is written (ProjectRequirementStart), not scanned per listed row.
+            RequirementStartedAt = project.RequirementStartedAt,
             HasCopyHistory = db.ProjectCopies.Any(copy => copy.SourceProjectId == project.Id)
                 || db.ProjectCopies.Any(copy => copy.TargetProjectId == project.Id),
         };

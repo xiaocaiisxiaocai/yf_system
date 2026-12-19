@@ -28,6 +28,8 @@ internal static class RuntimeSettings
             options => options.MailPendingTtlDays, (options, value) => options.MailPendingTtlDays = (int)value),
         new("retention.upload_session_days", "上传记录保留天数", "已结束的上传会话记录及其临时目录保留天数", 30, 3650,
             options => options.UploadSessionRetentionDays, (options, value) => options.UploadSessionRetentionDays = (int)value),
+        new(OutsourceMailContentRetentionKey, "外发邮件内容保留天数", "已寄出的外发邮件超过天数后清除正文和 Excel 附件，发送记录保留；0 表示永久保留", 0, 3650,
+            options => options.OutsourceMailContentRetentionDays, (options, value) => options.OutsourceMailContentRetentionDays = (int)value),
         new("upload.max_active_sessions_per_user", "每人同时上传数", "每个账号未完成的上传任务上限", 1, 1000,
             options => options.UploadMaxActiveSessionsPerUser, (options, value) => options.UploadMaxActiveSessionsPerUser = (int)value),
         new("upload.max_pending_bytes_per_user", "每人未完成上传总量", "每个账号未完成上传的文件总大小上限（字节）", GiB, 16L * 1024 * GiB,
@@ -48,6 +50,7 @@ internal static class RuntimeSettings
             options => options.SupplierMessageWithdrawMinutes, (options, value) => options.SupplierMessageWithdrawMinutes = (int)value),
     ];
 
+    internal const string OutsourceMailContentRetentionKey = "retention.outsource_mail_content_days";
     internal const string SupplierFileWithdrawKey = "withdraw.supplier_file_minutes";
     internal const string SupplierMessageWithdrawKey = "withdraw.supplier_message_minutes";
     internal const string InternalNetworksKey = "security.internal_networks";

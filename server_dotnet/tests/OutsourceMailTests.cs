@@ -340,6 +340,101 @@ public sealed class OutsourceMailTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task DeliveredMailsLoseTheirContentAfterTheRetentionPeriodButKeepTheRecord()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_mail_retention", ct);
+        await database.InitializeBusinessFixtureAsync(ct);
+        await database.ExecuteAsync("""
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
+              (90,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code LIKE 'outsource%';
+            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
+              (9941,'om_retention_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO user_roles(user_id,role_id) VALUES(9941,90);
+            """, ct);
+        var buyer = new CurrentUser(9941, "om_retention_buyer", "INTERNAL", null);
+        var factory = EfTestSupport.DbContextFactory(database.Options);
+        var audit = new AuditService([]);
+        var settings = new OutsourceSettingsService(factory, audit);
+        var ipms = new StubIpms();
+        var items = new OutsourceItemService(factory, audit, ipms);
+        var signal = new OutsourceMailSignal();
+        var mails = new OutsourceMailService(factory, audit, signal);
+        var vendor = await OutsourceTestVendors.CreateAsync(factory, "鼎亚", ct);
+        await OutsourceTestVendors.AddOutsourceEmailAsync(factory, vendor.Id, "d1@vendor.invalid", ct);
+        var oema = await settings.CreateTypeAsync(buyer, new("OEMA", "进料+制造", 1), ct);
+        await settings.UpdateTypeSettingsAsync(buyer, oema, ct, vendorIds: [vendor.Id]);
+        ipms.Orders["S1"] = new("S1", "客户甲", "ST-201L", null, null, null, 1, new DateOnly(2026, 12, 31), false);
+        await items.ImportAsync(buyer, new([new(2, "2026-11-04", "S1", "鼎亚", "OEMA")]), ct);
+        var item = Assert.Single((await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List);
+        var preview = await mails.PreviewAsync(buyer, new([item.Id]), ct);
+        var old = Assert.Single((await mails.SendAsync(buyer, new([item.Id], preview.Fingerprint, "key-retention-0001", null), ct)).Mails).Id;
+        var options = new AppOptions { Smtp = new() { Host = "smtp.example.invalid", Port = 465, Username = "u", Password = "p", From = "noreply@example.invalid" } };
+        var worker = new OutsourceMailWorker(factory, new SmtpSettingsService(database.Database, options, audit), new FakeTransport(), signal,
+            options, audit, NullLogger<OutsourceMailWorker>.Instance);
+        await worker.RunOnceAsync(ct);
+
+        // The delivered mail, a partly delivered one from the same day, a recent one, and a failed one that may still be resent.
+        // SchemaDatabaseScope pools a single connection, so each direct read below closes it before a service opens its own.
+        Dictionary<string, ulong> copies;
+        await using (var connection = await database.Database.OpenAsync(ct))
+        {
+            await connection.ExecuteAsync("""
+            UPDATE outsource_mails SET sent_at=UTC_TIMESTAMP(3) - INTERVAL 400 DAY, updated_at='2025-01-01 00:00:00.000' WHERE id=@old;
+            INSERT INTO outsource_mails(batch_key,kind,vendor_id,subject,body_html,body_text,attachment_name,attachment,status,attempts,created_at,updated_at,sent_at)
+            SELECT batch_key,kind,vendor_id,subject,body_html,body_text,attachment_name,attachment,s.status,attempts,created_at,updated_at,
+                   CASE WHEN s.status='SENT' THEN UTC_TIMESTAMP(3) - INTERVAL 10 DAY ELSE sent_at END
+            FROM outsource_mails CROSS JOIN (SELECT 'PARTIAL' AS status UNION ALL SELECT 'SENT' UNION ALL SELECT 'FAILED') s WHERE id=@old;
+            """, new { old });
+            copies = (await connection.QueryAsync<(ulong Id, string Status)>(
+                "SELECT id, status FROM outsource_mails WHERE id<>@old", new { old })).ToDictionary(row => row.Status, row => row.Id);
+        }
+        var (partial, recent, failed) = (copies["PARTIAL"], copies["SENT"], copies["FAILED"]);
+
+        // 0 keeps everything.
+        options.OutsourceMailContentRetentionDays = 0;
+        Assert.Equal(0, await worker.PurgeContentAsync(ct));
+        options.OutsourceMailContentRetentionDays = 365;
+        Assert.Equal(2, await worker.PurgeContentAsync(ct));
+        Assert.Equal(0, await worker.PurgeContentAsync(ct));
+
+        Dictionary<ulong, (ulong Id, string Html, string Text, bool HasAttachment, string? Name, DateTime? Purged, DateTime Updated)> rows;
+        await using (var connection = await database.Database.OpenAsync(ct))
+            rows = (await connection.QueryAsync<(ulong Id, string Html, string Text, bool HasAttachment, string? Name, DateTime? Purged, DateTime Updated)>(
+                    "SELECT id, body_html, body_text, attachment IS NOT NULL, attachment_name, content_purged_at, updated_at FROM outsource_mails"))
+                .ToDictionary(row => row.Id);
+        foreach (var cleared in new[] { old, partial })
+        {
+            Assert.Equal(("", "", false), (rows[cleared].Html, rows[cleared].Text, rows[cleared].HasAttachment));
+            Assert.NotNull(rows[cleared].Purged);
+            Assert.NotNull(rows[cleared].Name);
+        }
+        // Clearing content is not a change of the mail's state (RetryAsync compares item and mail updated_at).
+        Assert.Equal(new DateTime(2025, 1, 1), rows[old].Updated);
+        foreach (var kept in new[] { recent, failed })
+        {
+            Assert.True(rows[kept].HasAttachment);
+            Assert.NotEqual("", rows[kept].Html);
+            Assert.Null(rows[kept].Purged);
+        }
+
+        // The record stays and says why the attachment is gone.
+        var listed = (await mails.ListAsync(buyer, vendor.Id, null, 1, 20, 0, ct)).List.ToDictionary(mail => mail.Id);
+        Assert.NotNull(listed[old].ContentPurgedAt);
+        Assert.Equal(rows[old].Name, listed[old].AttachmentName);
+        Assert.Contains(listed[old].Recipients, recipient => recipient.Email == "d1@vendor.invalid");
+        Assert.Equal(["S1"], listed[old].WorkOrderNos);
+        Assert.Null(listed[recent].ContentPurgedAt);
+        var gone = await Assert.ThrowsAsync<ApiException>(() => mails.AttachmentAsync(buyer, old, ct));
+        Assert.Contains("保留期限", gone.Message, StringComparison.Ordinal);
+        Assert.NotEmpty((await mails.AttachmentAsync(buyer, recent, ct)).Content);
+        await using (var connection = await database.Database.OpenAsync(ct))
+            Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM audit_logs WHERE action='OUTSOURCE_MAIL_CONTENT_PURGE' AND JSON_EXTRACT(detail,'$.purged')=2"));
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task SkipNoticeAfterVendorReassignmentUpdatesNotifiedVendorAndSuppressesOldWithdrawal()
     {
         var ct = TestContext.Current.CancellationToken;

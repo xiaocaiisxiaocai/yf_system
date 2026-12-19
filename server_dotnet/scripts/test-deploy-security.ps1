@@ -82,12 +82,18 @@ try {
     $poolProfileDisabled=$installScript.IndexOf('-Name processModel.loadUserProfile -Value $false',[StringComparison]::Ordinal)
     $singleWorkerSet=$installScript.IndexOf('-Name processModel.maxProcesses -Value 1',[StringComparison]::Ordinal)
     $singleWorkerValidated=$installScript.IndexOf('Assert-YfApplicationPoolProcessModel ($installedPool.processModel.identityType.ToString())',[StringComparison]::Ordinal)
+    $periodicRecycleOff=$installScript.IndexOf('-Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)',[StringComparison]::Ordinal)
+    $periodicRecycleValidated=$installScript.IndexOf('[TimeSpan]$installedPool.recycling.periodicRestart.time -ne [TimeSpan]::Zero',[StringComparison]::Ordinal)
     $siteCreated=$installScript.IndexOf('New-Website -Name $SiteName',[StringComparison]::Ordinal)
     if ($poolCreated -lt 0 -or $poolIdentitySet -le $poolCreated -or $poolProfileDisabled -le $poolCreated -or
         $singleWorkerSet -le $poolCreated -or $singleWorkerValidated -le $singleWorkerSet -or $siteCreated -lt 0 -or
         $poolIdentitySet -ge $siteCreated -or $poolProfileDisabled -ge $siteCreated -or
         $singleWorkerSet -ge $siteCreated -or $singleWorkerValidated -ge $siteCreated) {
         throw 'Installer does not fix and verify the dedicated single-worker pool before creating the site.'
+    }
+    if ($periodicRecycleOff -le $poolCreated -or $periodicRecycleValidated -le $periodicRecycleOff -or
+        $periodicRecycleOff -ge $siteCreated -or $periodicRecycleValidated -ge $siteCreated) {
+        throw 'Installer does not turn off and verify the time-based recycle before creating the site.'
     }
     foreach ($rollbackNeedle in @('$createdPool = $true','$createdSite = $true','Remove-Website -Name $SiteName',
             'Remove-WebAppPool -Name $AppPoolName','Set-Acl -LiteralPath $storage -AclObject $storageAcl',

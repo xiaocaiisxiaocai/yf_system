@@ -527,6 +527,14 @@ public sealed class OemDeliveryTests
             || row["action"]!.GetValue<string>() == "DEPT_LEADER_CHANGE"));
         Assert.Contains(oemLogs, row => row!["actorRealm"]!.GetValue<string>() == "oem");
         await world.Viewer.GetAsync("/api/v1/oem/audit-logs", ct).Status(HttpStatusCode.Forbidden);
+
+        // A keyword reads the JSON detail of every row it is given, so it searches the last 30 days by default
+        // and refuses a range over 31 days, like the collaboration audit list.
+        var keywordLogs = (await world.Admin.GetAsync("/api/v1/oem/audit-logs?keyword=TRANSFER_ABANDON", ct).Ok())["list"]!.AsArray();
+        Assert.Contains(keywordLogs, row => row!["action"]!.GetValue<string>() == "OEM_TRANSFER_ABANDON");
+        var wide = await world.Admin.GetAsync(
+            "/api/v1/oem/audit-logs?keyword=TRANSFER&start=2026-01-01T00:00:00Z&end=2026-03-01T00:00:00Z", ct).Status(HttpStatusCode.BadRequest);
+        Assert.Contains("31 天", wide.Body, StringComparison.Ordinal);
     }
 
     [Fact(Timeout = 240_000)]

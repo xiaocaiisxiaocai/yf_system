@@ -1951,6 +1951,7 @@ export interface OutsourceMailResponse {
   createdAt: string
   sentAt: string | null
   canSend: boolean
+  contentPurgedAt: string | null
 }
 
 export interface OutsourceMailSendRequest {

@@ -137,6 +137,13 @@ public sealed class OemTransfer
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
     public ulong ConcurrencyVersion { get; set; }
+    /// <summary>
+    /// Every file that still counts (not removed from a draft) was really deleted from storage: the list's history tab.
+    /// Kept by <c>OemTransferListing.RefreshFilesPurgedAsync</c> wherever a counted file appears, disappears or is purged.
+    /// </summary>
+    public bool FilesPurged { get; set; }
+    /// <summary>List order: submit time, or creation time before the transfer was sent. A stored generated column.</summary>
+    public DateTime ListedAt { get; set; }
 }
 
 public sealed class OemTransferFile

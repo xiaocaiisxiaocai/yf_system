@@ -16,6 +16,8 @@ import {
 } from './systemConfigModel'
 
 type Scope = 'collaboration' | 'oem' | 'all'
+// The server stops counting mail log rows at this sentinel, like the audit lists.
+const MAIL_LOG_TOTAL_CAP = 10_001
 const LABELS = { collaboration: 'Robot 仿真协作', oem: 'ODM/OEMA', all: '全部业务' }
 const QUEUE_LABELS = { collaboration: 'Robot 业务通知队列', oem: 'ODM/OEMA 业务通知队列', all: '全部业务通知队列' }
 
@@ -145,6 +147,7 @@ export default function BusinessMailLogPanel({ mail, formatTime, onRefresh, onVi
           {MAIL_LOG_RESULTS.map(item => <Select.Option key={item.value} value={item.value}>{item.label}</Select.Option>)}
         </Select>
         {pageLogs && pageLogs.total > 0 && <Pagination {...TABLE_PAGINATION} size="small" current={page} pageSize={pageSize} total={pageLogs.total}
+          showTotal={(total: number) => total >= MAIL_LOG_TOTAL_CAP ? `${MAIL_LOG_TOTAL_CAP - 1}+ 条` : `共 ${total} 条`}
           onChange={(nextPage, size) => { setPage(size === pageSize ? nextPage : 1); setPageSize(size) }} />}
       </div>
       {logsError ? <Alert type="error" content={logsError} action={<Button size="small" onClick={() => void loadLogs()}>重试</Button>} /> : <div className="system-mail-log-table">

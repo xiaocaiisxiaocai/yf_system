@@ -145,6 +145,9 @@ function Assert-YfEffectiveConfiguration([string]$Name,[string]$Pool,[string]$Ex
         if (-not $applicationPool.Recycling.DisallowOverlappingRotation) {
             Write-Warning "Application pool '$Pool' overlaps worker processes on recycle, so two processes briefly run background jobs. Set recycling.disallowOverlappingRotation=true."
         }
+        if ($applicationPool.Recycling.PeriodicRestart.Time -ne [TimeSpan]::Zero) {
+            Write-Warning "Application pool '$Pool' recycles every $($applicationPool.Recycling.PeriodicRestart.Time) (IIS default). Each recycle is a short outage that drops realtime connections and download grants. Disable it: Set-ItemProperty 'IIS:\AppPools\$Pool' -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)"
+        }
         $asp=$manager.GetWebConfiguration($Name).GetSection('system.webServer/aspNetCore')
         Assert-YfLaunch ([string]$asp['processPath']) ([string]$asp['arguments']) ([string]$asp['hostingModel'])
         $variables=@($asp.GetCollection('environmentVariables'))

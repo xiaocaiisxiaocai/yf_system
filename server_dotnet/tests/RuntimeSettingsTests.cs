@@ -12,6 +12,7 @@ public sealed class RuntimeSettingsTests
     [InlineData("retention.mail_days", "0", "3651")]
     [InlineData("retention.mail_pending_days", "0", "366")]
     [InlineData("retention.upload_session_days", "29", "3651")]
+    [InlineData("retention.outsource_mail_content_days", "-1", "3651")]
     [InlineData("upload.max_active_sessions_per_user", "0", "1001")]
     [InlineData("upload.max_pending_bytes_per_user", "1073741823", "17592186044417")]
     [InlineData("maintenance.blob_verify_bytes_per_cycle", "67108863", "1099511627777")]

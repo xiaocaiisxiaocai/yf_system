@@ -187,6 +187,30 @@ public sealed class FilesRecoveryTests
         return initialized.SessionId;
     }
 
+    [Fact(Timeout = 90_000)]
+    public async Task InternalUploadRecordsTheRequirementStartOnceAndKeepsTheProjectBaseline()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var scope = await FilesDatabaseScope.CreateOrSkipAsync(ct);
+        await scope.ExecuteAsync("UPDATE projects SET updated_at='2026-01-02 03:04:05.000' WHERE id=1", ct);
+
+        var first = await scope.Upload.MergeAsync(FilesDatabaseScope.Context(),
+            await CreateReadySessionAsync(scope, "first.bin", [1, 2], ct), ct);
+        await scope.Upload.MergeAsync(FilesDatabaseScope.Context(),
+            await CreateReadySessionAsync(scope, "second.bin", [3, 4], ct), ct);
+
+        // The first internal upload starts the requirement; a later one keeps it, and neither is a project edit
+        // (updated_at is the edit form's concurrency baseline).
+        await using var connection = await scope.Database.OpenAsync(ct);
+        var project = await connection.QuerySingleAsync<(DateTime? Started, DateTime Updated)>(new CommandDefinition(
+            "SELECT requirement_started_at, updated_at FROM projects WHERE id=1", cancellationToken: ct));
+        // This hand-written schema keeps files.created_at to the microsecond; the real column, like
+        // requirement_started_at, is datetime(3), so compare at the precision both store.
+        Assert.Equal(await connection.QuerySingleAsync<DateTime>(new CommandDefinition(
+            "SELECT CAST(created_at AS DATETIME(3)) FROM files WHERE id=@Id", new { first.Id }, cancellationToken: ct)), project.Started);
+        Assert.Equal(new DateTime(2026, 1, 2, 3, 4, 5), project.Updated);
+    }
+
     [Fact(Timeout = 30_000)]
     public async Task ChunkBodyIsReceivedWithoutHoldingManagementOrProjectRows()
     {

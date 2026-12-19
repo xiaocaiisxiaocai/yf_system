@@ -457,7 +457,7 @@ public sealed partial class MesMirrorSyncService(
 
     // ---- mirrored data ----
 
-    private sealed record OrderRecord(string WorkOrderNo, DateTime FetchedAt, string RawJson);
+    internal sealed record OrderRecord(string WorkOrderNo, DateTime FetchedAt, string RawJson);
 
     private static readonly System.Text.RegularExpressions.Regex FieldName = new("^[A-Za-z][A-Za-z0-9]{0,40}$");
 
@@ -466,7 +466,7 @@ public sealed partial class MesMirrorSyncService(
     /// spaces, commas, semicolons or line breaks) match any of them, different columns must all match.
     /// Field names are checked against a plain identifier pattern.
     /// </summary>
-    private static List<(string Field, string[] Terms)> ParseOrderFilters(IReadOnlyDictionary<string, string?>? filters)
+    internal static List<(string Field, string[] Terms)> ParseOrderFilters(IReadOnlyDictionary<string, string?>? filters)
     {
         var result = new List<(string, string[])>();
         foreach (var (field, text) in (filters ?? new Dictionary<string, string?>()).Where(item => !string.IsNullOrEmpty(item.Value)).Take(60))
@@ -518,24 +518,38 @@ public sealed partial class MesMirrorSyncService(
         {
             // Matching the JSON inside MySQL re-parses every row's document once per term (seconds for a few
             // thousand rows), so a filtered list reads the rows once and matches them here, on the text shown in the table.
-            var all = await context.Database.SqlQueryRaw<OrderRecord>("""
+            (list, total) = await MatchPageAsync(context.Database.SqlQueryRaw<OrderRecord>("""
                 SELECT work_order_no AS WorkOrderNo, fetched_at AS FetchedAt, raw_json AS RawJson
                 FROM mes_work_orders
                 ORDER BY plan_end_sort, work_order_no
-                """).ToArrayAsync(ct);
-            var matched = new List<MesOrderRow>();
-            foreach (var row in all)
-            {
-                ct.ThrowIfCancellationRequested();
-                using var json = JsonDocument.Parse(row.RawJson);
-                var values = OrderValues(json.RootElement);
-                if (conditions.All(c => values.TryGetValue(c.Field, out var text) && c.Terms.Any(term => (text ?? "").Contains(term, StringComparison.OrdinalIgnoreCase))))
-                    matched.Add(new MesOrderRow(row.WorkOrderNo, DateTime.SpecifyKind(row.FetchedAt, DateTimeKind.Utc), values));
-            }
-            total = (ulong)matched.Count;
-            list = matched.Skip((int)Math.Min(offset, int.MaxValue)).Take((int)size).ToArray();
+                """).AsAsyncEnumerable(), conditions, offset, size, ct);
         }
         return new(list, total, page, size);
+    }
+
+    /// <summary>
+    /// Streams the mirror once in list order and keeps only the requested page of matching rows, so memory holds one
+    /// row and one page however large the mirror grows (the total still needs every row). A row is matched on just the
+    /// filtered fields; only the rows on the page have every field read out.
+    /// </summary>
+    internal static async Task<(MesOrderRow[] Page, ulong Total)> MatchPageAsync(IAsyncEnumerable<OrderRecord> rows,
+        IReadOnlyList<(string Field, string[] Terms)> conditions, ulong offset, uint size, CancellationToken ct)
+    {
+        var page = new List<MesOrderRow>();
+        ulong total = 0;
+        await foreach (var row in rows.WithCancellation(ct))
+        {
+            using var json = JsonDocument.Parse(row.RawJson);
+            var root = json.RootElement;
+            if (root.ValueKind != JsonValueKind.Object || !conditions.All(condition =>
+                    root.TryGetProperty(condition.Field, out var value)
+                    && condition.Terms.Any(term => (FieldText(value) ?? "").Contains(term, StringComparison.OrdinalIgnoreCase))))
+                continue;
+            if (total >= offset && page.Count < size)
+                page.Add(new MesOrderRow(row.WorkOrderNo, DateTime.SpecifyKind(row.FetchedAt, DateTimeKind.Utc), OrderValues(root)));
+            total++;
+        }
+        return (page.ToArray(), total);
     }
 
     private static string? FieldText(JsonElement value) => value.ValueKind switch

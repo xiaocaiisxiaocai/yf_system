@@ -167,6 +167,8 @@ public sealed record OutsourceMailRecipientResponse(string Kind, string Email, s
 public sealed record OutsourceMailResponse(
     ulong Id, string BatchKey, string Kind, ulong VendorId, string VendorName, string Subject, string Status,
     OutsourceMailRecipientResponse[] Recipients, string[] WorkOrderNos, string? AttachmentName, int Attempts, string? LastError,
-    string? CreatedByName, DateTime CreatedAt, DateTime? SentAt, bool CanSend);
+    string? CreatedByName, DateTime CreatedAt, DateTime? SentAt, bool CanSend,
+    // Set when the body and attachment were cleared after the content retention period; the record stays.
+    DateTime? ContentPurgedAt);
 
 public sealed record OutsourceMailSendResponse(OutsourceMailResponse[] Mails);

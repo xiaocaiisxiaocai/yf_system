@@ -140,6 +140,26 @@ describe('外协邮件发送', () => {
     expect(row.queryByRole('button', { name: '重新发送' })).not.toBeInTheDocument()
   })
 
+  it('附件超过保留期限后按钮变灰并说明清除日期，记录其余内容照常显示', async () => {
+    setSession(['outsource:mail_view', 'outsource:mail_attachment'])
+    const mail = {
+      id: 8, kind: 'NOTICE', vendorName: '鼎亚', subject: '一年前的通知', status: 'SENT',
+      recipients: [{ kind: 'TO', email: 'd1@vendor.test', name: null, source: 'VENDOR', rejected: false }],
+      workOrderNos: ['A1'], attachmentName: '外发清单_鼎亚_20251110.xlsx', attempts: 1, lastError: null,
+      createdAt: '2025-11-10T01:00:00Z', sentAt: '2025-11-10T01:00:05Z', contentPurgedAt: '2026-11-11T02:00:00Z',
+    }
+    const get = vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
+      data: url === '/outsource/mails' ? { list: [mail], total: 1, page: 1, pageSize: 20 } : [],
+    } as never))
+    render(<MemoryRouter><OutsourceMailsPage /></MemoryRouter>)
+    const row = within((await screen.findByText('一年前的通知')).closest('tr')!)
+    expect(row.getByRole('button', { name: '附件' })).toBeDisabled()
+    expect(row.getByText('A1')).toBeInTheDocument()
+    fireEvent.click(row.getByRole('button', { name: '详情' }))
+    expect(await screen.findByText(/外发清单_鼎亚_20251110\.xlsx（附件已超过保留期限，于 2026-11-1\d 清除）/)).toBeInTheDocument()
+    expect(get).not.toHaveBeenCalledWith('/outsource/mails/8/attachment', expect.anything())
+  })
+
   it('邮件含有其他人员负责发送的外发类型时，重新发送变灰', async () => {
     setSession(['outsource:mail_view', 'outsource:mail_attachment', 'outsource:mail_retry'])
     const mail = {

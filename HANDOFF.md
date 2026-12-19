@@ -1,5 +1,18 @@
 # 项目踩坑记录
 
+## Arco Tooltip 包住会变成禁用的按钮，按钮会被重新挂载（2026-12-19）
+
+- 现象：外发邮件记录页给「附件」按钮包上 `Tooltip` 后，`outsource-mail.test.tsx` 的「点击重新发送…」用例失败：先取到的附件按钮在重发期间断言 `toBeDisabled()` 不成立，页面上实际已经变灰。
+- 根因：Arco `Trigger`（Tooltip/Popover 的底层）在子元素 `disabled` 时会额外包一层 `span` 才能接收鼠标事件；按钮在启用与禁用之间切换时，外层结构变化导致 React 重新挂载按钮，测试和任何保存了 DOM 引用的代码拿到的都是已卸载的旧节点。
+- 规避：只给始终禁用（或始终启用）的按钮包 Tooltip，状态会来回切换的按钮不要包；需要提示时按条件渲染两种按钮（见 `OutsourceMailsPage.tsx` 的附件按钮）。
+
+## `dotnet ef migrations add` 的产物与仓库格式不符；布尔列取反走不了索引等值（2026-12-19）
+
+- 现象：在 Windows 上 `dotnet ef migrations add` 之后，`YfDbContextModelSnapshot.cs` 整个文件出现在 diff 里，并多出一个 `*.Designer.cs`。
+- 根因：生成器按系统默认写 CRLF，迁移文件带 BOM；仓库近期的迁移是手写风格（无 Designer、`[DbContext]` + `[Migration]` 特性、文件级命名空间、LF 无 BOM），快照保留 BOM 但用 LF。
+- 规避：生成后只取快照里新增的几行，把快照换回 LF（保留 BOM）；删掉 Designer，按 `20261219111849_AddRequirementStartAndTransferListing.cs` 的写法改写迁移；再跑 `dotnet ef migrations has-pending-model-changes`（可用不可连接的 `YF_EF_DESIGN_CONNECTION`，它不连库）确认快照与模型一致。离线看 DDL 用 `dotnet ef migrations script <前一个> <新迁移>`。
+- 另：Pomelo 把 `!x.Flag` 翻译成 `NOT (flag)`，不是可用于索引前缀查找的等值条件；要命中以布尔列开头的复合索引，写成 `x.Flag == 变量`（翻译为 `flag = @p`）。用 `ToQueryString()` 在无库测试里固定 SQL 形状（`LargeHistoryQueryShapeTests`）。
+
 ## 联络表一次保存里删部门返回 500：ExecuteDelete 后的子行仍被追踪（2026-12-17）
 
 - 现象：`POST /outsource/contacts/vendors/{id}/save` 的步骤里有 `deleteDepartment`（或先改格子再 `deleteColumn`）时返回 500，日志是 `DbUpdateConcurrencyException`（预期影响 1 行，实际 0 行）。单项删除接口没有这个问题。

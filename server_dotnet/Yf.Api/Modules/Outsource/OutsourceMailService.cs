@@ -365,7 +365,9 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         await OutsourceItemService.AuthorizeReadAsync(context, actor, ct, OutsourcePermissions.MailView, OutsourcePermissions.MailAttachment);
         var scope = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
         var row = await VisibleMail(context, scope).Where(x => x.Id == id)
-            .Select(x => new { x.Attachment, x.AttachmentName }).SingleOrDefaultAsync(ct);
+            .Select(x => new { x.Attachment, x.AttachmentName, x.ContentPurgedAt }).SingleOrDefaultAsync(ct);
+        if (row is { ContentPurgedAt: not null, AttachmentName: not null })
+            throw ApiException.NotFound("该邮件的附件已超过保留期限并已清除");
         if (row?.Attachment is null || row.AttachmentName is null) throw ApiException.NotFound("该邮件没有附件");
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
@@ -380,7 +382,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         var mails = await query.AsNoTracking().Select(x => new
         {
             x.Id, x.BatchKey, x.Kind, x.VendorId, x.Subject, x.Status, x.AttachmentName, x.Attempts, x.LastError,
-            x.CreatedBy, x.SignerName, x.CreatedAt, x.SentAt,
+            x.CreatedBy, x.SignerName, x.CreatedAt, x.SentAt, x.ContentPurgedAt,
         }).ToArrayAsync(ct);
         var ids = mails.Select(x => x.Id).ToArray();
         var recipients = (await context.OutsourceMailRecipients.AsNoTracking().Where(x => ids.Contains(x.MailId))
@@ -409,7 +411,8 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
                 : x.CreatedBy is { } userId ? users.GetValueOrDefault(userId) : null,
             DateTime.SpecifyKind(x.CreatedAt, DateTimeKind.Utc),
             x.SentAt is { } sent ? DateTime.SpecifyKind(sent, DateTimeKind.Utc) : null,
-            canRetry && !items[x.Id].Any(i => blockedItems.Contains(i.ItemId)))).ToArray();
+            canRetry && !items[x.Id].Any(i => blockedItems.Contains(i.ItemId)),
+            x.ContentPurgedAt is { } purged ? DateTime.SpecifyKind(purged, DateTimeKind.Utc) : null)).ToArray();
     }
 
     // ---- helpers ----
