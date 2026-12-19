@@ -308,6 +308,11 @@ public sealed class OemReconcileService(
         {
             var pending = await uow.Db.OemTransferFiles.Where(file => file.PayloadStatus == PayloadStatuses.PurgePending).ToArrayAsync(ct);
             var gone = pending.Where(file => !storage.Exists(file.StoragePath)).ToArray();
+            var goneTransfers = gone.Select(file => file.TransferId).Distinct().Order().ToArray();
+            // Transfers before their files, ascending (OemLocks): a purge finishing another file of the same transfer
+            // waits here instead of both refreshing files_purged from the other's uncommitted state.
+            foreach (var transferId in goneTransfers)
+                await OemTransferListing.LockAsync(uow.Db, transferId, ct);
             foreach (var file in gone)
             {
                 file.PayloadStatus = PayloadStatuses.Purged;
@@ -317,7 +322,7 @@ public sealed class OemReconcileService(
                 file.ConcurrencyVersion++;
             }
             await uow.Db.SaveChangesAsync(ct);
-            foreach (var transferId in gone.Select(file => file.TransferId).Distinct().Order())
+            foreach (var transferId in goneTransfers)
                 await OemTransferListing.RefreshFilesPurgedAsync(uow.Db, transferId, ct);
             await uow.CommitAsync(ct);
             purgedClaims = gone.Length;
@@ -999,7 +1004,9 @@ public sealed class OemAuditQueryService(IDbContextFactory<YfDbContext> dbFactor
                 Archive = EF.Functions.JsonUnquote(EF.Functions.JsonExtract<string>(log.Detail!, "$.archiveVersion")),
             })
             .Select(group => new { Id = group.Max(x => x.Id), First = group.Min(x => x.CreatedAt), Last = group.Max(x => x.CreatedAt), Count = group.LongCount() });
-        var total = (ulong)await reads.LongCountAsync(ct);
+        // Capped like the other audit totals ("10000+"). Forming the groups still reads every preview in the filtered
+        // range, which the page query needs anyway; the cap keeps the count from materialising all of them a second time.
+        var total = (ulong)await reads.Take(Yf.Api.Modules.SystemManagement.SystemService.MaximumReportedAuditTotal).LongCountAsync(ct);
         var groups = await reads.OrderByDescending(x => x.Last).ThenByDescending(x => x.Id).Page(offset, size).ToArrayAsync(ct);
         var ids = groups.Select(x => x.Id).ToArray();
         var latest = await query.Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);

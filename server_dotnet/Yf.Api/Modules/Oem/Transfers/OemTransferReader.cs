@@ -140,25 +140,31 @@ public sealed class OemTransferReader(IDbContextFactory<YfDbContext> dbFactory)
                 // A narrow range sees few transfers, but the predicate above (an OR over subqueries) can only be tested
                 // row by row, i.e. against the whole history. Each branch is collected through its own index first and
                 // only those rows are tested; the predicate still decides what is visible.
-                var candidates = new HashSet<ulong>(await db.OemTransfers.Where(transfer => transfer.InternalSenderUserId == userId)
-                    .Select(transfer => transfer.Id).ToArrayAsync(ct));
-                if (canView)
+                var candidates = new HashSet<ulong>();
+                // Each branch reads at most one id past the limit, and collecting stops as soon as the union passes it: a very
+                // wide organisation range keeps the plain scan rather than sending a huge IN list, so reading its whole
+                // history first would buy nothing. A branch that stays under its LIMIT was read completely.
+                async Task<bool> CollectAsync(IQueryable<ulong> branch)
                 {
-                    candidates.UnionWith(await notified.ToArrayAsync(ct));
-                    if (scopedUserIds.Length > 0)
-                    {
-                        candidates.UnionWith(await db.OemTransfers.Where(transfer => transfer.InternalSenderUserId != null
-                                && Enumerable.Contains(scopedUserIds, transfer.InternalSenderUserId.Value))
-                            .Select(transfer => transfer.Id).ToArrayAsync(ct));
-                        candidates.UnionWith(await db.OemTransferInternalRecipients
-                            .Where(item => Enumerable.Contains(scopedUserIds, item.UserId)).Select(item => item.TransferId).ToArrayAsync(ct));
-                    }
+                    candidates.UnionWith(await branch.Distinct().Take(MaximumListCandidates + 1).ToArrayAsync(ct));
+                    return candidates.Count <= MaximumListCandidates;
                 }
-                if (canApprove) candidates.UnionWith(await taskTransfers.ToArrayAsync(ct));
-                if (canRecover && approvalStatus == FlowInstanceStatuses.ApprovalBlocked)
-                    candidates.UnionWith(await blockedTransfers.ToArrayAsync(ct));
-                // A very wide organisation range keeps the plain scan rather than sending a huge IN list.
-                if (candidates.Count <= MaximumListCandidates)
+                var narrow = await CollectAsync(db.OemTransfers.Where(transfer => transfer.InternalSenderUserId == userId)
+                    .Select(transfer => transfer.Id));
+                if (narrow && canView)
+                {
+                    narrow = await CollectAsync(notified);
+                    if (narrow && scopedUserIds.Length > 0)
+                        narrow = await CollectAsync(db.OemTransfers.Where(transfer => transfer.InternalSenderUserId != null
+                                    && Enumerable.Contains(scopedUserIds, transfer.InternalSenderUserId.Value))
+                                .Select(transfer => transfer.Id))
+                            && await CollectAsync(db.OemTransferInternalRecipients
+                                .Where(item => Enumerable.Contains(scopedUserIds, item.UserId)).Select(item => item.TransferId));
+                }
+                if (narrow && canApprove) narrow = await CollectAsync(taskTransfers);
+                if (narrow && canRecover && approvalStatus == FlowInstanceStatuses.ApprovalBlocked)
+                    narrow = await CollectAsync(blockedTransfers);
+                if (narrow)
                 {
                     var ids = candidates.ToArray();
                     query = query.Where(transfer => Enumerable.Contains(ids, transfer.Id));
