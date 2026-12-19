@@ -204,8 +204,10 @@ public sealed class FilesRecoveryTests
         await using var connection = await scope.Database.OpenAsync(ct);
         var project = await connection.QuerySingleAsync<(DateTime? Started, DateTime Updated)>(new CommandDefinition(
             "SELECT requirement_started_at, updated_at FROM projects WHERE id=1", cancellationToken: ct));
+        // This hand-written schema keeps files.created_at to the microsecond; the real column, like
+        // requirement_started_at, is datetime(3), so compare at the precision both store.
         Assert.Equal(await connection.QuerySingleAsync<DateTime>(new CommandDefinition(
-            "SELECT created_at FROM files WHERE id=@Id", new { first.Id }, cancellationToken: ct)), project.Started);
+            "SELECT CAST(created_at AS DATETIME(3)) FROM files WHERE id=@Id", new { first.Id }, cancellationToken: ct)), project.Started);
         Assert.Equal(new DateTime(2026, 1, 2, 3, 4, 5), project.Updated);
     }
 

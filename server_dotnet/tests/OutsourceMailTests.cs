@@ -376,16 +376,20 @@ public sealed class OutsourceMailTests
         await worker.RunOnceAsync(ct);
 
         // The delivered mail, a partly delivered one from the same day, a recent one, and a failed one that may still be resent.
-        await using var connection = await database.Database.OpenAsync(ct);
-        await connection.ExecuteAsync("""
+        // SchemaDatabaseScope pools a single connection, so each direct read below closes it before a service opens its own.
+        Dictionary<string, ulong> copies;
+        await using (var connection = await database.Database.OpenAsync(ct))
+        {
+            await connection.ExecuteAsync("""
             UPDATE outsource_mails SET sent_at=UTC_TIMESTAMP(3) - INTERVAL 400 DAY, updated_at='2025-01-01 00:00:00.000' WHERE id=@old;
             INSERT INTO outsource_mails(batch_key,kind,vendor_id,subject,body_html,body_text,attachment_name,attachment,status,attempts,created_at,updated_at,sent_at)
             SELECT batch_key,kind,vendor_id,subject,body_html,body_text,attachment_name,attachment,s.status,attempts,created_at,updated_at,
                    CASE WHEN s.status='SENT' THEN UTC_TIMESTAMP(3) - INTERVAL 10 DAY ELSE sent_at END
             FROM outsource_mails CROSS JOIN (SELECT 'PARTIAL' AS status UNION ALL SELECT 'SENT' UNION ALL SELECT 'FAILED') s WHERE id=@old;
             """, new { old });
-        var copies = (await connection.QueryAsync<(ulong Id, string Status)>(
-            "SELECT id, status FROM outsource_mails WHERE id<>@old", new { old })).ToDictionary(row => row.Status, row => row.Id);
+            copies = (await connection.QueryAsync<(ulong Id, string Status)>(
+                "SELECT id, status FROM outsource_mails WHERE id<>@old", new { old })).ToDictionary(row => row.Status, row => row.Id);
+        }
         var (partial, recent, failed) = (copies["PARTIAL"], copies["SENT"], copies["FAILED"]);
 
         // 0 keeps everything.
@@ -395,9 +399,11 @@ public sealed class OutsourceMailTests
         Assert.Equal(2, await worker.PurgeContentAsync(ct));
         Assert.Equal(0, await worker.PurgeContentAsync(ct));
 
-        var rows = (await connection.QueryAsync<(ulong Id, string Html, string Text, bool HasAttachment, string? Name, DateTime? Purged, DateTime Updated)>(
-                "SELECT id, body_html, body_text, attachment IS NOT NULL, attachment_name, content_purged_at, updated_at FROM outsource_mails"))
-            .ToDictionary(row => row.Id);
+        Dictionary<ulong, (ulong Id, string Html, string Text, bool HasAttachment, string? Name, DateTime? Purged, DateTime Updated)> rows;
+        await using (var connection = await database.Database.OpenAsync(ct))
+            rows = (await connection.QueryAsync<(ulong Id, string Html, string Text, bool HasAttachment, string? Name, DateTime? Purged, DateTime Updated)>(
+                    "SELECT id, body_html, body_text, attachment IS NOT NULL, attachment_name, content_purged_at, updated_at FROM outsource_mails"))
+                .ToDictionary(row => row.Id);
         foreach (var cleared in new[] { old, partial })
         {
             Assert.Equal(("", "", false), (rows[cleared].Html, rows[cleared].Text, rows[cleared].HasAttachment));
@@ -423,8 +429,9 @@ public sealed class OutsourceMailTests
         var gone = await Assert.ThrowsAsync<ApiException>(() => mails.AttachmentAsync(buyer, old, ct));
         Assert.Contains("保留期限", gone.Message, StringComparison.Ordinal);
         Assert.NotEmpty((await mails.AttachmentAsync(buyer, recent, ct)).Content);
-        Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
-            "SELECT COUNT(*) FROM audit_logs WHERE action='OUTSOURCE_MAIL_CONTENT_PURGE' AND JSON_EXTRACT(detail,'$.purged')=2"));
+        await using (var connection = await database.Database.OpenAsync(ct))
+            Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
+                "SELECT COUNT(*) FROM audit_logs WHERE action='OUTSOURCE_MAIL_CONTENT_PURGE' AND JSON_EXTRACT(detail,'$.purged')=2"));
     }
 
     [Fact(Timeout = 180_000)]
