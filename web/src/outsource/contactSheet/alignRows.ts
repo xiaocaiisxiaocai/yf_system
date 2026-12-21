@@ -21,11 +21,11 @@ export function alignSideRows(container: HTMLElement, enabled: boolean) {
     const key = row.getAttribute(ALIGN_ATTR) ?? ''
     const height = row.getBoundingClientRect().height
     tallest.set(key, Math.max(tallest.get(key) ?? 0, height))
-    return { row, key, height }
+    return { row, key }
   })
-  for (const { row, key, height } of measured) {
-    const target = tallest.get(key) ?? height
-    if (target > height) row.style.height = `${target}px`
+  // 跨行单元格的高度会在各行间重新分配。只撑高较矮侧会让其他未指定高度的行缩短。
+  for (const { row, key } of measured) {
+    row.style.height = `${tallest.get(key)}px`
   }
 }
 
