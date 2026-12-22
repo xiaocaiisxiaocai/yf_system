@@ -316,18 +316,20 @@ public sealed class DatabaseBackupTests
             var runner = new FakeRunner();
             var (service, admin) = await ServiceAsync(database, app, runner, ct, availableBytes: 1024);
             await service.SaveSettingsAsync(admin, new(true, "00:00", Path.Combine(sandbox, "backups"), 5, null), null, ct);
-            await using var conn = await database.Database.OpenAsync(ct);
-            await conn.ExecuteAsync("UPDATE users SET email='admin@example.invalid' WHERE employee_no='admin'");
+            // The test pool holds one connection, so none stays open while the service works.
+            await database.ExecuteAsync("UPDATE users SET email='admin@example.invalid' WHERE employee_no='admin'", ct);
 
             // A manual failure is seen by whoever started it and mails nobody.
             await service.StartManualAsync(admin, null, ct);
             await service.WaitForIdleAsync();
-            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM email_outbox"));
+            await using (var check = await database.Database.OpenAsync(ct))
+                Assert.Equal(0, await check.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM email_outbox"));
 
             var run = await service.RunScheduledAsync(new DateOnly(2026, 12, 21), ct);
             Assert.Equal("FAILED", run!.Status);
             Assert.Contains("空间不足", run.Error);
             Assert.Empty(runner.Requests);
+            await using var conn = await database.Database.OpenAsync(ct);
             var mail = await conn.QuerySingleAsync<(string EventType, string Email, string Body, ulong UserId)>(
                 "SELECT event_type,recipient_email,body,recipient_user_id FROM email_outbox");
             Assert.Equal(("BACKUP_FAILED", "admin@example.invalid", admin.Id), (mail.EventType, mail.Email, mail.UserId));
