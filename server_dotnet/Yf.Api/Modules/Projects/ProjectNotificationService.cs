@@ -518,10 +518,10 @@ internal static class ProjectNotificationService
 
     private static string SideUserType(string side) => side == "SUPPLIER" ? UserTypes.Supplier : UserTypes.Internal;
 
-    internal const string WithdrawnMailReason = "通知内容已被撤回";
+    internal const string WithdrawnMailReason = "通知内容已被撤回或删除";
 
     /// <summary>
-    /// Removes a withdrawn file or message from summary mail that is still waiting in its coalescing window
+    /// Removes a withdrawn or deleted file or message from summary mail that is still waiting in its coalescing window
     /// (the same untouched-PENDING condition under which entries are appended), and cancels a summary left
     /// with no entry. Each entry carries the item's unique link on its own line; mail that was already
     /// claimed, retried or sent is left alone.

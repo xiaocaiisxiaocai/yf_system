@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Card, Space, Spin } from '@arco-design/web-react'
 import { IconDownload } from '@arco-design/web-react/icon'
 import type { ApiResponses } from '../../api/types'
 import LoadError from '../../components/LoadError'
-import ContactSheetTable from '../../outsource/contactSheet/ContactSheetTable'
 import ContactSheetSides, { type DepartmentCellEdit } from '../../outsource/contactSheet/ContactSheetSides'
-import { departmentsOf } from '../../outsource/contactSheet/sheetApi'
 import { saveBlob } from '../../utils/saveBlob'
 import { useOem } from '../OemContext'
 
@@ -41,26 +39,6 @@ export default function PortalContactsPage() {
     void Promise.resolve().then(() => { if (active) void load() })
     return () => { active = false; seqRef.current += 1 }
   }, [load])
-
-  const saveHeaderNote = async (text: string) => {
-    if (!data) return
-    try {
-      setData(await api.saveContactHeaderNote(text, data.version))
-    } catch {
-      // 请求层已提示；版本冲突等失败后重新读取最新内容
-      await load()
-    }
-  }
-
-  // 厂商看到自己的项目名；没有单独设定时沿用厂内的项目名
-  const rows = useMemo(() => (data?.rows ?? []).map((row) => ({ ...row, internalProject: row.project, project: row.vendorProject || row.project })), [data])
-  const saveProject = async (targets: { id: number; version: number }[], text: string) => {
-    try {
-      setData(await api.saveContactVendorProject(targets.map((row) => ({ rowId: row.id, expectedVersion: row.version })), text))
-    } catch {
-      await load()
-    }
-  }
 
   // 厂商接口一次只能保存同一列的同一项目名。每组独立提交，失败后不再继续用过期的行版本。
   const saveDepartmentProjects = async (edits: DepartmentCellEdit[]) => {
@@ -114,14 +92,13 @@ export default function PortalContactsPage() {
       {error && <LoadError message="对接联络表加载失败" onRetry={() => void load()} />}
       {projectError && <Alert type="warning" content={projectError} closable onClose={() => setProjectError('')} />}
       {loading && !data && <Spin style={{ display: 'block', margin: '40px auto' }} />}
-      {data && departmentsOf(data) && (
-        <ContactSheetSides vendorName={data.vendorName} departments={departmentsOf(data) ?? []} vendorMode
+      {data && (
+        <ContactSheetSides vendorName={data.vendorName} departments={data.departments} vendorMode
           onSaveVendorNote={async (departmentId, version, text) => {
             try { setData(await api.saveContactHeaderNote(text, version, departmentId)) } catch { await load() }
           }}
           onEditVendorProjects={saveDepartmentProjects} />
       )}
-      {data && !departmentsOf(data) && <ContactSheetTable rows={rows} vendorView onEditProject={saveProject} headerNote={data.headerNote} vendorHeaderNote={data.vendorHeaderNote} vendorName={data.vendorName} onSaveHeaderNote={saveHeaderNote} />}
     </Card>
   )
 }

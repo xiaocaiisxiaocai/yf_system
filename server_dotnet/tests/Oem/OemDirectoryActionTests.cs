@@ -83,6 +83,16 @@ public sealed class OemDirectoryActionTests
         await staff.SendAsync(HttpMethod.Delete, $"{contacts}/{b.Id()}", new { expectedEmail = second }, ct).Status(HttpStatusCode.Forbidden);
         await staff.PutAsync($"{contacts}/{a.Id()}", new { name = "新姓名", email = first }, ct).Ok();
 
+        // 传递单通知 needs only contact maintenance; leaving it out keeps the stored value.
+        var muted = await staff.PutAsync($"{contacts}/{a.Id()}", new { name = "新姓名", email = first, transferRecipient = false }, ct).Ok();
+        Assert.False(muted["transferRecipient"]!.GetValue<bool>());
+        Assert.True(muted["outsourceRecipient"]!.GetValue<bool>());
+        muted = await staff.PutAsync($"{contacts}/{a.Id()}", new { name = "新姓名", email = first }, ct).Ok();
+        Assert.False(muted["transferRecipient"]!.GetValue<bool>());
+        var quiet = await staff.PostAsync(list, new { name = "不收通知", email = "quiet@vendor.test", transferRecipient = false }, ct).Ok();
+        Assert.False(quiet["transferRecipient"]!.GetValue<bool>());
+        await staff.SendAsync(HttpMethod.Delete, $"{contacts}/{quiet.Id()}", new { expectedEmail = "quiet@vendor.test" }, ct).Ok();
+
         await using var conn = await host.OpenAsync(ct);
         await conn.ExecuteAsync("""
             INSERT INTO user_permission_overrides(user_id,permission_id,effect)
@@ -99,7 +109,7 @@ public sealed class OemDirectoryActionTests
         await admin.SendAsync(HttpMethod.Delete, $"{contacts}/{b.Id()}", new { expectedEmail = first }, ct).Status(HttpStatusCode.Conflict);
         await admin.SendAsync(HttpMethod.Delete, $"{contacts}/{b.Id()}", new { expectedEmail = second }, ct).Ok();
         Assert.False(Assert.Single((await admin.GetAsync(list, ct).Ok()).AsArray())!["outsourceRecipient"]!.GetValue<bool>());
-        Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OEM_COMPANY_CONTACT_DELETE'"));
+        Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OEM_COMPANY_CONTACT_DELETE' AND target_id<>@quiet", new { quiet = quiet.Id().ToString() }));
     }
 
     [Fact(Timeout = 180_000)]

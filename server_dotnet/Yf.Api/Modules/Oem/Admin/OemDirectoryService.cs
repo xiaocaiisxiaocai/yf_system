@@ -26,7 +26,8 @@ public sealed record OemCompanyContactUpsert(
     string? Email,
     int? SortNo = null,
     bool? OutsourceRecipient = null,
-    string? ExpectedEmail = null);
+    string? ExpectedEmail = null,
+    bool? TransferRecipient = null);
 public sealed record OemCompanyContactDelete([property: JsonRequired] string ExpectedEmail);
 public sealed record OemAccountImportRow(
     int RowNumber,
@@ -476,11 +477,12 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
             OemCompanyId = companyId, Name = input.Name, Email = input.Email,
             SortNo = input.SortNo, Status = OemStatus.Active, CreatedBy = current.User.Id,
             CreatedAt = uow.Now, UpdatedAt = uow.Now, OutsourceRecipient = outsourceRecipient,
+            TransferRecipient = request.TransferRecipient ?? true,
         };
         uow.Db.OemCompanyContacts.Add(contact);
         await uow.Db.SaveChangesAsync(ct);
         await audit.WriteAsync(uow, current, "OEM_COMPANY_CONTACT_CREATE", "oem_company_contact", contact.Id,
-            new { companyId, companyName = company.Name, contact.Name, contact.Email, contact.OutsourceRecipient }, ct);
+            new { companyId, companyName = company.Name, contact.Name, contact.Email, contact.OutsourceRecipient, contact.TransferRecipient }, ct);
         await uow.CommitAsync(ct);
         return ContactJson(contact);
     }
@@ -493,6 +495,7 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
         var contact = await OemLocks.ForUpdate<OemCompanyContact>(uow.Db, id).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
         var previousOutsourceRecipient = contact.OutsourceRecipient;
+        var previousTransferRecipient = contact.TransferRecipient;
         var outsourceRecipient = request.OutsourceRecipient ?? previousOutsourceRecipient;
         if (outsourceRecipient != previousOutsourceRecipient ||
             (previousOutsourceRecipient && !string.Equals(contact.Email, input.Email, StringComparison.OrdinalIgnoreCase)))
@@ -504,11 +507,12 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         contact.Name = input.Name;
         contact.Email = input.Email;
         contact.OutsourceRecipient = outsourceRecipient;
+        contact.TransferRecipient = request.TransferRecipient ?? previousTransferRecipient;
         contact.SortNo = input.SortNo;
         contact.UpdatedAt = uow.Now;
         await uow.Db.SaveChangesAsync(ct);
         await audit.WriteAsync(uow, current, "OEM_COMPANY_CONTACT_UPDATE", "oem_company_contact", id,
-            new { contact.Name, contact.Email, previousOutsourceRecipient, contact.OutsourceRecipient }, ct);
+            new { contact.Name, contact.Email, previousOutsourceRecipient, contact.OutsourceRecipient, previousTransferRecipient, contact.TransferRecipient }, ct);
         await uow.CommitAsync(ct);
         return ContactJson(contact);
     }

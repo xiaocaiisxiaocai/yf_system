@@ -96,6 +96,27 @@ public sealed class OemIdentitySessionTests
         await vendor.GetAsync("/api/v1/oem/auth/me", ct).Status(HttpStatusCode.Unauthorized);
     }
 
+    [Theory(Timeout = 180_000)]
+    [InlineData("INSERT INTO outsource_items(work_order_no,serial_no,outsource_date,vendor_id,status,created_by) VALUES('KEEP-1',1,'2026-12-01',@companyId,'NORMAL',@userId)")]
+    [InlineData("INSERT INTO outsource_items(work_order_no,serial_no,outsource_date,vendor_id,status,modified_by) VALUES('KEEP-2',2,'2026-12-01',@companyId,'NORMAL',@userId)")]
+    [InlineData("INSERT INTO outsource_vendor_contact_sheets(vendor_id,header_note,vendor_header_note,version,updated_by,updated_at) VALUES(@companyId,'','',1,@userId,UTC_TIMESTAMP(3))")]
+    public async Task AnAccountWithOutsourcingHistoryCannotBeDeleted(string record)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        await host.CreateVendorAsync(admin, "历史厂商", "history_vendor", ct);
+        var companyId = await host.CompanyIdOfAsync("history_vendor", ct);
+        var userId = await host.CreateInternalUserAsync("outsource_history_user", "History#2026", ["dashboard"], null, ct);
+        await using var connection = await host.OpenAsync(ct);
+        await connection.ExecuteAsync(record, new { userId, companyId });
+        await admin.DeleteAsync($"/api/v1/admin/users/{userId}", ct).Status(HttpStatusCode.BadRequest);
+        Assert.Equal(1, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM users WHERE id=@userId", new { userId }));
+        // Only that record held the account back.
+        await connection.ExecuteAsync("DELETE FROM outsource_items; DELETE FROM outsource_vendor_contact_sheets;");
+        await admin.DeleteAsync($"/api/v1/admin/users/{userId}", ct).Ok();
+    }
+
     [Fact(Timeout = 180_000)]
     public async Task InternalRecipientWithOnlyOemMailHistoryCanBeDeletedAndKeepsTheHistory()
     {

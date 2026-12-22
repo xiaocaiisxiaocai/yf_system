@@ -81,7 +81,7 @@ export default function DirectoryPanel(props: DirectoryPanelProps) {
         {showContacts && contacts.notices}
         <ResizableTable tableId="oem-company-directory" className="account-table oem-account-table" size="small" rowKey="key"
           loading={loading} data={rows} pagination={false}
-          scroll={{ x: (showAccounts ? 604 : 0) + (showContacts ? 670 : 0) }}
+          scroll={{ x: (showAccounts ? 604 : 0) + (showContacts ? 766 : 0) }}
           noDataElement={<Empty description="暂无账号或联络人" />} columns={columns as never} />
         {showAccounts && accounts.modal}
         {showContacts && contacts.modal}

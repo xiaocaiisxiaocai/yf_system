@@ -53,7 +53,7 @@ public sealed class OutsourceVendorContactRow
     public string Handoff { get; set; } = "";
     public string GroupChat { get; set; } = "";
     public string Remark { get; set; } = "";
-    /// <summary>Bit per column (<see cref="Yf.Api.Modules.Outsource.ContactCells.Bit"/>): the cell is merged with the cell above it.</summary>
+    /// <summary>Merge marks of a row from before departments existed; department rows keep theirs per cell (<c>outsource_contact_cells</c>).</summary>
     public int MergeUp { get; set; }
     /// <summary>The department this row belongs to. Null only for a row written before the department migration finished assigning it.</summary>
     public ulong? DepartmentId { get; set; }

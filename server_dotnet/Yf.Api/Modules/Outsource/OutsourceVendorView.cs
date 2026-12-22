@@ -240,32 +240,33 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
 
 /// <summary>
 /// Preview and download are independent, including for disabled types. Either action exposes the specification list.
+/// A work order without a type, or with one the dictionary does not know, has no switch that opens it, so it stays closed.
 /// </summary>
 internal sealed class OutsourceVendorSpecRule
 {
     internal const string HiddenMessage = "该工令的功能规范书不对厂商开放";
 
-    private readonly HashSet<string> previewDisabledCodes;
-    private readonly HashSet<string> downloadDisabledCodes;
+    private readonly HashSet<string> previewCodes;
+    private readonly HashSet<string> downloadCodes;
 
-    private OutsourceVendorSpecRule(HashSet<string> previewDisabledCodes, HashSet<string> downloadDisabledCodes, bool columnShown)
+    private OutsourceVendorSpecRule(HashSet<string> previewCodes, HashSet<string> downloadCodes, bool columnShown)
     {
-        this.previewDisabledCodes = previewDisabledCodes;
-        this.downloadDisabledCodes = downloadDisabledCodes;
+        this.previewCodes = previewCodes;
+        this.downloadCodes = downloadCodes;
         ColumnShown = columnShown;
     }
 
     /// <summary>False when the vendor is assigned to at least one type and every one of them keeps the specification from vendors.</summary>
     public bool ColumnShown { get; }
 
-    /// <summary>Whether a work order of <paramref name="rawType"/> shows its specification to this vendor; an unknown type shows it.</summary>
+    /// <summary>Whether a work order of <paramref name="rawType"/> shows its specification to this vendor.</summary>
     public bool Shows(string? rawType) => CanPreview(rawType) || CanDownload(rawType);
 
     public bool CanPreview(string? rawType) =>
-        ColumnShown && !(OutsourceReference.Normalize(rawType) is { } code && previewDisabledCodes.Contains(code));
+        ColumnShown && OutsourceReference.Normalize(rawType) is { } code && previewCodes.Contains(code);
 
     public bool CanDownload(string? rawType) =>
-        ColumnShown && !(OutsourceReference.Normalize(rawType) is { } code && downloadDisabledCodes.Contains(code));
+        ColumnShown && OutsourceReference.Normalize(rawType) is { } code && downloadCodes.Contains(code);
 
     public static async Task<OutsourceVendorSpecRule> LoadAsync(YfDbContext db, ulong vendorId, CancellationToken ct)
     {
@@ -273,8 +274,8 @@ internal sealed class OutsourceVendorSpecRule
         var assigned = (await db.OutsourceTypeVendors.AsNoTracking().Where(x => x.VendorId == vendorId).Select(x => x.TypeId)
             .ToArrayAsync(ct)).ToHashSet();
         var own = types.Where(x => assigned.Contains(x.Id)).ToArray();
-        return new(types.Where(x => !x.VendorSpecVisible).Select(x => OutsourceReference.Normalize(x.Code)!).ToHashSet(StringComparer.Ordinal),
-            types.Where(x => !x.VendorSpecDownloadable).Select(x => OutsourceReference.Normalize(x.Code)!).ToHashSet(StringComparer.Ordinal),
+        return new(types.Where(x => x.VendorSpecVisible).Select(x => OutsourceReference.Normalize(x.Code)!).ToHashSet(StringComparer.Ordinal),
+            types.Where(x => x.VendorSpecDownloadable).Select(x => OutsourceReference.Normalize(x.Code)!).ToHashSet(StringComparer.Ordinal),
             own.Length == 0 || own.Any(x => x.VendorSpecVisible || x.VendorSpecDownloadable));
     }
 }

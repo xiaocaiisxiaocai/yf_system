@@ -2,21 +2,6 @@ using System.Text.Json.Serialization;
 
 namespace Yf.Api.Modules.Outsource;
 
-/// <summary>The editable columns of a contact row; <see cref="Bit"/> is the position in <c>merge_up</c> (cell merged with the cell above).</summary>
-internal static class ContactCells
-{
-    internal static readonly string[] Fields =
-        ["project", "internalWindow", "internalManager", "groupChat", "vendorWindow", "vendorManager", "remark", "internalNote", "vendorProject", "handoff"];
-    internal static bool IsKnown(string field) => Array.IndexOf(Fields, field) >= 0;
-    internal static int Bit(string field) => 1 << Array.IndexOf(Fields, field);
-    internal static bool IsPeople(string field) => field is "internalWindow" or "internalManager" or "vendorWindow" or "vendorManager";
-    /// <summary>These columns merge automatically when a row repeats the cell above; the people columns only merge when asked to.</summary>
-    internal static readonly int AutoMergeBits = Bit("project") | Bit("groupChat") | Bit("remark") | Bit("internalNote") | Bit("vendorProject") | Bit("handoff");
-    /// <summary>Bits that survive copying another vendor's sheet: the internal side only.</summary>
-    internal static readonly int InternalBits = Bit("project") | Bit("internalWindow") | Bit("internalManager") | Bit("groupChat") | Bit("internalNote") | Bit("handoff");
-    internal static readonly int AllBits = (1 << Fields.Length) - 1;
-}
-
 public sealed record OutsourceContactVendorOption(ulong Id, string Name, string Status);
 
 public sealed record OutsourceSheetRowResponse(
@@ -65,20 +50,8 @@ public sealed record OutsourceVendorSheetResponse(
     bool CanManage,
     OutsourceContactDepartmentResponse[] Departments);
 
-public sealed record OutsourceSheetRowUpsert(
-    string? Project,
-    string? InternalNote = null,
-    string? GroupChat = null,
-    string? Remark = null,
-    string? InternalWindow = null,
-    string? InternalManager = null,
-    string? VendorWindow = null,
-    string? VendorManager = null,
-    uint? ExpectedVersion = null,
-    string? VendorProject = null,
-    string? Handoff = null);
-
-public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null, bool VendorSide = false, ulong? DepartmentId = null);
+/// <summary>Vendor portal: the vendor's own header note, of one department when <paramref name="DepartmentId"/> is given.</summary>
+public sealed record OutsourceSheetHeaderNoteUpdate(string? HeaderNote, uint? ExpectedVersion = null, ulong? DepartmentId = null);
 
 /// <summary>Adds an organisation department (<c>departments.kind = DEPARTMENT</c>) to a vendor's sheet; the name is the organisation's.</summary>
 public sealed record OutsourceDepartmentCreate(ulong? OrgId, uint? ExpectedSheetVersion);
@@ -112,10 +85,9 @@ public sealed record OutsourceColumnDelete(uint? ExpectedVersion, bool Confirm =
 public sealed record OutsourceCellEdit(
     ulong RowId,
     uint ExpectedVersion,
-    string? Field,
+    ulong? ColumnId,
     string? Text = null,
     bool? Merge = null,
-    ulong? ColumnId = null,
     bool? MergeLeft = null);
 
 public sealed record OutsourceDepartmentRowCreate(string? Project);
@@ -165,13 +137,6 @@ public sealed record OutsourceSheetSaveCell(long RowId, long ColumnId, string? T
 
 public sealed record OutsourceCellEditRequest(OutsourceCellEdit[]? Edits);
 
-public sealed record OutsourceSheetRowOrderRequest(ulong[]? RowIds);
-
-/// <summary>Copy another vendor's sheet: its rows (internal side only; vendor-side people and remark are specific to a vendor) and/or its 串接工作 text.</summary>
-public sealed record OutsourceSheetCopyRequest(
-    ulong SourceVendorId,
-    bool ReplaceRows = false);
-
 public sealed record OutsourceSheetCopyToRequest(ulong[]? TargetVendorIds, string? Mode);
 
 public sealed record OutsourceSheetCopyToResponse(ulong[] CopiedVendorIds);
@@ -200,22 +165,7 @@ public sealed record OemContactSheetResponse(
     string VendorName, string HeaderNote, string VendorHeaderNote, uint Version, OemSheetRowResponse[] Rows,
     OutsourceContactDepartmentResponse[] Departments);
 
-/// <summary>One sheet row of an Excel import; the people columns hold the exported text (name, 电话：, 邮箱：, 微信：).</summary>
-public sealed record OutsourceSheetImportRow(
-    int RowNumber,
-    string? Project,
-    string? InternalWindow = null,
-    string? InternalManager = null,
-    string? GroupChat = null,
-    string? Remark = null,
-    string? InternalNote = null,
-    string? VendorWindow = null,
-    string? VendorManager = null,
-    int MergeUp = 0,
-    string? VendorProject = null,
-    string? Handoff = null);
-
-/// <summary>An Excel import into one vendor's sheet: the rows are appended (or replace the current rows); a non-empty 串接工作 or 表头说明 overwrites the stored text.</summary>
+/// <summary>One worksheet of an Excel import: a department's columns and rows; it replaces that department's rows and header notes.</summary>
 public sealed record OutsourceContactImportSheet(
     string? Name,
     string[]? Headers,
@@ -223,11 +173,7 @@ public sealed record OutsourceContactImportSheet(
     string? VendorHeaderNote,
     string[][]? Rows);
 
-public sealed record OutsourceSheetImportRequest(
-    OutsourceSheetImportRow[]? Rows,
-    bool ReplaceRows = false,
-    string? HeaderNote = null,
-    OutsourceContactImportSheet[]? Sheets = null);
+public sealed record OutsourceSheetImportRequest(OutsourceContactImportSheet[]? Sheets);
 
 public sealed record OutsourceSheetImportPreviewRow(int RowNumber, string Project, string Status, string? Message, string Detail);
 

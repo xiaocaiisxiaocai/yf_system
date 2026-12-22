@@ -221,7 +221,7 @@ public sealed partial class OutsourceContactService
             case "cells":
             {
                 var edits = ValidateCellEdits((operation.Cells ?? [])
-                    .Select(c => new OutsourceCellEdit(ids.Row(c.RowId), 0, null, c.Text, c.Merge, ids.Column(c.ColumnId), c.MergeLeft)).ToArray());
+                    .Select(c => new OutsourceCellEdit(ids.Row(c.RowId), 0, ids.Column(c.ColumnId), c.Text, c.Merge, c.MergeLeft)).ToArray());
                 await ApplyCellsCoreAsync(context, actor, scope, vendorId, edits, false, ct);
                 break;
             }

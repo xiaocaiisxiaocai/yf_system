@@ -21,11 +21,11 @@ internal static class OutsourceFieldTypes
 /// <summary>Who fills a column in internally (外协清单契约 → 栏位设定).</summary>
 internal static class OutsourceEditorScopes
 {
-    /// <summary>Everyone who manages the list (<c>outsource:fill</c>); the default, so a new role needs no field setup.</summary>
+    /// <summary>Everyone who may fill columns in (<c>outsource:fill</c>); the default, so a new role needs no field setup.</summary>
     internal const string All = "ALL";
-    /// <summary>Only members of the field's editor roles (and system administrators); no management permission needed.</summary>
+    /// <summary>Of those holding <c>outsource:fill</c>, only members of the field's editor roles (and system administrators).</summary>
     internal const string Roles = "ROLES";
-    /// <summary>Only the field's editor accounts (and system administrators); no management permission needed.</summary>
+    /// <summary>Of those holding <c>outsource:fill</c>, only the field's editor accounts (and system administrators).</summary>
     internal const string Users = "USERS";
     /// <summary>Nobody inside the company, system administrators included.</summary>
     internal const string None = "NONE";
@@ -306,10 +306,12 @@ public sealed record OutsourceFieldSettingResponse(
     string EditorScope, bool EditorScopeAllowed, ulong[] EditorRoleIds, bool InUse, DateTime UpdatedAt, ulong[]? EditorUserIds = null,
     bool NotifyOnChange = false, bool NotifyOnChangeAllowed = false);
 
-public sealed record OutsourceFieldRoleOption(ulong Id, string Name);
+/// <param name="CanFill">Whether the role itself holds the permissions a column edit needs; naming a role never grants them.</param>
+public sealed record OutsourceFieldRoleOption(ulong Id, string Name, bool CanFill);
 
-/// <summary>An account that may be named as an editor: active, internal and able to edit the list (or a system administrator).</summary>
-public sealed record OutsourceFieldUserOption(ulong Id, string EmployeeNo, string RealName);
+/// <summary>An account that may be named as an editor: any active internal account.</summary>
+/// <param name="CanFill">Whether the account holds the permissions a column edit needs; naming an account never grants them.</param>
+public sealed record OutsourceFieldUserOption(ulong Id, string EmployeeNo, string RealName, bool CanFill);
 
 public sealed record OutsourceFieldSettingsResponse(OutsourceFieldSettingResponse[] Fields, OutsourceFieldRoleOption[] Roles,
     OutsourceFieldUserOption[]? Users = null);
@@ -462,11 +464,6 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         return await SettingsResponseAsync(context, ct);
     }
 
-    /// <summary>
-    /// Items waiting for a notice only because of columns whose notice has since been switched off go back to "已发送".
-    /// The sent snapshot stays, so their cells keep showing what differs from the last mail; items still waiting for a column
-    /// that notifies, a changed vendor or a never-mailed vendor are left alone. Returns how many items were released.
-    /// </summary>
     /// <summary>Startup pass (idempotent): releases items left waiting by notice switches turned off before releasing existed.</summary>
     public async Task<int> ReleaseStalePendingAsync(CancellationToken ct)
     {
@@ -480,6 +477,11 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         return released;
     }
 
+    /// <summary>
+    /// Items waiting for a notice only because of columns whose notice has since been switched off go back to "已发送".
+    /// The sent snapshot stays, so their cells keep showing what differs from the last mail; items still waiting for a column
+    /// that notifies, a changed vendor or a never-mailed vendor are left alone. Returns how many items were released.
+    /// </summary>
     private async Task<int> ReleasePendingAsync(YfDbContext context, ulong? actorId, CancellationToken ct)
     {
         var reference = await OutsourceReference.LoadAsync(context, ct);
@@ -580,12 +582,19 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
     {
         var layout = await OutsourceFieldLayout.LoadAsync(context, ct);
         var inUse = (await context.OutsourceItemValues.AsNoTracking().Select(x => x.FieldId).Distinct().ToArrayAsync(ct)).ToHashSet();
+        var fillPermissions = context.Permissions.Where(x => x.Code == OutsourcePermissions.View || x.Code == OutsourcePermissions.Edit);
         var roles = await context.Roles.AsNoTracking().Where(x => x.Status == AccountStatuses.Active)
-            .OrderBy(x => x.Id).Select(x => new OutsourceFieldRoleOption(x.Id, x.Name)).ToArrayAsync(ct);
+            .OrderBy(x => x.Id).Select(x => new OutsourceFieldRoleOption(x.Id, x.Name,
+                x.IsBuiltIn && x.Name == BuiltInRoleNames.SystemAdministrator
+                || fillPermissions.Count(p => context.RolePermissions.Any(rp => rp.RoleId == x.Id && rp.PermissionId == p.Id)) == 2))
+            .ToArrayAsync(ct);
+        var viewers = AccessService.UsersWithPermission(context, OutsourcePermissions.View);
+        var fillers = (await AccessService.UsersWithPermission(context, OutsourcePermissions.Edit)
+            .Where(id => viewers.Contains(id)).ToArrayAsync(ct)).ToHashSet();
         var eligible = await EligibleUserIdsAsync(context, ct);
-        var users = await context.Users.AsNoTracking().Where(x => eligible.Contains(x.Id))
-            .OrderBy(x => x.RealName).ThenBy(x => x.Id)
-            .Select(x => new OutsourceFieldUserOption(x.Id, x.EmployeeNo, x.RealName)).ToArrayAsync(ct);
+        var users = (await context.Users.AsNoTracking().Where(x => eligible.Contains(x.Id))
+            .OrderBy(x => x.RealName).ThenBy(x => x.Id).Select(x => new { x.Id, x.EmployeeNo, x.RealName }).ToArrayAsync(ct))
+            .Select(x => new OutsourceFieldUserOption(x.Id, x.EmployeeNo, x.RealName, fillers.Contains(x.Id))).ToArray();
         return new(layout.Everything.Where(x => x.Field.Id != 0).Select(column => new OutsourceFieldSettingResponse(
             column.Field.Id, column.Key, column.Field.BuiltIn, column.Label, column.Field.DataType, column.Options, column.Category,
             column.Field.SortNo, column.Field.Status, column.Pinned, column.VendorVisible, column.BuiltIn?.AlwaysVendorVisible == true,
@@ -596,8 +605,8 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
     }
 
     /// <summary>
-    /// Accounts that can be named as editors: every active internal account. Being named is all it takes to fill the
-    /// column in; no outsourcing permission is needed.
+    /// Accounts that can be named as editors: every active internal account. Naming only narrows who fills the column in;
+    /// the account still needs <c>outsource:view</c> and <c>outsource:fill</c>, which the settings page points out.
     /// </summary>
     private static async Task<HashSet<ulong>> EligibleUserIdsAsync(YfDbContext context, CancellationToken ct)
     {
@@ -619,7 +628,7 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
         static string YesNo(bool value) => value ? "是" : "否";
         var scope = field.EditorScope switch
         {
-            OutsourceEditorScopes.All => "有管理外协清单权限的人员",
+            OutsourceEditorScopes.All => "有填写栏位权限的人员",
             OutsourceEditorScopes.Roles => "指定角色：" + string.Join("、", roleNames),
             OutsourceEditorScopes.Users => "指定人员：" + string.Join("、", userNames),
             _ => "内部不填写",

@@ -513,7 +513,7 @@ describe('工令协作入口与外发工令设定', () => {
         field(6, 'hasRobotV', '是否有RobotV', { builtIn: false, dataType: 'BOOLEAN', category: 'CUSTOM', vendorVisible: false }),
         field(18, 'remark', '备注'),
       ],
-      roles: [{ id: 71, name: '采购' }, { id: 72, name: '机构' }],
+      roles: [{ id: 71, name: '采购', canFill: true }, { id: 72, name: '机构', canFill: false }],
     }
     vi.spyOn(http, 'get').mockImplementation((url: string) => Promise.resolve({
       data: url === '/outsource/settings/fields' ? settings : [],
@@ -544,8 +544,10 @@ describe('工令协作入口与外发工令设定', () => {
     await user.click(within(dialog).getByRole('radio', { name: '指定角色' }))
     await user.click(within(dialog).getByRole('combobox', { name: /可填写的角色/ }))
     // In multiple mode role=option is a wrapper; the inner option element takes the click.
-    const option = (await screen.findAllByRole('option', { name: '机构' })).at(-1)!
+    const option = (await screen.findAllByRole('option', { name: '机构（无填写权限）' })).at(-1)!
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument()
     fireEvent.click(option.querySelector('.arco-select-option') ?? option)
+    expect(await within(dialog).findByText(/^机构没有「查看外发工令」或「填写栏位」权限/)).toBeVisible()
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/fields/18', { editorScope: 'ROLES', editorRoleIds: [72], editorUserIds: [] }))
   })

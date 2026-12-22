@@ -588,6 +588,12 @@ public sealed class OutsourceFieldTests
         var settings = await f.Fields.SettingsAsync(f.Admin, ct);
         Assert.Contains(9741UL, settings.Users!.Select(x => x.Id));
         Assert.Contains(Sender.Id, settings.Users!.Select(x => x.Id));
+        // The picker tells who still lacks the fill permission: naming someone never grants it.
+        Assert.False(settings.Users!.Single(x => x.Id == Sender.Id).CanFill);
+        Assert.True(settings.Users!.Single(x => x.Id == 9743).CanFill);
+        Assert.True(settings.Users!.Single(x => x.Id == f.Admin.Id).CanFill);
+        Assert.Equal([true, false], new[] { "机构", "发信" }.Select(name => settings.Roles.Single(x => x.Name == name).CanFill));
+        Assert.True(settings.Roles.Single(x => x.Name == "系统管理员").CanFill);
         Assert.Equal(400, await StatusOfAsync(() => f.Fields.UpdateAsync(f.Admin, fields["latestDueDate"].Id,
             new(null, null, null, null, null, "USERS", null, [987654]), ct)));
         Assert.Equal(400, await StatusOfAsync(() => f.Fields.UpdateAsync(f.Admin, fields["latestDueDate"].Id,

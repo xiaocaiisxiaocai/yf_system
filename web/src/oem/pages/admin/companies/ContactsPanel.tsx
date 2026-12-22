@@ -86,7 +86,7 @@ export function useContactsSection({ company, enabled, refreshVersion, onChanged
       const sortNo = editingContact ? editingContact.sortNo : Math.min(9999, rows.reduce((max, row) => Math.max(max, row.sortNo), 0) + 10)
       const outsourceRecipient = values.outsourceRecipient === true
       const body = {
-        name: values.name.trim(), email, sortNo,
+        name: values.name.trim(), email, sortNo, transferRecipient: values.transferRecipient === true,
         ...(canManageRecipients && outsourceRecipient !== Boolean(editingContact?.outsourceRecipient) && { outsourceRecipient }),
         ...(editingContact && { expectedEmail: editingContact.email ?? '' }),
       }
@@ -110,7 +110,7 @@ export function useContactsSection({ company, enabled, refreshVersion, onChanged
       <Typography.Text type="secondary">共 {rows.length} 位联络人</Typography.Text>
       <Tooltip content="厂商已停用，请先启用" disabled={company.status === 'ACTIVE'}>
         <Button type="primary" size="mini" icon={<IconPlus />} disabled={company.status !== 'ACTIVE'}
-          onClick={() => { setEditingContact(null); form.resetFields(); form.setFieldValue('outsourceRecipient', false); setAdding(true) }}>新增联络人</Button>
+          onClick={() => { setEditingContact(null); form.resetFields(); form.setFieldsValue({ outsourceRecipient: false, transferRecipient: true }); setAdding(true) }}>新增联络人</Button>
       </Tooltip>
     </div>
   )
@@ -125,8 +125,10 @@ export function useContactsSection({ company, enabled, refreshVersion, onChanged
   const columns = [
             { key: 'contactName', title: '姓名', width: 140, ellipsis: true, render: (_: unknown, row: CompanyContact) => <EllipsisText value={row.name} /> },
             { key: 'contactEmail', title: '邮箱', width: 220, ellipsis: true, render: (_: unknown, row: CompanyContact) => <EllipsisText value={row.email} /> },
+            { key: 'transferRecipient', title: '传递单通知', width: 96, align: 'center' as const, render: (_: unknown, row: CompanyContact) =>
+              row.transferRecipient ? <Tag size="small" color="green">是</Tag> : '否' },
             { key: 'outsourceRecipient', title: '外协收件', width: 82, align: 'center' as const, render: (_: unknown, row: CompanyContact) =>
-              row.outsourceRecipient ? <Tag size="small" color="green" title={row.transferRecipient ? undefined : '仅接收外协工令邮件'}>是</Tag> : '否' },
+              row.outsourceRecipient ? <Tag size="small" color="green">是</Tag> : '否' },
             { key: 'contactStatus', title: '状态', width: 68, align: 'center' as const, render: (_: unknown, row: CompanyContact) => <StatusTag status={row.status} size="small" /> },
             { key: 'contactActions', title: '操作', width: 176, render: (_: unknown, row: CompanyContact) => <Space size={4}>
               <Button size="mini" type="text" onClick={() => { setEditingContact(row); form.resetFields(); form.setFieldsValue(row); setAdding(true) }}>编辑</Button>
@@ -160,6 +162,9 @@ export function useContactsSection({ company, enabled, refreshVersion, onChanged
             <Form.Item field="name" label="姓名" rules={[{ required: true, message: '请输入姓名' }, { maxLength: 64, message: '姓名最多 64 个字符' }]}><Input autoFocus /></Form.Item>
             <Form.Item field="email" label="邮箱" rules={[{ required: true, message: '请输入邮箱' }, { type: 'email', message: '邮箱格式不正确' }]}>
               <Input disabled={editingContact?.outsourceRecipient && !canManageRecipients} />
+            </Form.Item>
+            <Form.Item field="transferRecipient" triggerPropName="checked">
+              <Checkbox disabled={saving}>传递单通知</Checkbox>
             </Form.Item>
             {canManageRecipients && <Form.Item field="outsourceRecipient" triggerPropName="checked">
               <Checkbox disabled={saving}>外协收件</Checkbox>

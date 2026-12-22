@@ -8,18 +8,20 @@ import PortalContactsPage from '../../oem/pages/PortalContactsPage'
 import type { ApiResponses } from '../../api/types'
 import * as downloads from '../../utils/saveBlob'
 
-// A response from before departments existed: the page falls back to the plain table when the field is absent.
-const sheet = {
-  vendorName: '甲厂商',
-  handoffText: '1.先对图\n2.再试做',
-  headerNote: '我司说明：周主管',
-  vendorHeaderNote: '网址：http://example.invalid',
-  version: 3,
-  rows: [
-    { id: 1, mergeUp: 0, project: '电控', groupChat: 'A群', remark: '厂商备注', internalWindow: '窗口甲\n电话：13800000001\n微信：wx_a', internalManager: '电控课', vendorWindow: '厂商窗口\n电话：13900000001', vendorManager: '', vendorProject: 'E-Ctrl', version: 7, handoff: '1.先对图\n2.再试做' },
-    { id: 2, mergeUp: 512, project: '机构', groupChat: '', remark: '', internalWindow: '', internalManager: '', vendorWindow: '', vendorManager: '', vendorProject: '', version: 2, handoff: '1.先对图\n2.再试做' },
-  ],
-} as unknown as ApiResponses['GET /oem/contacts']
+const cell = (columnId: number, text: string, mergeUp = false) => ({ columnId, text, mergeUp, mergeLeft: false })
+const sheet: ApiResponses['GET /oem/contacts'] = {
+  vendorName: '甲厂商', headerNote: '', vendorHeaderNote: '', version: 3, rows: [],
+  departments: [{
+    id: 3, name: '电控', version: 4, internalTitle: '迅得研发窗口', vendorTitle: '甲厂商窗口', headerNote: '我司说明：周主管', vendorHeaderNote: '网址：http://example.invalid',
+    orgId: null, canManage: false,
+    internalColumns: [{ id: 1, name: '项目', kind: 'project', sortNo: 10 }, { id: 2, name: '窗口', kind: 'people', sortNo: 20 }, { id: 5, name: '串接工作', kind: 'text', sortNo: 50 }],
+    vendorColumns: [{ id: 9, name: '厂商项目名', kind: 'vendorProject', sortNo: 10 }],
+    rows: [
+      { id: 1, version: 7, cells: [cell(1, '电控'), cell(2, '窗口甲\n电话：13800000001\n微信：wx_a'), cell(5, '1.先对图\n2.再试做'), cell(9, 'E-Ctrl')] },
+      { id: 2, version: 2, cells: [cell(1, '机构'), cell(2, ''), cell(5, '1.先对图\n2.再试做', true), cell(9, 'Mech')] },
+    ],
+  }],
+}
 
 describe('PortalContactsPage', () => {
   it.each([true, false])('厂商粘贴多个项目名，同值合并为一批，失败时停止并刷新（中途失败 %s）', async (failure) => {
@@ -78,7 +80,6 @@ describe('PortalContactsPage', () => {
     expect(handoff.closest('td')).toHaveAttribute('rowspan', '2')
     expect(screen.getByText('13800000001')).toBeInTheDocument()
     expect(screen.getByText('wx_a')).toBeInTheDocument()
-    expect(screen.getByText('电控课')).toBeInTheDocument()
     expect(screen.getByText('E-Ctrl')).toBeInTheDocument()
     expect(screen.getByText('机构')).toBeInTheDocument()
     expect(screen.getByText('甲厂商窗口')).toBeInTheDocument()
@@ -90,10 +91,10 @@ describe('PortalContactsPage', () => {
     save.mockRestore()
   })
 
-  it('lets the vendor rewrite the header note and saves it with the sheet version', async () => {
+  it('lets the vendor rewrite the header note and saves it with the department version', async () => {
     const user = userEvent.setup()
     const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue(sheet)
-    const saveContactHeaderNote = vi.fn<OemApi['saveContactHeaderNote']>().mockResolvedValue({ ...sheet, vendorHeaderNote: '网址：http://new.invalid', version: 4 })
+    const saveContactHeaderNote = vi.fn<OemApi['saveContactHeaderNote']>().mockResolvedValue({ ...sheet, departments: [{ ...sheet.departments[0], vendorHeaderNote: '网址：http://new.invalid', version: 5 }] })
 
     render(
       <MemoryRouter>
@@ -114,7 +115,7 @@ describe('PortalContactsPage', () => {
     await user.clear(box)
     await user.type(box, '网址：http://new.invalid')
     await user.tab()
-    await waitFor(() => expect(saveContactHeaderNote).toHaveBeenCalledWith('网址：http://new.invalid', 3))
+    await waitFor(() => expect(saveContactHeaderNote).toHaveBeenCalledWith('网址：http://new.invalid', 4, 3))
     expect(await screen.findByText('网址：http://new.invalid')).toBeInTheDocument()
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
   })
@@ -150,7 +151,7 @@ describe('PortalContactsPage', () => {
     const user = userEvent.setup()
     const contactMatrix = vi.fn<OemApi['contactMatrix']>().mockResolvedValue(sheet)
     const saveContactVendorProject = vi.fn<OemApi['saveContactVendorProject']>().mockResolvedValue({
-      ...sheet, rows: [sheet.rows[0], { ...sheet.rows[1], vendorProject: 'Mech', version: 3 }],
+      ...sheet, departments: [{ ...sheet.departments[0], rows: [sheet.departments[0].rows[0], { id: 2, version: 3, cells: [cell(1, '机构'), cell(9, 'Mech-2')] }] }],
     })
 
     render(
@@ -164,11 +165,12 @@ describe('PortalContactsPage', () => {
       </MemoryRouter>,
     )
 
-    await user.dblClick(await screen.findByText('机构'))
-    const box = screen.getByRole('textbox', { name: '项目名' })
+    await user.dblClick(await screen.findByText('Mech'))
+    const box = screen.getByRole('textbox', { name: '厂商项目名' })
     await user.clear(box)
-    await user.type(box, 'Mech{Enter}')
-    await waitFor(() => expect(saveContactVendorProject).toHaveBeenCalledWith([{ rowId: 2, expectedVersion: 2 }], 'Mech'))
-    expect(await screen.findByText('Mech')).toBeInTheDocument()
+    await user.type(box, 'Mech-2')
+    fireEvent.blur(box)
+    await waitFor(() => expect(saveContactVendorProject).toHaveBeenCalledWith([{ rowId: 2, expectedVersion: 2 }], 'Mech-2', 9))
+    expect(await screen.findByText('Mech-2')).toBeInTheDocument()
   })
 })
