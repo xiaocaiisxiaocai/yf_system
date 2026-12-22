@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alert, Button, Checkbox, Form, Input, Message, Modal, Popconfirm, Space, Tag, Tooltip, Typography } from '@arco-design/web-react'
 import { IconPlus } from '@arco-design/web-react/icon'
+import { isVersionConflict } from '../../../../api/versionConflict'
 import EnterSubmit from '../../../../components/EnterSubmit'
 import StatusTag from '../../../../components/StatusTag'
 import DangerPopconfirm from '../../../../components/DangerPopconfirm'
@@ -88,7 +89,7 @@ export function useContactsSection({ company, enabled, refreshVersion, onChanged
       const body = {
         name: values.name.trim(), email, sortNo, transferRecipient: values.transferRecipient === true,
         ...(canManageRecipients && outsourceRecipient !== Boolean(editingContact?.outsourceRecipient) && { outsourceRecipient }),
-        ...(editingContact && { expectedEmail: editingContact.email ?? '' }),
+        ...(editingContact && { expectedEmail: editingContact.email ?? '', expectedVersion: editingContact.version }),
       }
       if (editingContact) await api.updateContact(editingContact.id, body)
       else await api.createContact(companyId, body)
@@ -97,8 +98,9 @@ export function useContactsSection({ company, enabled, refreshVersion, onChanged
       await load()
       onChanged()
       Message.success(editingContact ? '联络人已更新' : '联络人已添加')
-    } catch {
+    } catch (error) {
       // The request layer displays errors; keep the form open for correction.
+      if (isVersionConflict(error)) await load()
     } finally {
       setSaving(false)
     }

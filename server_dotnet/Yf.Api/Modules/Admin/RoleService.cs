@@ -270,6 +270,7 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
         await GateAsync(context, actor, "role:manage", ct);
         await ceiling.EnsureManageRoleAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor, id, ct);
         var role = await FindAsync(context, id, ct) ?? throw ApiException.NotFound();
+        EditVersion.Check(request.ExpectedVersion, VersionOf(role));
         var newName = request.Name.Trim();
         if (role.IsBuiltIn && newName != role.Name) throw ApiException.BadRequest("内置角色名称不可修改");
         await UniqueAsync(context, newName, id, ct);
@@ -482,8 +483,10 @@ public sealed class RoleService(IDbContextFactory<YfDbContext> dbFactory, Permis
             canManage(r.Id),
             assignedToSupplier.Contains(r.Id) || r.IsBuiltIn && r.Name == AdminBuiltIns.SupplierRoleName,
             IsSystemAdministrator(r),
-            r.CreatedAt, versions[r.Id].Version, canManage(r.Id) ? versions[r.Id].Counts : [])).ToList();
+            r.CreatedAt, versions[r.Id].Version, canManage(r.Id) ? versions[r.Id].Counts : [], VersionOf(r))).ToList();
     }
+
+    private static string VersionOf(Role role) => EditVersion.Of(role.Name, role.Description);
 
     private static bool IsSystemAdministrator(Role role) =>
         role.IsBuiltIn && role.Name == BuiltInRoleNames.SystemAdministrator;

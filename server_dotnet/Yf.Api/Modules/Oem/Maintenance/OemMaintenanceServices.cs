@@ -301,7 +301,7 @@ public sealed partial class OemReconcileService(
         if (unresolved > 0)
             throw new InvalidOperationException($"OEM reconcile left {unresolved} promotion(s) unresolved; it will be retried.");
 
-        var restored = await RestoreFoundFilesAsync(ct);
+        var restored = await RestoreFoundFilesAsync(strict: true, ct);
         var missing = await MarkMissingAsync(PayloadStatuses.MissingUnverified, ct);
         int purgedClaims;
         await using (var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct))
@@ -341,14 +341,14 @@ public sealed partial class OemReconcileService(
     }
 
     public async Task<int> RoutineCheckAsync(CancellationToken ct) =>
-        await RestoreFoundFilesAsync(ct) + await MarkMissingAsync(PayloadStatuses.StorageLost, ct)
+        await RestoreFoundFilesAsync(strict: false, ct) + await MarkMissingAsync(PayloadStatuses.StorageLost, ct)
         + await DeleteOrphansAsync(TimeSpan.FromHours(48), ct) + await SweepSpecCacheIfDueAsync(ct);
 
     /// <summary>
     /// Restores only the storage fact of content found at its recorded path. A transfer closed because of the
     /// loss keeps its terminal lifecycle and cancelled approval instance; finding its bytes never reopens it.
     /// </summary>
-    private async Task<int> RestoreFoundFilesAsync(CancellationToken ct)
+    private async Task<int> RestoreFoundFilesAsync(bool strict, CancellationToken ct)
     {
         (ulong Id, ulong TransferId, string Path, string StoredName, ulong Size, string Sha256)[] candidates;
         await using (var read = await OemUnitOfWork.ReadAsync(dbFactory, ct))
@@ -357,65 +357,89 @@ public sealed partial class OemReconcileService(
                 .Select(file => new { file.Id, file.TransferId, file.StoragePath, file.StoredName, file.SizeBytes, file.Sha256 })
                 .ToArrayAsync(ct))
                 .Select(file => (file.Id, file.TransferId, file.StoragePath, file.StoredName, file.SizeBytes, file.Sha256)).ToArray();
-        var restored = 0;
-        foreach (var candidate in candidates)
+        return await ForEachFileAsync(candidates, candidate => candidate.Id, candidate => RestoreFoundFileAsync(candidate, ct), strict, ct);
+    }
+
+    private async Task<bool> RestoreFoundFileAsync(
+        (ulong Id, ulong TransferId, string Path, string StoredName, ulong Size, string Sha256) candidate, CancellationToken ct)
+    {
+        var area = candidate.Path == OemStorage.AvailableRelative(candidate.StoredName) ? OemStorage.AvailableArea
+            : candidate.Path == OemStorage.QuarantineRelative(candidate.StoredName) ? OemStorage.QuarantineArea : null;
+        if (area is null) return false;
+        // The potentially large hash runs before taking transfer or file locks.
+        var content = await PrepareRestorationAsync(candidate.Id, candidate.Path, candidate.Size, candidate.Sha256, ct);
+        if (content is null) return false;
+        await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
+        var transfer = await OemTransferProgression.LockTransferAsync(uow, candidate.TransferId, ct);
+        var file = await OemLocks.ForUpdate<OemTransferFile>(uow.Db, candidate.Id).SingleOrDefaultAsync(ct);
+        if (file is null || file.PayloadStatus != PayloadStatuses.StorageLost || file.StoragePath != candidate.Path
+            || file.StoredName != candidate.StoredName || file.SizeBytes != candidate.Size || file.Sha256 != candidate.Sha256
+            || !await RestorationStillMatchesAsync(file.StoragePath, content, ct)) return false;
+        file.PayloadStatus = area == OemStorage.AvailableArea ? PayloadStatuses.Available : PayloadStatuses.Quarantined;
+        if (file.PurgeDueAt is null)
         {
-            var area = candidate.Path == OemStorage.AvailableRelative(candidate.StoredName) ? OemStorage.AvailableArea
-                : candidate.Path == OemStorage.QuarantineRelative(candidate.StoredName) ? OemStorage.QuarantineArea : null;
-            if (area is null) continue;
-            // The potentially large hash runs before taking transfer or file locks.
-            var content = await PrepareRestorationAsync(candidate.Id, candidate.Path, candidate.Size, candidate.Sha256, ct);
-            if (content is null) continue;
-            await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
-            var transfer = await OemTransferProgression.LockTransferAsync(uow, candidate.TransferId, ct);
-            var file = await OemLocks.ForUpdate<OemTransferFile>(uow.Db, candidate.Id).SingleOrDefaultAsync(ct);
-            if (file is null || file.PayloadStatus != PayloadStatuses.StorageLost || file.StoragePath != candidate.Path
-                || file.StoredName != candidate.StoredName || file.SizeBytes != candidate.Size || file.Sha256 != candidate.Sha256
-                || !await RestorationStillMatchesAsync(file.StoragePath, content, ct)) continue;
-            file.PayloadStatus = area == OemStorage.AvailableArea ? PayloadStatuses.Available : PayloadStatuses.Quarantined;
-            if (file.PurgeDueAt is null)
+            if (transfer.LifecycleStatus == TransferLifecycle.Released && transfer.ReleasedAt is DateTime releasedAt
+                && transfer.RetentionMode is { } mode)
             {
-                if (transfer.LifecycleStatus == TransferLifecycle.Released && transfer.ReleasedAt is DateTime releasedAt
-                    && transfer.RetentionMode is { } mode)
-                {
-                    var snapshot = new RetentionSnapshot(mode, transfer.ReleaseTtlMinutes, transfer.ReceiptGraceMinutes);
-                    var due = snapshot.Strategy.InitialPurgeDue(snapshot, releasedAt);
-                    if (file.FirstRecipientDownloadAt is DateTime firstReceipt)
-                        due = snapshot.Strategy.PurgeDueAfterFirstReceipt(snapshot, due, transfer.ExpiresAt, firstReceipt);
-                    file.PurgeDueAt = due;
-                    if (due is not null) file.PurgeReason ??= PurgeReasons.Retention;
-                }
-                else if (transfer.LifecycleStatus is TransferLifecycle.Blocked or TransferLifecycle.Rejected or TransferLifecycle.Cancelled)
-                {
-                    var settings = await OemSettings.LoadAsync(uow.Db, ct);
-                    file.PurgeDueAt = (transfer.ClosedAt ?? uow.Now).Add(settings.BlockedRetention);
-                    file.PurgeReason ??= transfer.LifecycleStatus switch
-                    {
-                        TransferLifecycle.Rejected => PurgeReasons.Rejected,
-                        TransferLifecycle.Cancelled => PurgeReasons.Cancelled,
-                        _ => PurgeReasons.Blocked,
-                    };
-                }
-                else if (transfer.LifecycleStatus == TransferLifecycle.Abandoned)
-                {
-                    file.PurgeDueAt = transfer.ClosedAt ?? uow.Now;
-                    file.PurgeReason ??= transfer.ClosedReason == "草稿超过保留期限"
-                        ? PurgeReasons.DraftExpired : PurgeReasons.DraftDeleted;
-                }
-                else if (file.PurgeReason == PurgeReasons.FileRemoved)
-                {
-                    file.PurgeDueAt = uow.Now;
-                }
+                var snapshot = new RetentionSnapshot(mode, transfer.ReleaseTtlMinutes, transfer.ReceiptGraceMinutes);
+                var due = snapshot.Strategy.InitialPurgeDue(snapshot, releasedAt);
+                if (file.FirstRecipientDownloadAt is DateTime firstReceipt)
+                    due = snapshot.Strategy.PurgeDueAfterFirstReceipt(snapshot, due, transfer.ExpiresAt, firstReceipt);
+                file.PurgeDueAt = due;
+                if (due is not null) file.PurgeReason ??= PurgeReasons.Retention;
             }
-            file.ConcurrencyVersion++;
-            file.UpdatedAt = uow.Now;
-            await uow.Db.SaveChangesAsync(ct);
-            await audit.WriteAsync(uow, null, "OEM_FILE_STORAGE_RESTORED", "oem_file", file.Id,
-                new { transferId = file.TransferId, area, file.Sha256, file.SizeBytes }, ct);
-            await uow.CommitAsync(ct);
-            restored++;
+            else if (transfer.LifecycleStatus is TransferLifecycle.Blocked or TransferLifecycle.Rejected or TransferLifecycle.Cancelled)
+            {
+                var settings = await OemSettings.LoadAsync(uow.Db, ct);
+                file.PurgeDueAt = (transfer.ClosedAt ?? uow.Now).Add(settings.BlockedRetention);
+                file.PurgeReason ??= transfer.LifecycleStatus switch
+                {
+                    TransferLifecycle.Rejected => PurgeReasons.Rejected,
+                    TransferLifecycle.Cancelled => PurgeReasons.Cancelled,
+                    _ => PurgeReasons.Blocked,
+                };
+            }
+            else if (transfer.LifecycleStatus == TransferLifecycle.Abandoned)
+            {
+                file.PurgeDueAt = transfer.ClosedAt ?? uow.Now;
+                file.PurgeReason ??= transfer.ClosedReason == "草稿超过保留期限"
+                    ? PurgeReasons.DraftExpired : PurgeReasons.DraftDeleted;
+            }
+            else if (file.PurgeReason == PurgeReasons.FileRemoved)
+            {
+                file.PurgeDueAt = uow.Now;
+            }
         }
-        return restored;
+        file.ConcurrencyVersion++;
+        file.UpdatedAt = uow.Now;
+        await uow.Db.SaveChangesAsync(ct);
+        await audit.WriteAsync(uow, null, "OEM_FILE_STORAGE_RESTORED", "oem_file", file.Id,
+            new { transferId = file.TransferId, area, file.Sha256, file.SizeBytes }, ct);
+        await uow.CommitAsync(ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Runs one step per file so a file that keeps throwing does not stop the ones after it; returns how many changed.
+    /// The routine check leaves a failed file for its next run. After a database restore (<paramref name="strict"/>) the
+    /// failure is reported once the others are done, so the restore marker stays and the whole reconcile is retried.
+    /// </summary>
+    private async Task<int> ForEachFileAsync<T>(IEnumerable<T> items, Func<T, ulong> id, Func<T, Task<bool>> run, bool strict, CancellationToken ct)
+    {
+        var changed = 0;
+        var failed = 0;
+        foreach (var item in items)
+        {
+            try { if (await run(item)) changed++; }
+            catch (Exception error) when (!ct.IsCancellationRequested)
+            {
+                failed++;
+                logger.LogError(error, "OEM reconcile could not process {Id}; it is retried later.", id(item));
+            }
+        }
+        if (failed > 0 && strict)
+            throw new InvalidOperationException($"OEM reconcile left {failed} item(s) unprocessed; it will be retried.");
+        return changed;
     }
 
     private async Task<Relocation?> PrepareRestorationAsync(
@@ -469,10 +493,9 @@ public sealed partial class OemReconcileService(
                     || (status == PayloadStatuses.MissingUnverified && file.PayloadStatus == PayloadStatuses.Promoting))
                 .Select(file => new { file.Id, file.StoragePath, file.SizeBytes, file.StoredName, file.Sha256 }).ToArrayAsync(ct))
                 .Select(file => (file.Id, file.StoragePath, file.SizeBytes, file.StoredName, file.Sha256)).ToArray();
-        var marked = 0;
-        var restoring = status == PayloadStatuses.MissingUnverified;
+        var afterRestore = status == PayloadStatuses.MissingUnverified;
         var missing = files;
-        if (restoring)
+        if (afterRestore)
             missing = files.Where(file => !Intact(file.Path, file.Size)).ToArray();
         else
         {
@@ -489,40 +512,44 @@ public sealed partial class OemReconcileService(
             }
             else storageAlerted = false;
         }
-        foreach (var candidate in missing)
-        {
-            // Hash a relocation candidate (up to the file size limit) before any lock is taken; under the
-            // locks only a cheap "still the same file" check remains.
-            var relocation = restoring
-                ? await PrepareRelocationAsync(candidate.Id, candidate.StoredName, candidate.Path, candidate.Size, candidate.Sha256, ct)
-                : null;
-            await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
-            var transferId = await uow.Db.OemTransferFiles.Where(item => item.Id == candidate.Id).Select(item => item.TransferId).SingleAsync(ct);
-            await OemTransferProgression.LockTransferAsync(uow, transferId, ct);
-            var file = await OemLocks.ForUpdate<OemTransferFile>(uow.Db, candidate.Id).SingleAsync(ct);
-            // Re-check under the lock: a concurrent promotion or purge may have moved it legitimately.
-            if (file.PayloadStatus is not (PayloadStatuses.Quarantined or PayloadStatuses.Available or PayloadStatuses.Promoting)
-                || Intact(file.StoragePath, file.SizeBytes)) continue;
-            if (relocation is not null && file.StoragePath == candidate.Path && TryCompleteRelocation(file, relocation))
-            {
-                await audit.WriteAsync(uow, null, "OEM_RECONCILE_FILE_RELOCATED", "oem_file", file.Id,
-                    new { targetName = file.OriginalName, transferId, file.Sha256, file.SizeBytes }, ct);
-                await uow.CommitAsync(ct);
-                continue;
-            }
-            file.PayloadStatus = status;
-            file.ConcurrencyVersion++;
-            file.UpdatedAt = uow.Now;
-            await uow.Db.SaveChangesAsync(ct);
-            await audit.WriteAsync(uow, null, status == PayloadStatuses.StorageLost ? "OEM_FILE_STORAGE_LOST" : "OEM_FILE_MISSING_UNVERIFIED",
-                "oem_file", file.Id, new { targetName = file.OriginalName, transferId, file.Sha256, file.SizeBytes }, ct);
-            uow.Raise(new FileMissingEvent(transferId, file.Id, status));
-            await progression.AdvanceAsync(uow, transferId, null, ct);
-            await dispatcher.CommitAsync(uow, ct);
-            marked++;
-        }
-        await BlockSealedTransfersWithMissingFilesAsync(ct);
+        var marked = await ForEachFileAsync(missing, candidate => candidate.Id, candidate => MarkMissingFileAsync(candidate, status, ct), afterRestore, ct);
+        await BlockSealedTransfersWithMissingFilesAsync(afterRestore, ct);
         return marked;
+    }
+
+    private async Task<bool> MarkMissingFileAsync(
+        (ulong Id, string Path, ulong Size, string StoredName, string Sha256) candidate, string status, CancellationToken ct)
+    {
+        var afterRestore = status == PayloadStatuses.MissingUnverified;
+        // Hash a relocation candidate (up to the file size limit) before any lock is taken; under the
+        // locks only a cheap "still the same file" check remains.
+        var relocation = afterRestore
+            ? await PrepareRelocationAsync(candidate.Id, candidate.StoredName, candidate.Path, candidate.Size, candidate.Sha256, ct)
+            : null;
+        await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
+        var transferId = await uow.Db.OemTransferFiles.Where(item => item.Id == candidate.Id).Select(item => item.TransferId).SingleAsync(ct);
+        await OemTransferProgression.LockTransferAsync(uow, transferId, ct);
+        var file = await OemLocks.ForUpdate<OemTransferFile>(uow.Db, candidate.Id).SingleAsync(ct);
+        // Re-check under the lock: a concurrent promotion or purge may have moved it legitimately.
+        if (file.PayloadStatus is not (PayloadStatuses.Quarantined or PayloadStatuses.Available or PayloadStatuses.Promoting)
+            || Intact(file.StoragePath, file.SizeBytes)) return false;
+        if (relocation is not null && file.StoragePath == candidate.Path && TryCompleteRelocation(file, relocation))
+        {
+            await audit.WriteAsync(uow, null, "OEM_RECONCILE_FILE_RELOCATED", "oem_file", file.Id,
+                new { targetName = file.OriginalName, transferId, file.Sha256, file.SizeBytes }, ct);
+            await uow.CommitAsync(ct);
+            return false;
+        }
+        file.PayloadStatus = status;
+        file.ConcurrencyVersion++;
+        file.UpdatedAt = uow.Now;
+        await uow.Db.SaveChangesAsync(ct);
+        await audit.WriteAsync(uow, null, status == PayloadStatuses.StorageLost ? "OEM_FILE_STORAGE_LOST" : "OEM_FILE_MISSING_UNVERIFIED",
+            "oem_file", file.Id, new { targetName = file.OriginalName, transferId, file.Sha256, file.SizeBytes }, ct);
+        uow.Raise(new FileMissingEvent(transferId, file.Id, status));
+        await progression.AdvanceAsync(uow, transferId, null, ct);
+        await dispatcher.CommitAsync(uow, ct);
+        return true;
     }
 
     /// <summary>
@@ -566,7 +593,7 @@ public sealed partial class OemReconcileService(
     /// A sent transfer whose file is lost can never be released. Files marked missing above close
     /// their transfer at once; this also catches transfers left SEALED by earlier runs.
     /// </summary>
-    private async Task BlockSealedTransfersWithMissingFilesAsync(CancellationToken ct)
+    private async Task BlockSealedTransfersWithMissingFilesAsync(bool strict, CancellationToken ct)
     {
         ulong[] stranded;
         await using (var read = await OemUnitOfWork.ReadAsync(dbFactory, ct))
@@ -579,12 +606,13 @@ public sealed partial class OemReconcileService(
                         && Enumerable.Contains(missing, file.PayloadStatus)))
                 .Select(transfer => transfer.Id).ToArrayAsync(ct);
         }
-        foreach (var transferId in stranded)
+        await ForEachFileAsync(stranded, transferId => transferId, async transferId =>
         {
             await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
             await progression.AdvanceAsync(uow, transferId, null, ct);
             await dispatcher.CommitAsync(uow, ct);
-        }
+            return true;
+        }, strict, ct);
     }
 
     /// <summary>Deletes content the database does not know about (never files referenced by any row or an active upload).</summary>

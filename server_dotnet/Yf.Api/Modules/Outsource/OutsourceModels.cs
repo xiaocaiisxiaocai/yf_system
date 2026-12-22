@@ -11,7 +11,8 @@ public sealed record OutsourceTypeCreate(string? Code, string? Name, int? SortNo
 
 /// <param name="VendorSpecVisible">Whether vendors can preview this type’s specifications; missing leaves it unchanged.</param>
 public sealed record OutsourceTypeUpsert(string? Code, string? Name, int? SortNo,
-    ulong[]? VendorIds = null, string? Status = null, bool? VendorSpecVisible = null, bool? VendorSpecDownloadable = null);
+    ulong[]? VendorIds = null, string? Status = null, bool? VendorSpecVisible = null, bool? VendorSpecDownloadable = null,
+    string? ExpectedVersion = null);
 
 public sealed record OutsourceDefaultCcEntry(ulong UserId, IReadOnlyList<string>? Modules);
 public sealed record OutsourceDefaultCcRequest(IReadOnlyList<OutsourceDefaultCcEntry>? Entries);
@@ -46,7 +47,7 @@ public sealed record OutsourceTypeOwnerResponse(ulong UserId, string RealName, s
 /// Whether vendors can preview this type’s specifications. Download is controlled separately.
 /// </param>
 public sealed record OutsourceTypeResponse(ulong Id, string Code, string Name, string Status, int SortNo, ulong[] VendorIds,
-    OutsourceTypeOwnerResponse[] ImportOwners, OutsourceTypeOwnerResponse[] SendOwners, bool VendorSpecVisible, bool VendorSpecDownloadable);
+    OutsourceTypeOwnerResponse[] ImportOwners, OutsourceTypeOwnerResponse[] SendOwners, bool VendorSpecVisible, bool VendorSpecDownloadable, string Version);
 
 /// <summary>The outsourcing types one account owns for importing / sending, with the types to pick from.</summary>
 public sealed record UserOutsourceTypesResponse(OutsourceTypeOptionResponse[] Options, ulong[] ImportTypeIds, ulong[] SendTypeIds,

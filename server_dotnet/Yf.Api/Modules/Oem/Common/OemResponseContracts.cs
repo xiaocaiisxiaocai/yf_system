@@ -26,6 +26,7 @@ public sealed record OemCompanyListItemResponse(
     long ActiveAccountCount,
     long ContactCount,
     bool AllowElectricalHandoff,
+    string Version,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<string>? AccountNames = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasOutsourceRecipients = null);
 
@@ -54,6 +55,7 @@ public sealed record OemCompanyResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     bool AllowElectricalHandoff,
+    string Version,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasOutsourceRecipients = null);
 
 public sealed record OemAccountResponse(
@@ -77,7 +79,8 @@ public sealed record OemCompanyContactResponse(
     DateTime CreatedAt,
     DateTime UpdatedAt,
     bool OutsourceRecipient,
-    bool TransferRecipient);
+    bool TransferRecipient,
+    string Version);
 
 public sealed record OemRetentionTemplateResponse(
     ulong Id,

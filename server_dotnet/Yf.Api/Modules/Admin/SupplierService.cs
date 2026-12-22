@@ -47,6 +47,7 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await GateAsync(context, actor, "supplier:manage", ct);
         var existing = id.HasValue ? await FindAsync(context, id.Value, ct) ?? throw ApiException.NotFound() : null;
+        if (existing is not null) EditVersion.Check(request.ExpectedVersion, VersionOf(existing));
         var name = request.Name.Trim();
         if (await context.Suppliers.AnyAsync(x => x.Name == name && (!id.HasValue || x.Id != id.Value), ct)) throw ApiException.Conflict("供应商名称已存在");
         ulong resultId;
@@ -108,7 +109,7 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
                 targetName = row.Name, changes = AuditChange.OnlyChanged(new AuditChange("status", "状态", row.Status, status))
             }, null, ct);
         await transaction.CommitAsync(ct);
-        return new SupplierResponse(row.Id, row.Name, row.Remark, status, row.CreatedAt);
+        return new SupplierResponse(row.Id, row.Name, row.Remark, status, row.CreatedAt, VersionOf(row));
     }
 
     public async Task DeleteAsync(CurrentUser actor, ulong id, CancellationToken ct)
@@ -377,7 +378,8 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
         }).ToList();
     }
 
-    private static SupplierResponse Json(Supplier supplier) => new(supplier.Id, supplier.Name, supplier.Remark, supplier.Status, supplier.CreatedAt);
+    private static SupplierResponse Json(Supplier supplier) => new(supplier.Id, supplier.Name, supplier.Remark, supplier.Status, supplier.CreatedAt, VersionOf(supplier));
+    private static string VersionOf(Supplier supplier) => EditVersion.Of(supplier.Name, supplier.Remark);
     private static SupplierAccountResponse AccountJson(AdminUserRow user) => new(user.Id, user.EmployeeNo, user.SupplierId, user.Status, user.LastLoginAt, user.CreatedAt, user.RoleId, user.RoleName);
     private static string AccountAuditName(AdminUserRow user) => user.EmployeeNo;
     private static void Validate(SupplierUpsert request)

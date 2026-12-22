@@ -31,7 +31,7 @@ function setInternalSession(permissions: string[]) {
 const vendors = [{
   id: 1, name: '鼎亚', status: 'ACTIVE',
 }]
-const types = [{ id: 5, code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 10, vendorIds: [1], vendorSpecVisible: true, vendorSpecDownloadable: true,
+const types = [{ id: 5, version: 'type-v1', code: 'OEMA', name: '进料+制造', status: 'ACTIVE', sortNo: 10, vendorIds: [1], vendorSpecVisible: true, vendorSpecDownloadable: true,
   importOwners: [] as { userId: number, realName: string, status: string }[],
   sendOwners: [{ userId: 9, realName: '采购甲', status: 'ACTIVE' }, { userId: 10, realName: '采购乙', status: 'DISABLED' }] }]
 const aliases = [
@@ -199,6 +199,7 @@ describe('工令协作入口与外发工令设定', () => {
     await user.click(confirmed.getByRole('button', { name: '停用' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/types/5', {
       code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: [1], status: 'DISABLED', vendorSpecVisible: null, vendorSpecDownloadable: null,
+      expectedVersion: 'type-v1',
     }))
     expect(await row.findByText('停用')).toBeInTheDocument()
     expect(row.getByText('鼎亚')).toBeInTheDocument()
@@ -253,9 +254,29 @@ describe('工令协作入口与外发工令设定', () => {
     await user.click(edit.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/settings/types/6', {
       code: 'ODM', name: '设计', sortNo: 20, vendorIds: null, status: null, vendorSpecVisible: true, vendorSpecDownloadable: false,
+      expectedVersion: 'type-v1',
     }))
     expect(await odm.findByText('可预览')).toBeInTheDocument()
     expect(odm.getByText('不可下载')).toBeInTheDocument()
+  })
+
+  it('别人先改过外发类型时保留对话框和输入，并刷新列表', async () => {
+    const user = userEvent.setup()
+    let current = types[0]
+    vi.spyOn(http, 'get').mockImplementation(async (url: string) => ({ data: url.endsWith('/types') ? [current] : vendors }) as never)
+    vi.spyOn(http, 'put').mockImplementation(async () => {
+      current = { ...current, name: '他人改名', version: 'type-v2' }
+      throw { isAxiosError: true, response: { status: 409, data: { code: 40903, message: '资料已被其他人修改' } } }
+    })
+    render(<OutsourceTypesTab />)
+    await user.click(within((await screen.findByText('OEMA【进料+制造】')).closest('tr')!).getByRole('button', { name: '编辑' }))
+    const edit = within(await screen.findByRole('dialog', { name: '编辑外发类型' }))
+    const name = edit.getByRole('textbox', { name: '中文名称' })
+    await user.clear(name)
+    await user.type(name, '我的改名')
+    await user.click(edit.getByRole('button', { name: '保存' }))
+    expect(await screen.findByText('OEMA【他人改名】')).toBeInTheDocument()
+    expect(name).toHaveValue('我的改名')
   })
 
   it('没有厂商可选时新增外发类型显示空状态', async () => {
@@ -286,6 +307,7 @@ describe('工令协作入口与外发工令设定', () => {
     expect(await row.findByText('启用')).toBeInTheDocument()
     expect(put).toHaveBeenCalledExactlyOnceWith('/outsource/settings/types/5', {
       code: 'OEMA', name: '进料+制造', sortNo: 10, vendorIds: null, status: 'ACTIVE', vendorSpecVisible: null, vendorSpecDownloadable: null,
+      expectedVersion: 'type-v1',
     })
   })
 

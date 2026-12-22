@@ -20,7 +20,8 @@ public sealed class OemApprovalService(
     OemTransferProgression progression,
     OemEventDispatcher dispatcher,
     OemAuditWriter audit,
-    OemTransferReader reader)
+    OemTransferReader reader,
+    ILogger<OemApprovalService> logger)
 {
     /// <summary>The caller's pending tasks, oldest activation first; (activatedAt, taskId) keeps paging stable.</summary>
     public async Task<OemPageResponse<OemPendingApprovalResponse>> PendingAsync(OemActor actor, HttpRequest request, CancellationToken ct)
@@ -126,22 +127,32 @@ public sealed class OemApprovalService(
             if (transferIds.Length == 0) break;
             foreach (var transferId in transferIds)
             {
-                await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
-                var transfer = await OemTransferProgression.LockTransferAsync(uow, transferId, ct);
-                var instance = await OemApprovalEngine.LockInstanceByTransferAsync(uow, transferId, ct);
-                if (transfer.LifecycleStatus != TransferLifecycle.Sealed || instance is null) continue;
-                var reason = await engine.RevalidateActiveNodeAsync(uow, instance, ct);
-                if (reason is not null)
+                try { if (await RevalidateAsync(transferId, ct)) blocked++; }
+                catch (Exception error) when (!ct.IsCancellationRequested)
                 {
-                    await audit.WriteAsync(uow, null, "OEM_APPROVAL_BLOCKED", "oem_transfer", transferId, new { targetName = transfer.Title, reason }, ct);
-                    uow.Raise(new ApprovalBlockedEvent(transferId, reason));
-                    blocked++;
+                    // The approvals after it must still be checked; this one is tried again on the next run.
+                    logger.LogError(error, "OEM approval of transfer {TransferId} could not be revalidated; it is retried later.", transferId);
                 }
-                await dispatcher.CommitAsync(uow, ct);
             }
             afterTransferId = transferIds[^1];
         }
         return blocked;
+    }
+
+    private async Task<bool> RevalidateAsync(ulong transferId, CancellationToken ct)
+    {
+        await using var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct);
+        var transfer = await OemTransferProgression.LockTransferAsync(uow, transferId, ct);
+        var instance = await OemApprovalEngine.LockInstanceByTransferAsync(uow, transferId, ct);
+        if (transfer.LifecycleStatus != TransferLifecycle.Sealed || instance is null) return false;
+        var reason = await engine.RevalidateActiveNodeAsync(uow, instance, ct);
+        if (reason is not null)
+        {
+            await audit.WriteAsync(uow, null, "OEM_APPROVAL_BLOCKED", "oem_transfer", transferId, new { targetName = transfer.Title, reason }, ct);
+            uow.Raise(new ApprovalBlockedEvent(transferId, reason));
+        }
+        await dispatcher.CommitAsync(uow, ct);
+        return reason is not null;
     }
 
     private static void EnsureDecidable(OemActor actor, OemTransfer transfer, OemFlowInstance instance, OemFlowTask task, ulong version)

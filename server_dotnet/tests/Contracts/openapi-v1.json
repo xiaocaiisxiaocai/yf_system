@@ -17888,7 +17888,8 @@
           "sortNo",
           "status",
           "transferRecipient",
-          "updatedAt"
+          "updatedAt",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -17927,6 +17928,9 @@
           },
           "transferRecipient": {
             "type": "boolean"
+          },
+          "version": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -17935,6 +17939,7 @@
         "required": [
           "email",
           "expectedEmail",
+          "expectedVersion",
           "name",
           "outsourceRecipient",
           "sortNo",
@@ -17964,6 +17969,10 @@
           },
           "transferRecipient": {
             "type": "boolean",
+            "nullable": true
+          },
+          "expectedVersion": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -18053,7 +18062,8 @@
           "name",
           "remark",
           "status",
-          "updatedAt"
+          "updatedAt",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -18093,6 +18103,9 @@
           },
           "allowElectricalHandoff": {
             "type": "boolean"
+          },
+          "version": {
+            "type": "string"
           },
           "accountNames": {
             "type": "array",
@@ -18180,7 +18193,8 @@
           "name",
           "remark",
           "status",
-          "updatedAt"
+          "updatedAt",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -18209,6 +18223,9 @@
           "allowElectricalHandoff": {
             "type": "boolean"
           },
+          "version": {
+            "type": "string"
+          },
           "hasOutsourceRecipients": {
             "type": "boolean",
             "nullable": true
@@ -18218,6 +18235,7 @@
       },
       "OemCompanyUpsert": {
         "required": [
+          "expectedVersion",
           "name",
           "remark"
         ],
@@ -18227,6 +18245,10 @@
             "type": "string"
           },
           "remark": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedVersion": {
             "type": "string",
             "nullable": true
           }
@@ -23151,7 +23173,8 @@
           "status",
           "vendorIds",
           "vendorSpecDownloadable",
-          "vendorSpecVisible"
+          "vendorSpecVisible",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -23196,6 +23219,9 @@
           },
           "vendorSpecDownloadable": {
             "type": "boolean"
+          },
+          "version": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -23203,6 +23229,7 @@
       "OutsourceTypeUpsert": {
         "required": [
           "code",
+          "expectedVersion",
           "name",
           "sortNo",
           "status",
@@ -23243,6 +23270,10 @@
           },
           "vendorSpecDownloadable": {
             "type": "boolean",
+            "nullable": true
+          },
+          "expectedVersion": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -25409,7 +25440,8 @@
           "permissionIds",
           "permissionsFixed",
           "status",
-          "supplierRestricted"
+          "supplierRestricted",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -25462,6 +25494,9 @@
             "items": {
               "$ref": "#/components/schemas/RoleOverrideCount"
             }
+          },
+          "version": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -25469,6 +25504,7 @@
       "RoleUpsert": {
         "required": [
           "description",
+          "expectedVersion",
           "name"
         ],
         "type": "object",
@@ -25477,6 +25513,10 @@
             "type": "string"
           },
           "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedVersion": {
             "type": "string",
             "nullable": true
           }
@@ -26061,7 +26101,8 @@
           "name",
           "sortNo",
           "status",
-          "supplierId"
+          "supplierId",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -26089,6 +26130,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "version": {
+            "type": "string"
           }
         },
         "additionalProperties": false
@@ -26096,6 +26140,7 @@
       "SupplierContactUpsert": {
         "required": [
           "email",
+          "expectedVersion",
           "name",
           "sortNo"
         ],
@@ -26110,6 +26155,10 @@
           "sortNo": {
             "type": "integer",
             "format": "int32",
+            "nullable": true
+          },
+          "expectedVersion": {
+            "type": "string",
             "nullable": true
           }
         },
@@ -26138,7 +26187,8 @@
           "id",
           "name",
           "remark",
-          "status"
+          "status",
+          "version"
         ],
         "type": "object",
         "properties": {
@@ -26159,12 +26209,16 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "version": {
+            "type": "string"
           }
         },
         "additionalProperties": false
       },
       "SupplierUpsert": {
         "required": [
+          "expectedVersion",
           "name",
           "remark"
         ],
@@ -26174,6 +26228,10 @@
             "type": "string"
           },
           "remark": {
+            "type": "string",
+            "nullable": true
+          },
+          "expectedVersion": {
             "type": "string",
             "nullable": true
           }

@@ -23,6 +23,7 @@ function company(overrides: Partial<Company> = {}): Company {
     id: 7,
     name: '精工制造有限公司',
     remark: null,
+    version: 'company-v1',
     status: 'ACTIVE',
     allowElectricalHandoff: false,
     accountCount: 1,
@@ -57,6 +58,7 @@ function contact(overrides: Partial<CompanyContact> = {}): CompanyContact {
     email: 'zm.chen@example.test',
     outsourceRecipient: false,
     transferRecipient: true,
+    version: 'contact-v1',
     sortNo: 1,
     status: 'ACTIVE',
     createdAt: '2026-10-05T00:00:00Z',
@@ -179,7 +181,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await user.click(notify)
     await user.click(edit.getByRole('button', { name: '确定' }))
     await waitFor(() => expect(updateContact).toHaveBeenCalledWith(41, expect.objectContaining({
-      outsourceRecipient: false, transferRecipient: false, expectedEmail: 'zm.chen@example.test',
+      outsourceRecipient: false, transferRecipient: false, expectedEmail: 'zm.chen@example.test', expectedVersion: 'contact-v1',
     })))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await user.click(within(panel).getByRole('button', { name: '删除联络人 陈志明' }))

@@ -67,6 +67,7 @@ function company(): Company {
     id: 7,
     name: '精工制造有限公司',
     remark: null,
+    version: 'company-v1',
     status: 'ACTIVE',
     allowElectricalHandoff: false,
     accountCount: 1,

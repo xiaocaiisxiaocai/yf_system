@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Form, Input, Message, Modal } from '@arco-design/web-react'
+import { isVersionConflict } from '../../../../api/versionConflict'
 import EnterSubmit from '../../../../components/EnterSubmit'
 import type { Company } from '../../../api/types'
 import { useOem } from '../../../OemContext'
@@ -27,13 +28,17 @@ export default function CompanyFormDialog({ company, onClose, onSaved }: {
       setSaving(true)
       let created: Company | undefined
       if (company) {
-        await api.updateCompany(company.id, values)
+        await api.updateCompany(company.id, { ...values, expectedVersion: company.version })
       } else {
         created = await api.createCompany(values)
       }
       Message.success('已保存')
       onClose()
       await onSaved(created)
+    } catch (error) {
+      // 请求层已提示错误；别人先改过时刷新列表，对话框和输入保留。
+      if (!isVersionConflict(error)) throw error
+      await onSaved()
     } finally {
       saveInFlight.current = false
       setSaving(false)

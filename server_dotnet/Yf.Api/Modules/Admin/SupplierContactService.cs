@@ -126,6 +126,7 @@ public sealed class SupplierContactService(IDbContextFactory<YfDbContext> dbFact
         await using var transaction = await context.Database.BeginTransactionAsync(System.Data.IsolationLevel.ReadCommitted, ct);
         await ManagementAuthorization.RequireAsync(context, actor, "supplier:manage", ct);
         var before = await LockAsync(context, id, ct);
+        EditVersion.Check(request.ExpectedVersion, VersionOf(before));
         if (await context.SupplierContacts.AnyAsync(x => x.SupplierId == before.SupplierId && x.Name == input.Name && x.Id != id, ct))
             throw ApiException.Conflict("该供应商下已有同名联络人");
         try
@@ -175,7 +176,9 @@ public sealed class SupplierContactService(IDbContextFactory<YfDbContext> dbFact
         query.OrderBy(x => x.SortNo).ThenBy(x => x.Id);
 
     internal static SupplierContactResponse Json(SupplierContact contact) =>
-        new(contact.Id, contact.SupplierId, contact.Name, contact.Email, contact.Status, contact.SortNo, contact.CreatedAt);
+        new(contact.Id, contact.SupplierId, contact.Name, contact.Email, contact.Status, contact.SortNo, contact.CreatedAt, VersionOf(contact));
+
+    private static string VersionOf(SupplierContact contact) => EditVersion.Of(contact.Name, contact.Email, contact.SortNo);
 
     private static async Task<SupplierContact> LockAsync(YfDbContext context, ulong id, CancellationToken ct) =>
         await context.SupplierContacts.FromSqlInterpolated($"SELECT * FROM supplier_contacts WHERE id={id} FOR UPDATE")

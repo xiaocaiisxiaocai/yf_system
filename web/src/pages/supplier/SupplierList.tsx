@@ -311,7 +311,7 @@ export default function SupplierList() {
       if (!values) return
       setSaving(true)
       if (editing) {
-        await http.put<ApiResponses['PUT /admin/suppliers/{id}']>(`/admin/suppliers/${editing.id}`, values)
+        await http.put<ApiResponses['PUT /admin/suppliers/{id}']>(`/admin/suppliers/${editing.id}`, { ...values, expectedVersion: editing.version })
         Message.success('供应商已更新')
       } else {
         const response = await http.post<ApiResponses['POST /admin/suppliers']>('/admin/suppliers', values)

@@ -59,6 +59,18 @@ public sealed class OutsourceSettingsTests
         Assert.Equal(AccountStatuses.Disabled, odm.Status);
         Assert.Equal([yuankong.Id], odm.VendorIds);
 
+        // A save based on an outdated form is refused, whichever part changed meanwhile; the listed version is the saved one.
+        var opened = (await service.TypesAsync(buyer, ct)).Single(x => x.Id == oema.Id).Version;
+        Assert.Equal(oema.Version, opened);
+        var remapped = await service.UpdateTypeSettingsAsync(buyer, oema, ct, vendorIds: [dingya.Id, yuankong.Id]);
+        Assert.NotEqual(opened, remapped.Version);
+        var stale = await Assert.ThrowsAsync<ApiException>(() =>
+            service.UpdateTypeAsync(buyer, oema.Id, new(oema.Code, "旧表单", oema.SortNo, ExpectedVersion: opened), ct));
+        Assert.Equal((409, 40903), (stale.Status, stale.Code));
+        oema = await service.UpdateTypeAsync(buyer, oema.Id,
+            new(oema.Code, oema.Name, oema.SortNo, VendorIds: [dingya.Id], ExpectedVersion: remapped.Version), ct);
+        Assert.Equal(opened, oema.Version);
+
         // Default copy list: active internal accounts with email and at least one known module.
         string[] notice = [OutsourceDefaultCcModules.Notice];
         string[] handoff = [OutsourceDefaultCcModules.ElectricalHandoff];

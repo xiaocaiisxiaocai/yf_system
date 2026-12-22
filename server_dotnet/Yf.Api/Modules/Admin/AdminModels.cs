@@ -8,7 +8,7 @@ namespace Yf.Api.Modules.Admin;
 public sealed record StatusRequest([property: JsonRequired] string Status);
 public sealed record PasswordRequest([property: JsonRequired] string NewPassword);
 public sealed record DepartmentUpsert([property: JsonRequired] string Name, ulong? ParentId, int? SortNo);
-public sealed record RoleUpsert([property: JsonRequired] string Name, string? Description);
+public sealed record RoleUpsert([property: JsonRequired] string Name, string? Description, string? ExpectedVersion = null);
 public sealed record PermissionAssign([property: JsonRequired] IReadOnlyList<ulong> PermissionIds);
 public sealed record RoleAssign([property: JsonRequired] IReadOnlyList<ulong> RoleIds);
 /// <param name="Scope">SELF / ORG / ALL; null clears an explicit setting so the role default applies. The member is
@@ -73,12 +73,13 @@ public sealed record UserBatchUpdate(
     string? Status = null);
 public sealed record UserBatchFailure(ulong Id, string? EmployeeNo, string Message);
 public sealed record UserBatchResponse(ulong[] Succeeded, UserBatchFailure[] Failed);
-public sealed record SupplierUpsert([property: JsonRequired] string Name, string? Remark);
+public sealed record SupplierUpsert([property: JsonRequired] string Name, string? Remark, string? ExpectedVersion = null);
 public sealed record SupplierAccountCreate(
     [property: JsonRequired] string EmployeeNo,
     [property: JsonRequired] string Password,
     ulong? RoleId = null);
-public sealed record SupplierContactUpsert([property: JsonRequired] string Name, [property: JsonRequired] string Email, int? SortNo = null);
+public sealed record SupplierContactUpsert([property: JsonRequired] string Name, [property: JsonRequired] string Email, int? SortNo = null,
+    string? ExpectedVersion = null);
 public sealed record SupplierContactImportRow(int RowNumber, [property: JsonRequired] string Name, [property: JsonRequired] string Email, int? SortNo = null);
 public sealed record SupplierContactImportRequest([property: JsonRequired] SupplierContactImportRow[] Rows);
 public sealed record DepartmentLeaderRequest(ulong? LeaderUserId, string? ExpectedOrganizationVersion = null);
@@ -192,7 +193,9 @@ public sealed record RoleResponse(
     bool PermissionsFixed,
     DateTime CreatedAt,
     string AuthorizationVersion,
-    IReadOnlyList<RoleOverrideCount> MemberOverrides);
+    IReadOnlyList<RoleOverrideCount> MemberOverrides,
+    // 只对应名称与说明；权限和数据范围另看 AuthorizationVersion。
+    string Version);
 
 public sealed record RoleOverrideCount(ulong PermissionId, int Grants, int Denials);
 
@@ -218,9 +221,9 @@ public sealed record UserResponse(
     IReadOnlyList<string> RoleNames,
     string AuthorizationVersion);
 
-public sealed record SupplierResponse(ulong Id, string Name, string? Remark, string Status, DateTime CreatedAt);
+public sealed record SupplierResponse(ulong Id, string Name, string? Remark, string Status, DateTime CreatedAt, string Version);
 
-public sealed record SupplierContactResponse(ulong Id, ulong SupplierId, string Name, string Email, string Status, int SortNo, DateTime CreatedAt);
+public sealed record SupplierContactResponse(ulong Id, ulong SupplierId, string Name, string Email, string Status, int SortNo, DateTime CreatedAt, string Version);
 
 public sealed record SupplierAccountResponse(
     ulong Id,

@@ -98,6 +98,41 @@ public sealed class OutsourceRevertToSentTests
         Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM outsource_item_changes WHERE item_id=@id AND field='sendStatus' AND new_value=@label",
             new { id = edited.Id, label = OutsourceItemService.RevertLabel }));
+
+        await connection.CloseAsync();
+
+        // Several at once: each item gets its own columns, custom value and specification back.
+        await database.ExecuteAsync("""
+            INSERT INTO outsource_fields(field_key,built_in,label,data_type,options,sort_no,status,editor_scope,vendor_visible,vendor_editable)
+            VALUES('cphase',0,'工期','TEXT',NULL,9999,'ACTIVE','ALL',0,0);
+            INSERT INTO outsource_item_values(item_id,field_id,value)
+            SELECT i.id,f.id,CONCAT('原值',i.work_order_no) FROM outsource_items i JOIN outsource_fields f ON f.field_key='cphase';
+            INSERT INTO mes_function_specs(work_order_no,specification_id,specification_name,work_id,label_json,approved,fingerprint,fetched_at)
+            VALUES('V2','S2','原规范','W2','{}',1,'fp-old',UTC_TIMESTAMP(3));
+            """, ct);
+        ulong[] both = [listed["V1"].Id, listed["V2"].Id];
+        // V1 is SENT, so make it due again to send both in one mail.
+        await database.ExecuteAsync("UPDATE outsource_items SET send_status='PENDING_NOTICE' WHERE work_order_no='V1'", ct);
+        preview = await mails.PreviewAsync(buyer, new(both), ct);
+        await mails.SendAsync(buyer, new(both, preview.Fingerprint, "key-revert-sent-02", null), ct);
+        await database.ExecuteAsync("""
+            UPDATE outsource_items SET send_status='PENDING_NOTICE', remark=CONCAT('改',work_order_no), quantity=99;
+            UPDATE outsource_item_values SET value='改过';
+            UPDATE mes_function_specs SET fingerprint='fp-changed', specification_name='改过的规范' WHERE work_order_no='V2';
+            """, ct);
+        var changed = (await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List;
+        var batch = (await items.RevertToSentAsync(buyer, new(changed.Select(x => new OutsourceItemVersion(x.Id, x.UpdatedAt)).ToArray()), ct)).Items
+            .ToDictionary(x => x.WorkOrderNo);
+        Assert.Equal(2, batch.Count);
+        Assert.All(batch.Values, x => Assert.Equal(("SENT", (string?)null), (x.SendStatus, x.Remark)));
+        Assert.Equal((5, 2), (batch["V1"].Quantity, batch["V2"].Quantity));
+        await connection.OpenAsync(ct);
+        Assert.Equal(["原值V1", "原值V2"], await connection.QueryAsync<string>(
+            "SELECT v.value FROM outsource_item_values v JOIN outsource_items i ON i.id=v.item_id ORDER BY i.work_order_no"));
+        Assert.Equal("fp-old", await connection.ExecuteScalarAsync<string>("SELECT fingerprint FROM mes_function_specs WHERE work_order_no='V2'"));
+        Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM mes_function_spec_revisions WHERE work_order_no='V2' AND fingerprint='fp-changed'"));
+        Assert.Equal(3, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OUTSOURCE_ITEM_REVERT_TO_SENT'"));
     }
 
     private static OutsourceItemQuery Query() => new(null, null, null, null, null, null, null, false);

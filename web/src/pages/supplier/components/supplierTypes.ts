@@ -2,6 +2,8 @@ export interface Supplier {
   id: number
   name: string
   remark?: string
+  /** 名称与备注的版本；保存时带回，别人先改过则拒绝。 */
+  version?: string
   status: 'ACTIVE' | 'DISABLED'
   createdAt: string
 }
