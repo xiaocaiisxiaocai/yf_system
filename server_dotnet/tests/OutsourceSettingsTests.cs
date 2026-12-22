@@ -111,9 +111,10 @@ public sealed class OutsourceSettingsTests
         Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM outsource_default_cc_modules WHERE user_id=9613"));
         var actions = (await connection.QueryAsync<string>(
             "SELECT action FROM audit_logs WHERE action LIKE 'OUTSOURCE_%' ORDER BY id")).ToArray();
+        // Five saves went through; the one refused for its outdated version left no audit.
         Assert.Equal(
             ["OUTSOURCE_TYPE_CREATE", "OUTSOURCE_TYPE_CREATE",
-             "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_TYPE_UPDATE", "OUTSOURCE_DEFAULT_CC"],
+             .. Enumerable.Repeat("OUTSOURCE_TYPE_UPDATE", 5), "OUTSOURCE_DEFAULT_CC"],
             actions);
     }
 
