@@ -43,7 +43,6 @@ public sealed partial class OutsourceContactService
             if (department is null)
             {
                 var vendorName = await context.OemCompanies.AsNoTracking().Where(v => v.Id == vendorId).Select(v => v.Name).SingleAsync(ct);
-                var title = vendorName + "窗口";
                 department = new OutsourceContactDepartment
                 {
                     VendorId = vendorId,
@@ -51,7 +50,7 @@ public sealed partial class OutsourceContactService
                     OrgId = item.OrgId,
                     SortNo = (await context.OutsourceContactDepartments.Where(d => d.VendorId == vendorId).Select(d => (int?)d.SortNo).MaxAsync(ct) ?? 0) + 10,
                     InternalTitle = DefaultInternalTitle(item.Name),
-                    VendorTitle = title.Length <= 64 ? title : title[..64],
+                    VendorTitle = DefaultVendorTitle(vendorName),
                     HeaderNote = item.HeaderNote,
                     VendorHeaderNote = item.VendorHeaderNote,
                     Version = 1,

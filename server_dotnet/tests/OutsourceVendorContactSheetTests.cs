@@ -156,8 +156,10 @@ public sealed class OutsourceVendorContactSheetTests
         Assert.DoesNotContain("B 专用", portalJson, StringComparison.Ordinal);
         var portalB = await vendorB.GetAsync("/api/v1/oem/contacts", ct).Ok();
         Assert.Equal("B 专用", TextOf(portalB["departments"]![0]!["rows"]![0]!, copiedHandoff));
-        // The other vendor's people never travel with a copy (the column group titles do, see the contract).
+        // Neither the other vendor's people nor its name travel with a copy.
         Assert.DoesNotContain("13900000001", Json(portalB), StringComparison.Ordinal);
+        Assert.DoesNotContain("厂商A", Json(portalB), StringComparison.Ordinal);
+        Assert.Equal("联络厂商B窗口", portalB["departments"]![0]!["vendorTitle"]!.GetValue<string>());
         await admin.GetAsync("/api/v1/oem/contacts", ct).Status(HttpStatusCode.Forbidden);
         using var vendorExport = await vendorA.Http.GetAsync("/api/v1/oem/contacts/export", ct);
         Assert.Equal(HttpStatusCode.OK, vendorExport.StatusCode);
@@ -726,6 +728,7 @@ public sealed class OutsourceVendorContactSheetTests
         var replacedSheet = await manager.GetAsync($"{Base}/vendors/{replace}/sheet", ct).Ok();
         var replacedElectrical = replacedSheet["departments"]!.AsArray().Single(d => d!["name"]!.GetValue<string>() == "电控")!;
         Assert.Equal("来源迅得", replacedElectrical["internalTitle"]!.GetValue<string>());
+        Assert.DoesNotContain("来源", replacedElectrical["vendorTitle"]!.GetValue<string>(), StringComparison.Ordinal);
         Assert.Equal("来源说明", replacedElectrical["headerNote"]!.GetValue<string>());
         Assert.Equal("", replacedElectrical["vendorHeaderNote"]!.GetValue<string>());
         Assert.Equal("窗口甲", replacedElectrical["internalColumns"]!.AsArray().Single(c => c!["sortNo"]!.GetValue<int>() == 20 && c["kind"]!.GetValue<string>() == "people")!["name"]!.GetValue<string>());

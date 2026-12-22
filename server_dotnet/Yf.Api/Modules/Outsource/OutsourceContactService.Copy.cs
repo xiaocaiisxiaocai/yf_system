@@ -65,12 +65,13 @@ public sealed partial class OutsourceContactService
         foreach (var target in targets)
         {
             if (mode == "replace") await ClearVendorSheetAsync(context, target, ct);
+            var targetName = await context.OemCompanies.AsNoTracking().Where(v => v.Id == target).Select(v => v.Name).SingleAsync(ct);
             var existingNames = (await context.OutsourceContactDepartments.Where(d => d.VendorId == target).Select(d => d.Name).ToListAsync(ct))
                 .Select(name => name.Trim()).ToHashSet(StringComparer.Ordinal);
             foreach (var source in sourceDepartments)
             {
                 if (mode == "fillMissing" && existingNames.Contains(source.Name.Trim())) continue;
-                await CopyDepartmentAsync(context, target, source, sourceColumns, sourceRows, sourceCells, actor.Id, now, ct);
+                await CopyDepartmentAsync(context, target, targetName, source, sourceColumns, sourceRows, sourceCells, actor.Id, now, ct);
             }
         }
 
@@ -93,7 +94,7 @@ public sealed partial class OutsourceContactService
     }
 
     private static async Task CopyDepartmentAsync(
-        YfDbContext context, ulong targetVendorId, OutsourceContactDepartment source,
+        YfDbContext context, ulong targetVendorId, string targetVendorName, OutsourceContactDepartment source,
         List<OutsourceContactColumn> sourceColumns, List<OutsourceVendorContactRow> sourceRows, List<OutsourceContactCell> sourceCells,
         ulong actorId, DateTime now, CancellationToken ct)
     {
@@ -104,7 +105,8 @@ public sealed partial class OutsourceContactService
             OrgId = source.OrgId,
             SortNo = source.SortNo,
             InternalTitle = source.InternalTitle,
-            VendorTitle = source.VendorTitle,
+            // The source title usually names the source vendor, which the target vendor must not see in its portal.
+            VendorTitle = DefaultVendorTitle(targetVendorName),
             HeaderNote = source.HeaderNote,
             VendorHeaderNote = "",
             Version = 1,

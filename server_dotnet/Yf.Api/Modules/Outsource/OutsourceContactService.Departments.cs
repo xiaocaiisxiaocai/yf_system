@@ -37,7 +37,6 @@ public sealed partial class OutsourceContactService
 
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         var vendorName = await context.OemCompanies.AsNoTracking().Where(v => v.Id == vendorId).Select(v => v.Name).SingleAsync(ct);
-        var title = vendorName + "窗口";
         var department = new OutsourceContactDepartment
         {
             VendorId = vendorId,
@@ -45,7 +44,7 @@ public sealed partial class OutsourceContactService
             OrgId = orgId,
             SortNo = departments.Select(d => d.SortNo).DefaultIfEmpty(0).Max() + 10,
             InternalTitle = DefaultInternalTitle(name),
-            VendorTitle = title.Length <= 64 ? title : title[..64],
+            VendorTitle = DefaultVendorTitle(vendorName),
             HeaderNote = "",
             VendorHeaderNote = "",
             Version = 1,
@@ -71,6 +70,13 @@ public sealed partial class OutsourceContactService
     internal static string DefaultInternalTitle(string departmentName)
     {
         var title = "迅得" + departmentName + "窗口";
+        return title.Length <= 64 ? title : title[..64];
+    }
+
+    /// <summary>厂商侧默认标题：厂商名 + 窗口，超长按列宽截断。</summary>
+    private static string DefaultVendorTitle(string vendorName)
+    {
+        var title = vendorName + "窗口";
         return title.Length <= 64 ? title : title[..64];
     }
 
