@@ -39,7 +39,16 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
     public Task<MesCustomerPage> FetchCustomersPageAsync(int page, int pageSize, CancellationToken ct) =>
         QueryAsync(CustomersPath, PageBody(page, pageSize), ParseCustomers, ct);
 
-    /// <summary>Posts one query with the shared session, logging in again once when IPMS rejects the token.</summary>
+    /// <summary>
+    /// Waits before a query is sent again after its connection failed (refused, reset or closed half way). Kept short: when
+    /// IPMS is really down, every work order of the running batch still waits this long before it is reported.
+    /// </summary>
+    private static readonly TimeSpan[] ReconnectDelays = [TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(2)];
+
+    /// <summary>
+    /// Posts one query with the shared session, logging in again once when IPMS rejects the token. Queries only read, so one
+    /// whose connection failed is sent again; an answer from IPMS (an HTTP or business error, no match) and a timeout are not.
+    /// </summary>
     private Task<T> QueryAsync<T>(string path, JsonNode? body, Func<HttpStatusCode, string, T> parse, CancellationToken ct) =>
         WithSessionAsync<T>(async (baseUrl, sessionToken, token) =>
         {
@@ -47,14 +56,14 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
             if (IsAuthFailure(status, text)) return (true, default!);
             if (status != HttpStatusCode.OK) throw new IpmsUnavailableException($"IPMS 请求失败（HTTP {(int)status}）");
             return (false, parse(status, text));
-        }, ct);
+        }, ct, reconnect: true);
 
     /// <summary>
     /// Runs <paramref name="call"/> with the shared session under the per-page timeout; a call reporting an authentication
     /// failure is retried once after logging in again.
     /// </summary>
     private async Task<T> WithSessionAsync<T>(Func<string, string, CancellationToken, Task<(bool AuthFailed, T Value)>> call, CancellationToken ct,
-        SemaphoreSlim? slots = null)
+        SemaphoreSlim? slots = null, bool reconnect = false)
     {
         await (slots ??= queries).WaitAsync(ct);
         try
@@ -63,12 +72,21 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
             timeout.CancelAfter(pageTimeoutOverride ?? TimeSpan.FromSeconds(options.MesPageTimeoutSeconds));
             try
             {
-                for (var attempt = 0; attempt < 2; attempt++)
+                // All tries share the one timeout, so reconnecting never makes a call last longer than it may.
+                for (var (rejected, dropped) = (0, 0); rejected < 2;)
                 {
-                    var (baseUrl, sessionToken) = await EnsureSessionAsync(timeout.Token);
-                    var (authFailed, value) = await call(baseUrl, sessionToken, timeout.Token);
-                    if (!authFailed) return value;
-                    await ForgetAsync(sessionToken, timeout.Token); // expired or kicked: log in again once
+                    try
+                    {
+                        var (baseUrl, sessionToken) = await EnsureSessionAsync(timeout.Token);
+                        var (authFailed, value) = await call(baseUrl, sessionToken, timeout.Token);
+                        if (!authFailed) return value;
+                        await ForgetAsync(sessionToken, timeout.Token); // expired or kicked: log in again once
+                        rejected++;
+                    }
+                    catch (HttpRequestException) when (reconnect && dropped < ReconnectDelays.Length)
+                    {
+                        await Task.Delay(ReconnectDelays[dropped++], timeout.Token);
+                    }
                 }
                 throw new IpmsUnavailableException("IPMS 登录后仍被拒绝，请检查账号权限");
             }
@@ -76,9 +94,9 @@ public sealed partial class MesHttpSource(HttpClient http, IpmsOptions options, 
             {
                 throw new IpmsUnavailableException("IPMS 请求超时");
             }
-            catch (HttpRequestException)
+            catch (HttpRequestException error)
             {
-                throw new IpmsUnavailableException(Unavailable);
+                throw new IpmsUnavailableException(Unavailable) { Diagnostic = IpmsUnavailableException.DiagnosticOf(error) };
             }
         }
         finally { slots.Release(); }

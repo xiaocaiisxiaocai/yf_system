@@ -108,6 +108,15 @@ public sealed class SpecArchiveTests
         Assert.Contains("加密", (await Assert.ThrowsAsync<ApiException>(() =>
             SpecArchiveService.OpenAsync(encrypted, 1, listing.Version, ct))).Message);
         await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.ListAsync(Sample("broken.rar"), ct));
+
+        // A file that vanished is not a damaged archive, and what really happened stays available for the log.
+        var missing = await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.ListAsync(
+            new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")), "x.zip", "application/zip", "missing"), ct));
+        Assert.Equal(503, missing.Status);
+        Assert.IsType<FileNotFoundException>(missing.InnerException);
+        var damaged = await ListingFailureAsync(_ => { }, "x.7z");
+        Assert.Equal(400, damaged.Status);
+        Assert.NotNull(damaged.InnerException);
     }
 
     [Theory]

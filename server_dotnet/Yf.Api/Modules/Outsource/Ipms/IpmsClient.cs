@@ -21,7 +21,21 @@ public sealed record IpmsWorkOrder(
     string? Supervisor = null);
 
 /// <summary>IPMS could not answer (not configured, unreachable, timed out or malformed). Callers reject the whole batch.</summary>
-public sealed class IpmsUnavailableException(string message, Exception? inner = null) : Exception(message, inner);
+public sealed class IpmsUnavailableException(string message, Exception? inner = null) : Exception(message, inner)
+{
+    /// <summary>
+    /// How the connection failed, for the server log only (for example <c>ConnectionError/ConnectionReset</c>). Fixed names,
+    /// never the exception text, which could carry an address or credentials.
+    /// </summary>
+    public string? Diagnostic { get; init; }
+
+    internal static string DiagnosticOf(HttpRequestException error)
+    {
+        for (Exception? cause = error; cause is not null; cause = cause.InnerException)
+            if (cause is System.Net.Sockets.SocketException socket) return $"{error.HttpRequestError}/{socket.SocketErrorCode}";
+        return error.HttpRequestError.ToString();
+    }
+}
 
 /// <summary>
 /// Read-only work-order lookup: <see cref="Mes.MesMirrorIpmsClient"/> serves the copy of the IPMS MES monitoring list;

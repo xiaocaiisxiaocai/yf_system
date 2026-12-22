@@ -10,6 +10,27 @@ namespace Yf.Api.Tests;
 /// <summary>生产任务单-研发 and 功能规范书 (外协清单契约 → 生产任务单-研发与功能规范书): listed at sync, fetched once on first open.</summary>
 public sealed class OutsourceFunctionSpecTests
 {
+    [Fact]
+    public async Task OneUnexpectedFailureDoesNotStopTheOtherBackgroundPreparations()
+    {
+        var factory = new BrokenFactory();
+        var service = new OutsourceFunctionSpecService(factory, new OemStorage(new AppOptions()), new FakeTasks(),
+            NullLogger<OutsourceFunctionSpecService>.Instance);
+        service.WarmUp("W1", new("规范书", [new(0, "规范书.pdf", "EXPORT", null), new(7, "说明.doc", "ATTACHMENT", null)]));
+        await service.BackgroundIdle;
+        Assert.Equal(2, factory.Opened);
+    }
+
+    private sealed class BrokenFactory : Microsoft.EntityFrameworkCore.IDbContextFactory<YfDbContext>
+    {
+        public int Opened;
+        public YfDbContext CreateDbContext()
+        {
+            Interlocked.Increment(ref Opened);
+            throw new InvalidOperationException("database is gone");
+        }
+    }
+
     internal sealed class FakeTasks : IIpmsTaskSource
     {
         public List<IpmsProductionTask> Tasks { get; } = [];

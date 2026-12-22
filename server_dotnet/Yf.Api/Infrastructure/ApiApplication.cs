@@ -10,6 +10,7 @@ using Yf.Api.Modules.Announcements;
 using Yf.Api.Modules.Files;
 using Yf.Api.Modules.Identity;
 using Yf.Api.Modules.Oem;
+using Yf.Api.Modules.Oem.Storage;
 using Yf.Api.Modules.Outsource;
 using Yf.Api.Modules.Projects;
 using Yf.Api.Modules.SystemManagement;
@@ -217,11 +218,19 @@ public static class ApiApplication
         var healthProbe = new DatabaseHealthProbe();
         // Storage writes cost more than a ping and the disk changes state rarely: reuse a healthy result longer.
         var storageProbe = new DatabaseHealthProbe(healthyCacheDuration: DatabaseHealthProbe.StorageHealthyCacheDuration);
-        app.MapGet("/health", async (IDbContextFactory<YfDbContext> factory, CancellationToken ct) =>
+        var oemStorageProbe = new DatabaseHealthProbe(healthyCacheDuration: DatabaseHealthProbe.StorageHealthyCacheDuration);
+        app.MapGet("/health", async (IDbContextFactory<YfDbContext> factory, OemStorage oemStorage, ILogger<DatabaseHealthProbe> logger, CancellationToken ct) =>
         {
             // Anonymous: report only up/down per dependency, never paths or error text.
             var db = await healthProbe.IsUpAsync(factory, ct);
-            var storage = await storageProbe.IsUpAsync(token => DevelopmentReadiness.ProbeRootAsync(options.StorageRoot, token), ct);
+            var collaborationUp = await storageProbe.IsUpAsync(token => DevelopmentReadiness.ProbeRootAsync(options.StorageRoot, token), ct);
+            // Root() creates a missing directory the way the first upload would, so a new site is not reported down.
+            var oemUp = !oemStorage.IsConfigured
+                || await oemStorageProbe.IsUpAsync(token => DevelopmentReadiness.ProbeRootAsync(oemStorage.Root(), token), ct);
+            var storage = collaborationUp && oemUp;
+            if (!storage && !ct.IsCancellationRequested)
+                logger.LogWarning("Health check: storage is not writable (collaboration {Collaboration}, ODM/OEMA {Oem}).",
+                    collaborationUp ? "up" : "down", oemUp ? "up" : "down");
             var body = new { status = db && storage ? "ok" : "degraded", db = db ? "up" : "down", storage = storage ? "up" : "down" };
             return db && storage ? Results.Json(body) : Results.Json(body, statusCode: 503);
         });

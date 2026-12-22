@@ -39,6 +39,29 @@ public sealed class ApiErrorMiddlewareTests
     }
 
     [Fact]
+    public async Task ACauseBehindAFriendlyMessageIsLoggedButNeverSent()
+    {
+        var logger = new CauseLogger();
+        var middleware = new ApiErrorMiddleware(_ => throw ApiException.BadRequest("压缩包已损坏", new InvalidOperationException("private cause")), logger);
+        var (status, body, _) = await InvokeAsync(middleware, "/api/v1/x");
+        Assert.Equal((400, "压缩包已损坏"), (status, body.GetProperty("message").GetString()));
+        Assert.DoesNotContain("private cause", body.ToString());
+        Assert.Equal("private cause", Assert.Single(logger.Causes)?.Message);
+
+        await InvokeAsync(new ApiErrorMiddleware(_ => throw ApiException.BadRequest("普通提示"), logger), "/api/v1/x");
+        Assert.Single(logger.Causes);
+    }
+
+    private sealed class CauseLogger : ILogger<ApiErrorMiddleware>
+    {
+        public List<Exception?> Causes { get; } = [];
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Causes.Add(exception);
+    }
+
+    [Fact]
     public async Task UnexpectedErrorsReturnARequestIdAndLogTheFullException()
     {
         var logger = new RecordingLogger();

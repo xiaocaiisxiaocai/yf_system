@@ -65,6 +65,10 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
                     new ApiErrorResponse(error.Code, error.Message, context.TraceIdentifier), context.RequestAborted);
                 return;
             }
+            // The client gets the friendly message only; the failure it stands for would otherwise be lost.
+            if (exception is ApiException { InnerException: { } cause })
+                logger.LogWarning(cause, "Request {TraceId} {Method} {Path} was answered {Status}: {Message}",
+                    context.TraceIdentifier, context.Request.Method, context.Request.Path.Value, error.Status, error.Message);
             await context.Response.WriteAsJsonAsync(new ApiErrorResponse(error.Code, error.Message), context.RequestAborted);
         }
     }

@@ -31,7 +31,8 @@ public sealed partial class OutsourceFunctionSpecService(
     IDbContextFactory<YfDbContext> dbFactory,
     OemStorage storage,
     IIpmsTaskSource ipms,
-    ILogger<OutsourceFunctionSpecService> logger)
+    ILogger<OutsourceFunctionSpecService> logger,
+    IHostApplicationLifetime? lifetime = null)
 {
     internal const string ExportKind = "EXPORT";
     internal const string AttachmentKind = "ATTACHMENT";
@@ -68,7 +69,7 @@ public sealed partial class OutsourceFunctionSpecService(
                 // batch keep what they had and are read again by the next sync.
                 taskFailure ??= $"生产任务单抓取失败：{unavailable.Message}";
                 foreach (var no in chunk) progress?.Fail(no, "生产任务单", $"生产任务单抓取失败：{unavailable.Message}");
-                logger.LogWarning("Reading the production tasks of {Count} work orders failed: {Reason}", chunk.Length, unavailable.Message);
+                logger.LogWarning("Reading the production tasks of {Count} work orders failed: {Reason} {Diagnostic}", chunk.Length, unavailable.Message, unavailable.Diagnostic);
                 continue;
             }
             await ReplaceTasksAsync(chunk, tasks, ct);
@@ -95,7 +96,7 @@ public sealed partial class OutsourceFunctionSpecService(
                 {
                     Interlocked.Increment(ref failedSpecs);
                     progress?.Fail(no, "功能规范书", unavailable.Message);
-                    logger.LogInformation("Reading the function specification of work order {WorkOrderNo} failed: {Reason}", no, unavailable.Message);
+                    logger.LogWarning("Reading the function specification of work order {WorkOrderNo} failed: {Reason} {Diagnostic}", no, unavailable.Message, unavailable.Diagnostic);
                 }
             });
         }
@@ -242,22 +243,30 @@ public sealed partial class OutsourceFunctionSpecService(
     private void Prepare(IReadOnlyList<(string WorkOrderNo, ulong FileId, bool Render)> files)
     {
         if (files.Count == 0) return;
+        // Shutting down stops the preparation; whatever is missing is made on the next open.
+        var stopping = lifetime?.ApplicationStopping ?? CancellationToken.None;
         var job = Task.Run(async () =>
         {
             foreach (var (workOrderNo, id, render) in files)
             {
                 try
                 {
-                    await WarmGate.WaitAsync();
-                    try { await OpenAsync(workOrderNo, id, CancellationToken.None, preparing: !render); }
+                    await WarmGate.WaitAsync(stopping);
+                    try { await OpenAsync(workOrderNo, id, stopping, preparing: !render); }
                     finally { WarmGate.Release(); }
                 }
-                catch (Exception error) when (error is ApiException or IpmsUnavailableException or IOException)
+                catch (OperationCanceledException) when (stopping.IsCancellationRequested) { return; }
+                catch (Exception error) when (error is IpmsUnavailableException or IOException or ApiException { InnerException: null })
                 {
                     logger.LogInformation("Preparing a function specification preview in the background failed: {Reason}", error.Message);
                 }
+                catch (Exception error)
+                {
+                    // One file must never stop the rest of the batch, whatever went wrong with it.
+                    logger.LogWarning(error, "Preparing file {FileId} of work order {WorkOrderNo} in the background failed.", id, workOrderNo);
+                }
             }
-        });
+        }, CancellationToken.None);
         lock (WarmGate) background = Task.WhenAll(background, job);
     }
 

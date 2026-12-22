@@ -318,6 +318,47 @@ public sealed class OutsourceSyncTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task UnchangedItemsShareOneWriteWithoutHidingAConcurrentEdit()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_sync_unchanged", ct);
+        var (buyer, viewer) = await SetupActorsAsync(database, ct);
+        var factory = EfTestSupport.DbContextFactory(database.Options);
+        var audit = new AuditService([]);
+        var settings = new OutsourceSettingsService(factory, audit);
+        var ipms = new StubIpms();
+        var items = new OutsourceItemService(factory, audit, ipms);
+        var sync = new OutsourceIpmsSyncService(factory, audit, ipms, new AppOptions(), NullLogger<OutsourceIpmsSyncService>.Instance);
+        var vendor = await OutsourceTestVendors.CreateAsync(factory, "鼎亚", ct);
+        var type = await settings.CreateTypeAsync(buyer, new("OEMA", "进料+制造", 1), ct);
+        await settings.UpdateTypeSettingsAsync(buyer, type, ct, vendorIds: [vendor.Id]);
+        string[] numbers = ["A1", "B1", "C1", "D1"];
+        foreach (var no in numbers) ipms.Add(no);
+        await items.ImportAsync(buyer, new(numbers.Select((no, index) => new OutsourceImportRow(index + 2, "2026-11-04", no, "鼎亚", "OEMA")).ToArray()), ct);
+        await database.ExecuteAsync("UPDATE outsource_items SET ipms_synced_at='2026-11-01', updated_at=updated_at", ct);
+        async Task<Dictionary<string, OutsourceItemResponse>> RowsAsync() =>
+            (await items.ListAsync(viewer, Query(true), 1, 20, 0, ct)).List.ToDictionary(x => x.WorkOrderNo);
+        var before = await RowsAsync();
+
+        // B1 is edited and C1 deleted after the run read them; D1 really changes in IPMS.
+        ipms.Orders["D1"] = ipms.Orders["D1"] with { Quantity = 9 };
+        ipms.DuringLookup = token => database.ExecuteAsync("""
+            UPDATE outsource_items SET remark='刚刚编辑', updated_at=updated_at + INTERVAL 1 SECOND WHERE work_order_no='B1';
+            DELETE FROM outsource_items WHERE work_order_no='C1'
+            """, token);
+        var outcome = await sync.RunAsync("SCHEDULED", null, null, new DateOnly(2026, 11, 10), ct);
+        Assert.Equal((4, 1), (outcome!.Processed, outcome.Changed));
+        var after = await RowsAsync();
+        Assert.Equal(before["A1"].UpdatedAt, after["A1"].UpdatedAt);
+        Assert.NotEqual(before["A1"].IpmsSyncedAt, after["A1"].IpmsSyncedAt);
+        Assert.Equal((before["B1"].IpmsSyncedAt, "刚刚编辑"), (after["B1"].IpmsSyncedAt, after["B1"].Remark));
+        Assert.Equal(9, after["D1"].Quantity);
+        var report = (await sync.StatusAsync(viewer, ct)).LastReport!;
+        Assert.Equal((2, 2), (report.Succeeded, report.Failed));
+        Assert.Equal(["B1", "C1"], report.Issues.Select(x => x.WorkOrderNo).Order());
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task ScheduledSyncAndQueuedWorkRecheckPermissions()
     {
         var ct = TestContext.Current.CancellationToken;

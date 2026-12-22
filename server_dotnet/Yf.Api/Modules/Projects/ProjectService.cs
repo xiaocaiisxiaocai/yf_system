@@ -10,7 +10,7 @@ namespace Yf.Api.Modules.Projects;
 /// <summary>
 /// Projects are a single level: each project carries its public data (supplier, work orders, machine and Robot
 /// data, responsible user, section, priority, due date) together with its files, messages and material review.
-/// Every internal account sees every project; only the responsible user changes one. See 项目协作契约.
+/// An internal account sees the projects in its data range (<see cref="ProjectAccessService"/>); only the responsible user changes one. See 项目协作契约.
 /// </summary>
 internal sealed partial class ProjectService(
     AuditService audit,

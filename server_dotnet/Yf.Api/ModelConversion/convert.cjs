@@ -237,4 +237,9 @@ async function main() {
   } finally { fs.closeSync(fd) }
 }
 
-main().catch(error => { process.exitCode = [2, 3, 4].includes(error) ? error : 2 })
+main().catch(error => {
+  if ([2, 3, 4].includes(error)) { process.exitCode = error; return }
+  // An unexpected failure: the server logs the end of stderr, the user only sees the general message.
+  process.stderr.write(String(error?.stack ?? error) + '\n')
+  process.exitCode = 2
+})

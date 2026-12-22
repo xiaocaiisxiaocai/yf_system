@@ -149,10 +149,11 @@ internal static class ModelMeshService
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
             // A 20 MB assembly measured about 25 s in OpenCascade; budget grows with the input, up to 3 minutes for the 50 MB limit.
             timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(30 + 3 * new FileInfo(path).Length / MiB, 60, 180)));
+            var diagnostics = new OutputTail();
             try
             {
                 var stdout = process.StandardOutput.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
-                var stderr = process.StandardError.BaseStream.CopyToAsync(Stream.Null, timeout.Token);
+                var stderr = process.StandardError.BaseStream.CopyToAsync(diagnostics, timeout.Token);
                 await Task.WhenAll(stdout, stderr, process.WaitForExitAsync(timeout.Token));
             }
             catch (OperationCanceledException)
@@ -160,7 +161,7 @@ internal static class ModelMeshService
                 if (!process.HasExited) process.Kill(entireProcessTree: true);
                 await process.WaitForExitAsync(CancellationToken.None);
                 ct.ThrowIfCancellationRequested();
-                throw ApiException.Unavailable("模型转换超时，请简化模型后重试");
+                throw ApiException.Unavailable("模型转换超时，请简化模型后重试", diagnostics.Failure("timed out"));
             }
             if (process.ExitCode != 0)
                 throw ApiException.BadRequest(process.ExitCode switch
@@ -168,12 +169,46 @@ internal static class ModelMeshService
                     3 => "模型过于复杂，请简化模型后重试",
                     4 => "暂不支持该三维模型格式",
                     _ => "模型转换失败，请确认文件完整且包含有效几何数据",
-                });
+                }, diagnostics.Failure($"exited with code {process.ExitCode}"));
             if (new FileInfo(target).Length is < 8 or > 64L * MiB)
                 throw ApiException.BadRequest("三维模型数据大小异常");
             return await File.ReadAllBytesAsync(target, ct);
         }
-        catch (System.ComponentModel.Win32Exception) { throw ApiException.Unavailable("三维预览组件未就绪，请联系管理员"); }
+        catch (System.ComponentModel.Win32Exception e) { throw ApiException.Unavailable("三维预览组件未就绪，请联系管理员", e); }
         finally { SpecArchiveService.DeleteTemporary(scratch); }
+    }
+
+    /// <summary>Keeps the end of the converter's error output for the log, however much it writes.</summary>
+    internal sealed class OutputTail : Stream
+    {
+        internal const int Capacity = 4096;
+        private byte[] tail = [];
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+        public override void Write(ReadOnlySpan<byte> data)
+        {
+            if (data.Length > Capacity) data = data[^Capacity..];
+            var kept = tail.AsSpan(Math.Max(0, tail.Length + data.Length - Capacity));
+            var next = new byte[kept.Length + data.Length];
+            kept.CopyTo(next);
+            data.CopyTo(next.AsSpan(kept.Length));
+            tail = next;
+        }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> data, CancellationToken ct = default)
+        {
+            Write(data.Span);
+            return ValueTask.CompletedTask;
+        }
+
+        internal InvalidOperationException Failure(string outcome) =>
+            new($"The 3D converter {outcome}. {System.Text.Encoding.UTF8.GetString(tail).Trim()}");
     }
 }

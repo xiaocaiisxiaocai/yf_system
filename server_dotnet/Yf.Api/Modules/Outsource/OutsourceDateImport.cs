@@ -54,11 +54,8 @@ public sealed class OutsourceDateImportService(IDbContextFactory<YfDbContext> db
         var ids = await scope.Items(context.OutsourceItems.AsNoTracking()).Where(x => workOrders.Contains(x.WorkOrderNo))
             .OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync(ct);
         var locked = new List<OutsourceItem>(ids.Length);
-        foreach (var id in ids)
+        foreach (var row in await OutsourceItemService.LockRowsAsync(context, ids, ct))
         {
-            var row = await context.OutsourceItems.FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={id} FOR UPDATE")
-                .AsNoTracking().SingleOrDefaultAsync(ct);
-            if (row is null) continue;
             scope.Require(row.VendorId);
             locked.Add(row);
         }
