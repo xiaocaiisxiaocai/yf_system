@@ -5,6 +5,7 @@ import { IconPlus } from '@arco-design/web-react/icon'
 import http from '../../api/client'
 import type { OutsourceTypeCreate, OutsourceTypeUpsert } from '../../api/generated/api-types'
 import type { ApiResponses } from '../../api/types'
+import { isVersionConflict } from '../../api/versionConflict'
 import { actionSlots } from '../../components/ActionSlots'
 import EnterSubmit from '../../components/EnterSubmit'
 import LoadError from '../../components/LoadError'
@@ -125,7 +126,12 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
         status: statusChanged ? status : null,
         vendorSpecVisible: values.vendorSpecVisible !== editing.vendorSpecVisible ? values.vendorSpecVisible : null,
         vendorSpecDownloadable: values.vendorSpecDownloadable !== editing.vendorSpecDownloadable ? values.vendorSpecDownloadable : null,
-      } satisfies OutsourceTypeUpsert)
+        expectedVersion: editing.version,
+      } satisfies OutsourceTypeUpsert).catch(async (error: unknown) => {
+        // 别人已改过这个类型：刷新列表，对话框和输入保留，重新打开后才能再存。
+        if (isVersionConflict(error) && seq === sequence.current) await load()
+        throw error
+      })
     } else {
       await http.post<ApiResponses['POST /outsource/settings/types']>('/outsource/settings/types', {
         ...body,

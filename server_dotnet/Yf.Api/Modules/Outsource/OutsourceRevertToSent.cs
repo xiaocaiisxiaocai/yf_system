@@ -133,68 +133,101 @@ public sealed partial class OutsourceItemService
         var layout = reference.Layout;
         var modifiedAt = await DbClock.UtcNowAsync(context, ct, 3);
 
-        foreach (var before in locked)
+        // Read once for the whole batch; a work order number is unique, so no two items share a specification.
+        var ids = locked.Select(x => x.Id).ToArray();
+        var orders = locked.Select(x => x.WorkOrderNo).ToArray();
+        var storedValues = (await context.OutsourceItemValues.AsNoTracking().Where(x => ids.Contains(x.ItemId)).ToArrayAsync(ct)).ToLookup(x => x.ItemId);
+        var specs = (await context.MesFunctionSpecs.AsNoTracking().Where(x => orders.Contains(x.WorkOrderNo)).ToArrayAsync(ct))
+            .ToDictionary(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
+        var specFiles = (await context.MesFunctionSpecFiles.AsNoTracking().Where(x => orders.Contains(x.WorkOrderNo)).ToArrayAsync(ct))
+            .ToLookup(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
+        var states = new Dictionary<ulong, OutsourceRevertState>(locked.Count);
+        foreach (var item in locked)
+            states[item.Id] = OutsourceRevertState.Parse(item.LastSentState) ?? await RebuildFromHistoryAsync(context, item, reference, ct);
+        var replacedSpecs = locked.Where(x => SpecDiffers(specs.GetValueOrDefault(x.WorkOrderNo), specFiles[x.WorkOrderNo], states[x.Id].Spec))
+            .Select(x => x.WorkOrderNo).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await context.OutsourceItemValues.Where(x => ids.Contains(x.ItemId)).ExecuteDeleteAsync(ct);
+        if (replacedSpecs.Count > 0)
         {
-            var state = OutsourceRevertState.Parse(before.LastSentState)
-                ?? await RebuildFromHistoryAsync(context, before, reference, ct);
-            var restoredVendor = before.NotifiedVendorId!.Value;
-            var date = OutsourceRevertState.ParseDate(state.OutsourceDate) ?? before.OutsourceDate;
-            var latestDue = OutsourceRevertState.ParseDate(state.LatestDueDate);
-            var status = OutsourceItemStatuses.IsValid(state.Status) ? state.Status! : before.Status;
-            var typeCode = state.TypeCode;
-            var changes = AuditChange.OnlyChanged(
-                new AuditChange("outsourceDate", "外发日期", Text(before.OutsourceDate), Text(date)),
-                new AuditChange("vendor", "外发厂商", reference.VendorNames.GetValueOrDefault(before.VendorId), reference.VendorNames.GetValueOrDefault(restoredVendor)),
-                new AuditChange("typeCode", "外发类型", reference.Label(before.TypeCode), reference.Label(typeCode)),
-                new AuditChange("remark", "备注", before.Remark, state.Remark),
-                new AuditChange("status", "状态", OutsourceItemStatuses.Label(before.Status), OutsourceItemStatuses.Label(status)),
-                new AuditChange("customer", "客户", before.Customer, state.Customer),
-                new AuditChange("machineModel", "机型", before.MachineModel, state.MachineModel),
-                new AuditChange("supervisor", "机构课别", before.Supervisor, state.Supervisor),
-                new AuditChange("mechanicalOwner", "机构执行人", before.MechanicalOwner, state.MechanicalOwner),
-                new AuditChange("electricalOwner", "电控执行人", before.ElectricalOwner, state.ElectricalOwner),
-                new AuditChange("quantity", "数量", before.Quantity, state.Quantity),
-                new AuditChange("workOrderIssuedOn", "工令下发", Day(before.WorkOrderIssuedOn), state.WorkOrderIssuedOn),
-                new AuditChange("bomOn", "BOM时间", Day(before.BomOn), state.BomOn),
-                new AuditChange("drawingReleasedOn", "发图", Day(before.DrawingReleasedOn), state.DrawingReleasedOn),
-                new AuditChange("originalDueDate", "原始交期", Day(before.OriginalDueDate), state.OriginalDueDate),
-                new AuditChange("latestDueDate", "最新交期", Day(before.LatestDueDate), state.LatestDueDate),
-                new AuditChange("ipmsDueDate", "IPMS客户交期", Day(before.IpmsDueDate), state.IpmsDueDate));
+            var replaced = replacedSpecs.ToArray();
+            await context.MesFunctionSpecFiles.Where(x => replaced.Contains(x.WorkOrderNo)).ExecuteDeleteAsync(ct);
+            await context.MesFunctionSpecs.Where(x => replaced.Contains(x.WorkOrderNo)).ExecuteDeleteAsync(ct);
+        }
+        var audits = new List<AuditWrite>(locked.Count);
 
-            await context.OutsourceItems.Where(x => x.Id == before.Id).ExecuteUpdateAsync(s => s
-                .SetProperty(x => x.OutsourceDate, date).SetProperty(x => x.VendorId, restoredVendor)
-                .SetProperty(x => x.TypeCode, typeCode).SetProperty(x => x.Remark, state.Remark).SetProperty(x => x.Status, status)
-                .SetProperty(x => x.Customer, state.Customer).SetProperty(x => x.MachineModel, state.MachineModel)
-                .SetProperty(x => x.Supervisor, state.Supervisor).SetProperty(x => x.MechanicalOwner, state.MechanicalOwner)
-                .SetProperty(x => x.ElectricalOwner, state.ElectricalOwner).SetProperty(x => x.Quantity, state.Quantity)
-                .SetProperty(x => x.WorkOrderIssuedOn, OutsourceRevertState.ParseDate(state.WorkOrderIssuedOn))
-                .SetProperty(x => x.BomOn, OutsourceRevertState.ParseDate(state.BomOn))
-                .SetProperty(x => x.DrawingReleasedOn, OutsourceRevertState.ParseDate(state.DrawingReleasedOn))
-                .SetProperty(x => x.OriginalDueDate, OutsourceRevertState.ParseDate(state.OriginalDueDate))
-                .SetProperty(x => x.LatestDueDate, latestDue)
-                .SetProperty(x => x.IpmsDueDate, OutsourceRevertState.ParseDate(state.IpmsDueDate))
-                .SetProperty(x => x.SendStatus, OutsourceSendStatuses.Sent)
-                .SetProperty(x => x.ModifiedBy, actor.Id).SetProperty(x => x.ModifiedAt, modifiedAt), ct);
+        foreach (var chunk in locked.Chunk(RowsPerWrite))
+        {
+            foreach (var before in chunk)
+            {
+                var state = states[before.Id];
+                var restoredVendor = before.NotifiedVendorId!.Value;
+                var date = OutsourceRevertState.ParseDate(state.OutsourceDate) ?? before.OutsourceDate;
+                var latestDue = OutsourceRevertState.ParseDate(state.LatestDueDate);
+                var status = OutsourceItemStatuses.IsValid(state.Status) ? state.Status! : before.Status;
+                var typeCode = state.TypeCode;
+                var changes = AuditChange.OnlyChanged(
+                    new AuditChange("outsourceDate", "外发日期", Text(before.OutsourceDate), Text(date)),
+                    new AuditChange("vendor", "外发厂商", reference.VendorNames.GetValueOrDefault(before.VendorId), reference.VendorNames.GetValueOrDefault(restoredVendor)),
+                    new AuditChange("typeCode", "外发类型", reference.Label(before.TypeCode), reference.Label(typeCode)),
+                    new AuditChange("remark", "备注", before.Remark, state.Remark),
+                    new AuditChange("status", "状态", OutsourceItemStatuses.Label(before.Status), OutsourceItemStatuses.Label(status)),
+                    new AuditChange("customer", "客户", before.Customer, state.Customer),
+                    new AuditChange("machineModel", "机型", before.MachineModel, state.MachineModel),
+                    new AuditChange("supervisor", "机构课别", before.Supervisor, state.Supervisor),
+                    new AuditChange("mechanicalOwner", "机构执行人", before.MechanicalOwner, state.MechanicalOwner),
+                    new AuditChange("electricalOwner", "电控执行人", before.ElectricalOwner, state.ElectricalOwner),
+                    new AuditChange("quantity", "数量", before.Quantity, state.Quantity),
+                    new AuditChange("workOrderIssuedOn", "工令下发", Day(before.WorkOrderIssuedOn), state.WorkOrderIssuedOn),
+                    new AuditChange("bomOn", "BOM时间", Day(before.BomOn), state.BomOn),
+                    new AuditChange("drawingReleasedOn", "发图", Day(before.DrawingReleasedOn), state.DrawingReleasedOn),
+                    new AuditChange("originalDueDate", "原始交期", Day(before.OriginalDueDate), state.OriginalDueDate),
+                    new AuditChange("latestDueDate", "最新交期", Day(before.LatestDueDate), state.LatestDueDate),
+                    new AuditChange("ipmsDueDate", "IPMS客户交期", Day(before.IpmsDueDate), state.IpmsDueDate));
 
-            var customChanges = await RestoreCustomValuesAsync(context, before.Id, state.Custom, layout, reference.ValuesOf(before.Id), ct);
-            var specChange = await RestoreSpecAsync(context, before.WorkOrderNo, state.Spec, ct);
-            AuditChange[] all =
-            [
-                .. changes, .. customChanges, .. specChange,
-                new("sendStatus", "发送状态", OutsourceSendStatuses.Label(before.SendStatus), RevertLabel),
-            ];
-            OutsourceHistory.Add(context, before.Id, all, OutsourceHistory.Edit, actor.Id);
-            await context.SaveChangesAsync(ct);
-            await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
-                "OUTSOURCE_ITEM_REVERT_TO_SENT", "outsource_item", before.Id, new
+                var customChanges = CustomValueChanges(layout, storedValues[before.Id], state.Custom);
+                context.OutsourceItemValues.AddRange(state.Custom.Select(x => new OutsourceItemValue { ItemId = before.Id, FieldId = x.Key, Value = x.Value }));
+                AuditChange[] specChange = replacedSpecs.Contains(before.WorkOrderNo)
+                    ? RestoreSpec(context, before.WorkOrderNo, specs.GetValueOrDefault(before.WorkOrderNo), specFiles[before.WorkOrderNo].ToArray(), state.Spec, modifiedAt)
+                    : [];
+                AuditChange[] all =
+                [
+                    .. changes, .. customChanges, .. specChange,
+                    new("sendStatus", "发送状态", OutsourceSendStatuses.Label(before.SendStatus), RevertLabel),
+                ];
+                OutsourceHistory.Add(context, before.Id, all, OutsourceHistory.Edit, actor.Id);
+                audits.Add(new("OUTSOURCE_ITEM_REVERT_TO_SENT", "outsource_item", before.Id, new
                 {
                     targetName = before.WorkOrderNo, changes = all,
                     sendStatus = OutsourceSendStatuses.Sent,
                     fromHistory = before.LastSentState is null ? true : (bool?)null,
                     batch = versions.Length > 1 ? versions.Length : (int?)null,
-                }, null, ct);
+                }));
+
+                context.OutsourceItems.Attach(before);
+                before.OutsourceDate = date;
+                before.VendorId = restoredVendor;
+                before.TypeCode = typeCode;
+                before.Remark = state.Remark;
+                before.Status = status;
+                before.Customer = state.Customer;
+                before.MachineModel = state.MachineModel;
+                before.Supervisor = state.Supervisor;
+                before.MechanicalOwner = state.MechanicalOwner;
+                before.ElectricalOwner = state.ElectricalOwner;
+                before.Quantity = state.Quantity;
+                before.WorkOrderIssuedOn = OutsourceRevertState.ParseDate(state.WorkOrderIssuedOn);
+                before.BomOn = OutsourceRevertState.ParseDate(state.BomOn);
+                before.DrawingReleasedOn = OutsourceRevertState.ParseDate(state.DrawingReleasedOn);
+                before.OriginalDueDate = OutsourceRevertState.ParseDate(state.OriginalDueDate);
+                before.LatestDueDate = latestDue;
+                before.IpmsDueDate = OutsourceRevertState.ParseDate(state.IpmsDueDate);
+                before.SendStatus = OutsourceSendStatuses.Sent;
+                before.ModifiedBy = actor.Id;
+                before.ModifiedAt = modifiedAt;
+            }
+            await context.SaveChangesAsync(ct);
         }
-        var ids = locked.Select(x => x.Id).ToArray();
+        await audit.WriteBatchAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, audits, null, ct);
         var updated = await context.OutsourceItems.AsNoTracking().Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
         var fresh = await OutsourceReference.LoadAsync(context, ct);
         fresh.RestrictArchives(await OutsourceVendorScope.LoadAsync(context, actor.Id, ct));
@@ -204,44 +237,33 @@ public sealed partial class OutsourceItemService
         return new(await fresh.JsonMarkedAsync(context, updated.OrderBy(x => order[x.Id]).ToArray(), grants, ct));
     }
 
-    private static async Task<AuditChange[]> RestoreCustomValuesAsync(YfDbContext context, ulong itemId,
-        IReadOnlyDictionary<ulong, string> wanted, OutsourceFieldLayout layout, IReadOnlyDictionary<string, string?> current, CancellationToken ct)
+    private static AuditChange[] CustomValueChanges(OutsourceFieldLayout layout, IEnumerable<OutsourceItemValue> current,
+        IReadOnlyDictionary<ulong, string> wanted)
     {
-        var changes = new List<AuditChange>();
-        var stored = await context.OutsourceItemValues.AsNoTracking().Where(x => x.ItemId == itemId).ToDictionaryAsync(x => x.FieldId, x => x.Value, ct);
-        foreach (var column in layout.Everything.Where(x => x.BuiltIn is null))
-        {
-            var before = stored.GetValueOrDefault(column.Field.Id);
-            var after = wanted.GetValueOrDefault(column.Field.Id);
-            if (before == after) continue;
-            changes.Add(new AuditChange(column.Key, column.Label,
-                OutsourceFieldValues.Display(column.Field.DataType, before), OutsourceFieldValues.Display(column.Field.DataType, after)));
-        }
-        await context.OutsourceItemValues.Where(x => x.ItemId == itemId).ExecuteDeleteAsync(ct);
-        foreach (var (fieldId, value) in wanted)
-            context.OutsourceItemValues.Add(new OutsourceItemValue { ItemId = itemId, FieldId = fieldId, Value = value });
-        await context.SaveChangesAsync(ct);
-        return [.. changes];
+        var stored = current.ToDictionary(x => x.FieldId, x => x.Value);
+        return layout.Everything.Where(x => x.BuiltIn is null && stored.GetValueOrDefault(x.Field.Id) != wanted.GetValueOrDefault(x.Field.Id))
+            .Select(x => new AuditChange(x.Key, x.Label,
+                OutsourceFieldValues.Display(x.Field.DataType, stored.GetValueOrDefault(x.Field.Id)),
+                OutsourceFieldValues.Display(x.Field.DataType, wanted.GetValueOrDefault(x.Field.Id)))).ToArray();
+    }
+
+    /// <summary>Whether the 功能规范书 listing is another version than the one kept with the last send.</summary>
+    private static bool SpecDiffers(MesFunctionSpec? current, IEnumerable<MesFunctionSpecFile> files, OutsourceRevertState.SpecState? wanted)
+    {
+        if (current is null || wanted is null) return current is not null || wanted is not null;
+        return wanted.Fingerprint != current.Fingerprint || wanted.SpecificationId != current.SpecificationId || wanted.WorkId != current.WorkId
+            || !files.Select(x => x.Url).Order().SequenceEqual(wanted.Files.Select(x => x.Url).Order());
     }
 
     /// <summary>
     /// Puts the 功能规范书 listing back: the replaced version is archived with its cached files, as a sync does, and the
     /// restored one fetches its files again on the next open. A null state means the work order had none when it was sent.
+    /// The caller has already deleted the replaced rows and saves the context.
     /// </summary>
-    private static async Task<AuditChange[]> RestoreSpecAsync(YfDbContext context, string workOrderNo, OutsourceRevertState.SpecState? wanted, CancellationToken ct)
+    private static AuditChange[] RestoreSpec(YfDbContext context, string workOrderNo, MesFunctionSpec? current,
+        MesFunctionSpecFile[] currentFiles, OutsourceRevertState.SpecState? wanted, DateTime now)
     {
-        var current = await context.MesFunctionSpecs.AsNoTracking().SingleOrDefaultAsync(x => x.WorkOrderNo == workOrderNo, ct);
-        if (wanted is null && current is null) return [];
-        var currentFiles = await context.MesFunctionSpecFiles.AsNoTracking().Where(x => x.WorkOrderNo == workOrderNo).ToArrayAsync(ct);
-        if (wanted is not null && current is not null && wanted.Fingerprint == current.Fingerprint
-            && wanted.SpecificationId == current.SpecificationId && wanted.WorkId == current.WorkId)
-        {
-            if (currentFiles.Select(x => x.Url).Order().SequenceEqual(wanted.Files.Select(x => x.Url).Order())) return [];
-        }
-        var now = await DbClock.UtcNowAsync(context, ct, 3);
         if (current is not null) OutsourceFunctionSpecService.Archive(context, current, currentFiles, now);
-        await context.MesFunctionSpecFiles.Where(x => x.WorkOrderNo == workOrderNo).ExecuteDeleteAsync(ct);
-        await context.MesFunctionSpecs.Where(x => x.WorkOrderNo == workOrderNo).ExecuteDeleteAsync(ct);
         if (wanted is not null)
         {
             context.MesFunctionSpecs.Add(new MesFunctionSpec
@@ -255,9 +277,8 @@ public sealed partial class OutsourceItemService
                 WorkOrderNo = workOrderNo, Sort = file.Sort, FileName = file.FileName, Url = file.Url,
             }));
         }
-        await context.SaveChangesAsync(ct);
-        var label = OutsourceBuiltInFields.FunctionSpecLabel;
-        return [new AuditChange(OutsourceBuiltInFields.FunctionSpecKey, label, current?.SpecificationName, wanted?.SpecificationName)];
+        return [new AuditChange(OutsourceBuiltInFields.FunctionSpecKey, OutsourceBuiltInFields.FunctionSpecLabel,
+            current?.SpecificationName, wanted?.SpecificationName)];
     }
 
     /// <summary>

@@ -12,7 +12,7 @@ using Yf.Api.Modules.Outsource;
 
 namespace Yf.Api.Modules.Oem.Admin;
 
-public sealed record OemCompanyUpsert(string Name, string? Remark);
+public sealed record OemCompanyUpsert(string Name, string? Remark, string? ExpectedVersion = null);
 public sealed record OemElectricalHandoffSwitchRequest(bool Allow);
 public sealed record OemStatusRequest(string Status);
 /// <summary>Every vendor id, in the new order; the list must match the current vendors exactly.</summary>
@@ -27,7 +27,8 @@ public sealed record OemCompanyContactUpsert(
     int? SortNo = null,
     bool? OutsourceRecipient = null,
     string? ExpectedEmail = null,
-    bool? TransferRecipient = null);
+    bool? TransferRecipient = null,
+    string? ExpectedVersion = null);
 public sealed record OemCompanyContactDelete([property: JsonRequired] string ExpectedEmail);
 public sealed record OemAccountImportRow(
     int RowNumber,
@@ -114,6 +115,7 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
                 uow.Db.OemAccounts.LongCount(account => account.OemCompanyId == company.Id && account.Status == OemStatus.Active),
                 uow.Db.OemCompanyContacts.LongCount(contact => contact.OemCompanyId == company.Id),
                 company.AllowElectricalHandoff,
+                EditVersion.Of(company.Name, company.Remark),
                 null,
                 null))
             .ToArrayAsync(ct);
@@ -298,6 +300,7 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
         var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.CompanyManage, ct);
         var company = await LockCompanyAsync(uow, id, ct);
+        EditVersion.Check(request.ExpectedVersion, EditVersion.Of(company.Name, company.Remark));
         if (await uow.Db.OemCompanies.AnyAsync(item => item.Name == input.Name && item.Id != id, ct)) throw ApiException.Conflict("厂商名称已存在");
         var changes = AuditChange.OnlyChanged(
             new AuditChange("name", "厂商名称", company.Name, input.Name),
@@ -494,6 +497,7 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
         await using var uow = await OemUnitOfWork.BeginManagementAsync(dbFactory, ct);
         var current = await OemAuthorizer.RequireInternalAsync(uow, actor, OemPermissions.ContactManage, ct);
         var contact = await OemLocks.ForUpdate<OemCompanyContact>(uow.Db, id).SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
+        EditVersion.Check(request.ExpectedVersion, VersionOf(contact));
         var previousOutsourceRecipient = contact.OutsourceRecipient;
         var previousTransferRecipient = contact.TransferRecipient;
         var outsourceRecipient = request.OutsourceRecipient ?? previousOutsourceRecipient;
@@ -647,7 +651,11 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
 
     private static OemCompanyContactResponse ContactJson(OemCompanyContact contact) => new(
         contact.Id, contact.OemCompanyId, contact.Name, contact.Email, contact.SortNo,
-        contact.Status, contact.CreatedAt, contact.UpdatedAt, contact.OutsourceRecipient, contact.TransferRecipient);
+        contact.Status, contact.CreatedAt, contact.UpdatedAt, contact.OutsourceRecipient, contact.TransferRecipient,
+        VersionOf(contact));
+
+    private static string VersionOf(OemCompanyContact contact) =>
+        EditVersion.Of(contact.Name, contact.Email, contact.SortNo, contact.OutsourceRecipient, contact.TransferRecipient);
 
     public async Task<IReadOnlyList<OemAccountResponse>> ListAccountsAsync(OemActor actor, ulong companyId, CancellationToken ct)
     {
@@ -1043,7 +1051,8 @@ public sealed partial class OemDirectoryService(IDbContextFactory<YfDbContext> d
 
     private static OemCompanyResponse CompanyJson(OemCompany company) => new(
         company.Id, company.Name, company.Remark,
-        company.Status, company.CreatedAt, company.UpdatedAt, company.AllowElectricalHandoff);
+        company.Status, company.CreatedAt, company.UpdatedAt, company.AllowElectricalHandoff,
+        EditVersion.Of(company.Name, company.Remark));
 
     /// <param name="now">The unit of work's database clock, which is also what login lockout compares against.</param>
     private static OemAccountResponse AccountJson(OemAccount account, DateTime now) => new(

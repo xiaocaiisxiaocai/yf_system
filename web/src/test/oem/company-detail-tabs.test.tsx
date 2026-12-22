@@ -14,7 +14,7 @@ vi.mock('../../outsource/contactSheet/ContactSheetPanel', () => ({
 }))
 
 const vendor: Company = {
-  id: 7, name: '甲厂商', remark: null, status: 'ACTIVE', allowElectricalHandoff: false,
+  id: 7, version: 'company-v1', name: '甲厂商', remark: null, status: 'ACTIVE', allowElectricalHandoff: false,
   accountCount: 0, activeAccountCount: 0, contactCount: 0, createdAt: '2026-10-05T00:00:00Z', updatedAt: '2026-10-05T00:00:00Z',
 }
 

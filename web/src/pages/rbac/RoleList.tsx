@@ -36,6 +36,8 @@ interface Role {
   status: 'ACTIVE' | 'DISABLED'
   permissionIds: number[]
   authorizationVersion?: string
+  /** 名称与说明的版本；保存时带回，别人先改过则拒绝。 */
+  version?: string
   memberOverrides?: { permissionId: number; grants: number; denials: number }[]
   assignedUserCount: number
   canManage: boolean
@@ -309,7 +311,7 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       if (!v || !saveInFlight.current) return
       setSaving(true)
       if (editing) {
-        await http.put<ApiResponses['PUT /admin/roles/{id}']>(`/admin/roles/${editing.id}`, v)
+        await http.put<ApiResponses['PUT /admin/roles/{id}']>(`/admin/roles/${editing.id}`, { ...v, expectedVersion: editing.version })
         Message.success('角色已更新')
       } else {
         await http.post<ApiResponses['POST /admin/roles']>('/admin/roles', v)

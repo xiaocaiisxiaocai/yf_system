@@ -32,6 +32,7 @@ public sealed partial class OemUploadService(
     OemDownloadRateLimiter rateLimiter,
     ILogger<OemUploadService> logger)
 {
+    private readonly OemItemBackoff<string> expiryBackoff = new();
     /// <summary>
     /// Files of one vendor that may be waiting for or undergoing validation. The validation worker is a single
     /// queue, so a vendor that keeps uploading cannot be allowed to bury the others. Checked when a session is
@@ -384,29 +385,46 @@ public sealed partial class OemUploadService(
     {
         if (!storage.IsConfigured) return 0;
         string[] candidates;
+        var suppressed = expiryBackoff.Suppressed();
         await using (var read = await OemUnitOfWork.ReadAsync(dbFactory, ct))
             candidates = await read.Db.OemUploadSessions.AsNoTracking()
                 .Where(session => (session.Status == UploadStatuses.Uploading || session.Status == UploadStatuses.Merging) && session.ExpiresAt <= read.Now)
+                .Where(session => !suppressed.Contains(session.Id))
                 .OrderBy(session => session.ExpiresAt).Select(session => session.Id).Take(200).ToArrayAsync(ct);
         var expired = 0;
         foreach (var id in candidates)
         {
-            await using var mergeLock = await TryAcquireMergeLockAsync(id, ct);
-            if (mergeLock is null) continue;
-            await using (var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct))
+            try
             {
-                var session = await OemLocks.ForUpdate<OemUploadSession>(uow.Db, id).SingleOrDefaultAsync(ct);
-                if (session is null || session.Status is not (UploadStatuses.Uploading or UploadStatuses.Merging) || session.ExpiresAt > uow.Now) continue;
-                session.Status = UploadStatuses.Expired;
-                session.ReservedBytes = 0;
-                session.UpdatedAt = uow.Now;
-                await uow.Db.SaveChangesAsync(ct);
-                await uow.CommitAsync(ct);
+                if (await ExpireSessionAsync(id, ct)) expired++;
+                expiryBackoff.Succeeded(id);
             }
-            await TryDeleteDirectoryAsync(storage.SessionDirectory(id, create: false, ct));
-            expired++;
+            catch (Exception error) when (!ct.IsCancellationRequested)
+            {
+                // A session that keeps throwing must not keep the reservations of the sessions after it.
+                expiryBackoff.Failed(id);
+                logger.LogError(error, "OEM upload session {SessionId} could not be expired; it is retried later.", id);
+            }
         }
         return expired;
+    }
+
+    private async Task<bool> ExpireSessionAsync(string id, CancellationToken ct)
+    {
+        await using var mergeLock = await TryAcquireMergeLockAsync(id, ct);
+        if (mergeLock is null) return false;
+        await using (var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct))
+        {
+            var session = await OemLocks.ForUpdate<OemUploadSession>(uow.Db, id).SingleOrDefaultAsync(ct);
+            if (session is null || session.Status is not (UploadStatuses.Uploading or UploadStatuses.Merging) || session.ExpiresAt > uow.Now) return false;
+            session.Status = UploadStatuses.Expired;
+            session.ReservedBytes = 0;
+            session.UpdatedAt = uow.Now;
+            await uow.Db.SaveChangesAsync(ct);
+            await uow.CommitAsync(ct);
+        }
+        await TryDeleteDirectoryAsync(storage.SessionDirectory(id, create: false, ct));
+        return true;
     }
 
     private async Task<OemUploadedFileResponse> FileJsonAsync(ulong fileId, CancellationToken ct)

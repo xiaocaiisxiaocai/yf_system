@@ -106,10 +106,9 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         await OutsourceItemService.AuthorizeAnyReadAsync(context, actor, ct, OutsourcePermissions.View, OutsourcePermissions.Settings);
         var types = await context.OutsourceTypes.AsNoTracking().OrderBy(x => x.SortNo).ThenBy(x => x.Id).ToArrayAsync(ct);
         var allowed = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
-        var mapping = (await context.OutsourceTypeVendors.AsNoTracking()
-            .Where(x => allowed.All || allowed.VendorIds.Contains(x.VendorId)).ToArrayAsync(ct)).ToLookup(x => x.TypeId, x => x.VendorId);
+        var mapping = (await context.OutsourceTypeVendors.AsNoTracking().ToArrayAsync(ct)).ToLookup(x => x.TypeId, x => x.VendorId);
         var owners = await OutsourceTypeOwners.ForTypesAsync(context, null, ct);
-        return types.Select(type => Json(type, mapping[type.Id], owners)).ToArray();
+        return types.Select(type => Json(type, mapping[type.Id], owners, x => allowed.All || allowed.VendorIds.Contains(x))).ToArray();
     }
 
     public async Task<OutsourceTypeResponse> CreateTypeAsync(CurrentUser actor, OutsourceTypeCreate request, CancellationToken ct)
@@ -153,6 +152,8 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
         actor = await AuthorizeWriteAsync(context, actor, ct);
         var before = await LockTypeAsync(context, id, ct);
+        EditVersion.Check(request.ExpectedVersion, VersionOf(before,
+            await context.OutsourceTypeVendors.AsNoTracking().Where(x => x.TypeId == id).Select(x => x.VendorId).ToArrayAsync(ct)));
         if (await context.OutsourceTypes.AnyAsync(x => x.Code == input.Code && x.Id != id, ct))
             throw ApiException.Conflict("已有相同代码的外发类型");
         if (OutsourceReference.Normalize(before.Code) != OutsourceReference.Normalize(input.Code)
@@ -592,9 +593,15 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         return Json(type, vendorIds, await OutsourceTypeOwners.ForTypesAsync(context, id, ct));
     }
 
-    private static OutsourceTypeResponse Json(OutsourceType type, IEnumerable<ulong> vendorIds, OutsourceTypeOwners.Lookup owners) =>
-        new(type.Id, type.Code, type.Name, type.Status, type.SortNo, vendorIds.Order().ToArray(),
-            owners.Of(type.Id, OutsourceTypeActions.Import), owners.Of(type.Id, OutsourceTypeActions.Send), type.VendorSpecVisible, type.VendorSpecDownloadable);
+    /// <summary>The version covers every mapped vendor, also those outside the reader's range (<paramref name="visible"/>).</summary>
+    private static OutsourceTypeResponse Json(OutsourceType type, IEnumerable<ulong> vendorIds, OutsourceTypeOwners.Lookup owners,
+        Func<ulong, bool>? visible = null) =>
+        new(type.Id, type.Code, type.Name, type.Status, type.SortNo, vendorIds.Where(x => visible is null || visible(x)).Order().ToArray(),
+            owners.Of(type.Id, OutsourceTypeActions.Import), owners.Of(type.Id, OutsourceTypeActions.Send), type.VendorSpecVisible, type.VendorSpecDownloadable,
+            VersionOf(type, vendorIds));
+
+    private static string VersionOf(OutsourceType type, IEnumerable<ulong> vendorIds) =>
+        EditVersion.Of(type.Code, type.Name, type.SortNo, type.Status, type.VendorSpecVisible, type.VendorSpecDownloadable, vendorIds.Order().ToArray());
 
     private const string VendorDownloadTitle = "厂商下载功能规范书";
     private static string VendorDownloadLabel(bool allowed) => allowed ? "允许" : "禁止";

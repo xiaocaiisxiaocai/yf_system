@@ -77,7 +77,11 @@ public sealed class SupplierContactTests
         var updatedAt = created.RootElement.GetProperty("updatedAt").GetDateTime();
         // The schema fixture pools a single connection; release it while the admin service opens its own.
         await conn.CloseAsync();
-        await contacts.UpdateAsync(admin, li.Id, new SupplierContactUpsert("李四四", "li@example.test", 2), ct);
+        await contacts.UpdateAsync(admin, li.Id, new SupplierContactUpsert("李四四", "li@example.test", 2, li.Version), ct);
+        // Someone still holding the form from before the rename cannot undo it.
+        var stale = await Assert.ThrowsAsync<ApiException>(() =>
+            contacts.UpdateAsync(admin, li.Id, new SupplierContactUpsert("李四", "li2@example.test", 2, li.Version), ct));
+        Assert.Equal((409, 40903), (stale.Status, stale.Code));
         // A disabled contact that is already selected may stay; it can no longer be added anywhere new.
         await contacts.SetStatusAsync(admin, li.Id, AccountStatuses.Disabled, ct);
         await conn.OpenAsync(ct);

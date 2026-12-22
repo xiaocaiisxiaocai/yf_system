@@ -919,6 +919,7 @@ export interface OemCompanyContactResponse {
   updatedAt: string
   outsourceRecipient: boolean
   transferRecipient: boolean
+  version: string
 }
 
 export interface OemCompanyContactUpsert {
@@ -928,6 +929,7 @@ export interface OemCompanyContactUpsert {
   outsourceRecipient?: boolean | null
   expectedEmail?: string | null
   transferRecipient?: boolean | null
+  expectedVersion?: string | null
 }
 
 export interface OemCompanyExportRow {
@@ -960,6 +962,7 @@ export interface OemCompanyListItemResponse {
   activeAccountCount: number
   contactCount: number
   allowElectricalHandoff: boolean
+  version: string
   accountNames?: Array<string> | null
   hasOutsourceRecipients?: boolean | null
 }
@@ -989,12 +992,14 @@ export interface OemCompanyResponse {
   createdAt: string
   updatedAt: string
   allowElectricalHandoff: boolean
+  version: string
   hasOutsourceRecipients?: boolean | null
 }
 
 export interface OemCompanyUpsert {
   name: string
   remark?: string | null
+  expectedVersion?: string | null
 }
 
 export interface OemContactExportRow {
@@ -2173,6 +2178,7 @@ export interface OutsourceTypeResponse {
   sendOwners: Array<OutsourceTypeOwnerResponse>
   vendorSpecVisible: boolean
   vendorSpecDownloadable: boolean
+  version: string
 }
 
 export interface OutsourceTypeUpsert {
@@ -2183,6 +2189,7 @@ export interface OutsourceTypeUpsert {
   status?: string | null
   vendorSpecVisible?: boolean | null
   vendorSpecDownloadable?: boolean | null
+  expectedVersion?: string | null
 }
 
 export interface OutsourceVendorColumn {
@@ -2710,11 +2717,13 @@ export interface RoleResponse {
   createdAt: string
   authorizationVersion: string
   memberOverrides: Array<RoleOverrideCount>
+  version: string
 }
 
 export interface RoleUpsert {
   name: string
   description?: string | null
+  expectedVersion?: string | null
 }
 
 export interface ScheduleSwitchRequest {
@@ -2875,12 +2884,14 @@ export interface SupplierContactResponse {
   status: string
   sortNo: number
   createdAt: string
+  version: string
 }
 
 export interface SupplierContactUpsert {
   name: string
   email: string
   sortNo?: number | null
+  expectedVersion?: string | null
 }
 
 export interface SupplierOption {
@@ -2894,11 +2905,13 @@ export interface SupplierResponse {
   remark: string | null
   status: string
   createdAt: string
+  version: string
 }
 
 export interface SupplierUpsert {
   name: string
   remark?: string | null
+  expectedVersion?: string | null
 }
 
 export interface SystemConfigResponse {

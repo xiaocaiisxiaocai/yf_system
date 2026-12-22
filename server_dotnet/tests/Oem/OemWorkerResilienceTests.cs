@@ -1,9 +1,11 @@
 using Dapper;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
+using Yf.Api.Modules.Oem.Approval;
 using Yf.Api.Modules.Oem.Common;
 using Yf.Api.Modules.Oem.Maintenance;
 using Yf.Api.Modules.Oem.Transfers;
+using Yf.Api.Modules.Oem.Uploads;
 using Yf.Api.Modules.Oem.Validation;
 using static Yf.Api.Tests.Oem.OemTransferFlowTests;
 
@@ -117,6 +119,108 @@ public sealed class OemWorkerResilienceTests
             Assert.Equal("ABANDONED", await conn.ExecuteScalarAsync<string>("SELECT lifecycle_status FROM oem_transfers WHERE id=@healthy", new { healthy }));
             await conn.ExecuteAsync("DROP TRIGGER trg_test_poison_draft");
         }
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task APoisonedUploadSessionDoesNotBlockTheOtherSessionsFromExpiring()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        var transferId = TransferId(await CreateOutboundAsync(world, "过期上传", ct));
+        async Task<string> StartUploadAsync(string name) =>
+            (await world.Sender.PostAsync($"/api/v1/oem/transfers/{transferId}/uploads/init", new { fileName = name, fileSize = 100UL }, ct).Ok())
+            ["sessionId"]!.GetValue<string>();
+        var poisoned = await StartUploadAsync("bad.pdf");
+        var healthy = await StartUploadAsync("good.pdf");
+        await using var conn = await host.OpenAsync(ct);
+        await conn.ExecuteAsync("UPDATE oem_upload_sessions SET expires_at=UTC_TIMESTAMP(3) - INTERVAL IF(id=@poisoned,20,10) MINUTE", new { poisoned });
+        await conn.ExecuteAsync($"""
+            CREATE TRIGGER trg_test_poison_session BEFORE UPDATE ON oem_upload_sessions FOR EACH ROW
+            BEGIN
+              IF OLD.id = '{poisoned}' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'poisoned session'; END IF;
+            END
+            """);
+
+        var uploads = host.Service<OemUploadService>();
+        Assert.Equal(1, await uploads.ExpireStaleSessionsAsync(ct));
+        Assert.Equal(0, await uploads.ExpireStaleSessionsAsync(ct));
+        Assert.Equal("EXPIRED", await conn.ExecuteScalarAsync<string>("SELECT status FROM oem_upload_sessions WHERE id=@healthy", new { healthy }));
+        Assert.Equal("UPLOADING", await conn.ExecuteScalarAsync<string>("SELECT status FROM oem_upload_sessions WHERE id=@poisoned", new { poisoned }));
+        await conn.ExecuteAsync("DROP TRIGGER trg_test_poison_session");
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task APoisonedApprovalDoesNotStopTheOthersFromBeingRevalidated()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        async Task<ulong> SendAsync(string title)
+        {
+            var draft = await CreateOutboundAsync(world, title, ct);
+            await host.UploadAsync(world.Sender, TransferId(draft), "a.pdf", OemTestHost.Pdf(title), ct);
+            await world.Sender.PostAsync($"/api/v1/oem/transfers/{TransferId(draft)}/send", new { version = Version(draft) + 1 }, ct).Ok();
+            return TransferId(draft);
+        }
+        var poisoned = await SendAsync("坏审批");
+        var healthy = await SendAsync("好审批");
+        await host.RunOemJobsAsync(ct);
+        await world.Admin.PutAsync($"/api/v1/admin/users/{world.LeaderId}/status", new { status = "DISABLED" }, ct).Ok();
+        await using var conn = await host.OpenAsync(ct);
+        await conn.ExecuteAsync($"""
+            CREATE TRIGGER trg_test_poison_approval BEFORE INSERT ON audit_logs FOR EACH ROW
+            BEGIN
+              IF NEW.action = 'OEM_APPROVAL_BLOCKED' AND NEW.target_id = {poisoned} THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'poisoned approval'; END IF;
+            END
+            """);
+
+        var approvals = host.Service<OemApprovalService>();
+        Assert.Equal(1, await approvals.RevalidateActiveInstancesAsync(ct));
+        Assert.Equal(healthy, await conn.ExecuteScalarAsync<ulong>("SELECT target_id FROM audit_logs WHERE action='OEM_APPROVAL_BLOCKED'"));
+        await conn.ExecuteAsync("DROP TRIGGER trg_test_poison_approval");
+        Assert.Equal(1, await approvals.RevalidateActiveInstancesAsync(ct));
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task AfterARestoreAPoisonedFileKeepsTheMarkerAndTheOrphansUntilARetrySucceeds()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        var draft = await world.Vendor.PostAsync("/api/v1/oem/transfers", new { title = "恢复后核对", outsourceItemId = world.OutsourceItemId }, ct).Ok();
+        var transferId = TransferId(draft);
+        var poisoned = (await host.UploadAsync(world.Vendor, transferId, "bad.pdf", OemTestHost.Pdf("bad"), ct)).Id();
+        var healthy = (await host.UploadAsync(world.Vendor, transferId, "good.pdf", OemTestHost.Pdf("good"), ct)).Id();
+        Assert.True(poisoned < healthy);
+        var oemRoot = Path.Combine(host.StorageRoot, "oem");
+        await using var conn = await host.OpenAsync(ct);
+        foreach (var path in await conn.QueryAsync<string>("SELECT storage_path FROM oem_transfer_files WHERE transfer_id=@transferId", new { transferId }))
+            File.Delete(Path.Combine(oemRoot, path));
+        var orphan = Path.Combine(oemRoot, "available", "ab", Guid.NewGuid().ToString("D"));
+        Directory.CreateDirectory(Path.GetDirectoryName(orphan)!);
+        await File.WriteAllTextAsync(orphan, "uploaded after the backup", ct);
+        await conn.ExecuteAsync($"""
+            CREATE TRIGGER trg_test_poison_file BEFORE UPDATE ON oem_transfer_files FOR EACH ROW
+            BEGIN
+              IF OLD.id = {poisoned} THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'poisoned file'; END IF;
+            END
+            """);
+        await OemReconcileService.MarkRestoredAsync(new AppDb(host.Service<AppOptions>()), ct);
+
+        const string marker = "SELECT cfg_value FROM system_configs WHERE cfg_key='oem.storage.reconcile_required'";
+        const string status = "SELECT payload_status FROM oem_transfer_files WHERE id=@id";
+        var reconcile = host.Service<OemReconcileService>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() => reconcile.RunOnceAsync(ct));
+        Assert.Equal("MISSING_UNVERIFIED", await conn.ExecuteScalarAsync<string>(status, new { id = healthy }));
+        Assert.NotEqual("", await conn.ExecuteScalarAsync<string>(marker));
+        Assert.True(File.Exists(orphan));
+
+        await conn.ExecuteAsync("DROP TRIGGER trg_test_poison_file");
+        await reconcile.RunOnceAsync(ct);
+        Assert.Equal("MISSING_UNVERIFIED", await conn.ExecuteScalarAsync<string>(status, new { id = poisoned }));
+        Assert.Equal("", await conn.ExecuteScalarAsync<string>(marker));
+        Assert.False(File.Exists(orphan));
     }
 
     [Fact(Timeout = 240_000)]

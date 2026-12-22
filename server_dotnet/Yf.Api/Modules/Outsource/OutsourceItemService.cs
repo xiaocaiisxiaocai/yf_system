@@ -652,6 +652,9 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     /// <summary>The history value that records a sender's decision not to mail; edits before it are no longer marked.</summary>
     internal const string SkipNoticeLabel = "无需通知";
 
+    /// <summary>Rows saved per round trip in a batch: each may carry its whole sent state, which must stay well below max_allowed_packet.</summary>
+    private const int RowsPerWrite = 100;
+
     /// <summary>
     /// A sender decides not to mail these items: a changed, already sent item goes back to SENT, an unsent one becomes
     /// NOT_NEEDED. Either way the decision is the new baseline, so the cells return to their normal colours: a sent item
@@ -674,33 +677,35 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         var vendorFields = baseline.Layout.MailWorkbookFields();
         var states = await OutsourceRevertState.CaptureAsync(context, locked, ct);
         var audits = new List<AuditWrite>(locked.Count);
-        foreach (var before in locked)
+        // Read before the loop: it changes the send status of the locked rows as it goes.
+        var notNeeded = locked.Where(x => x.SendStatus != OutsourceSendStatuses.PendingNotice).Select(x => x.Id).ToArray();
+        foreach (var chunk in locked.Chunk(RowsPerWrite))
         {
-            var after = before.SendStatus == OutsourceSendStatuses.PendingNotice ? OutsourceSendStatuses.Sent : OutsourceSendStatuses.NotNeeded;
-            if (after == OutsourceSendStatuses.Sent)
+            foreach (var before in chunk)
             {
+                var after = before.SendStatus == OutsourceSendStatuses.PendingNotice ? OutsourceSendStatuses.Sent : OutsourceSendStatuses.NotNeeded;
+                AuditChange[] changes = [new("sendStatus", "发送状态", OutsourceSendStatuses.Label(before.SendStatus), SkipNoticeLabel)];
+                OutsourceHistory.Add(context, before.Id, changes, OutsourceHistory.Edit, actor.Id);
+                audits.Add(new("OUTSOURCE_ITEM_SKIP_NOTICE", "outsource_item", before.Id, new
+                {
+                    targetName = before.WorkOrderNo, changes,
+                    sendStatus = after,
+                    batch = versions.Length > 1 ? versions.Length : (int?)null,
+                }));
+                if (after != OutsourceSendStatuses.Sent) continue;
                 // What the vendor columns show now becomes the comparison for the next mail.
                 var snapshot = System.Text.Json.JsonSerializer.Serialize(OutsourceWorkbook.Snapshot(baseline.Json(before), vendorFields));
-                await context.OutsourceItems.Where(x => x.Id == before.Id).ExecuteUpdateAsync(s => s
-                    .SetProperty(x => x.SendStatus, after)
-                    .SetProperty(x => x.NotifiedVendorId, before.VendorId)
-                    .SetProperty(x => x.LastSentSnapshot, snapshot)
-                    .SetProperty(x => x.LastSentState, states[before.Id]), ct);
+                context.OutsourceItems.Attach(before);
+                before.SendStatus = after;
+                before.NotifiedVendorId = before.VendorId;
+                before.LastSentSnapshot = snapshot;
+                before.LastSentState = states[before.Id];
             }
-            AuditChange[] changes = [new("sendStatus", "发送状态", OutsourceSendStatuses.Label(before.SendStatus), SkipNoticeLabel)];
-            OutsourceHistory.Add(context, before.Id, changes, OutsourceHistory.Edit, actor.Id);
-            audits.Add(new("OUTSOURCE_ITEM_SKIP_NOTICE", "outsource_item", before.Id, new
-            {
-                targetName = before.WorkOrderNo, changes,
-                sendStatus = after,
-                batch = versions.Length > 1 ? versions.Length : (int?)null,
-            }));
+            await context.SaveChangesAsync(ct);
         }
-        var notNeeded = locked.Where(x => x.SendStatus != OutsourceSendStatuses.PendingNotice).Select(x => x.Id).ToArray();
         if (notNeeded.Length > 0)
             await context.OutsourceItems.Where(x => notNeeded.Contains(x.Id))
                 .ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, OutsourceSendStatuses.NotNeeded), ct);
-        await context.SaveChangesAsync(ct);
         await audit.WriteBatchAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, audits, null, ct);
         var reference = await OutsourceReference.LoadAsync(context, ct);
         var ids = locked.Select(x => x.Id).ToArray();

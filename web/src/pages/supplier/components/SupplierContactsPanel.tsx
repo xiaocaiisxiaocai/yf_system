@@ -5,6 +5,7 @@ import {
 import ResizableTable from '../../../components/ResizableTable'
 import { IconPlus } from '@arco-design/web-react/icon'
 import http, { type QuietRequestConfig } from '../../../api/client'
+import { isVersionConflict } from '../../../api/versionConflict'
 import { actionSlots } from '../../../components/ActionSlots'
 import DangerPopconfirm from '../../../components/DangerPopconfirm'
 import { type ApiResponses, type SupplierContact } from '../../../api/types'
@@ -80,7 +81,7 @@ export function SupplierContactsPanel({ supplier, refreshVersion = 0 }: Supplier
       setSaving(true)
       const payload = { name: values.name.trim(), email: values.email.trim(), sortNo: values.sortNo ?? 0 }
       if (editing) {
-        await http.put<ApiResponses['PUT /admin/supplier-contacts/{id}']>(`/admin/supplier-contacts/${editing.id}`, payload)
+        await http.put<ApiResponses['PUT /admin/supplier-contacts/{id}']>(`/admin/supplier-contacts/${editing.id}`, { ...payload, expectedVersion: editing.version })
         Message.success('联络人已更新')
       } else {
         await http.post<ApiResponses['POST /admin/suppliers/{id}/contacts']>(`/admin/suppliers/${supplierId}/contacts`, payload)
@@ -88,8 +89,9 @@ export function SupplierContactsPanel({ supplier, refreshVersion = 0 }: Supplier
       }
       setEditOpen(false)
       void load()
-    } catch {
+    } catch (error) {
       // 请求层已提示错误；保留对话框和输入，便于修正后重试。
+      if (isVersionConflict(error)) void load()
     } finally {
       saveInFlight.current = false
       setSaving(false)
