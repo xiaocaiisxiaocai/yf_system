@@ -31,7 +31,7 @@ public sealed class SpecAccessAuditTests
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("spec_entries", ct);
         await database.InitializeAsync(ct);
         var factory = EfTestSupport.DbContextFactory(database.Options);
-        var audit = new SpecAccessAudit(factory, new AuditService([]));
+        var audit = new SpecAccessAudit(factory, new AuditService([]), new SpecTransferGuard(new()));
         var actor = new OemAccountActor(42, "V42", 7, "session");
         var http = new DefaultHttpContext();
         var version = new string('A', 64);
@@ -117,7 +117,7 @@ public sealed class SpecAccessAuditTests
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("spec_access", ct);
         await database.InitializeAsync(ct);
         var factory = EfTestSupport.DbContextFactory(database.Options);
-        var audit = new SpecAccessAudit(factory, new AuditService([]));
+        var audit = new SpecAccessAudit(factory, new AuditService([]), new SpecTransferGuard(new()));
         var actor = new OemAccountActor(42, "V42", 7, "session");
         var other = new InternalOemActor(new CurrentUser(42, "E42", UserTypes.Internal, null), "internal");
         var http = new DefaultHttpContext();
@@ -128,7 +128,9 @@ public sealed class SpecAccessAuditTests
             var content = new OutsourceFunctionSpecContent(path, "sample.pdf", "application/pdf",
                 Version: "v1", SpecificationName: "sample", WorkOrderNo: "W1");
             var result = await audit.OpenAsync(http, actor, 99, 10, () => Task.FromResult(content), ct);
-            await Assert.IsType<FileStreamHttpResult>(result).FileStream.DisposeAsync();
+            http.RequestServices = Yf.Api.Tests.SpecTransferGuardTests.Services;
+            http.Response.Body = new MemoryStream();
+            await Assert.IsType<Yf.Api.Modules.Files.GuardedFileResult>(result).ExecuteAsync(http);
             var ticket = http.Response.Headers["X-Spec-Ticket"].ToString();
             var report = new SpecEventRequest("preview", "success", ticket);
             await Assert.ThrowsAsync<ApiException>(() => audit.ReportAsync(other, 99, 10, report, ct));

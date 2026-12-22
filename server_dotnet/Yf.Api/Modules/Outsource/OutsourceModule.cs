@@ -27,6 +27,7 @@ public static class OutsourceModule
         // The HTTP source serves both interfaces over one IPMS session; any other mirror source has no task calls.
         .AddSingleton<IIpmsTaskSource>(provider => provider.GetRequiredService<IMesSource>() as IIpmsTaskSource ?? new UnconfiguredMesSource())
         .AddSingleton<OutsourceFunctionSpecService>()
+        .AddSingleton<SpecTransferGuard>()
         .AddSingleton<SpecAccessAudit>()
         .AddSingleton<OutsourceIpmsSyncService>()
         .AddSingleton<IHostedService>(provider => provider.GetRequiredService<OutsourceIpmsSyncService>())

@@ -229,7 +229,7 @@ public sealed class OemPurgeService(
 /// uploaded after the backup — unknown to the database — are deleted. In normal
 /// operation it flags unexpected loss as STORAGE_LOST and removes stale orphans.
 /// </summary>
-public sealed class OemReconcileService(
+public sealed partial class OemReconcileService(
     IDbContextFactory<YfDbContext> dbFactory,
     OemStorage storage,
     OemPromotionService promotions,
@@ -342,7 +342,7 @@ public sealed class OemReconcileService(
 
     public async Task<int> RoutineCheckAsync(CancellationToken ct) =>
         await RestoreFoundFilesAsync(ct) + await MarkMissingAsync(PayloadStatuses.StorageLost, ct)
-        + await DeleteOrphansAsync(TimeSpan.FromHours(48), ct);
+        + await DeleteOrphansAsync(TimeSpan.FromHours(48), ct) + await SweepSpecCacheIfDueAsync(ct);
 
     /// <summary>
     /// Restores only the storage fact of content found at its recorded path. A transfer closed because of the

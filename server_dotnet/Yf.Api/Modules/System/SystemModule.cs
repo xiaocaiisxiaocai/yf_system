@@ -15,7 +15,8 @@ public static class SystemModule
             .AddHostedService<AuditRetentionService>().AddHostedService<OperationalRetentionService>()
             .AddSingleton<StorageMigrationSignal>().AddSingleton<StorageLocationService>().AddSingleton<StorageMigrationWorker>()
             .AddSingleton<IHostedService>(provider => provider.GetRequiredService<StorageMigrationWorker>())
-            .AddSingleton<IMysqldumpRunner, MysqldumpProcessRunner>().AddSingleton<DatabaseBackupService>().AddHostedService<DatabaseBackupWorker>();
+            .AddSingleton<IMysqldumpRunner, MysqldumpProcessRunner>().AddSingleton<DatabaseBackupService>()
+            .AddSingleton<IOutboxRecipientPolicy, DatabaseBackupMailPolicy>().AddHostedService<DatabaseBackupWorker>();
 
     public static IEndpointRouteBuilder MapSystemModule(this IEndpointRouteBuilder endpoints)
     {

@@ -174,6 +174,17 @@ if ($Action -ne 'Backup') {
         }
     }
 }
+# A disk that fills up after the pool stopped leaves the site down, so the copies are estimated first.
+$demands=@()
+if ($Action -eq 'Restore') {
+    $demands+=@{Path=$targetConfig.Storage;Bytes=(Get-YfTreeBytes (Join-Path $backupRoot 'storage'))}
+    $demands+=@{Path=$NewSiteRoot;Bytes=(Get-YfTreeBytes (Join-Path $backupRoot 'application'))}
+} else {
+    $backupBytes=(Get-YfTreeBytes $currentRoot)+(Get-YfTreeBytes $currentConfig.Storage)+(Get-YfDatabaseBytes $currentConfig $MySql)
+    $demands+=@{Path=$backupRoot;Bytes=$backupBytes}
+    if ($Action -eq 'Upgrade') { $demands+=@{Path=$NewSiteRoot;Bytes=(Get-YfTreeBytes $PackageRoot)} }
+}
+Assert-YfFreeSpace $demands
 $wasRunning=(Get-WebAppPoolState -Name $pool).Value -eq 'Started'
 $migrationAttempted=$false
 $pathSwitched=$false

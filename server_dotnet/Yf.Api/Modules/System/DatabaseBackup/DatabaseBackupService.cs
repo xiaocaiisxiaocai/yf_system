@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using MySqlConnector;
 using Yf.Api.Infrastructure;
@@ -15,7 +16,7 @@ namespace Yf.Api.Modules.SystemManagement;
 /// the dump's completion marker, gzips it next to a SHA-256 sidecar and rotates only the files it created itself.
 /// Only the database is saved; uploaded files and the OEM store are not part of it.
 /// </summary>
-public sealed class DatabaseBackupService(
+public sealed partial class DatabaseBackupService(
     AppDb db,
     AppOptions options,
     AuditService audit,
@@ -35,6 +36,11 @@ public sealed class DatabaseBackupService(
     private const int KeptRunRecords = 300;
 
     private Task running = Task.CompletedTask;
+
+    /// <summary>Free bytes of the volume holding a directory; replaced in tests.</summary>
+    internal Func<string, long> AvailableBytes { get; init; } = directory => new DriveInfo(Path.GetPathRoot(directory)!).AvailableFreeSpace;
+    /// <summary>Kept free on the backup volume after the estimated dump and archive.</summary>
+    internal const long FreeSpaceReserve = 256L * 1024 * 1024;
 
     /// <summary>Test seam: completes when the background run that a manual start launched has finished.</summary>
     internal Task WaitForIdleAsync() => running;
@@ -124,7 +130,10 @@ public sealed class DatabaseBackupService(
         return ToResponse(run);
     }
 
-    /// <summary>After a restart nothing can still be running: closes dangling runs and releases the lease.</summary>
+    /// <summary>
+    /// After a restart nothing can still be running: closes dangling runs, releases the lease, reports an interrupted
+    /// scheduled run and removes the partial (uncompressed) dump it left behind.
+    /// </summary>
     internal async Task RecoverAsync(CancellationToken ct)
     {
         await using var conn = await db.OpenAsync(ct);
@@ -132,12 +141,70 @@ public sealed class DatabaseBackupService(
         await using var context = EfDb.Use(conn, tx);
         await EnsureRowAsync(context, ct);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var dangling = await context.DatabaseBackupRuns.AsNoTracking().Where(x => x.Status == "RUNNING").ToArrayAsync(ct);
         await context.DatabaseBackupRuns.Where(x => x.Status == "RUNNING")
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "FAILED").SetProperty(x => x.FinishedAt, now)
                 .SetProperty(x => x.Error, "服务重启，备份被中断"), ct);
         await context.DatabaseBackupSettings.Where(x => x.Id == 1).ExecuteUpdateAsync(set => set.SetProperty(x => x.LeaseUntil, (DateTime?)null), ct);
+        foreach (var run in dangling.Where(x => x.Trigger == "SCHEDULED"))
+            await DatabaseBackupAlerts.EnqueueAsync(context, run, options.WebBaseUrl, now, ct);
         await tx.CommitAsync(ct);
+        foreach (var directory in dangling.Select(x => x.BackupDirectory).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase))
+            SweepPartialFiles(directory, TimeSpan.Zero);
     }
+
+    /// <summary>
+    /// Removes this feature's temporary files older than <paramref name="minimumAge"/>; a file still in use stays for the
+    /// next run. Other files, and directories reached through a link, are never touched.
+    /// </summary>
+    private void SweepPartialFiles(string backupDirectory, TimeSpan minimumAge)
+    {
+        try
+        {
+            var directory = StoragePathPolicy.NormalizeFormat(backupDirectory);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!Directory.Exists(directory) || !directory.Equals(AppOptions.ResolveComparisonPath(directory), comparison)) return;
+            var cutoff = DateTime.UtcNow - minimumAge;
+            foreach (var file in new DirectoryInfo(directory).EnumerateFiles(".yf-*", SearchOption.TopDirectoryOnly))
+            {
+                if (!PartialFileName().IsMatch(file.Name) || file.LastWriteTimeUtc > cutoff
+                    || (file.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                try { file.Delete(); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                {
+                    logger.LogWarning(error, "Could not delete the leftover backup file {File}.", file.Name);
+                }
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ApiException or InvalidOperationException)
+        {
+            logger.LogWarning(error, "Could not look for leftover backup files.");
+        }
+    }
+
+    [GeneratedRegex(@"\A\.yf-(?:dump-[0-9a-f]{32}\.part|zip-[0-9a-f]{32}\.part(?:\.sha256)?)\z", RegexOptions.CultureInvariant)]
+    private static partial Regex PartialFileName();
+
+    /// <summary>
+    /// The uncompressed dump and its archive exist side by side: needs the size of the table data (a dump holds no indexes)
+    /// plus the last archive's size, so a full disk is reported before mysqldump fills it.
+    /// </summary>
+    private async Task EnsureFreeSpaceAsync(string directory, CancellationToken ct)
+    {
+        await using var conn = await db.OpenAsync(ct);
+        await using var context = EfDb.Use(conn);
+        var data = await context.Database.SqlQuery<long>($"""
+            SELECT CAST(COALESCE(SUM(data_length),0) AS SIGNED) AS Value FROM information_schema.tables WHERE table_schema=DATABASE()
+            """).SingleAsync(ct);
+        var archive = await context.DatabaseBackupRuns.AsNoTracking().Where(x => x.Status == "SUCCESS")
+            .OrderByDescending(x => x.Id).Select(x => x.SizeBytes).FirstOrDefaultAsync(ct) ?? data / 4;
+        var required = data + archive + FreeSpaceReserve;
+        var available = AvailableBytes(directory);
+        if (available < required)
+            throw ApiException.Conflict($"备份磁盘空间不足：预计需要 {Megabytes(required)} MB，可用 {Megabytes(available)} MB，请清理或更换备份目录");
+    }
+
+    private static long Megabytes(long bytes) => bytes / (1024 * 1024);
 
     internal async Task<(DatabaseBackupSettings Settings, DateTime Now)> ScheduleSnapshotAsync(CancellationToken ct)
     {
@@ -219,6 +286,9 @@ public sealed class DatabaseBackupService(
             run.Sha256 = hash;
             run.Error = error is null ? null : Truncate(error, 1000);
             await context.SaveChangesAsync(CancellationToken.None);
+            // Whoever started a manual run is watching it; a failed nightly run would otherwise go unnoticed.
+            if (error is not null && trigger == "SCHEDULED")
+                await DatabaseBackupAlerts.EnqueueAsync(context, run, options.WebBaseUrl, now, CancellationToken.None);
             await context.Database.ExecuteSqlInterpolatedAsync(
                 $"UPDATE database_backup_settings SET lease_until=NULL WHERE id=1", CancellationToken.None);
             await audit.WriteAsync(conn, tx, actorId, error is null ? "DATABASE_BACKUP_OK" : "DATABASE_BACKUP_FAILED", "database_backup", null,
@@ -237,6 +307,8 @@ public sealed class DatabaseBackupService(
     {
         var directory = settings.BackupDirectory!;
         if (!Directory.Exists(directory)) throw ApiException.BadRequest("备份目录不存在，请检查磁盘或重新保存设置");
+        SweepPartialFiles(directory, Lease);
+        await EnsureFreeSpaceAsync(directory, ct);
         var connection = new MySqlConnectionStringBuilder(options.ConnectionString);
         var tool = string.IsNullOrWhiteSpace(settings.MysqldumpPath) ? "mysqldump" : settings.MysqldumpPath;
         var token = Guid.NewGuid().ToString("N");

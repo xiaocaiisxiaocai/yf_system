@@ -696,6 +696,32 @@ function Get-YfServerVersion($Config,[string]$Defaults,[string]$MySql,[string]$L
     if ($probe.ExitCode -ne 0 -or @($probe.Output).Count -ne 1) { return '' }
     return ([string]@($probe.Output)[0]).Trim()
 }
+function Get-YfTreeBytes([string]$Path) {
+    if (!$Path -or !(Test-Path -LiteralPath $Path -PathType Container)) { return [long]0 }
+    [long]$sum = 0
+    foreach ($file in Get-ChildItem -LiteralPath $Path -Recurse -File -Force) { $sum += $file.Length }
+    return $sum
+}
+function Get-YfDatabaseBytes($Config,[string]$MySql) {
+    # Table data only: a dump holds no index pages. An estimate, so callers keep a reserve on top.
+    $rows = Invoke-YfStorageLocationQuery $Config $MySql 'SELECT CAST(COALESCE(SUM(data_length),0) AS SIGNED) FROM information_schema.tables WHERE table_schema=DATABASE()' 'database-size'
+    if ($null -eq $rows -or @($rows).Count -ne 1) { return [long]0 }
+    return [long]([string]@($rows)[0]).Trim()
+}
+function Get-YfFreeBytes([string]$Path) {
+    return [long](New-Object IO.DriveInfo ([IO.Path]::GetPathRoot((Get-YfFullPath $Path)))).AvailableFreeSpace
+}
+function Assert-YfFreeSpace([object[]]$Demands) {
+    # Each demand is @{Path=...;Bytes=...}. Demands on one volume add up; the reserve is kept free on each volume.
+    foreach ($group in @($Demands | Group-Object { [IO.Path]::GetPathRoot((Get-YfFullPath $_.Path)).ToUpperInvariant() })) {
+        [long]$required = 1GB
+        foreach ($demand in $group.Group) { $required += [long]$demand.Bytes }
+        $free = Get-YfFreeBytes $group.Group[0].Path
+        if ($free -lt $required) {
+            throw "Not enough free space on $($group.Name): about $([math]::Ceiling($required/1MB)) MB needed, $([math]::Floor($free/1MB)) MB available. The pool was not stopped."
+        }
+    }
+}
 function New-YfBackup([string]$ApplicationRoot,$Config,[string]$Destination,[string]$MySqlDump,[string]$SiteName,[string]$MySql='') {
     $ApplicationRoot = Get-YfFullPath $ApplicationRoot
     $Destination = Get-YfFullPath $Destination
