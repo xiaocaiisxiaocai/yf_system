@@ -153,15 +153,18 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     const panel = await findContactsPanel()
     await within(panel).findByText('陈志明')
     expect(within(panel).getByRole('columnheader', { name: /^外协收件/ })).toBeVisible()
-    expect(within(panel).getAllByText('是', { exact: true })).toHaveLength(2)
+    expect(within(panel).getByRole('columnheader', { name: /^传递单通知/ })).toBeVisible()
+    // 两人都是外协收件人，只有陈志明接收传递单通知。
+    expect(within(panel).getAllByText('是', { exact: true })).toHaveLength(3)
     await user.click(within(panel).getByRole('button', { name: '新增联络人' }))
     const create = within(await screen.findByRole('dialog', { name: '新增联络人' }))
     await user.type(create.getByLabelText('姓名'), '甲')
     await user.type(create.getByLabelText('邮箱'), 'new@vendor.test')
     expect(create.getByRole('checkbox', { name: '外协收件' })).not.toBeChecked()
+    expect(create.getByRole('checkbox', { name: '传递单通知' })).toBeChecked()
     await user.click(create.getByRole('checkbox', { name: '外协收件' }))
     await user.click(create.getByRole('button', { name: '确定' }))
-    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, expect.objectContaining({ outsourceRecipient: true, sortNo: 9999 })))
+    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, expect.objectContaining({ outsourceRecipient: true, transferRecipient: true, sortNo: 9999 })))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await user.click(within(screen.getByRole('row', { name: /陈志明/ })).getByRole('button', { name: '编辑' }))
     const edit = within(await screen.findByRole('dialog', { name: '编辑联络人' }))
@@ -171,9 +174,12 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await user.type(edit.getByLabelText('邮箱'), 'next@vendor.test')
     expect(flag).toBeChecked()
     await user.click(flag)
+    const notify = edit.getByRole('checkbox', { name: '传递单通知' })
+    expect(notify).toBeChecked()
+    await user.click(notify)
     await user.click(edit.getByRole('button', { name: '确定' }))
     await waitFor(() => expect(updateContact).toHaveBeenCalledWith(41, expect.objectContaining({
-      outsourceRecipient: false, expectedEmail: 'zm.chen@example.test',
+      outsourceRecipient: false, transferRecipient: false, expectedEmail: 'zm.chen@example.test',
     })))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     await user.click(within(panel).getByRole('button', { name: '删除联络人 陈志明' }))
@@ -189,7 +195,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     renderDirectory(baseApi({ contacts: vi.fn().mockResolvedValue([contact({ outsourceRecipient: true })]) }),
       ['oem:contact_manage', 'outsource:settings', 'outsource:recipient_settings'])
     const panel = within(await findContactsPanel())
-    expect(await panel.findByText('是', { exact: true })).toBeVisible()
+    expect(await panel.findAllByText('是', { exact: true })).toHaveLength(2)
     expect(panel.getByRole('button', { name: '删除联络人 陈志明' })).toBeDisabled()
     await user.click(panel.getByRole('button', { name: '编辑' }))
     const edit = within(await screen.findByRole('dialog', { name: '编辑联络人' }))
@@ -399,7 +405,7 @@ describe('ODM/OEMA 厂商与账号目录', () => {
     await user.type(within(dialog).getByLabelText('姓名'), '新人')
     await user.type(within(dialog).getByLabelText('邮箱'), 'new@example.test')
     await user.click(within(dialog).getByRole('button', { name: '确定' }))
-    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, { name: '新人', email: 'new@example.test', sortNo: 15 }))
+    await waitFor(() => expect(createContact).toHaveBeenCalledWith(7, { name: '新人', email: 'new@example.test', sortNo: 15, transferRecipient: true }))
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
 
     await user.click(within(panel).getByRole('button', { name: '编辑' }))

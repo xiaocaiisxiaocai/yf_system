@@ -588,6 +588,8 @@ internal sealed class MessageService(
                     .SetProperty(candidate => candidate.DeletedBy, current.Id)
                     .SetProperty(candidate => candidate.DeletedAt, databaseNow), ct);
         }
+        await ProjectNotificationService.RemovePendingSummaryEntryAsync(
+            conn, tx, "MESSAGE_CREATED", message.ProjectId, "messages", messageId, ct);
         await audit.WriteAsync(conn, tx, current.Id, "MESSAGE_DELETE", "message", messageId, null, ip, ct);
         await tx.CommitAsync(ct);
         await PublishSafelyAsync(message.ProjectId, RealtimeChangeKinds.Messages);

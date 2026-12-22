@@ -1,22 +1,9 @@
 import http, { type QuietRequestConfig } from '../../api/client'
 import type { ApiResponses } from '../../api/types'
 import { saveBlob } from '../../utils/saveBlob'
-import type { CellEdit } from './sheetMerge'
 import type { saveRequestOf } from './sheetDraft'
 
 export type VendorSheet = ApiResponses['GET /outsource/contacts/vendors/{vendorId}/sheet']
-export type VendorSheetRow = VendorSheet['rows'][number]
-export interface RowDraft {
-  project: string
-  groupChat: string
-  remark: string
-  internalNote: string
-  internalWindow: string
-  internalManager: string
-  vendorWindow: string
-  vendorManager: string
-}
-
 export interface ContactColumn { id: number; name: string; kind: string; sortNo: number }
 export interface ContactCell { columnId: number; text: string; mergeUp: boolean; mergeLeft: boolean }
 export interface ContactDepartmentRow { id: number; version: number; cells: ContactCell[] }
@@ -35,33 +22,12 @@ export interface ContactDepartment {
   canManage?: boolean
 }
 
-/** 响应里没有 departments 时沿用旧表；空数组是一张还没有部门的新表。 */
-export const departmentsOf = (sheet: object | null | undefined): ContactDepartment[] | null => {
-  if (sheet === null || sheet === undefined || !Object.prototype.hasOwnProperty.call(sheet, 'departments')) return null
-  const value = (sheet as { departments?: ContactDepartment[] }).departments
-  return Array.isArray(value) ? value : null
-}
-
 /** 保存冲突由页面自己载入最新内容并说明，不需要全局错误提示。 */
 const quietVersionConflict: QuietRequestConfig = { quietVersionConflict: true }
 
 export const sheetApi = {
   get: async (vendorId: number, signal?: AbortSignal) =>
     (await http.get<ApiResponses['GET /outsource/contacts/vendors/{vendorId}/sheet']>(`/outsource/contacts/vendors/${vendorId}/sheet`, { signal })).data,
-  saveHeaderNote: async (vendorId: number, headerNote: string, expectedVersion: number, vendorSide = false) =>
-    (await http.put<ApiResponses['PUT /outsource/contacts/vendors/{vendorId}/header-note']>(`/outsource/contacts/vendors/${vendorId}/header-note`, { headerNote, expectedVersion, vendorSide })).data,
-  applyCells: async (vendorId: number, edits: CellEdit[]) =>
-    (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/cells']>(`/outsource/contacts/vendors/${vendorId}/cells`, { edits })).data,
-  copyFrom: async (vendorId: number, body: { sourceVendorId: number; replaceRows: boolean }) =>
-    (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/copy']>(`/outsource/contacts/vendors/${vendorId}/copy`, body)).data,
-  createRow: async (vendorId: number, draft: RowDraft) =>
-    (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/rows']>(`/outsource/contacts/vendors/${vendorId}/rows`, draft)).data,
-  deleteRow: async (vendorId: number, row: VendorSheetRow) =>
-    (await http.delete<ApiResponses['DELETE /outsource/contacts/vendors/{vendorId}/rows/{id}']>(`/outsource/contacts/vendors/${vendorId}/rows/${row.id}`, { params: { expectedVersion: row.version } })).data,
-  duplicateRow: async (vendorId: number, rowId: number) =>
-    (await http.post<ApiResponses['POST /outsource/contacts/vendors/{vendorId}/rows/{id}/duplicate']>(`/outsource/contacts/vendors/${vendorId}/rows/${rowId}/duplicate`, {})).data,
-  reorder: async (vendorId: number, rowIds: number[]) =>
-    (await http.put<ApiResponses['PUT /outsource/contacts/vendors/{vendorId}/rows/order']>(`/outsource/contacts/vendors/${vendorId}/rows/order`, { rowIds })).data,
   vendors: async () =>
     (await http.get<ApiResponses['GET /outsource/contacts/vendors']>('/outsource/contacts/vendors')).data,
   orgDepartments: async () =>
@@ -106,7 +72,3 @@ export const sheetApi = {
     saveBlob(response.data as Blob, `对接联络表_${vendorName}.xlsx`)
   },
 }
-
-export const draftOf = (project = ''): RowDraft => ({
-  project, groupChat: '', remark: '', internalNote: '', internalWindow: '', internalManager: '', vendorWindow: '', vendorManager: '',
-})

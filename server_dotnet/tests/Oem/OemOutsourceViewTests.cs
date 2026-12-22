@@ -627,12 +627,14 @@ public sealed class OemOutsourceViewTests
                   ('SPEC-PLAIN',4,'2026-12-01',@mixed,'SPECSHOWN','NORMAL',1),
                   ('SPEC-HIDDEN-EMPTY',5,'2026-12-01',@mixed,'SPECHIDDEN','NORMAL',1),
                   ('SPEC-ONLY-HIDDEN',6,'2026-12-01',@hiddenOnly,'SPECHIDDEN','NORMAL',1),
-                  ('SPEC-ONLY-NOTYPE',7,'2026-12-01',@hiddenOnly,NULL,'NORMAL',1);
+                  ('SPEC-ONLY-NOTYPE',7,'2026-12-01',@hiddenOnly,NULL,'NORMAL',1),
+                  ('SPEC-UNKNOWN',8,'2026-12-01',@mixed,'NOTINDICT','NORMAL',1);
                 INSERT INTO mes_function_specs(work_order_no,specification_id,specification_name,work_id,label_json,approved,fingerprint,fetched_at) VALUES
                   ('SPEC-SHOWN','1','规范-甲','2','{}',0,'f',UTC_TIMESTAMP(3)),
                   ('SPEC-HIDDEN','3','规范-乙','4','{}',0,'f',UTC_TIMESTAMP(3)),
                   ('SPEC-NOTYPE','5','规范-丙','6','{}',0,'f',UTC_TIMESTAMP(3)),
-                  ('SPEC-ONLY-HIDDEN','7','规范-丁','8','{}',0,'f',UTC_TIMESTAMP(3));
+                  ('SPEC-ONLY-HIDDEN','7','规范-丁','8','{}',0,'f',UTC_TIMESTAMP(3)),
+                  ('SPEC-UNKNOWN','9','规范-戊','10','{}',0,'f',UTC_TIMESTAMP(3));
                 """, new { mixed = mixedCompany, hiddenOnly = hiddenOnlyCompany });
 
         async Task<Dictionary<string, (ulong Id, string? Spec)>> InternalAsync(string query = "")
@@ -657,13 +659,17 @@ public sealed class OemOutsourceViewTests
         Assert.Equal(("规范-甲", "规范-乙", "规范-丙", "规范-丁"),
             (items["SPEC-SHOWN"].Spec, items["SPEC-HIDDEN"].Spec, items["SPEC-NOTYPE"].Spec, items["SPEC-ONLY-HIDDEN"].Spec));
         var filter = "&columnFilters=" + Uri.EscapeDataString("""{"functionSpec":"规范-"}""");
-        Assert.Equal(["SPEC-HIDDEN", "SPEC-NOTYPE", "SPEC-ONLY-HIDDEN", "SPEC-SHOWN"], (await InternalAsync(filter)).Keys.Order(StringComparer.Ordinal));
+        Assert.Equal(["SPEC-HIDDEN", "SPEC-NOTYPE", "SPEC-ONLY-HIDDEN", "SPEC-SHOWN", "SPEC-UNKNOWN"], (await InternalAsync(filter)).Keys.Order(StringComparer.Ordinal));
         Assert.Null((await admin.GetAsync($"/api/v1/outsource/items/{items["SPEC-HIDDEN-EMPTY"].Id}/function-spec", ct).Ok())["name"]?.GetValue<string>());
 
         // A vendor with both kinds keeps the column and loses the specification of the hidden type's work orders only.
         var portal = await PortalAsync(mixed);
         Assert.True(portal.Column);
-        Assert.Equal(("规范-甲", null, "规范-丙"), (portal.Specs["SPEC-SHOWN"], portal.Specs["SPEC-HIDDEN"], portal.Specs["SPEC-NOTYPE"]));
+        // A missing or unknown type has no switch that opens it: it stays closed too.
+        Assert.Equal(("规范-甲", null, null, null),
+            (portal.Specs["SPEC-SHOWN"], portal.Specs["SPEC-HIDDEN"], portal.Specs["SPEC-NOTYPE"], portal.Specs["SPEC-UNKNOWN"]));
+        foreach (var closed in new[] { "SPEC-NOTYPE", "SPEC-UNKNOWN" })
+            await mixed.GetAsync($"/api/v1/oem/outsource-items/{items[closed].Id}/function-spec", ct).Status(HttpStatusCode.Forbidden);
         var refused = await mixed.GetAsync($"/api/v1/oem/outsource-items/{items["SPEC-HIDDEN"].Id}/function-spec", ct).Status(HttpStatusCode.Forbidden);
         Assert.Equal(OutsourceVendorSpecRule.HiddenMessage, refused.Json?["message"]?.GetValue<string>());
         await mixed.GetAsync($"/api/v1/oem/outsource-items/{items["SPEC-HIDDEN-EMPTY"].Id}/function-spec/files/{OutsourceFunctionSpecService.ExportFileId}/content", ct)
@@ -683,6 +689,12 @@ public sealed class OemOutsourceViewTests
         var onlySheet = await SheetAsync(await hiddenOnly.Http.GetAsync("/api/v1/oem/outsource-items/export", ct), ct);
         Assert.DoesNotContain(Cell(OutsourceBuiltInFields.FunctionSpecLabel), onlySheet, StringComparison.Ordinal);
         Assert.DoesNotContain("规范-丁", onlySheet, StringComparison.Ordinal);
+
+        // Renaming a code that work orders carry would open or cut off their specification: refused. A change of case only is not a rename.
+        await admin.PutAsync($"{typesPath}/{hiddenId}", new { code = "SPECOTHER", name = "不可看类型", sortNo = 2 }, ct).Status(HttpStatusCode.Conflict);
+        await admin.PutAsync($"{typesPath}/{hiddenId}", new { code = "SpecHidden", name = "不可看类型", sortNo = 2 }, ct).Ok();
+        var unused = await admin.PostAsync(typesPath, new { code = "SPECUNUSED", name = "没有工令", sortNo = 3 }, ct).Ok();
+        await admin.PutAsync($"{typesPath}/{unused.Id()}", new { code = "SPECRENAMED", name = "没有工令", sortNo = 3 }, ct).Ok();
 
         // Leaving the switch out keeps it; disabling the type keeps hiding the specification from its vendors.
         var kept = await admin.PutAsync($"{typesPath}/{hiddenId}", new { code = "SPECHIDDEN", name = "不可看类型", sortNo = 2, status = "DISABLED" }, ct).Ok();

@@ -155,6 +155,9 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
         var before = await LockTypeAsync(context, id, ct);
         if (await context.OutsourceTypes.AnyAsync(x => x.Code == input.Code && x.Id != id, ct))
             throw ApiException.Conflict("已有相同代码的外发类型");
+        if (OutsourceReference.Normalize(before.Code) != OutsourceReference.Normalize(input.Code)
+            && await TypeInUseAsync(context, before.Code, ct))
+            throw ApiException.Conflict("已有工令使用这个外发类型，不能修改类型代码");
         try
         {
             var vendorSpecVisible = request.VendorSpecVisible ?? before.VendorSpecVisible;
@@ -570,6 +573,17 @@ public sealed class OutsourceSettingsService(IDbContextFactory<YfDbContext> dbFa
     private static async Task<OutsourceType> LockTypeAsync(YfDbContext context, ulong id, CancellationToken ct) =>
         await context.OutsourceTypes.FromSqlInterpolated($"SELECT * FROM outsource_types WHERE id={id} FOR UPDATE")
             .AsNoTracking().SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound();
+
+    /// <summary>
+    /// Work orders keep the type as text (IPMS may write "OEMA【进料+制造】"), so renaming a code in use would cut them off from
+    /// their vendors, owners and specification switches.
+    /// </summary>
+    private static async Task<bool> TypeInUseAsync(YfDbContext context, string code, CancellationToken ct)
+    {
+        var used = await context.OutsourceItems.AsNoTracking().Where(x => x.TypeCode != null).Select(x => x.TypeCode).Distinct().ToArrayAsync(ct);
+        var key = OutsourceReference.Normalize(code);
+        return used.Any(x => OutsourceReference.Normalize(x) == key);
+    }
 
     private static async Task<OutsourceTypeResponse> TypeJsonAsync(YfDbContext context, ulong id, CancellationToken ct)
     {

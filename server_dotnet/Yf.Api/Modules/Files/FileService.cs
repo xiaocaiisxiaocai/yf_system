@@ -326,6 +326,7 @@ public sealed class FileService(
             .ExecuteUpdateAsync(setters => setters.SetProperty(file => file.Status, FileStatuses.Deleted)
                 .SetProperty(file => file.DeletedAt, deletedAt), ct);
         if (changed != 1) throw ApiException.NotFound();
+        await ProjectNotificationService.RemovePendingSummaryEntryAsync(conn, tx, "FILE_UPLOADED", row.ProjectId, "files", id, ct);
         await audit.WriteAsync(conn, tx, current.Id, "FILE_DELETE", "file", id,
             new { name = row.OriginalName }, ClientIp.Resolve(context, options), ct);
         await tx.CommitAsync(ct);

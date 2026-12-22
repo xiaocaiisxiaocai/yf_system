@@ -28,7 +28,7 @@ public sealed partial class OutsourceContactService
         if (edits.Length == 0) throw ApiException.BadRequest("没有要保存的修改");
         if (edits.Length > MaximumCellEdits) throw ApiException.BadRequest($"一次最多修改 {MaximumCellEdits} 个单元格");
         foreach (var edit in edits) ValidateCellEdit(edit);
-        if (edits.GroupBy(e => (e.RowId, e.ColumnId, e.Field)).Any(g => g.Count() > 1))
+        if (edits.GroupBy(e => (e.RowId, e.ColumnId)).Any(g => g.Count() > 1))
             throw ApiException.BadRequest("同一个单元格不能在一次保存中修改两次");
         return edits;
     }
@@ -60,19 +60,15 @@ public sealed partial class OutsourceContactService
         }
 
         var now = await DbClock.UtcNowAsync(context, ct, 3);
-        var columnEdits = edits.Where(e => e.ColumnId is not null).ToArray();
-        var columns = columnEdits.Length == 0
-            ? new Dictionary<ulong, OutsourceContactColumn>()
-            : await context.OutsourceContactColumns.Where(c => columnEdits.Select(e => e.ColumnId!.Value).Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
+        var columnIds = edits.Select(e => e.ColumnId!.Value).Distinct().ToArray();
+        var columns = await context.OutsourceContactColumns.Where(c => columnIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct);
         var departmentIds = columns.Values.Select(c => c.DepartmentId).Distinct().ToArray();
         var departmentVendor = departmentIds.Length == 0
             ? new Dictionary<ulong, ulong>()
             : await context.OutsourceContactDepartments.Where(d => departmentIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.VendorId, ct);
 
         var sideColumns = new Dictionary<(ulong DepartmentId, string Side), List<OutsourceContactColumn>>();
-        foreach (var edit in edits.Where(e => e.ColumnId is null))
-            if (edit.Text is not null) SetText(byId[edit.RowId], edit.Field!, edit.Text);
-        foreach (var edit in columnEdits)
+        foreach (var edit in edits)
         {
             if (!columns.TryGetValue(edit.ColumnId!.Value, out var column) || departmentVendor.GetValueOrDefault(column.DepartmentId) != vendorId)
                 throw ApiException.VersionConflict(VersionConflictMessage);
@@ -90,21 +86,7 @@ public sealed partial class OutsourceContactService
         }
 
         // Merge marks last: they depend on the final text of the row above.
-        foreach (var edit in edits.Where(e => e.ColumnId is null))
-        {
-            var row = byId[edit.RowId];
-            var field = edit.Field!;
-            var index = rows.IndexOf(row);
-            var bit = ContactCells.Bit(field);
-            bool merged;
-            if (edit.Merge is { } explicitMerge) merged = explicitMerge && index > 0;
-            else if (edit.Text is not null)
-                merged = index > 0 && (ContactCells.AutoMergeBits & bit) != 0 && GetText(row, field).Length > 0
-                    && string.Equals(GetText(row, field), GetText(rows[index - 1], field), StringComparison.Ordinal);
-            else continue;
-            row.MergeUp = merged ? row.MergeUp | bit : row.MergeUp & ~bit;
-        }
-        foreach (var edit in columnEdits)
+        foreach (var edit in edits)
         {
             var column = columns[edit.ColumnId!.Value];
             var row = byId[edit.RowId];
@@ -225,13 +207,8 @@ public sealed partial class OutsourceContactService
     private static void ValidateCellEdit(OutsourceCellEdit edit)
     {
         if (edit.RowId == 0) throw ApiException.BadRequest("缺少联络行");
+        if (edit.ColumnId is null or 0) throw ApiException.BadRequest("缺少要修改的列");
         if (edit.Text is null && edit.Merge is null && edit.MergeLeft is null) throw ApiException.BadRequest("没有要保存的内容");
-        if (edit.MergeLeft is not null && edit.ColumnId is null) throw ApiException.BadRequest("只有自定义列可以左右合并");
-        if (edit.ColumnId is not null) return;
-        var field = edit.Field ?? "";
-        if (!ContactCells.IsKnown(field)) throw ApiException.BadRequest("不支持修改该列");
-        if (edit.Text is null) return;
-        SetText(new OutsourceVendorContactRow(), field, edit.Text);
     }
 
     private static string NormalizeCell(OutsourceContactColumn column, string text) => column.Kind switch
@@ -274,36 +251,5 @@ public sealed partial class OutsourceContactService
         var project = text.Trim();
         if (project.Length == 0 || project.EnumerateRunes().Count() > 64) throw ApiException.BadRequest("项目不能为空且不超过 64 个字符");
         return project;
-    }
-
-    private static string GetText(OutsourceVendorContactRow row, string field) => field switch
-    {
-        "project" => row.Project,
-        "groupChat" => row.GroupChat,
-        "remark" => row.Remark,
-        "internalWindow" => row.InternalWindow,
-        "internalManager" => row.InternalManager,
-        "vendorWindow" => row.VendorWindow,
-        "vendorManager" => row.VendorManager,
-        "vendorProject" => row.VendorProject,
-        "handoff" => row.Handoff,
-        _ => row.InternalNote,
-    };
-
-    private static void SetText(OutsourceVendorContactRow row, string field, string text)
-    {
-        switch (field)
-        {
-            case "project": row.Project = ValidateProject(text); break;
-            case "groupChat": row.GroupChat = NormalizeText(text, 200, "群聊名"); break;
-            case "remark": row.Remark = NormalizeText(text, 1000, "备注"); break;
-            case "internalWindow": row.InternalWindow = NormalizeText(text, MaximumPeopleTextLength, "内部窗口"); break;
-            case "internalManager": row.InternalManager = NormalizeText(text, MaximumPeopleTextLength, "内部主管"); break;
-            case "vendorWindow": row.VendorWindow = NormalizeText(text, MaximumPeopleTextLength, "厂商窗口"); break;
-            case "vendorManager": row.VendorManager = NormalizeText(text, MaximumPeopleTextLength, "厂商主管"); break;
-            case "vendorProject": row.VendorProject = NormalizeText(text, 64, "厂商项目名"); break;
-            case "handoff": row.Handoff = NormalizeText(text, MaximumHandoffLength, "串接工作"); break;
-            default: row.InternalNote = NormalizeText(text, 1000, "内部备注"); break;
-        }
     }
 }

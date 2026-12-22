@@ -189,7 +189,7 @@ export default function OutsourceTypesTab({ onAddVendors }: { onAddVendors?: () 
       onCancel={() => { if (!saving) confirmDiscard(() => setOpen(false)) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
       cancelButtonProps={{ disabled: saving }} okText={editing ? '保存' : '创建'} cancelText="取消" unmountOnExit>
       <Form form={form} layout="vertical" disabled={saving} onSubmit={() => void save()}>
-        <Form.Item field="code" label="类型代码" extra="与 IPMS 中的外发类型一致，例如 OEMA"
+        <Form.Item field="code" label="类型代码" extra={editing ? '与 IPMS 中的外发类型一致；已有工令使用的类型不能改代码' : '与 IPMS 中的外发类型一致，例如 OEMA'}
           rules={[{ required: true, message: '请输入类型代码' }, { match: /^[A-Za-z0-9_-]{1,32}$/, message: '1–32 位字母、数字、连字符或下划线' }]}>
           <Input autoFocus maxLength={32} />
         </Form.Item>

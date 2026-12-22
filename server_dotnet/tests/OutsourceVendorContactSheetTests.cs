@@ -41,6 +41,29 @@ public sealed class OutsourceVendorContactSheetTests
             new { orgId, expectedSheetVersion = sheet["version"]!.GetValue<uint>() }, ct).Ok();
     }
 
+    private static ulong ColumnOf(JsonNode department, string side, string name) =>
+        department[side]!.AsArray().Single(c => c!["name"]!.GetValue<string>() == name)!["id"]!.GetValue<ulong>();
+
+    private static string TextOf(JsonNode row, ulong columnId) =>
+        row["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == columnId)!["text"]!.GetValue<string>();
+
+    private static bool MergedUp(JsonNode row, ulong columnId) =>
+        row["cells"]!.AsArray().Single(c => c!["columnId"]!.GetValue<ulong>() == columnId)!["mergeUp"]!.GetValue<bool>();
+
+    private static object CellEdit(JsonNode row, ulong columnId, string? text = null, bool? merge = null) =>
+        new { rowId = row.Id(), expectedVersion = row["version"]!.GetValue<uint>(), columnId, text, merge };
+
+    /// <summary>A sheet with one department (电控) holding one row per project; returns that department.</summary>
+    private static async Task<JsonNode> DepartmentWithRowsAsync(
+        OemTestHost host, ApiClient client, ulong company, CancellationToken ct, params string[] projects)
+    {
+        var sheet = await EnsureDepartmentAsync(host, client, company, "电控", ct);
+        var id = sheet["departments"]![0]!.Id();
+        foreach (var project in projects)
+            sheet = await client.PostAsync($"{Base}/vendors/{company}/departments/{id}/rows", new { project }, ct).Ok();
+        return sheet["departments"]![0]!;
+    }
+
     [Fact(Timeout = 240_000)]
     public async Task SheetsAreIsolatedPerVendorAndEnforcePermissionRules()
     {
@@ -53,9 +76,7 @@ public sealed class OutsourceVendorContactSheetTests
         var companyB = await host.CompanyIdOfAsync("vs_vb", ct);
 
         await host.CreateInternalUserAsync("vs_reader", "Reader#2026", ["outsource:contact_view"], null, ct);
-        await host.CreateInternalUserAsync("vs_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var reader = await host.LoginInternalAsync("vs_reader", "Reader#2026", ct);
-        var manager = admin;
 
         // Without the outsourcing list or sheet maintenance nothing of a sheet can be read.
         await host.CreateInternalUserAsync("vs_outsider", "Outsider#2026", ["dashboard"], null, ct);
@@ -65,64 +86,53 @@ public sealed class OutsourceVendorContactSheetTests
 
         // Fresh vendors start with an empty sheet; a missing vendor is 404.
         var empty = await reader.GetAsync($"{Base}/vendors/{companyA}/sheet", ct).Ok();
-        Assert.Empty(empty["rows"]!.AsArray());
+        Assert.Empty(empty["departments"]!.AsArray());
         Assert.False(empty["canManage"]!.GetValue<bool>());
         await reader.GetAsync($"{Base}/vendors/999999/sheet", ct).Status(HttpStatusCode.NotFound);
 
+        var department = await DepartmentWithRowsAsync(host, admin, companyA, ct, "电控项目");
+        var window = ColumnOf(department, "internalColumns", "窗口");
+        var handoff = ColumnOf(department, "internalColumns", "串接工作");
+        var vendorWindow = ColumnOf(department, "vendorColumns", "窗口");
+        var row = department["rows"]![0]!;
+
         // Readers cannot write.
-        await reader.PostAsync($"{Base}/vendors/{companyA}/rows", new { project = "X" }, ct).Status(HttpStatusCode.Forbidden);
-        await reader.PutAsync($"{Base}/vendors/{companyA}/header-note", new { headerNote = "x" }, ct).Status(HttpStatusCode.Forbidden);
+        await reader.PostAsync($"{Base}/vendors/{companyA}/departments/{department.Id()}/rows", new { project = "X" }, ct).Status(HttpStatusCode.Forbidden);
+        await reader.PostAsync($"{Base}/vendors/{companyA}/cells", new { edits = new[] { CellEdit(row, window, "x") } }, ct).Status(HttpStatusCode.Forbidden);
+        await reader.DeleteAsync($"{Base}/vendors/{companyA}/rows/{row.Id()}?expectedVersion={row["version"]!.GetValue<uint>()}", ct).Status(HttpStatusCode.Forbidden);
+        await admin.PostAsync($"{Base}/vendors/{companyA}/departments/{department.Id()}/rows", new { project = "" }, ct).Status(HttpStatusCode.BadRequest);
+        await admin.PostAsync($"{Base}/vendors/{companyA}/cells", new { edits = new[] { CellEdit(row, window, new string('x', 2001)) } }, ct).Status(HttpStatusCode.BadRequest);
 
-        // Create rows; the people cells are plain text.
-        var row = await manager.PostAsync($"{Base}/vendors/{companyA}/rows", new
+        var saved = await admin.PostAsync($"{Base}/vendors/{companyA}/cells", new
         {
-            project = "电控项目", groupChat = "A群", remark = "备注", internalNote = "内部", handoff = "1.先对图\n2.再试做",
-            internalWindow = "窗口甲\n电话：13800000001", internalManager = "电控课", vendorWindow = "厂商A窗口\n电话：13900000001",
+            edits = new[]
+            {
+                CellEdit(row, window, "窗口甲\n电话：13800000001"),
+                CellEdit(row, handoff, "1.先对图\n2.再试做"),
+                CellEdit(row, vendorWindow, "厂商A窗口\n电话：13900000001"),
+            },
         }, ct).Ok();
-        await manager.PostAsync($"{Base}/vendors/{companyA}/rows", new { project = "" }, ct).Status(HttpStatusCode.BadRequest);
-        await manager.PostAsync($"{Base}/vendors/{companyA}/rows", new { project = "太长", internalWindow = new string('x', 2001) }, ct).Status(HttpStatusCode.BadRequest);
+        // A row of another vendor is not reachable through this vendor's routes.
+        var current = saved["departments"]![0]!["rows"]![0]!;
+        await admin.PostAsync($"{Base}/vendors/{companyB}/cells", new { edits = new[] { CellEdit(current, window, "越权") } }, ct).Status(HttpStatusCode.Conflict);
+        await admin.DeleteAsync($"{Base}/vendors/{companyB}/rows/{row.Id()}?expectedVersion={current["version"]!.GetValue<uint>()}", ct).Status(HttpStatusCode.NotFound);
 
-        // Edit with optimistic version; stale version conflicts.
-        var version = row["version"]!.GetValue<uint>();
-        var edited = await manager.PutAsync($"{Base}/vendors/{companyA}/rows/{row.Id()}", new
-        {
-            project = "电控项目2", groupChat = "A群", remark = "备注", internalNote = "内部",
-            internalWindow = "窗口甲\n电话：13800000001", internalManager = "电控课", vendorWindow = "厂商A窗口\n电话：13900000001", expectedVersion = version,
-        }, ct).Ok();
-        Assert.Equal("电控项目2", edited["project"]!.GetValue<string>());
-        await manager.PutAsync($"{Base}/vendors/{companyA}/rows/{row.Id()}", new { project = "旧", expectedVersion = version }, ct).Status(HttpStatusCode.Conflict);
-        // A row of another vendor is not reachable through this vendor's route.
-        await manager.PutAsync($"{Base}/vendors/{companyB}/rows/{row.Id()}", new { project = "越权", expectedVersion = edited["version"]!.GetValue<uint>() }, ct).Status(HttpStatusCode.NotFound);
-
-        var sheet = await reader.GetAsync($"{Base}/vendors/{companyA}/sheet", ct).Ok();
-        Assert.Equal("窗口甲\n电话：13800000001", sheet["rows"]![0]!["internalWindow"]!.GetValue<string>());
-
-        // 串接工作 is each row's own text; copying another vendor's sheet carries it along with the internal side of the rows.
-        Assert.Equal("1.先对图\n2.再试做", sheet["rows"]![0]!["handoff"]!.GetValue<string>());
-        await manager.PostAsync($"{Base}/vendors/{companyA}/copy", new { sourceVendorId = companyA }, ct).Status(HttpStatusCode.BadRequest);
-        var copied = await manager.PostAsync($"{Base}/vendors/{companyB}/copy", new { sourceVendorId = companyA }, ct).Ok();
+        // Copying carries our side only; editing B's copy leaves A untouched.
+        await admin.PostAsync($"{Base}/vendors/{companyA}/copy-to", new { targetVendorIds = new[] { companyB }, mode = "fillMissing" }, ct).Ok();
+        var copied = (await admin.GetAsync($"{Base}/vendors/{companyB}/sheet", ct).Ok())["departments"]![0]!;
         var copiedRow = Assert.Single(copied["rows"]!.AsArray())!;
-        Assert.Equal("1.先对图\n2.再试做", copiedRow["handoff"]!.GetValue<string>());
-        Assert.Equal("电控项目2", copiedRow["project"]!.GetValue<string>());
-        Assert.Equal("窗口甲\n电话：13800000001", copiedRow["internalWindow"]!.GetValue<string>());
-        Assert.Equal("电控课", copiedRow["internalManager"]!.GetValue<string>());
-        Assert.Equal("", copiedRow["vendorWindow"]!.GetValue<string>());
-        Assert.Equal("", copiedRow["remark"]!.GetValue<string>());
-        // Editing B's copy leaves A untouched.
-        await manager.PostAsync($"{Base}/vendors/{companyB}/cells",
-            new { edits = new[] { new { rowId = copiedRow.Id(), expectedVersion = copiedRow["version"]!.GetValue<uint>(), field = "handoff", text = "B 专用" } } }, ct).Ok();
+        Assert.Equal("窗口甲\n电话：13800000001", TextOf(copiedRow, ColumnOf(copied, "internalColumns", "窗口")));
+        var copiedHandoff = ColumnOf(copied, "internalColumns", "串接工作");
+        Assert.Equal("1.先对图\n2.再试做", TextOf(copiedRow, copiedHandoff));
+        await admin.PostAsync($"{Base}/vendors/{companyB}/cells", new { edits = new[] { CellEdit(copiedRow, copiedHandoff, "B 专用") } }, ct).Ok();
         var sheetA = await reader.GetAsync($"{Base}/vendors/{companyA}/sheet", ct).Ok();
-        Assert.Equal("1.先对图\n2.再试做", sheetA["rows"]![0]!["handoff"]!.GetValue<string>());
+        Assert.Equal("1.先对图\n2.再试做", TextOf(sheetA["departments"]![0]!["rows"]![0]!, handoff));
 
-        // Duplicate / reorder / delete.
-        var dup = await manager.PostAsync($"{Base}/vendors/{companyA}/rows/{row.Id()}/duplicate", new { }, ct).Ok();
-        var ids = new[] { dup.Id(), row.Id() };
-        await manager.PutAsync($"{Base}/vendors/{companyA}/rows/order", new { rowIds = ids }, ct).Ok();
-        await manager.PutAsync($"{Base}/vendors/{companyA}/rows/order", new { rowIds = new[] { row.Id() } }, ct).Status(HttpStatusCode.Conflict);
-        var ordered = await reader.GetAsync($"{Base}/vendors/{companyA}/sheet", ct).Ok();
-        Assert.Equal(dup.Id(), ordered["rows"]![0]!.Id());
-        await manager.DeleteAsync($"{Base}/vendors/{companyA}/rows/{dup.Id()}?expectedVersion={dup["version"]!.GetValue<uint>() + 5}", ct).Status(HttpStatusCode.Conflict);
-        await manager.DeleteAsync($"{Base}/vendors/{companyA}/rows/{dup.Id()}?expectedVersion={dup["version"]!.GetValue<uint>()}", ct).Ok();
+        // Deleting needs the current row version.
+        var extra = (await admin.PostAsync($"{Base}/vendors/{companyA}/departments/{department.Id()}/rows", new { project = "多余" }, ct).Ok())
+            ["departments"]![0]!["rows"]!.AsArray().Single(r => r!.Id() != row.Id())!;
+        await admin.DeleteAsync($"{Base}/vendors/{companyA}/rows/{extra.Id()}?expectedVersion={extra["version"]!.GetValue<uint>() + 5}", ct).Status(HttpStatusCode.Conflict);
+        await admin.DeleteAsync($"{Base}/vendors/{companyA}/rows/{extra.Id()}?expectedVersion={extra["version"]!.GetValue<uint>()}", ct).Ok();
 
         // A contact reader cannot export and a work order reader cannot even list contacts.
         await reader.GetAsync($"{Base}/vendors/{companyA}/export", ct).Status(HttpStatusCode.Forbidden);
@@ -135,16 +145,17 @@ public sealed class OutsourceVendorContactSheetTests
         using var export = await exporter.Http.GetAsync($"{Base}/vendors/{companyA}/export", ct);
         Assert.Equal(HttpStatusCode.OK, export.StatusCode);
 
-        // Vendor portal: own sheet only, no internal ids/notes.
+        // Vendor portal: own sheet only, no internal ids or notes.
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("UPDATE outsource_vendor_contact_rows SET internal_note='不给厂商看' WHERE vendor_id=@companyA", new { companyA });
         var portalA = await vendorA.GetAsync("/api/v1/oem/contacts", ct).Ok();
         var portalJson = Json(portalA);
-        Assert.Equal("1.先对图\n2.再试做", portalA["rows"]![0]!["handoff"]!.GetValue<string>());
-        Assert.Single(portalA["rows"]!.AsArray());
-        Assert.DoesNotContain("内部", portalJson, StringComparison.Ordinal);        // internal note never exposed
+        Assert.Equal("1.先对图\n2.再试做", TextOf(Assert.Single(portalA["departments"]![0]!["rows"]!.AsArray())!, handoff));
+        Assert.DoesNotContain("不给厂商看", portalJson, StringComparison.Ordinal);
         Assert.DoesNotContain("employeeNo", portalJson, StringComparison.Ordinal);
         Assert.DoesNotContain("B 专用", portalJson, StringComparison.Ordinal);
         var portalB = await vendorB.GetAsync("/api/v1/oem/contacts", ct).Ok();
-        Assert.Equal("B 专用", portalB["rows"]![0]!["handoff"]!.GetValue<string>());
+        Assert.Equal("B 专用", TextOf(portalB["departments"]![0]!["rows"]![0]!, copiedHandoff));
         Assert.DoesNotContain("厂商A窗口", Json(portalB), StringComparison.Ordinal);
         await admin.GetAsync("/api/v1/oem/contacts", ct).Status(HttpStatusCode.Forbidden);
         using var vendorExport = await vendorA.Http.GetAsync("/api/v1/oem/contacts/export", ct);
@@ -152,7 +163,7 @@ public sealed class OutsourceVendorContactSheetTests
     }
 
     [Fact(Timeout = 240_000)]
-    public async Task ExcelImportPlansRowsAndIsPermissionChecked()
+    public async Task ExcelImportTakesDepartmentSheetsOnlyAndIsPermissionChecked()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
@@ -160,135 +171,88 @@ public sealed class OutsourceVendorContactSheetTests
         await host.CreateVendorAsync(admin, "导入厂商", "vi_v", ct);
         var company = await host.CompanyIdOfAsync("vi_v", ct);
         await host.CreateInternalUserAsync("vi_reader", "Reader#2026", ["outsource:contact_view"], null, ct);
-        await host.CreateInternalUserAsync("vi_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
         var reader = await host.LoginInternalAsync("vi_reader", "Reader#2026", ct);
-        var manager = admin;
-        var rows = new object[]
+        await OrgDepartmentAsync(host, "电控", ct);
+        string[] headers = ["项目", "窗口", "主管", "群聊名", "串接工作", "", "厂商项目名", "窗口", "主管", "备注"];
+        object Request(params string[][] rows) => new
         {
-            new { rowNumber = 3, project = "机台A", internalWindow = "窗口甲\n电话：13800000009\n\n新人乙\n电话：13800000002", internalManager = "电控课",
-                  groupChat = "A群", remark = "备注", internalNote = "内部", vendorWindow = "厂商联络\n电话：13900000001", handoff = "1.先对图\n2.再试做" },
-            new { rowNumber = 4, project = "", internalWindow = "窗口甲" },
-            new { rowNumber = 5, project = "机台B", internalWindow = new string('x', 2001) },
-            new { rowNumber = 6, project = "机台C", internalWindow = "新人乙\n电话：13800000002" },
+            sheets = new[] { new { name = "电控", headers, headerNote = "说明", vendorHeaderNote = "", rows } },
         };
-        var request = new { rows, replaceRows = false };
+        var request = Request(
+            ["机台A", "窗口甲\n电话：13800000009\n\n新人乙\n电话：13800000002", "电控课", "A群", "1.先对图\n2.再试做", "", "", "厂商联络\n电话：13900000001", "", "备注"],
+            ["机台C", "新人乙", "", "", "", "", "", "", "", ""]);
 
-        await reader.PostAsync($"{Base}/vendors/{company}/import/preview", request, ct).Status(HttpStatusCode.Forbidden);
-        await reader.PostAsync($"{Base}/vendors/{company}/import", request, ct).Status(HttpStatusCode.Forbidden);
-        await manager.PostAsync($"{Base}/vendors/999999/import/preview", request, ct).Status(HttpStatusCode.NotFound);
-        await manager.PostAsync($"{Base}/vendors/{company}/import/preview", new { rows = new object[0] }, ct).Status(HttpStatusCode.BadRequest);
+        foreach (var path in new[] { "import/preview", "import" })
+        {
+            await reader.PostAsync($"{Base}/vendors/{company}/{path}", request, ct).Status(HttpStatusCode.Forbidden);
+            await admin.PostAsync($"{Base}/vendors/999999/{path}", request, ct).Status(HttpStatusCode.NotFound);
+            await admin.PostAsync($"{Base}/vendors/{company}/{path}", new { sheets = Array.Empty<object>() }, ct).Status(HttpStatusCode.BadRequest);
+            // The retired import of rows without a department is refused instead of writing rows no page shows.
+            await admin.PostAsync($"{Base}/vendors/{company}/{path}", new { rows = new[] { new { rowNumber = 3, project = "旧版" } } }, ct).Status(HttpStatusCode.BadRequest);
+        }
 
-        var preview = await manager.PostAsync($"{Base}/vendors/{company}/import/preview", request, ct).Ok();
-        Assert.Equal(2, preview["ready"]!.GetValue<int>());
-        Assert.Equal(2, preview["invalid"]!.GetValue<int>());
-        Assert.Equal("READY", preview["rows"]![0]!["status"]!.GetValue<string>());
+        var preview = await admin.PostAsync($"{Base}/vendors/{company}/import/preview", request, ct).Ok();
+        Assert.Equal((1, 0), (preview["ready"]!.GetValue<int>(), preview["invalid"]!.GetValue<int>()));
         // Preview writes nothing.
-        Assert.Empty((await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok())["rows"]!.AsArray());
+        Assert.Empty((await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok())["departments"]!.AsArray());
 
-        var result = await manager.PostAsync($"{Base}/vendors/{company}/import", request, ct).Ok();
-        Assert.Equal(2, result["created"]!.GetValue<int>());
-        Assert.Equal(2, result["failed"]!.GetValue<int>());
-        var sheet = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
-        var imported = sheet["rows"]!.AsArray();
-        Assert.Equal(2, imported.Count);
-        var a = imported[0]!;
-        Assert.Equal("机台A", a["project"]!.GetValue<string>());
-        Assert.Equal("内部", a["internalNote"]!.GetValue<string>());
-        Assert.Equal("窗口甲\n电话：13800000009\n\n新人乙\n电话：13800000002", a["internalWindow"]!.GetValue<string>());
-        Assert.Equal("电控课", a["internalManager"]!.GetValue<string>());
-        Assert.Equal("厂商联络\n电话：13900000001", a["vendorWindow"]!.GetValue<string>());
-        Assert.Equal("1.先对图\n2.再试做", a["handoff"]!.GetValue<string>());
+        var result = await admin.PostAsync($"{Base}/vendors/{company}/import", request, ct).Ok();
+        Assert.Equal((2, 0), (result["created"]!.GetValue<int>(), result["failed"]!.GetValue<int>()));
+        var department = (await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok())["departments"]![0]!;
+        Assert.Equal("说明", department["headerNote"]!.GetValue<string>());
+        Assert.Equal(2, department["rows"]!.AsArray().Count);
+        var first = department["rows"]![0]!;
+        Assert.Equal("机台A", TextOf(first, ColumnOf(department, "internalColumns", "项目")));
+        Assert.Equal("窗口甲\n电话：13800000009\n\n新人乙\n电话：13800000002", TextOf(first, ColumnOf(department, "internalColumns", "窗口")));
+        Assert.Equal("厂商联络\n电话：13900000001", TextOf(first, ColumnOf(department, "vendorColumns", "窗口")));
 
-        // Replacing swaps the rows.
-        var replace = await manager.PostAsync($"{Base}/vendors/{company}/import",
-            new { rows = new object[] { new { rowNumber = 3, project = "唯一行", internalWindow = "新人乙" } }, replaceRows = true }, ct).Ok();
-        Assert.Equal(1, replace["created"]!.GetValue<int>());
-        var after = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
-        Assert.Equal("唯一行", Assert.Single(after["rows"]!.AsArray())!["project"]!.GetValue<string>());
+        // Importing the department again replaces its rows.
+        await admin.PostAsync($"{Base}/vendors/{company}/import", Request(["唯一行", "", "", "", "", "", "", "", "", ""]), ct).Ok();
+        var after = (await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok())["departments"]![0]!;
+        Assert.Equal("唯一行", TextOf(Assert.Single(after["rows"]!.AsArray())!, ColumnOf(after, "internalColumns", "项目")));
     }
 
     [Fact(Timeout = 240_000)]
-    public async Task SpreadsheetEditsSaveCellsMergeCellsAndKeepTheHeaderNote()
+    public async Task CellEditsMergeRepeatedTextAndRefuseIncompleteOrRepeatedEdits()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
         var admin = await host.LoginAdminAsync(ct);
-        var vendor = await host.CreateVendorAsync(admin, "表格厂商", "vc_v", ct);
+        await host.CreateVendorAsync(admin, "表格厂商", "vc_v", ct);
         var company = await host.CompanyIdOfAsync("vc_v", ct);
-        await host.CreateInternalUserAsync("vc_reader", "Reader#2026", ["outsource:contact_view"], null, ct);
-        await host.CreateInternalUserAsync("vc_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
-        var reader = await host.LoginInternalAsync("vc_reader", "Reader#2026", ct);
-        var manager = admin;
-        var r1 = await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "甲" }, ct).Ok();
-        var r2 = await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "乙" }, ct).Ok();
-
-        // 表头说明 is one text for the sheet; only managers write it.
-        await reader.PutAsync($"{Base}/vendors/{company}/header-note", new { headerNote = "x" }, ct).Status(HttpStatusCode.Forbidden);
-        var noted = await manager.PutAsync($"{Base}/vendors/{company}/header-note", new { headerNote = "网址：http://example.invalid\n部门主管：周" }, ct).Ok();
-        Assert.Equal("网址：http://example.invalid\n部门主管：周", noted["headerNote"]!.GetValue<string>());
-
-        object Edit(JsonNode row, string field, string? text = null, bool? merge = null) =>
-            new { rowId = row.Id(), expectedVersion = row["version"]!.GetValue<uint>(), field, text, merge };
+        var department = await DepartmentWithRowsAsync(host, admin, company, ct, "甲", "乙");
+        var project = ColumnOf(department, "internalColumns", "项目");
+        var chat = ColumnOf(department, "internalColumns", "群聊名");
+        var window = ColumnOf(department, "internalColumns", "窗口");
+        var rows = department["rows"]!.AsArray();
+        async Task<JsonArray> SaveAsync(params object[] edits) =>
+            (await admin.PostAsync($"{Base}/vendors/{company}/cells", new { edits }, ct).Ok())["departments"]![0]!["rows"]!.AsArray();
+        Task RefusedAsync(HttpStatusCode status, params object[] edits) =>
+            admin.PostAsync($"{Base}/vendors/{company}/cells", new { edits }, ct).Status(status);
 
         // Text cells: the second row repeating the cell above merges with it automatically; the first never merges upwards.
-        await reader.PostAsync($"{Base}/vendors/{company}/cells", new { edits = new[] { Edit(r1, "groupChat", "同一个群") } }, ct).Status(HttpStatusCode.Forbidden);
-        var sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells",
-            new { edits = new[] { Edit(r1, "groupChat", "同一个群"), Edit(r2, "groupChat", "同一个群") } }, ct).Ok();
-        var rows = sheet["rows"]!.AsArray();
-        Assert.Equal("同一个群", rows[1]!["groupChat"]!.GetValue<string>());
-        Assert.Equal(0, rows[0]!["mergeUp"]!.GetValue<int>() & 8);
-        Assert.Equal(8, rows[1]!["mergeUp"]!.GetValue<int>() & 8);
-        r1 = rows[0]!;
-        r2 = rows[1]!;
+        var stale = rows[0]!;
+        rows = await SaveAsync(CellEdit(rows[0]!, chat, "同一个群"), CellEdit(rows[1]!, chat, "同一个群"));
+        Assert.Equal("同一个群", TextOf(rows[1]!, chat));
+        Assert.False(MergedUp(rows[0]!, chat));
+        Assert.True(MergedUp(rows[1]!, chat));
 
-        // A stale row version conflicts; so do unknown columns, a blank project and the same cell twice.
-        await manager.PostAsync($"{Base}/vendors/{company}/cells",
-            new { edits = new[] { new { rowId = r1.Id(), expectedVersion = 1u, field = "remark", text = "旧" } } }, ct).Status(HttpStatusCode.Conflict);
-        await manager.PostAsync($"{Base}/vendors/{company}/cells", new { edits = new[] { Edit(r1, "nope", "x") } }, ct).Status(HttpStatusCode.BadRequest);
-        await manager.PostAsync($"{Base}/vendors/{company}/cells", new { edits = new[] { Edit(r1, "project", "  ") } }, ct).Status(HttpStatusCode.BadRequest);
-        await manager.PostAsync($"{Base}/vendors/{company}/cells",
-            new { edits = new[] { Edit(r1, "remark", "a"), Edit(r1, "remark", "b") } }, ct).Status(HttpStatusCode.BadRequest);
+        // A stale row version or unknown column conflicts; a missing column, a blank project and the same cell twice are refused.
+        await RefusedAsync(HttpStatusCode.Conflict, CellEdit(stale, chat, "旧"));
+        await RefusedAsync(HttpStatusCode.Conflict, CellEdit(rows[0]!, 999999, "x"));
+        await RefusedAsync(HttpStatusCode.BadRequest, new { rowId = rows[0]!.Id(), expectedVersion = rows[0]!["version"]!.GetValue<uint>(), field = "remark", text = "旧接口" });
+        await RefusedAsync(HttpStatusCode.BadRequest, CellEdit(rows[0]!, project, "  "));
+        await RefusedAsync(HttpStatusCode.BadRequest, CellEdit(rows[0]!, chat, "a"), CellEdit(rows[0]!, chat, "b"));
 
-        // People cells are plain text too: an edit stores it as typed.
-        sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
-        {
-            edits = new[]
-            {
-                Edit(r1, "internalWindow", "新人\n电话：13800000100"),
-                Edit(r1, "vendorWindow", "厂商人\n电话：13900000100"),
-            },
-        }, ct).Ok();
-        rows = sheet["rows"]!.AsArray();
-        Assert.Equal("新人\n电话：13800000100", rows[0]!["internalWindow"]!.GetValue<string>());
-        Assert.Equal("厂商人\n电话：13900000100", rows[0]!["vendorWindow"]!.GetValue<string>());
-
-        // Merging a people cell fills the lower cell with the same text and marks it merged; clearing the mark unmerges.
-        sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells", new
-        {
-            edits = new[] { Edit(rows[1]!, "internalWindow", "新人\n电话：13800000100", merge: true) },
-        }, ct).Ok();
-        rows = sheet["rows"]!.AsArray();
-        Assert.Equal(2, rows[1]!["mergeUp"]!.GetValue<int>() & 2);
-        sheet = await manager.PostAsync($"{Base}/vendors/{company}/cells", new { edits = new[] { Edit(rows[1]!, "internalWindow", merge: false) } }, ct).Ok();
-        Assert.Equal(0, sheet["rows"]![1]!["mergeUp"]!.GetValue<int>() & 2);
-        using var export = await manager.Http.GetAsync($"{Base}/vendors/{company}/export", ct);
-        Assert.Equal(HttpStatusCode.OK, export.StatusCode);
-
-        // Import carries the header note and merges repeated text cells.
-        var imported = await manager.PostAsync($"{Base}/vendors/{company}/import", new
-        {
-            rows = new object[]
-            {
-                new { rowNumber = 3, project = "丙", groupChat = "群" },
-                new { rowNumber = 4, project = "丁", groupChat = "群", mergeUp = 0 },
-            },
-            replaceRows = true, headerNote = "导入的表头说明",
-        }, ct).Ok();
-        Assert.Equal(2, imported["created"]!.GetValue<int>());
-        var after = await reader.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
-        Assert.Equal("导入的表头说明", after["headerNote"]!.GetValue<string>());
-        Assert.Equal(8, after["rows"]![1]!["mergeUp"]!.GetValue<int>() & 8);
-        Assert.Equal("导入的表头说明", (await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok())["headerNote"]!.GetValue<string>());
+        // People cells never merge by themselves, only when asked to; clearing the mark unmerges.
+        const string person = "新人\n电话：13800000100";
+        rows = await SaveAsync(CellEdit(rows[0]!, window, person), CellEdit(rows[1]!, window, person));
+        Assert.False(MergedUp(rows[1]!, window));
+        rows = await SaveAsync(CellEdit(rows[1]!, window, person, merge: true));
+        Assert.True(MergedUp(rows[1]!, window));
+        rows = await SaveAsync(CellEdit(rows[1]!, window, merge: false));
+        Assert.False(MergedUp(rows[1]!, window));
+        Assert.Equal(person, TextOf(rows[1]!, window));
     }
 
     [Fact(Timeout = 240_000)]
@@ -301,47 +265,41 @@ public sealed class OutsourceVendorContactSheetTests
         var other = await host.CreateVendorAsync(admin, "另一厂商", "vp_o", ct);
         var company = await host.CompanyIdOfAsync("vp_v", ct);
         var otherCompany = await host.CompanyIdOfAsync("vp_o", ct);
-        await host.CreateInternalUserAsync("vp_mgr", "Manager#2026", ["outsource:contact_view", "outsource:contact_manage", "outsource:contact_export"], null, ct);
-        var manager = admin;
-        await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "电控" }, ct).Ok();
-        await manager.PostAsync($"{Base}/vendors/{company}/rows", new { project = "机构" }, ct).Ok();
-        await manager.PostAsync($"{Base}/vendors/{otherCompany}/rows", new { project = "别家" }, ct).Ok();
+        var department = await DepartmentWithRowsAsync(host, admin, company, ct, "电控", "机构");
+        await DepartmentWithRowsAsync(host, admin, otherCompany, ct, "别家");
+        var project = ColumnOf(department, "internalColumns", "项目");
+        var vendorProject = ColumnOf(department, "vendorColumns", "厂商项目名");
 
-        // Header note: the vendor writes it with the sheet version; a stale version conflicts; internal staff see it.
-        var mine = await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok();
-        var version = mine["version"]!.GetValue<uint>();
-        var saved = await vendor.PutAsync("/api/v1/oem/contacts/header-note", new { headerNote = "网址：http://vendor.invalid", expectedVersion = version }, ct).Ok();
+        // Header note: the vendor writes its own with the department version; a stale version conflicts; internal staff see it.
+        var departmentId = department.Id();
+        var version = (await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok())["departments"]![0]!["version"]!.GetValue<uint>();
+        var saved = (await vendor.PutAsync("/api/v1/oem/contacts/header-note",
+            new { headerNote = "网址：http://vendor.invalid", expectedVersion = version, departmentId }, ct).Ok())["departments"]![0]!;
         Assert.Equal("网址：http://vendor.invalid", saved["vendorHeaderNote"]!.GetValue<string>());
         Assert.Equal("", saved["headerNote"]!.GetValue<string>());
-        await vendor.PutAsync("/api/v1/oem/contacts/header-note", new { headerNote = "旧", expectedVersion = version }, ct).Status(HttpStatusCode.Conflict);
-        var internalView = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
+        await vendor.PutAsync("/api/v1/oem/contacts/header-note", new { headerNote = "旧", expectedVersion = version, departmentId }, ct).Status(HttpStatusCode.Conflict);
+        var internalView = (await admin.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok())["departments"]![0]!;
         Assert.Equal("网址：http://vendor.invalid", internalView["vendorHeaderNote"]!.GetValue<string>());
-        Assert.Equal("", internalView["headerNote"]!.GetValue<string>());
-        // Internal staff keep their own note apart from the vendor's, and can also write the vendor-side one.
-        var ours = await manager.PutAsync($"{Base}/vendors/{company}/header-note", new { headerNote = "我们的说明" }, ct).Ok();
-        Assert.Equal("我们的说明", ours["headerNote"]!.GetValue<string>());
-        Assert.Equal("网址：http://vendor.invalid", ours["vendorHeaderNote"]!.GetValue<string>());
-        Assert.Equal("我们的说明", (await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok())["headerNote"]!.GetValue<string>());
+        // Another vendor's department is not reachable.
+        await other.PutAsync("/api/v1/oem/contacts/header-note", new { headerNote = "越权", departmentId }, ct).Status(HttpStatusCode.NotFound);
 
         // Project names: the vendor sets its own name on its rows; the internal project stays; the internal sheet shows both.
-        var rows = saved["rows"]!.AsArray();
-        var target = new[] { new { rowId = rows[0]!["id"]!.GetValue<ulong>(), expectedVersion = rows[0]!["version"]!.GetValue<uint>() } };
-        var named = await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects", new { rows = target, vendorProject = "E-Ctrl" }, ct).Ok();
-        Assert.Equal("电控", named["rows"]![0]!["project"]!.GetValue<string>());
-        Assert.Equal("E-Ctrl", named["rows"]![0]!["vendorProject"]!.GetValue<string>());
-        await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects", new { rows = target, vendorProject = "X" }, ct).Status(HttpStatusCode.Conflict);
-        internalView = await manager.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok();
-        Assert.Equal("E-Ctrl", internalView["rows"]![0]!["vendorProject"]!.GetValue<string>());
+        object Target(JsonNode row) => new { rowId = row.Id(), expectedVersion = row["version"]!.GetValue<uint>() };
+        var target = new[] { Target(saved["rows"]![0]!) };
+        var named = (await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects",
+            new { rows = target, vendorProject = "E-Ctrl", columnId = vendorProject }, ct).Ok())["departments"]![0]!["rows"]![0]!;
+        Assert.Equal("电控", TextOf(named, project));
+        Assert.Equal("E-Ctrl", TextOf(named, vendorProject));
+        await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects", new { rows = target, vendorProject = "X", columnId = vendorProject }, ct).Status(HttpStatusCode.Conflict);
+        internalView = (await admin.GetAsync($"{Base}/vendors/{company}/sheet", ct).Ok())["departments"]![0]!;
+        Assert.Equal("E-Ctrl", TextOf(internalView["rows"]![0]!, vendorProject));
 
         // Another vendor's row can never be written, and an over-long name is refused.
-        var foreign = (await other.GetAsync("/api/v1/oem/contacts", ct).Ok())["rows"]![0]!;
+        var foreign = (await other.GetAsync("/api/v1/oem/contacts", ct).Ok())["departments"]![0]!["rows"]![0]!;
         await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects",
-            new { rows = new[] { new { rowId = foreign["id"]!.GetValue<ulong>(), expectedVersion = foreign["version"]!.GetValue<uint>() } }, vendorProject = "越权" }, ct)
-            .Status(HttpStatusCode.Conflict);
-        var fresh = (await vendor.GetAsync("/api/v1/oem/contacts", ct).Ok())["rows"]![0]!;
+            new { rows = new[] { Target(foreign) }, vendorProject = "越权", columnId = vendorProject }, ct).Status(HttpStatusCode.Conflict);
         await vendor.PutAsync("/api/v1/oem/contacts/vendor-projects",
-            new { rows = new[] { new { rowId = fresh["id"]!.GetValue<ulong>(), expectedVersion = fresh["version"]!.GetValue<uint>() } }, vendorProject = new string('长', 65) }, ct)
-            .Status(HttpStatusCode.BadRequest);
+            new { rows = new[] { Target(named) }, vendorProject = new string('长', 65), columnId = vendorProject }, ct).Status(HttpStatusCode.BadRequest);
     }
 
     [Fact(Timeout = 180_000)]
@@ -1005,11 +963,7 @@ public sealed class OutsourceVendorContactSheetTests
         await none.PutAsync($"{Base}/vendors/{company}/departments/order", new { departmentIds = reversed }, ct).Status(HttpStatusCode.Forbidden);
         await buy.PutAsync($"{Base}/vendors/{company}/departments/order", new { departmentIds = reversed }, ct).Ok();
 
-        // Whole-sheet operations (department-less rows, sheet notes, importing rows, copying a whole sheet) stay with administrators.
-        await ctrl.PostAsync($"{Base}/vendors/{company}/rows", new { project = "无部门" }, ct).Status(HttpStatusCode.Forbidden);
-        await ctrl.PutAsync($"{Base}/vendors/{company}/header-note", new { headerNote = "x" }, ct).Status(HttpStatusCode.Forbidden);
-        await ctrl.PostAsync($"{Base}/vendors/{company}/import", new { rows = new[] { new { rowNumber = 1, project = "导入" } } }, ct).Status(HttpStatusCode.Forbidden);
-        await ctrl.PostAsync($"{Base}/vendors/{otherCompany}/copy", new { sourceVendorId = company }, ct).Status(HttpStatusCode.Forbidden);
+        // Replacing another vendor's whole sheet stays with administrators.
         await ctrl.PostAsync($"{Base}/vendors/{company}/copy-to", new { targetVendorIds = new[] { otherCompany }, mode = "replace" }, ct).Status(HttpStatusCode.Forbidden);
         await none.PostAsync($"{Base}/vendors/{company}/copy-to", new { targetVendorIds = new[] { otherCompany }, mode = "fillMissing" }, ct).Status(HttpStatusCode.BadRequest);
 

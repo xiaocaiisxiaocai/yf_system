@@ -927,6 +927,7 @@ export interface OemCompanyContactUpsert {
   sortNo?: number | null
   outsourceRecipient?: boolean | null
   expectedEmail?: string | null
+  transferRecipient?: boolean | null
 }
 
 export interface OemCompanyExportRow {
@@ -1475,10 +1476,9 @@ export interface OutsourceCcUserResponse {
 export interface OutsourceCellEdit {
   rowId: number
   expectedVersion: number
-  field?: string | null
+  columnId?: number | null
   text?: string | null
   merge?: boolean | null
-  columnId?: number | null
   mergeLeft?: boolean | null
 }
 
@@ -1695,6 +1695,7 @@ export interface OutsourceFieldOrderRequest {
 export interface OutsourceFieldRoleOption {
   id: number
   name: string
+  canFill: boolean
 }
 
 export interface OutsourceFieldSettingResponse {
@@ -1744,6 +1745,7 @@ export interface OutsourceFieldUserOption {
   id: number
   employeeNo: string
   realName: string
+  canFill: boolean
 }
 
 export interface OutsourceFunctionSpecFileResponse {
@@ -1980,11 +1982,6 @@ export interface OutsourceSendQueueResponse {
   blockedTypeCodes: Array<string>
 }
 
-export interface OutsourceSheetCopyRequest {
-  sourceVendorId: number
-  replaceRows: boolean
-}
-
 export interface OutsourceSheetCopyToRequest {
   targetVendorIds?: Array<number> | null
   mode?: string | null
@@ -1997,7 +1994,6 @@ export interface OutsourceSheetCopyToResponse {
 export interface OutsourceSheetHeaderNoteUpdate {
   headerNote?: string | null
   expectedVersion?: number | null
-  vendorSide: boolean
   departmentId?: number | null
 }
 
@@ -2017,29 +2013,7 @@ export interface OutsourceSheetImportPreviewRow {
 }
 
 export interface OutsourceSheetImportRequest {
-  rows?: Array<OutsourceSheetImportRow> | null
-  replaceRows: boolean
-  headerNote?: string | null
   sheets?: Array<OutsourceContactImportSheet> | null
-}
-
-export interface OutsourceSheetImportRow {
-  rowNumber: number
-  project?: string | null
-  internalWindow?: string | null
-  internalManager?: string | null
-  groupChat?: string | null
-  remark?: string | null
-  internalNote?: string | null
-  vendorWindow?: string | null
-  vendorManager?: string | null
-  mergeUp: number
-  vendorProject?: string | null
-  handoff?: string | null
-}
-
-export interface OutsourceSheetRowOrderRequest {
-  rowIds?: Array<number> | null
 }
 
 export interface OutsourceSheetRowResponse {
@@ -2057,20 +2031,6 @@ export interface OutsourceSheetRowResponse {
   vendorManager: string
   vendorProject: string
   handoff: string
-}
-
-export interface OutsourceSheetRowUpsert {
-  project?: string | null
-  internalNote?: string | null
-  groupChat?: string | null
-  remark?: string | null
-  internalWindow?: string | null
-  internalManager?: string | null
-  vendorWindow?: string | null
-  vendorManager?: string | null
-  expectedVersion?: number | null
-  vendorProject?: string | null
-  handoff?: string | null
 }
 
 export interface OutsourceSheetSaveCell {
@@ -3358,7 +3318,6 @@ export interface ApiResponses {
   "POST /outsource/contacts/vendors/{vendorId}/cells": OutsourceVendorSheetResponse
   "DELETE /outsource/contacts/vendors/{vendorId}/columns/{columnId}": OutsourceVendorSheetResponse
   "PUT /outsource/contacts/vendors/{vendorId}/columns/{columnId}": OutsourceVendorSheetResponse
-  "POST /outsource/contacts/vendors/{vendorId}/copy": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/copy-to": OutsourceSheetCopyToResponse
   "POST /outsource/contacts/vendors/{vendorId}/departments": OutsourceVendorSheetResponse
   "PUT /outsource/contacts/vendors/{vendorId}/departments/order": OutsourceVendorSheetResponse
@@ -3368,14 +3327,9 @@ export interface ApiResponses {
   "PUT /outsource/contacts/vendors/{vendorId}/departments/{departmentId}/columns/order": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/departments/{departmentId}/rows": OutsourceVendorSheetResponse
   "GET /outsource/contacts/vendors/{vendorId}/export": Blob
-  "PUT /outsource/contacts/vendors/{vendorId}/header-note": OutsourceVendorSheetResponse
   "POST /outsource/contacts/vendors/{vendorId}/import": AdminImportResponse
   "POST /outsource/contacts/vendors/{vendorId}/import/preview": OutsourceSheetImportPreviewResponse
-  "POST /outsource/contacts/vendors/{vendorId}/rows": OutsourceSheetRowResponse
-  "PUT /outsource/contacts/vendors/{vendorId}/rows/order": EmptyResponse
   "DELETE /outsource/contacts/vendors/{vendorId}/rows/{id}": EmptyResponse
-  "PUT /outsource/contacts/vendors/{vendorId}/rows/{id}": OutsourceSheetRowResponse
-  "POST /outsource/contacts/vendors/{vendorId}/rows/{id}/duplicate": OutsourceSheetRowResponse
   "POST /outsource/contacts/vendors/{vendorId}/save": OutsourceVendorSheetResponse
   "GET /outsource/contacts/vendors/{vendorId}/sheet": OutsourceVendorSheetResponse
   "GET /outsource/fields": OutsourceFieldLayoutResponse

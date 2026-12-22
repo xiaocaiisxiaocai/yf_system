@@ -154,7 +154,13 @@ public sealed class SupplierWithdrawalTests
         Assert.NotNull(await files.StreamAsync(Context(Supplier), 3001, inline: false, ct));
 
         // Internal deletion also covers a withdrawn file.
-        await database.SeedAsync("UPDATE files SET status='WITHDRAWN' WHERE id=3001", ct);
+        await database.SeedAsync("""
+            UPDATE files SET status='WITHDRAWN' WHERE id=3001;
+            INSERT INTO email_outbox(id,event_type,project_id,dedupe_key,recipient_user_id,recipient_email,subject,body,status,retry_count,next_attempt_at,created_at)
+            VALUES(4,'FILE_UPLOADED',1001,'file-summary:deleted',102,'other@example.invalid','摘要',
+                 '项目：P\n\n- in-time.step\n  http://x/projects/1001?tab=files&target=3001\n  上传人：账号 wd-supplier\n',
+                 'PENDING',0,UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,UTC_TIMESTAMP(3));
+            """, ct);
         await files.DeleteAsync(Context(Admin), 3001, ct);
         var deletedBatchError = await Assert.ThrowsAsync<ApiException>(
             () => files.BatchDownloadAsync(Context(Supplier), new BatchDownloadRequest([3001]), ct));
@@ -164,6 +170,8 @@ public sealed class SupplierWithdrawalTests
         await using (var conn = await database.Database.OpenAsync(ct))
         {
             Assert.Equal("DELETED", await conn.ExecuteScalarAsync<string>("SELECT status FROM files WHERE id=3001"));
+            // Its entry leaves the summary that is still waiting to be sent.
+            Assert.Equal("CANCELLED", await conn.ExecuteScalarAsync<string>("SELECT status FROM email_outbox WHERE id=4"));
             Assert.Equal(1, await conn.ExecuteScalarAsync<int>(
                 "SELECT COUNT(*) FROM audit_logs WHERE action='FILE_RESTORE' AND target_id='3001' AND user_id=201"));
         }
@@ -268,6 +276,21 @@ public sealed class SupplierWithdrawalTests
         await AssertRefused(403, "只能撤回本账号发表的留言", () => service.WithdrawAsync(conn, Supplier, 4003, null, ct));
         await AssertRefused(409, "项目当前不可撤回留言", () => service.WithdrawAsync(conn, Supplier, 4004, null, ct));
         await AssertRefused(403, null, () => service.WithdrawAsync(conn, Owner, 4005, null, ct));
+
+        await conn.ExecuteAsync("""
+            INSERT INTO email_outbox(id,event_type,project_id,dedupe_key,recipient_user_id,recipient_email,subject,body,status,retry_count,next_attempt_at,created_at)
+            VALUES(2,'MESSAGE_CREATED',1001,'message-summary:deleted',102,'other@example.invalid','留言',
+                   CONCAT('项目：P\n\n',
+                          '- 留言人：账号 wd-supplier\n  内容：很久以前的留言\n  http://x/projects/1001?tab=messages&target=4002\n',
+                          '- 留言人：账号 wd-supplier-peer\n  内容：同事的留言\n  http://x/projects/1001?tab=messages&target=4003\n'),
+                   'PENDING',0,UTC_TIMESTAMP(3)+INTERVAL 1 MINUTE,UTC_TIMESTAMP(3))
+            """);
+        // An internal deletion takes the message out of a waiting summary as well and keeps the other entries.
+        await service.DeleteAsync(conn, Admin, 4002, null, ct);
+        var remaining = await conn.QuerySingleAsync<(string Status, string Body)>("SELECT status,body FROM email_outbox WHERE id=2");
+        Assert.Equal("PENDING", remaining.Status);
+        Assert.DoesNotContain("target=4002", remaining.Body);
+        Assert.Contains("target=4003", remaining.Body);
 
         await service.WithdrawAsync(conn, Supplier, 4001, null, ct);
         await AssertRefused(404, null, () => service.WithdrawAsync(conn, Supplier, 4001, null, ct));

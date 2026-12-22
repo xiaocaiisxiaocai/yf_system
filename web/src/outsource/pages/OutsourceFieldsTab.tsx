@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, Empty, Form, Input, Message, Modal, Radio, Select, Space, Switch, Tag, Tooltip } from '@arco-design/web-react'
+import { Alert, Button, Empty, Form, Input, Message, Modal, Radio, Select, Space, Switch, Tag, Tooltip } from '@arco-design/web-react'
 import type { TableColumnProps } from '@arco-design/web-react'
 import { IconArrowDown, IconArrowUp } from '@arco-design/web-react/icon'
 import http from '../../api/client'
@@ -25,6 +25,7 @@ const SCOPE_OPTIONS = [
   { label: '指定人员', value: 'USERS' },
   { label: '内部不填写', value: 'NONE' },
 ]
+const NO_FILL = '（无填写权限）'
 
 /**
  * Who fills each column of the outsourcing list in and what vendors see (外协清单契约 → 栏位设定). Columns are not added
@@ -165,6 +166,10 @@ function FieldDialog({ field, roles, users, saving, onClose, onSave, canAccess }
   const [form] = Form.useForm()
   const dataType = Form.useWatch('dataType', form) as string | undefined
   const scope = Form.useWatch('editorScope', form) as string | undefined
+  const roleIds = Form.useWatch('editorRoleIds', form) as number[] | undefined
+  const userIds = Form.useWatch('editorUserIds', form) as number[] | undefined
+  const unable = scope === 'ROLES' ? roles.filter((role) => !role.canFill && roleIds?.includes(role.id)).map((role) => role.name)
+    : scope === 'USERS' ? users.filter((user) => !user.canFill && userIds?.includes(user.id)).map((user) => user.realName) : []
   const custom = field !== null && !field.builtIn
   const scopeAllowed = canAccess && field?.editorScopeAllowed === true
   useEffect(() => {
@@ -214,15 +219,16 @@ function FieldDialog({ field, roles, users, saving, onClose, onSave, canAccess }
         </Form.Item>
         {scope === 'ROLES' && <Form.Item field="editorRoleIds" label="可填写的角色"
           rules={[{ required: true, type: 'array', minLength: 1, message: '请至少选择一个角色' }]}>
-          <Select aria-label="可填写的角色" mode="multiple" showSearch options={roles.map((role) => ({ label: role.name, value: role.id }))} />
+          <Select aria-label="可填写的角色" mode="multiple" showSearch options={roles.map((role) => ({ label: role.name + (role.canFill ? '' : NO_FILL), value: role.id }))} />
         </Form.Item>}
         {scope === 'USERS' && <Form.Item field="editorUserIds" label="可填写的人员"
           rules={[{ required: true, type: 'array', minLength: 1, message: '请至少选择一位人员' }]}>
           <Select aria-label="可填写的人员" mode="multiple" showSearch
             filterOption={(input, option) => String((option as { props?: { children?: unknown } })?.props?.children ?? '').toLowerCase().includes(input.trim().toLowerCase())}>
-            {users.map((user) => <Select.Option key={user.id} value={user.id}>{`${user.realName}（${user.employeeNo}）`}</Select.Option>)}
+            {users.map((user) => <Select.Option key={user.id} value={user.id}>{`${user.realName}（${user.employeeNo}）${user.canFill ? '' : NO_FILL}`}</Select.Option>)}
           </Select>
         </Form.Item>}
+        {unable.length > 0 && <Alert type="warning" content={`${unable.join('、')}没有「查看外发工令」或「填写栏位」权限，保存后仍不能填写此栏位。`} />}
       </>}
       <EnterSubmit />
     </Form>

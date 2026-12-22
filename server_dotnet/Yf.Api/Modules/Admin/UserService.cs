@@ -690,8 +690,6 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
         var hasHistory = await context.Files.AnyAsync(x => x.UploaderId == id, ct)
             || await context.Messages.AnyAsync(x => x.SenderId == id || x.DeletedBy == id, ct)
             || await context.UploadSessions.AnyAsync(x => x.UploaderId == id, ct)
-            || await context.Projects.AnyAsync(x => x.CreatedBy == id, ct)
-            || await context.ProjectStatusLogs.AnyAsync(x => x.OperatorId == id, ct)
             || await context.MessageReads.AnyAsync(x => x.UserId == id, ct)
             || await context.CollaborationReads.AnyAsync(x => x.UserId == id, ct)
             || await context.Suppliers.AnyAsync(x => x.CreatedBy == id, ct)
@@ -714,7 +712,16 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
             || await context.OemFlowInstances.AnyAsync(x => x.InitiatorUserId == id, ct)
             || await context.OemFlowTasks.AnyAsync(x => x.ApproverUserId == id || x.ReassignedBy == id, ct)
             || await context.OemUploadSessions.AnyAsync(x => x.UploaderRealm == "internal" && x.UploaderId == id, ct)
-            || await context.OemDownloadSessions.AnyAsync(x => x.ActorRealm == "internal" && x.ActorId == id, ct);
+            || await context.OemDownloadSessions.AnyAsync(x => x.ActorRealm == "internal" && x.ActorId == id, ct)
+            // Outsourcing and backup records keep only the account id (no name snapshot, no foreign key): deleting the account
+            // would leave the change history and mail records without a name.
+            || await context.OutsourceItems.AnyAsync(x => x.CreatedBy == id || x.ModifiedBy == id, ct)
+            || await context.OutsourceItemChanges.AnyAsync(x => x.ActorUserId == id, ct)
+            || await context.OutsourceMailBatches.AnyAsync(x => x.CreatedBy == id, ct)
+            || await context.OutsourceMails.AnyAsync(x => x.CreatedBy == id, ct)
+            || await context.OutsourceVendorContactSheets.AnyAsync(x => x.UpdatedBy == id, ct)
+            || await context.OutsourceVendorContactRows.AnyAsync(x => x.UpdatedBy == id, ct)
+            || await context.DatabaseBackupRuns.AnyAsync(x => x.RequestedBy == id, ct);
         if (hasHistory) throw ApiException.BadRequest("该账号仍有业务或历史记录，请停用账号，不要删除");
     }
 
