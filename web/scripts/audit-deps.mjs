@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const allowlistPath = join(here, 'audit-allowlist.json')
 const strict = process.argv.includes('--strict')
+// Mirrors (e.g. npmmirror) may not serve the audit endpoint, so the report always comes from the official registry.
+const auditRegistry = 'https://registry.npmjs.org'
 
 function loadAllowlist() {
   const raw = JSON.parse(readFileSync(allowlistPath, 'utf8'))
@@ -25,7 +27,7 @@ function loadAllowlist() {
 function runAudit() {
   // A single command string keeps Windows (`npm.cmd`) and Linux working without shell-escaping arguments.
   try {
-    return JSON.parse(execSync('npm audit --include=dev --json', {
+    return JSON.parse(execSync(`npm audit --include=dev --json --registry=${auditRegistry}`, {
       encoding: 'utf8',
       maxBuffer: 64 * 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],

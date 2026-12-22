@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
+using Yf.Api.Modules.Files;
 using Yf.Api.Modules.Oem.Common;
 
 namespace Yf.Api.Modules.Outsource;
@@ -13,8 +14,9 @@ public sealed record SpecEventRequest(string Action, string Result, string Ticke
 public sealed record SpecBatchDownloadRequest(ulong[]? FileIds);
 
 /// <summary>Only explicit HTTP requests enter this service. Background warm-ups never count as user activity.</summary>
-public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, AuditService audit)
+public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, AuditService audit, SpecTransferGuard transfers)
 {
+    private readonly SpecTransferGuard transfers = transfers;
     private const string Open = "OEM_SPEC_OPEN";
     private const string List = "OEM_SPEC_LIST";
     private sealed record Snapshot(ulong ItemId, string? WorkOrderNo, ulong? VendorId, string? VendorName,
@@ -48,6 +50,7 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
     internal async Task<SpecArchiveResponse> ArchiveAsync(HttpContext context, OemActor actor, ulong id, ulong fileId,
         Func<Task<(OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing, bool CanPreview)>> load, CancellationToken ct)
     {
+        transfers.RequirePreview(actor);
         (OutsourceFunctionSpecContent Content, SpecArchiveResponse Listing, bool CanPreview) archive;
         try { archive = await load(); }
         catch
@@ -101,6 +104,9 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
     internal async Task<IResult> OpenAsync(HttpContext context, OemActor actor, ulong id, ulong fileId,
         Func<Task<OutsourceFunctionSpecContent>> load, CancellationToken ct)
     {
+        // Refused before any file is fetched, extracted or audited.
+        transfers.RequirePreview(actor);
+        var lease = transfers.AcquireStream(actor);
         OutsourceFunctionSpecContent? content = null;
         Stream stream;
         try
@@ -126,6 +132,7 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         }
         catch
         {
+            lease.Dispose();
             if (content?.TemporaryDirectory is { } directory) SpecArchiveService.DeleteTemporary(directory);
             await RecordAsync(actor, id, fileId, content?.SpecificationName, content, false, CancellationToken.None);
             throw;
@@ -133,10 +140,11 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         try
         {
             await IssueTicketAsync(context, actor, id, fileId, content, ct);
-            return Results.File(stream, content.ContentType, enableRangeProcessing: content.Mesh == null);
+            return new GuardedFileResult(Results.File(stream, content.ContentType, enableRangeProcessing: content.Mesh == null), lease);
         }
         catch
         {
+            lease.Dispose();
             await stream.DisposeAsync();
             throw;
         }
@@ -144,8 +152,11 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
 
     // Only the download endpoint can attest to server delivery. A browser preview receipt cannot.
     internal IResult Download(OemActor actor, ulong id, ulong fileId, Func<Task<OutsourceFunctionSpecContent>> load,
-        int? entryId = null, string? archiveVersion = null) =>
-        new DownloadResult(this, actor, id, fileId, load, entryId, archiveVersion);
+        int? entryId = null, string? archiveVersion = null)
+    {
+        transfers.RequireDownload(actor);
+        return new DownloadResult(this, actor, id, fileId, load, entryId, archiveVersion);
+    }
 
     private const int MaxBatchFiles = 100;
     private const long MaxBatchBytes = 500L * 1024 * 1024;
@@ -156,6 +167,7 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
     {
         if (request.FileIds is not { Length: >= 1 and <= MaxBatchFiles } requested)
             throw ApiException.BadRequest($"每次请选择 1 到 {MaxBatchFiles} 个文件");
+        transfers.RequireDownload(actor);
         return new BatchDownloadResult(this, actor, id, requested.Distinct().ToArray(), load);
     }
 
@@ -165,6 +177,7 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
         public async Task ExecuteAsync(HttpContext context)
         {
             var ct = context.RequestAborted;
+            using var lease = owner.transfers.AcquireStream(actor);
             if (!await BatchSlots.WaitAsync(0, ct))
                 throw new ApiException(503, 50301, "批量下载繁忙，请稍后重试");
             string? directory = null;
@@ -210,8 +223,7 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
                 await using var output = File.OpenRead(zipPath);
                 var workOrderNo = attempted.Values.First()?.WorkOrderNo;
                 var downloadName = $"功能规范书-{workOrderNo ?? id.ToString(System.Globalization.CultureInfo.InvariantCulture)}.zip";
-                await Results.File(output, "application/zip", downloadName).ExecuteAsync(context);
-                success = context.Response.StatusCode == StatusCodes.Status200OK && !ct.IsCancellationRequested;
+                success = await SendAsync(context, Results.File(output, "application/zip", downloadName), lease);
             }
             finally
             {
@@ -231,6 +243,7 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
     {
         public async Task ExecuteAsync(HttpContext context)
         {
+            using var lease = owner.transfers.AcquireStream(actor);
             OutsourceFunctionSpecContent? content = null;
             var success = false;
             try
@@ -241,8 +254,7 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
                 await using var stream = new FileStream(content.Path, FileMode.Open, FileAccess.Read,
                     FileShare.Read | FileShare.Delete, 81920, useAsync: true);
                 // One request per file, without Range or a preview ticket. Never serve an active document inline.
-                await Results.File(stream, "application/octet-stream", content.FileName).ExecuteAsync(context);
-                success = context.Response.StatusCode == StatusCodes.Status200OK && !context.RequestAborted.IsCancellationRequested;
+                success = await SendAsync(context, Results.File(stream, "application/octet-stream", content.FileName), lease);
             }
             finally
             {
@@ -251,6 +263,18 @@ public sealed class SpecAccessAudit(IDbContextFactory<YfDbContext> factory, Audi
                     download: true, entryId, archiveVersion);
             }
         }
+    }
+
+    /// <summary>Sends the file under the stalled-transfer watchdog; true only when the whole body was delivered.</summary>
+    private static async Task<bool> SendAsync(HttpContext context, IResult file, IDisposable lease)
+    {
+        var completed = false;
+        await new GuardedFileResult(file, lease, onFinished: (_, outcome) =>
+        {
+            completed = outcome.Completed;
+            return Task.CompletedTask;
+        }).ExecuteAsync(context);
+        return completed && context.Response.StatusCode == StatusCodes.Status200OK;
     }
 
     private static string Hash(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));

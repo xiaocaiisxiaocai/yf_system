@@ -70,6 +70,8 @@ public sealed class OutsourceRevertToSentTests
         await database.ExecuteAsync("""
             INSERT INTO mes_function_specs(work_order_no,specification_id,specification_name,work_id,label_json,approved,fingerprint,fetched_at)
             VALUES('V1','S1','新规范','W1','{}',1,'fp-new',UTC_TIMESTAMP(3));
+            INSERT INTO mes_function_spec_files(work_order_no,sort,file_name,url,cache_path)
+            VALUES('V1',0,'图纸.pdf','http://ipms.invalid/1','ipms-specs/0123456789abcdef0123456789abcdef.pdf');
             """, ct);
 
         // Without the permission nothing happens; items never sent cannot be reverted.
@@ -88,6 +90,9 @@ public sealed class OutsourceRevertToSentTests
         Assert.Empty(reverted.ChangedFields ?? []);
         await using var connection = await database.Database.OpenAsync(ct);
         Assert.Equal(0, await connection.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM mes_function_specs WHERE work_order_no='V1'"));
+        // The replaced version is archived with its cached file, exactly as a sync does.
+        var archived = await connection.ExecuteScalarAsync<string>("SELECT snapshot FROM mes_function_spec_revisions WHERE work_order_no='V1' AND fingerprint='fp-new'");
+        Assert.Contains("ipms-specs/0123456789abcdef0123456789abcdef.pdf", archived);
         Assert.Equal(1, await connection.ExecuteScalarAsync<int>(
             "SELECT COUNT(*) FROM audit_logs WHERE action='OUTSOURCE_ITEM_REVERT_TO_SENT' AND target_id=@id", new { id = edited.Id }));
         Assert.Equal(1, await connection.ExecuteScalarAsync<int>(

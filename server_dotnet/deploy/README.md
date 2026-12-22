@@ -135,6 +135,8 @@
 
 备份包含当前程序、协作 `StorageRoot`、外部 JSON 配置、数据库表、触发器、存储过程和事件；不复制独立 `OemStorageRoot`。脚本仍把 OEM 根纳入路径隔离，禁止备份目录位于其中或包含它。`mysqldump` 使用 `--single-transaction --routines --triggers --events`，因此备份账号除 `SELECT`、`SHOW VIEW`、`TRIGGER` 外还需要目标库的 `EVENT` 权限（导出存储过程需能读取其定义），缺少时备份失败，日志见备份目录 `dump.stderr.log`。备份目录用清单记录文件 SHA-256；manifest 会显式标记 `containsSecrets=true`、`protection=restricted-acl`。它同时包含数据库凭据、JWT/SMTP 等密钥、业务数据和协作上传文件，目录 ACL 只解决本机访问控制，不是静态加密；必须放在网站目录之外受限且已启用 BitLocker、EFS 或等效受控加密的备份介质上，限制管理员/备份账号访问，不提交源码库，不通过普通文件共享长期暴露，并按保留策略安全清除。Restore 默认使用新的空 OEM 根并写入存储核对标记；由于 OEM 文件不备份，核对后历史 OEM 文件会被永久标记为 `MISSING_UNVERIFIED`，不可再交付（不是“暂时不可交付”）。只有沿用现有 OEM 根时（见下文 `-ReuseOemStorage`），备份时仍在盘上的文件才能继续交付。
 
+停止应用池之前，脚本会估算本次复制所需空间（Backup/Upgrade：程序、文件存储和数据库表数据；Upgrade 另加新程序包；Restore：备份中的文件存储和程序），按磁盘合并并各留 1 GB 余量，不足时直接退出，网站保持运行。Restore 导入数据库所需的 MySQL 磁盘空间不在估算内。
+
 维护脚本**不做备份轮转**：每次 Backup/Upgrade 都要求新的空 `-BackupDirectory`，完整复制程序和全部存储文件，旧备份不会被自动删除，磁盘占用随次数线性增长。按组织保留策略人工清理：先确认更新的备份已通过清单校验（或已成功恢复演练）且不再是某次迁移的回退基线，再删除整个旧备份目录，例如 `Remove-Item -LiteralPath 'E:\YfBackups\2026-09-11-before-upgrade' -Recurse`。不要只删除其中的 `database.sql` 或 `storage`，否则该备份的清单校验会失败、无法恢复；也不要把清理写成自动任务而误删仍需要的回退点。（开发机 `scripts/restart-dev.ps1` 的 `before-restart.sql` 仅默认保留最近 5 份，由 `-KeepBackups` 调整，与本节正式备份无关。）保留明文目录格式是为了维持现有跨机恢复合同；复制到其他介质前由运维层负责加密。远程数据库必须先满足上面的 `VerifyFull` 证书身份验证要求，不能依靠网络边界代替传输加密。
 
 ### Upgrade

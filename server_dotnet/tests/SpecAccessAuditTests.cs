@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
 using Yf.Api.Modules.Oem.Common;
@@ -31,7 +30,7 @@ public sealed class SpecAccessAuditTests
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("spec_entries", ct);
         await database.InitializeAsync(ct);
         var factory = EfTestSupport.DbContextFactory(database.Options);
-        var audit = new SpecAccessAudit(factory, new AuditService([]));
+        var audit = new SpecAccessAudit(factory, new AuditService([]), new SpecTransferGuard(new()));
         var actor = new OemAccountActor(42, "V42", 7, "session");
         var http = new DefaultHttpContext();
         var version = new string('A', 64);
@@ -69,8 +68,7 @@ public sealed class SpecAccessAuditTests
                 var member = new OutsourceFunctionSpecContent(path, "render.pdf", "application/pdf", WorkOrderNo: "W1",
                     OriginalFileName: $"图纸.rar/目录{entryId}/render.pdf", EntryId: entryId, ArchiveVersion: hash, TemporaryDirectory: directory);
                 var result = await audit.OpenAsync(http, actor, 99, 10, () => Task.FromResult(member), ct);
-                await using (var stream = Assert.IsType<FileStreamHttpResult>(result).FileStream)
-                    Assert.Equal(6, stream.Length);
+                Assert.Equal(6, await DeliverAsync(http, result));
                 Assert.False(Directory.Exists(directory));
                 await ReportRenderedAsync();
             }
@@ -98,6 +96,16 @@ public sealed class SpecAccessAuditTests
         Assert.Empty((await Reads(parent + "&entryId=2&archiveVersion=" + previous)).List);
     }
 
+    /// <summary>Sends the guarded stream, which closes the file and frees its slot; returns the delivered bytes.</summary>
+    private static async Task<long> DeliverAsync(HttpContext http, IResult result)
+    {
+        using var body = new MemoryStream();
+        http.RequestServices = SpecTransferGuardTests.Services;
+        http.Response.Body = body;
+        await Assert.IsType<Yf.Api.Modules.Files.GuardedFileResult>(result).ExecuteAsync(http);
+        return body.Length;
+    }
+
     [Fact]
     public void RecordFiltersTranslateToMySqlWithoutReadingUnrelatedJsonFields()
     {
@@ -117,7 +125,7 @@ public sealed class SpecAccessAuditTests
         await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("spec_access", ct);
         await database.InitializeAsync(ct);
         var factory = EfTestSupport.DbContextFactory(database.Options);
-        var audit = new SpecAccessAudit(factory, new AuditService([]));
+        var audit = new SpecAccessAudit(factory, new AuditService([]), new SpecTransferGuard(new()));
         var actor = new OemAccountActor(42, "V42", 7, "session");
         var other = new InternalOemActor(new CurrentUser(42, "E42", UserTypes.Internal, null), "internal");
         var http = new DefaultHttpContext();
@@ -128,7 +136,7 @@ public sealed class SpecAccessAuditTests
             var content = new OutsourceFunctionSpecContent(path, "sample.pdf", "application/pdf",
                 Version: "v1", SpecificationName: "sample", WorkOrderNo: "W1");
             var result = await audit.OpenAsync(http, actor, 99, 10, () => Task.FromResult(content), ct);
-            await Assert.IsType<FileStreamHttpResult>(result).FileStream.DisposeAsync();
+            await DeliverAsync(http, result);
             var ticket = http.Response.Headers["X-Spec-Ticket"].ToString();
             var report = new SpecEventRequest("preview", "success", ticket);
             await Assert.ThrowsAsync<ApiException>(() => audit.ReportAsync(other, 99, 10, report, ct));
@@ -156,7 +164,7 @@ public sealed class SpecAccessAuditTests
             foreach (var outcome in new[] { "success", "failure" })
             {
                 var opened = await audit.OpenAsync(http, actor, 99, 10, () => Task.FromResult(content), ct);
-                await Assert.IsType<FileStreamHttpResult>(opened).FileStream.DisposeAsync();
+                await DeliverAsync(http, opened);
                 await audit.ReportAsync(actor, 99, 10, new("preview", outcome, http.Response.Headers["X-Spec-Ticket"].ToString()), ct);
             }
             filter.QueryString = new("?action=OEM_SPEC&itemId=99&fileId=0");

@@ -77,6 +77,47 @@ public sealed class OemStorageSafetyTests
         Assert.Equal(2, await SuspectAlertsAsync(host, ct));
     }
 
+    [Fact(Timeout = 240_000)]
+    public async Task SpecificationCacheSweepRemovesOnlyStaleUnreferencedFiles()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var cache = Directory.CreateDirectory(Path.Combine(host.StorageRoot, "oem", "ipms-specs")).FullName;
+        string Put(string name, bool stale = true)
+        {
+            var path = Path.Combine(cache, name);
+            File.WriteAllText(path, "x");
+            if (stale) File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddDays(-3));
+            return path;
+        }
+        static string Id(char digit) => new(digit, 32);
+        string[] kept =
+        [
+            Put(Id('1') + ".pdf"), Put(Id('2') + ".dwg"), Put(Id('2') + ".dwg.preview.dxf"),
+            Put(Id('3') + ".pdf"), Put(Id('4') + ".pdf"), Put(Id('5') + ".pdf", stale: false), Put("notes.txt"),
+        ];
+        string[] removed = [Put(Id('6') + ".pdf"), Put(Id('6') + ".pdf.preview.dxf"), Put(Id('1') + ".pdf.part")];
+        await using var conn = await host.OpenAsync(ct);
+        await conn.ExecuteAsync($$"""
+            INSERT INTO mes_function_specs(work_order_no,specification_id,work_id,label_json,approved,fingerprint,fetched_at,export_path)
+            VALUES('SWEEP','S','W','{}',1,'fp',UTC_TIMESTAMP(3),'ipms-specs/{{Id('1')}}.pdf');
+            INSERT INTO mes_function_spec_files(work_order_no,sort,file_name,url,cache_path)
+            VALUES('SWEEP',0,'a.dwg','u','ipms-specs/{{Id('2')}}.dwg');
+            INSERT INTO mes_function_spec_revisions(work_order_no,fingerprint,snapshot,archived_at)
+            VALUES('SWEEP','old','{"Spec":{"ExportPath":"ipms-specs/{{Id('3')}}.pdf"},"Files":[{"CachePath":"ipms-specs/{{Id('4')}}.pdf"},{"CachePath":null}]}',UTC_TIMESTAMP(3));
+            """);
+        var reconcile = host.Service<OemReconcileService>();
+
+        await conn.ExecuteAsync("INSERT INTO mes_function_spec_revisions(work_order_no,fingerprint,snapshot,archived_at) VALUES('BROKEN','x','{',UTC_TIMESTAMP(3))");
+        Assert.Equal(0, await reconcile.SweepSpecCacheAsync(ct));
+        Assert.All(removed, path => Assert.True(File.Exists(path)));
+
+        await conn.ExecuteAsync("DELETE FROM mes_function_spec_revisions WHERE work_order_no='BROKEN'");
+        Assert.Equal(removed.Length, await reconcile.SweepSpecCacheAsync(ct));
+        Assert.All(kept, path => Assert.True(File.Exists(path), path));
+        Assert.All(removed, path => Assert.False(File.Exists(path), path));
+    }
+
     [Theory(Timeout = 240_000)]
     [InlineData(false)]
     [InlineData(true)]

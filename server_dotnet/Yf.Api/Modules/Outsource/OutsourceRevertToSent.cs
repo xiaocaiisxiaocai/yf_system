@@ -225,21 +225,21 @@ public sealed partial class OutsourceItemService
     }
 
     /// <summary>
-    /// Puts the 功能规范书 listing back: cached bytes of the replaced version are dropped (a cached path is never reused),
-    /// so the next open fetches them again. A null state means the work order had none when it was sent.
+    /// Puts the 功能规范书 listing back: the replaced version is archived with its cached files, as a sync does, and the
+    /// restored one fetches its files again on the next open. A null state means the work order had none when it was sent.
     /// </summary>
     private static async Task<AuditChange[]> RestoreSpecAsync(YfDbContext context, string workOrderNo, OutsourceRevertState.SpecState? wanted, CancellationToken ct)
     {
         var current = await context.MesFunctionSpecs.AsNoTracking().SingleOrDefaultAsync(x => x.WorkOrderNo == workOrderNo, ct);
         if (wanted is null && current is null) return [];
+        var currentFiles = await context.MesFunctionSpecFiles.AsNoTracking().Where(x => x.WorkOrderNo == workOrderNo).ToArrayAsync(ct);
         if (wanted is not null && current is not null && wanted.Fingerprint == current.Fingerprint
             && wanted.SpecificationId == current.SpecificationId && wanted.WorkId == current.WorkId)
         {
-            var currentUrls = await context.MesFunctionSpecFiles.AsNoTracking().Where(x => x.WorkOrderNo == workOrderNo)
-                .Select(x => x.Url).ToArrayAsync(ct);
-            if (currentUrls.Order().SequenceEqual(wanted.Files.Select(x => x.Url).Order())) return [];
+            if (currentFiles.Select(x => x.Url).Order().SequenceEqual(wanted.Files.Select(x => x.Url).Order())) return [];
         }
         var now = await DbClock.UtcNowAsync(context, ct, 3);
+        if (current is not null) OutsourceFunctionSpecService.Archive(context, current, currentFiles, now);
         await context.MesFunctionSpecFiles.Where(x => x.WorkOrderNo == workOrderNo).ExecuteDeleteAsync(ct);
         await context.MesFunctionSpecs.Where(x => x.WorkOrderNo == workOrderNo).ExecuteDeleteAsync(ct);
         if (wanted is not null)

@@ -547,6 +547,17 @@ try {
         throw 'MySQL defaults did not preserve verified TLS and CA settings.'
     }
     Write-Output 'PASS remote database requires VerifyFull and forwards the CA file'
+
+    $spaceTree=Join-Path $root 'space'
+    New-Item -ItemType Directory -Path (Join-Path $spaceTree 'nested') -Force | Out-Null
+    [IO.File]::WriteAllBytes((Join-Path $spaceTree 'a.bin'),(New-Object byte[] 1000))
+    [IO.File]::WriteAllBytes((Join-Path $spaceTree 'nested\b.bin'),(New-Object byte[] 24))
+    if ((Get-YfTreeBytes $spaceTree) -ne 1024 -or (Get-YfTreeBytes (Join-Path $root 'absent')) -ne 0) { throw 'Tree size is wrong.' }
+    function Get-YfFreeBytes([string]$Path) { return [long]3GB }
+    Assert-YfFreeSpace @(@{Path=$spaceTree;Bytes=1GB},@{Path=$storage;Bytes=1GB})
+    Reject {
+        Assert-YfFreeSpace @(@{Path=$spaceTree;Bytes=1GB},@{Path=$storage;Bytes=([long]1GB+1)})
+    } 'copies that together exceed one volume refused before the pool stops' 'The pool was not stopped.'
 } finally {
     if (Test-Path -LiteralPath $root) {
         $resolved=[IO.Path]::GetFullPath($root)

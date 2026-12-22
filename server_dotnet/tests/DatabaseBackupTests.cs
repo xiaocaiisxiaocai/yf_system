@@ -305,6 +305,50 @@ public sealed class DatabaseBackupTests
     }
 
     [Fact(Timeout = 120_000)]
+    public async Task FailedScheduledRunMailsBackupManagersAndAFullDiskIsRefusedBeforeDumping()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_alert", ct);
+        var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var runner = new FakeRunner();
+            var (service, admin) = await ServiceAsync(database, app, runner, ct, availableBytes: 1024);
+            await service.SaveSettingsAsync(admin, new(true, "00:00", Path.Combine(sandbox, "backups"), 5, null), null, ct);
+            // The test pool holds one connection, so none stays open while the service works.
+            await database.ExecuteAsync("UPDATE users SET email='admin@example.invalid' WHERE employee_no='admin'", ct);
+
+            // A manual failure is seen by whoever started it and mails nobody.
+            await service.StartManualAsync(admin, null, ct);
+            await service.WaitForIdleAsync();
+            await using (var check = await database.Database.OpenAsync(ct))
+                Assert.Equal(0, await check.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM email_outbox"));
+
+            var run = await service.RunScheduledAsync(new DateOnly(2026, 12, 21), ct);
+            Assert.Equal("FAILED", run!.Status);
+            Assert.Contains("空间不足", run.Error);
+            Assert.Empty(runner.Requests);
+            await using var conn = await database.Database.OpenAsync(ct);
+            var mail = await conn.QuerySingleAsync<(string EventType, string Email, string Body, ulong UserId)>(
+                "SELECT event_type,recipient_email,body,recipient_user_id FROM email_outbox");
+            Assert.Equal(("BACKUP_FAILED", "admin@example.invalid", admin.Id), (mail.EventType, mail.Email, mail.UserId));
+            Assert.DoesNotContain(sandbox, mail.Body);
+
+            var policy = new DatabaseBackupMailPolicy();
+            async Task<bool> AllowedAsync()
+            {
+                await using var tx = await conn.BeginTransactionAsync(ct);
+                return (await policy.EvaluateAsync(conn, tx, new(1, mail.EventType, null, admin.Id, mail.Email, null, null, null), ct)).Allowed;
+            }
+            Assert.True(await AllowedAsync());
+            await conn.ExecuteAsync("UPDATE users SET email='other@example.invalid' WHERE employee_no='admin'");
+            Assert.False(await AllowedAsync());
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task RestartClosesDanglingRunsAndReleasesTheLease()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -322,8 +366,19 @@ public sealed class DatabaseBackupTests
                     UPDATE database_backup_settings SET lease_until=DATE_ADD(UTC_TIMESTAMP(3), INTERVAL 1 HOUR) WHERE id=1;
                     """, cancellationToken: ct));
             }
+            // What a crash leaves behind: this feature's partial files, next to files it does not own.
+            var leftovers = Directory.CreateDirectory(Path.Combine(sandbox, "backups")).FullName;
+            var id = new string('a', 32);
+            string[] partial = [$".yf-dump-{id}.part", $".yf-zip-{id}.part", $".yf-zip-{id}.part.sha256"];
+            string[] foreign = [".yf-dump-mine.part", "yf-backup-1.sql.gz"];
+            foreach (var name in partial.Concat(foreign)) await File.WriteAllTextAsync(Path.Combine(leftovers, name), "x", ct);
+            await using (var conn = await database.Database.OpenAsync(ct))
+                await conn.ExecuteAsync("UPDATE database_backup_runs SET trigger_kind='SCHEDULED',backup_directory=@leftovers; UPDATE users SET email='admin@example.invalid' WHERE employee_no='admin'", new { leftovers });
             Assert.True((await service.StatusAsync(ct)).Running);
             await service.RecoverAsync(ct);
+            Assert.Equal(foreign.Order(StringComparer.Ordinal), Directory.GetFiles(leftovers).Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal));
+            await using (var conn = await database.Database.OpenAsync(ct))
+                Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM email_outbox WHERE event_type='BACKUP_FAILED'"));
             var status = await service.StatusAsync(ct);
             Assert.False(status.Running);
             Assert.Equal("FAILED", status.Runs[0].Status);
@@ -363,11 +418,13 @@ public sealed class DatabaseBackupTests
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() => action)).Status);
 
     private static async Task<(DatabaseBackupService Service, CurrentUser Admin)> ServiceAsync(
-        SchemaShapeTests.SchemaDatabaseScope database, string app, IMysqldumpRunner runner, CancellationToken ct)
+        SchemaShapeTests.SchemaDatabaseScope database, string app, IMysqldumpRunner runner, CancellationToken ct,
+        long availableBytes = long.MaxValue)
     {
         await database.InitializeAsync(ct);
         var service = new DatabaseBackupService(database.Database, database.Options, new AuditService([]), runner,
-            new TestEnvironment(app), new TestLifetime(), NullLogger<DatabaseBackupService>.Instance);
+            new TestEnvironment(app), new TestLifetime(), NullLogger<DatabaseBackupService>.Instance)
+        { AvailableBytes = _ => availableBytes };
         await using var conn = await database.Database.OpenAsync(ct);
         await conn.ExecuteAsync(new CommandDefinition(
             "UPDATE users SET must_change_password=0 WHERE employee_no='admin'", cancellationToken: ct));

@@ -189,7 +189,7 @@ public sealed partial class OutsourceFunctionSpecService(
 
     // Cache files have immutable random names. Retain the old references and bytes in the same
     // transaction as the current listing change, never exposing historical URLs in the vendor API.
-    private static void Archive(YfDbContext db, MesFunctionSpec spec, MesFunctionSpecFile[] files, DateTime now)
+    internal static void Archive(YfDbContext db, MesFunctionSpec spec, MesFunctionSpecFile[] files, DateTime now)
     {
         db.MesFunctionSpecRevisions.Add(new MesFunctionSpecRevision
         {
