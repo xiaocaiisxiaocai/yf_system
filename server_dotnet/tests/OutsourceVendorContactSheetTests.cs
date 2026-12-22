@@ -156,7 +156,8 @@ public sealed class OutsourceVendorContactSheetTests
         Assert.DoesNotContain("B 专用", portalJson, StringComparison.Ordinal);
         var portalB = await vendorB.GetAsync("/api/v1/oem/contacts", ct).Ok();
         Assert.Equal("B 专用", TextOf(portalB["departments"]![0]!["rows"]![0]!, copiedHandoff));
-        Assert.DoesNotContain("厂商A窗口", Json(portalB), StringComparison.Ordinal);
+        // The other vendor's people never travel with a copy (the column group titles do, see the contract).
+        Assert.DoesNotContain("13900000001", Json(portalB), StringComparison.Ordinal);
         await admin.GetAsync("/api/v1/oem/contacts", ct).Status(HttpStatusCode.Forbidden);
         using var vendorExport = await vendorA.Http.GetAsync("/api/v1/oem/contacts/export", ct);
         Assert.Equal(HttpStatusCode.OK, vendorExport.StatusCode);
