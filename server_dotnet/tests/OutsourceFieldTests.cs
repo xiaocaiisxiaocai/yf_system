@@ -525,6 +525,9 @@ public sealed class OutsourceFieldTests
         const string Values = "SELECT COUNT(*) FROM outsource_item_values v JOIN outsource_fields d ON d.id=v.field_id WHERE d.field_key='hasRobotV'";
         const string Audits = "SELECT COUNT(DISTINCT target_id) FROM audit_logs WHERE action='OUTSOURCE_ITEM_UPDATE'";
 
+        // Nobody inside the company fills this column in by default.
+        var robotV = (await f.Fields.SettingsAsync(f.Admin, ct)).Fields.Single(x => x.Key == "hasRobotV");
+        await f.Fields.UpdateAsync(f.Admin, robotV.Id, new(null, null, null, null, null, "ROLES", [72]), ct);
         var versions = await VersionsAsync();
         var saved = (await f.Items.BatchUpdateAsync(f.Admin, new(versions, null, null, null, null, null, Values: new() { ["hasRobotV"] = "是" }), ct)).Items;
         // Rows come back in the order they were asked for.
