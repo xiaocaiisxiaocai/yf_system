@@ -1,3 +1,5 @@
+import type { TransferFile } from '../api/types'
+
 export type OemPreviewKind = 'pdf' | 'image' | 'excel' | 'pptx' | 'docx'
 
 /** Same 50 MiB cap as the content endpoint (`OemDeliveryService.PreviewLimitBytes`). */
@@ -16,3 +18,7 @@ export function oemPreviewKind(ext: string): OemPreviewKind | null {
   if (normalized === 'docx') return 'docx'
   return null
 }
+
+/** Whether this viewer may open the file in-page: allowed by the server, a supported format and within the size cap. */
+export const canPreview = (file: TransferFile) =>
+  file.previewable && Boolean(oemPreviewKind(file.ext)) && file.sizeBytes <= OEM_PREVIEW_MAX_BYTES

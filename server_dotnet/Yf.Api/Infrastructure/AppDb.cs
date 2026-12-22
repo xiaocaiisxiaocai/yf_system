@@ -58,16 +58,17 @@ public sealed class AppDb
     }
 }
 
-public sealed class ApiException(int status, int code, string message) : Exception(message)
+/// <param name="cause">The unexpected failure behind a client-facing message; it is only logged, never sent to the client.</param>
+public sealed class ApiException(int status, int code, string message, Exception? cause = null) : Exception(message, cause)
 {
     public int Status { get; } = status;
     public int Code { get; } = code;
-    public static ApiException BadRequest(string message) => new(400, 40001, message);
+    public static ApiException BadRequest(string message, Exception? cause = null) => new(400, 40001, message, cause);
     public static ApiException Unauthorized(string message = "缺少登录凭证") => new(401, 40101, message);
     public static ApiException Forbidden(string message = "无操作权限") => new(403, 40301, message);
     public static ApiException OutOfScope(string message = "无权访问该数据") => new(403, 40302, message);
     public static ApiException NotFound(string message = "资源不存在") => new(404, 40401, message);
-    public static ApiException Unavailable(string message) => new(503, 50301, message);
+    public static ApiException Unavailable(string message, Exception? cause = null) => new(503, 50301, message, cause);
     public static ApiException Conflict(string message) => new(409, 40901, message);
     /// <summary>A database lock wait timed out or a deadlock victim was rolled back; the request may simply be retried.</summary>
     public static ApiException Busy(string message = "系统繁忙，数据正被其他操作占用，请稍后重试") => new(409, 40902, message);

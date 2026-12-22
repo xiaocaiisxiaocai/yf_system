@@ -221,6 +221,11 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
             var noticeKeys = reference.Layout.NoticeKeys;
             foreach (var row in updates)
                 await WriteImportUpdateAsync(context, actor, row, now, noticeKeys, ct);
+            await OutsourceItemValues.WriteManyAsync(context, updates.SelectMany(row =>
+                row.StoredValues.Select(pair => (row.Before!.Id, pair.Key, (string?)pair.Value))).ToArray(), ct);
+            await audit.WriteBatchAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
+                updates.Select(row => new AuditWrite("OUTSOURCE_ITEM_UPDATE", "outsource_item", row.Before!.Id,
+                    new { targetName = row.Before.WorkOrderNo, changes = row.Changes, source = "IMPORT" })).ToArray(), null, ct);
         }
         // Queue in the import transaction. Reimporting replaces the token, so an in-flight run
         // cannot acknowledge a newer request. Queue bookkeeping never changes the edit version.
@@ -615,16 +620,13 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         // record says whether the row had been mailed. Its mail history keeps the work order number (no FK to items).
         await context.OutsourceItems.Where(x => ids.Contains(x.Id)).ExecuteDeleteAsync(ct);
         var vendors = await VendorNamesAsync(context, ct);
-        foreach (var item in locked)
-        {
-            await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
-                "OUTSOURCE_ITEM_DELETE", "outsource_item", item.Id, new
-                {
-                    targetName = item.WorkOrderNo, workOrderNo = item.WorkOrderNo,
-                    vendor = vendors.GetValueOrDefault(item.VendorId),
-                    sendStatus = item.SendStatus,
-                }, null, ct);
-        }
+        await audit.WriteBatchAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
+            locked.Select(item => new AuditWrite("OUTSOURCE_ITEM_DELETE", "outsource_item", item.Id, new
+            {
+                targetName = item.WorkOrderNo, workOrderNo = item.WorkOrderNo,
+                vendor = vendors.GetValueOrDefault(item.VendorId),
+                sendStatus = item.SendStatus,
+            })).ToArray(), null, ct);
         await transaction.CommitAsync(ct);
         return EmptyResponse.Instance;
     }
@@ -671,6 +673,7 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await baseline.LoadValuesAsync(context, locked, ct);
         var vendorFields = baseline.Layout.MailWorkbookFields();
         var states = await OutsourceRevertState.CaptureAsync(context, locked, ct);
+        var audits = new List<AuditWrite>(locked.Count);
         foreach (var before in locked)
         {
             var after = before.SendStatus == OutsourceSendStatuses.PendingNotice ? OutsourceSendStatuses.Sent : OutsourceSendStatuses.NotNeeded;
@@ -684,18 +687,21 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
                     .SetProperty(x => x.LastSentSnapshot, snapshot)
                     .SetProperty(x => x.LastSentState, states[before.Id]), ct);
             }
-            else await context.OutsourceItems.Where(x => x.Id == before.Id).ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, after), ct);
             AuditChange[] changes = [new("sendStatus", "发送状态", OutsourceSendStatuses.Label(before.SendStatus), SkipNoticeLabel)];
             OutsourceHistory.Add(context, before.Id, changes, OutsourceHistory.Edit, actor.Id);
-            await context.SaveChangesAsync(ct);
-            await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
-                "OUTSOURCE_ITEM_SKIP_NOTICE", "outsource_item", before.Id, new
-                {
-                    targetName = before.WorkOrderNo, changes,
-                    sendStatus = after,
-                    batch = versions.Length > 1 ? versions.Length : (int?)null,
-                }, null, ct);
+            audits.Add(new("OUTSOURCE_ITEM_SKIP_NOTICE", "outsource_item", before.Id, new
+            {
+                targetName = before.WorkOrderNo, changes,
+                sendStatus = after,
+                batch = versions.Length > 1 ? versions.Length : (int?)null,
+            }));
         }
+        var notNeeded = locked.Where(x => x.SendStatus != OutsourceSendStatuses.PendingNotice).Select(x => x.Id).ToArray();
+        if (notNeeded.Length > 0)
+            await context.OutsourceItems.Where(x => notNeeded.Contains(x.Id))
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, OutsourceSendStatuses.NotNeeded), ct);
+        await context.SaveChangesAsync(ct);
+        await audit.WriteBatchAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, audits, null, ct);
         var reference = await OutsourceReference.LoadAsync(context, ct);
         var ids = locked.Select(x => x.Id).ToArray();
         var updated = await context.OutsourceItems.AsNoTracking().Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
@@ -787,6 +793,8 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await reference.LoadValuesAsync(context, locked, ct);
         var vendorKeys = layout.NoticeKeys;
         var modifiedAt = await DbClock.UtcNowAsync(context, ct, 3);
+        var audits = new List<AuditWrite>(locked.Count);
+        var values = new List<(ulong ItemId, ulong FieldId, string? Value)>();
         foreach (var before in locked)
         {
             var date = change.Date ?? before.OutsourceDate;
@@ -821,17 +829,17 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
                 .SetProperty(x => x.OutsourceDate, date).SetProperty(x => x.VendorId, vendor).SetProperty(x => x.TypeCode, typeCode)
                 .SetProperty(x => x.Remark, remark).SetProperty(x => x.Status, status).SetProperty(x => x.LatestDueDate, latestDue)
                 .SetProperty(x => x.SendStatus, sendStatus).SetProperty(x => x.ModifiedBy, actor.Id).SetProperty(x => x.ModifiedAt, modifiedAt), ct);
-            await OutsourceItemValues.WriteAsync(context, before.Id,
-                custom.Where(x => customChanges.Any(c => c.Field == x.Column.Key)).Select(x => (x.Column.Field.Id, x.Value)), ct);
+            values.AddRange(custom.Where(x => customChanges.Any(c => c.Field == x.Column.Key)).Select(x => (before.Id, x.Column.Field.Id, x.Value)));
             OutsourceHistory.Add(context, before.Id, changes, OutsourceHistory.Edit, actor.Id);
-            await context.SaveChangesAsync(ct);
-            await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id,
-                "OUTSOURCE_ITEM_UPDATE", "outsource_item", before.Id, new
-                {
-                    targetName = before.WorkOrderNo, changes,
-                    batch = versions.Length > 1 ? versions.Length : (int?)null,
-                }, null, ct);
+            audits.Add(new("OUTSOURCE_ITEM_UPDATE", "outsource_item", before.Id, new
+            {
+                targetName = before.WorkOrderNo, changes,
+                batch = versions.Length > 1 ? versions.Length : (int?)null,
+            }));
         }
+        // One round trip each for the values, the history and the audit instead of several per row: the business lock is held here.
+        await OutsourceItemValues.WriteManyAsync(context, values, ct);
+        await audit.WriteBatchAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, audits, null, ct);
         var ids = locked.Select(x => x.Id).ToArray();
         var updated = await context.OutsourceItems.AsNoTracking().Where(x => ids.Contains(x.Id)).ToArrayAsync(ct);
         reference.ForgetValues(ids);
@@ -873,17 +881,24 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
     {
         var vendorScope = await OutsourceVendorScope.LoadAsync(context, actorId, ct);
         if (newVendorId is not null) vendorScope.Require(newVendorId);
+        var rows = (await LockRowsAsync(context, versions.Select(x => x.Id).ToArray(), ct)).ToDictionary(x => x.Id);
         var locked = new List<OutsourceItem>(versions.Length);
         foreach (var version in versions.OrderBy(x => x.Id))
         {
-            var id = version.Id;
-            var row = await context.OutsourceItems.FromSqlInterpolated($"SELECT * FROM outsource_items WHERE id={id} FOR UPDATE")
-                .AsNoTracking().SingleOrDefaultAsync(ct) ?? throw ApiException.NotFound("外协记录不存在或已被删除");
+            var row = rows.GetValueOrDefault(version.Id) ?? throw ApiException.NotFound("外协记录不存在或已被删除");
             vendorScope.Require(row.VendorId);
             if (Utc(row.UpdatedAt) != Utc(version.ExpectedUpdatedAt)) throw ApiException.VersionConflict(ChangedMessage);
             locked.Add(row);
         }
         return locked;
+    }
+
+    /// <summary>Locks the given rows with one statement, in primary-key order; rows that no longer exist are left out.</summary>
+    internal static async Task<OutsourceItem[]> LockRowsAsync(YfDbContext context, IReadOnlyCollection<ulong> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0) return [];
+        var query = "SELECT * FROM outsource_items FORCE INDEX (PRIMARY) WHERE id IN (" + SqlPlaceholders(ids.Count) + ") ORDER BY id FOR UPDATE";
+        return await context.OutsourceItems.FromSqlRaw(query, ids.Cast<object>().ToArray()).AsNoTracking().ToArrayAsync(ct);
     }
 
     private static DateTime Utc(DateTime value) => DateTime.SpecifyKind(
@@ -934,356 +949,5 @@ public sealed partial class OutsourceItemService(IDbContextFactory<YfDbContext> 
         await AuthorizeReadAsync(context, actor, ct);
         var granted = await AccessService.PermissionCodesAsync(context.Database.Connection(), null, actor.Id, ct);
         if (!permissions.Any(permission => granted.Contains(permission))) throw ApiException.Forbidden();
-    }
-}
-
-/// <summary>Type dictionary, vendor mapping and vendor names, loaded once per request to resolve items.</summary>
-internal sealed class OutsourceReference
-{
-    private readonly Dictionary<string, (ulong Id, string Code, string Name)> types;
-    private readonly HashSet<(ulong TypeId, ulong VendorId)> mapping;
-    // The current work order and the original transfer may belong to different vendors.
-    internal ulong[]? ArchiveVendors { get; private set; }
-    internal void RestrictArchives(OutsourceVendorScope scope) => ArchiveVendors = scope.All ? null : scope.VendorIds;
-    public IReadOnlyDictionary<ulong, string> VendorNames { get; }
-    public IReadOnlySet<ulong> ActiveVendorIds { get; }
-    /// <summary>Active vendors an administrator switched 转迅得电控 on for.</summary>
-    private readonly HashSet<ulong> electricalHandoffVendorIds;
-    /// <summary>客户全称 → 简称, keyed by <see cref="OutsourceSettingsService.CustomerKey"/>.</summary>
-    private readonly Dictionary<string, string> customerShortNames;
-    /// <summary>The same key → the full name as stored in the table.</summary>
-    private readonly Dictionary<string, string> customerFullNames;
-    /// <summary>The configured columns (外协清单契约 → 栏位设定).</summary>
-    public OutsourceFieldLayout Layout { get; }
-    /// <summary>Custom values for the items loaded in this request.</summary>
-    private readonly Dictionary<ulong, Dictionary<string, string?>> values = [];
-    /// <summary>功能规范书 names by work order for the items loaded in this request.</summary>
-    private readonly Dictionary<string, string> specNames = new(StringComparer.OrdinalIgnoreCase);
-    private DateTime? archiveTime;
-
-    // A retention deadline can pass between filtering, counting and rendering the archive indicator.
-    public async Task<DateTime> ArchiveTimeAsync(YfDbContext db, CancellationToken ct) =>
-        archiveTime ??= await DbClock.UtcNowAsync(db, ct, 3);
-
-    private OutsourceReference(Dictionary<string, (ulong, string, string)> types, HashSet<(ulong, ulong)> mapping,
-        Dictionary<ulong, string> vendorNames, HashSet<ulong> activeVendorIds, HashSet<ulong> electricalHandoffVendorIds,
-        Dictionary<string, (string FullName, string ShortName)> customerShortNames, OutsourceFieldLayout layout)
-    {
-        this.types = types; this.mapping = mapping; VendorNames = vendorNames; ActiveVendorIds = activeVendorIds; this.electricalHandoffVendorIds = electricalHandoffVendorIds; Layout = layout;
-        this.customerShortNames = customerShortNames.ToDictionary(x => x.Key, x => x.Value.ShortName, StringComparer.Ordinal);
-        customerFullNames = customerShortNames.ToDictionary(x => x.Key, x => x.Value.FullName, StringComparer.Ordinal);
-    }
-
-    public string[] CustomersWithShortNameContaining(string keyword) =>
-        customerFullNames.Where(x => customerShortNames[x.Key].Contains(keyword.Trim(), StringComparison.OrdinalIgnoreCase))
-            .Select(x => x.Value).ToArray();
-
-    /// <summary>The short name the list shows for a customer; the full name when the table has none.</summary>
-    public string? CustomerShown(string? fullName) =>
-        !string.IsNullOrWhiteSpace(fullName) && customerShortNames.TryGetValue(OutsourceSettingsService.CustomerKey(fullName), out var shortName)
-            ? shortName : fullName;
-
-    public static async Task<OutsourceReference> LoadAsync(YfDbContext context, CancellationToken ct, bool lockImportFields = false)
-    {
-        // Only active types match; a disabled type behaves like an unknown one until it is re-enabled.
-        var types = await context.OutsourceTypes.AsNoTracking().Where(x => x.Status == AccountStatuses.Active)
-            .Select(x => new { x.Id, x.Code, x.Name }).ToArrayAsync(ct);
-        var mapping = await context.OutsourceTypeVendors.AsNoTracking().Select(x => new { x.TypeId, x.VendorId }).ToArrayAsync(ct);
-        var vendors = await context.OemCompanies.AsNoTracking().Select(x => new { x.Id, x.Name, x.Status, x.AllowElectricalHandoff }).ToArrayAsync(ct);
-        var aliases = await context.OutsourceCustomerAliases.AsNoTracking().Select(x => new { x.FullName, x.ShortName }).ToArrayAsync(ct);
-        var layout = await OutsourceFieldLayout.LoadAsync(context, ct, lockForImport: lockImportFields);
-        return new(types.ToDictionary(x => Normalize(x.Code)!, x => (x.Id, x.Code, x.Name)),
-            mapping.Select(x => (x.TypeId, x.VendorId)).ToHashSet(),
-            vendors.ToDictionary(x => x.Id, x => x.Name),
-            vendors.Where(x => x.Status == AccountStatuses.Active).Select(x => x.Id).ToHashSet(),
-            vendors.Where(x => x.Status == AccountStatuses.Active && x.AllowElectricalHandoff).Select(x => x.Id).ToHashSet(),
-            aliases.GroupBy(x => OutsourceSettingsService.CustomerKey(x.FullName))
-                .ToDictionary(x => x.Key, x => (x.First().FullName, x.First().ShortName), StringComparer.Ordinal), layout);
-    }
-
-    /// <summary>Batch-loads the stored custom fields for a set of items.</summary>
-    public async Task LoadValuesAsync(YfDbContext context, IReadOnlyCollection<OutsourceItem> items, CancellationToken ct)
-    {
-        var missing = items.Where(item => !values.ContainsKey(item.Id)).ToArray();
-        if (missing.Length == 0) return;
-        foreach (var item in missing) values[item.Id] = new Dictionary<string, string?>(StringComparer.Ordinal);
-        foreach (var (workOrderNo, name) in await OutsourceFunctionSpecService.NamesAsync(context, missing.Select(x => x.WorkOrderNo), ct))
-            specNames[workOrderNo] = name;
-        var keys = Layout.Everything.Where(x => x.BuiltIn is null).ToDictionary(x => x.Field.Id, x => x.Key);
-        if (keys.Count == 0) return;
-        var ids = missing.Select(item => item.Id).ToArray();
-        var rows = await context.OutsourceItemValues.AsNoTracking().Where(x => ids.Contains(x.ItemId)).ToArrayAsync(ct);
-        foreach (var row in rows)
-        {
-            if (keys.TryGetValue(row.FieldId, out var key)) values[row.ItemId][key] = row.Value;
-        }
-    }
-
-    /// <summary>Drops loaded values after a write, so the next <see cref="LoadValuesAsync"/> reads them again.</summary>
-    public void ForgetValues(IEnumerable<ulong> itemIds)
-    {
-        foreach (var id in itemIds) values.Remove(id);
-    }
-
-    /// <summary>The stored custom values of a loaded item by field key.</summary>
-    public IReadOnlyDictionary<string, string?> ValuesOf(ulong itemId) =>
-        values.TryGetValue(itemId, out var found) ? found : new Dictionary<string, string?>(StringComparer.Ordinal);
-
-    /// <summary>The active custom values the list shows, by field key.</summary>
-    private Dictionary<string, string?> ActiveValuesOf(ulong itemId)
-    {
-        var stored = ValuesOf(itemId);
-        return Layout.Columns.Where(x => x.BuiltIn is null)
-            .ToDictionary(x => x.Key, x => stored.GetValueOrDefault(x.Key), StringComparer.Ordinal);
-    }
-
-    /// <summary>IPMS may report "OEMA" or "OEMA【进料+制造】"; both resolve to the dictionary code.</summary>
-    internal static string? Normalize(string? raw)
-    {
-        var value = raw?.Trim();
-        if (string.IsNullOrEmpty(value)) return null;
-        var bracket = value.IndexOf('【', StringComparison.Ordinal);
-        if (bracket > 0) value = value[..bracket].Trim();
-        return value.ToUpperInvariant();
-    }
-
-    public (ulong Id, string Code, string Name)? Find(string? raw) =>
-        Normalize(raw) is { } key && types.TryGetValue(key, out var type) ? type : null;
-
-    public bool AllowsElectricalHandoff(ulong vendorId) => electricalHandoffVendorIds.Contains(vendorId);
-
-    /// <summary>The vendors with the 转迅得电控 switch on (an array so an EF filter can translate Contains).</summary>
-    public ulong[] HandoffVendorIds => [.. electricalHandoffVendorIds];
-
-    public string Match(string? rawType, ulong vendorId) => Find(rawType) is not { } type
-        ? OutsourceMatchStates.UnknownType
-        : mapping.Contains((type.Id, vendorId)) ? OutsourceMatchStates.Ok : OutsourceMatchStates.VendorMismatch;
-
-    public string? Label(string? rawType) => Find(rawType) is { } type
-        ? OutsourceSettingsService.Label(type.Code, type.Name) : rawType?.Trim();
-
-    public string? CodeOf(ulong typeId) => types.Values.Where(x => x.Id == typeId).Select(x => x.Code).FirstOrDefault();
-
-    /// <summary>
-    /// Responses for the list screens. An item never mailed to its current vendor has nothing to compare with, so the
-    /// fields purchasing edited by hand are marked instead; once it is mailed, the comparison with that mail takes over.
-    /// </summary>
-    public async Task<OutsourceItemResponse[]> JsonMarkedAsync(YfDbContext context, IReadOnlyList<OutsourceItem> items, string[] grants, CancellationToken ct)
-    {
-        await LoadValuesAsync(context, items, ct);
-        var responses = items.Select(Json).ToArray();
-        // Who imported and who last edited each row, by name.
-        var userIds = items.SelectMany(x => new[] { x.CreatedBy, x.ModifiedBy }).OfType<ulong>().Distinct().ToArray();
-        var names = userIds.Length == 0 ? [] : await context.Users.AsNoTracking().Where(x => userIds.Contains(x.Id))
-            .ToDictionaryAsync(x => x.Id, x => x.RealName, ct);
-        var byId = items.ToDictionary(x => x.Id);
-        var counts = grants.Contains(OutsourcePermissions.FileView)
-            ? await OutsourceFiles.CountsAsync(context, byId.Keys, null, ct, archiveTime, ArchiveVendors) : [];
-        var showSpec = OutsourceFieldLayout.CanRead(OutsourceBuiltInFields.FunctionSpecKey, grants);
-        responses = responses.Select(response => response with
-        {
-            FunctionSpec = showSpec ? response.FunctionSpec : null,
-            ImportedBy = byId[response.Id].CreatedBy is { } importer ? names.GetValueOrDefault(importer) : null,
-            ModifiedBy = byId[response.Id].ModifiedBy is { } editor ? names.GetValueOrDefault(editor) : null,
-            FileCount = counts.GetValueOrDefault(response.Id).FileCount,
-            PurgedFileCount = counts.GetValueOrDefault(response.Id).PurgedFileCount,
-        }).ToArray();
-        var unsent = items.Where(x => x.NotifiedVendorId != x.VendorId || x.LastSentSnapshot is null).Select(x => x.Id).ToArray();
-        if (unsent.Length == 0) return responses;
-        var edits = await context.OutsourceItemChanges.AsNoTracking()
-            // Changes made by hand mark the cell: list edits and the BOM时间/发图 import (not IPMS syncs).
-            .Where(x => unsent.Contains(x.ItemId) && (x.Source == OutsourceHistory.Edit || x.Source == OutsourceHistory.DateImport))
-            .Select(x => new { x.Id, x.ItemId, x.Field, x.NewValue }).ToArrayAsync(ct);
-        // A sender's "no notice needed" is a new baseline: only edits made after it are marked.
-        var skipped = edits.Where(x => x.Field == "sendStatus" && x.NewValue == OutsourceItemService.SkipNoticeLabel)
-            .GroupBy(x => x.ItemId).ToDictionary(x => x.Key, x => x.Max(change => change.Id));
-        // As for mailed items, only columns set to notify on change are marked.
-        var noticeKeys = Layout.NoticeKeys;
-        var edited = edits.Where(x => x.Field is not ("sendStatus" or "completed") && x.Id > skipped.GetValueOrDefault(x.ItemId))
-            .Select(x => new { x.ItemId, Key = OutsourceItemService.ColumnKey(x.Field) })
-            .Where(x => noticeKeys.Contains(x.Key))
-            .ToLookup(x => x.ItemId, x => x.Key);
-        return responses.Select(response => edited[response.Id].Any()
-            ? response with { ChangedFields = [.. edited[response.Id].Distinct()] } : response).ToArray();
-    }
-
-    public OutsourceItemResponse Json(OutsourceItem item) =>
-        Describe(item, ActiveValuesOf(item.Id)).Marked(item, Layout);
-
-    public OutsourceItemResponse Describe(OutsourceItem item, IReadOnlyDictionary<string, string?> custom) => new(
-        item.Id, item.SerialNo, item.WorkOrderNo, item.OutsourceDate, item.VendorId, VendorNames.GetValueOrDefault(item.VendorId) ?? "",
-        CustomerShown(item.Customer), item.MachineModel, item.Supervisor, item.MechanicalOwner, item.ElectricalOwner,
-        item.WorkOrderIssuedOn, item.BomOn, item.DrawingReleasedOn,
-        item.TypeCode, Find(item.TypeCode)?.Id, Label(item.TypeCode), item.Quantity, item.OriginalDueDate, item.LatestDueDate,
-        item.Remark, item.Status, item.SendStatus, Match(item.TypeCode, item.VendorId), item.ClosedAt is not null,
-        item.IpmsSyncedAt, item.UpdatedAt, item.ElectricalHandoff,
-        item.ElectricalHandoffAt is { } handoffAt ? DateTime.SpecifyKind(handoffAt, DateTimeKind.Utc) : null, item.ElectricalHandoffSigner,
-        null, null, CreatedAtOf(item), null, item.ModifiedAt, item.Customer,
-        custom, HandoffNotOpened: !AllowsElectricalHandoff(item.VendorId), FunctionSpec: specNames.GetValueOrDefault(item.WorkOrderNo));
-
-    private static DateTime? CreatedAtOf(OutsourceItem item) => item.CreatedBy is null ? null : item.CreatedAt;
-}
-
-/// <summary>
-/// The outsourcing-list columns, shared by the export, vendor mail bodies and attachments, and the "as last sent"
-/// snapshot, so the same field is compared and highlighted everywhere.
-/// </summary>
-internal static class OutsourceChangeMarks
-{
-    /// <summary>
-    /// Marks the columns that differ from the last mail to the item's current vendor (none before it was ever sent).
-    /// Only the columns set to notify on change are compared: a column whose notice is off is never marked.
-    /// </summary>
-    internal static OutsourceItemResponse Marked(this OutsourceItemResponse response, OutsourceItem item, OutsourceFieldLayout layout)
-    {
-        var snapshot = LastNoticeValues(item);
-        if (snapshot is null) return response;
-        var noticeKeys = layout.NoticeKeys;
-        return response with
-        {
-            ChangedFields = [.. OutsourceWorkbook.Changed(response, snapshot, [.. layout.MailWorkbookFields().Where(x => noticeKeys.Contains(x.Key))])],
-        };
-    }
-
-    internal static Dictionary<string, string?>? LastNoticeValues(OutsourceItem item)
-    {
-        if (item.NotifiedVendorId != item.VendorId || item.LastSentSnapshot is not { } json) return null;
-        try { return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string?>>(json); }
-        catch (System.Text.Json.JsonException) { return null; }
-    }
-}
-
-internal static class OutsourceWorkbook
-{
-    internal enum Purpose { InternalExport, VendorExport, MailAttachment }
-
-    /// <summary>Appended to the 工令 cell of an internal export when IPMS has no data for it yet.</summary>
-    internal const string UnsyncedSuffix = "（待同步）";
-
-    internal sealed record Field(string Key, string Header, double Width, Func<OutsourceItemResponse, string?> Value);
-
-    /// <summary>Columns of the vendor mail body table.</summary>
-    internal static readonly string[] MailBodyKeys = ["workOrderNo", "customer", "machineModel", "type", "quantity", "latestDueDate", "status", "remark"];
-
-    internal static XlsxFill RowFill(string status) => status switch
-    {
-        OutsourceItemStatuses.Paused => XlsxFill.Red,
-        OutsourceItemStatuses.Cancelled => XlsxFill.PaleYellow,
-        _ => XlsxFill.Green,
-    };
-
-    /// <summary>Values of the vendor columns as mailed; stored per item and compared at the next send.</summary>
-    internal static Dictionary<string, string?> Snapshot(OutsourceItemResponse item, IReadOnlyList<Field> fields) =>
-        fields.ToDictionary(field => field.Key, field => field.Value(item), StringComparer.Ordinal);
-
-    /// <summary>
-    /// Stored by migration in place of the 机构课别 name that snapshots held before the column became 上级主管: no real baseline,
-    /// so it never counts as a change and the next IPMS sync replaces it with the current supervisor.
-    /// </summary>
-    internal const string LegacyBaseline = "~legacy-section~";
-
-    /// <summary>Keys whose value differs from the snapshot; empty when there is no snapshot.</summary>
-    internal static IReadOnlySet<string> Changed(OutsourceItemResponse item, IReadOnlyDictionary<string, string?>? snapshot, IReadOnlyList<Field> fields)
-    {
-        if (snapshot is null) return new HashSet<string>(StringComparer.Ordinal);
-        return fields.Where(field => !snapshot.TryGetValue(field.Key, out var before)
-                || (before != field.Value(item) && before != LegacyBaseline))
-            .Select(field => field.Key).ToHashSet(StringComparer.Ordinal);
-    }
-
-    /// <param name="changed">Per item id, the changed field keys (yellow cells); null for none.</param>
-    /// <param name="columns">The configured columns for the export or attachment.</param>
-    /// <param name="purpose">Downloads number the filtered rows in order. Mail retains the stored serial number.</param>
-    internal static byte[] Build(IReadOnlyList<OutsourceItemResponse> items, IReadOnlyDictionary<ulong, IReadOnlySet<string>>? changed,
-        IReadOnlyList<Field> columns, Purpose purpose = Purpose.InternalExport)
-    {
-        var fields = columns.ToArray();
-        var headers = new[] { "序号" }.Concat(fields.Select(field => field.Header)).ToArray();
-        var widths = new[] { 6d }.Concat(fields.Select(field => field.Width)).ToArray();
-        var rows = items.Select((item, index) =>
-        {
-            var keys = changed?.GetValueOrDefault(item.Id);
-            var highlighted = keys is null ? null : fields.Select((field, column) => (field, column))
-                .Where(x => keys.Contains(x.field.Key)).Select(x => x.column + 1).ToHashSet();
-            var number = purpose == Purpose.MailAttachment ? item.SerialNo : (uint)(index + 1);
-            // Internal downloads only: an open work order IPMS has no data for yet is gray and says so in its own cell,
-            // as the orange dot in the list does. Vendors never see this internal state.
-            var unsynced = purpose == Purpose.InternalExport && item.IpmsSyncedAt is null && !item.Closed;
-            var cells = fields.Select(field => field.Value(item)).ToArray();
-            Dictionary<int, XlsxFill>? own = null;
-            if (unsynced)
-            {
-                var column = Array.FindIndex(fields, field => field.Key == "workOrderNo");
-                if (column >= 0)
-                {
-                    cells[column] += UnsyncedSuffix;
-                    own = new() { [column + 1] = XlsxFill.Gray };
-                }
-            }
-            return new XlsxRow([number.ToString(CultureInfo.InvariantCulture), .. cells], RowFill(item.Status), highlighted, CellFills: own);
-        }).ToArray();
-        return SimpleXlsx.Write("外协清单", headers, rows, widths, table: true);
-    }
-}
-
-/// <summary>Field labels and writers for <c>outsource_item_changes</c>.</summary>
-internal static class OutsourceHistory
-{
-    internal const string Edit = "EDIT";
-    internal const string IpmsImport = "IPMS_IMPORT";
-    internal const string IpmsScheduled = "IPMS_SCHEDULED";
-    internal const string IpmsManual = "IPMS_MANUAL";
-    /// <summary>BOM时间 / 发图 written by their Excel import.</summary>
-    internal const string DateImport = "DATE_IMPORT";
-    /// <summary>The work order itself being imported (its first history line).</summary>
-    internal const string Import = "IMPORT";
-    internal const string ImportedText = "新增工令";
-    /// <summary>Filled in by the vendor in the portal; the change records the account and its signature.</summary>
-    internal const string Vendor = "VENDOR";
-    private const int MaximumValueLength = 500;
-
-    private static readonly Dictionary<string, string> Labels = new(StringComparer.Ordinal)
-    {
-        ["outsourceDate"] = "外发日期", ["vendor"] = "外发厂商", ["remark"] = "备注", ["status"] = "状态",
-        ["customer"] = "客户", ["machineModel"] = "机型", ["supervisor"] = "机构课别",
-        ["mechanicalOwner"] = "机构执行人", ["electricalOwner"] = "电控执行人", ["workOrderIssuedOn"] = "工令下发",
-        ["bomOn"] = "BOM时间", ["drawingReleasedOn"] = "发图", ["typeCode"] = "外发类型", ["quantity"] = "数量",
-        ["latestDueDate"] = "最新交期", ["originalDueDate"] = "原始交期", ["ipmsDueDate"] = "IPMS客户交期", ["completed"] = "完成状态", ["sendStatus"] = "发送状态", ["imported"] = "导入",
-        [OutsourceBuiltInFields.ElectricalHandoffKey] = OutsourceBuiltInFields.ElectricalHandoffLabel,
-        [OutsourceBuiltInFields.FilesKey] = OutsourceBuiltInFields.FilesLabel,
-        [OutsourceBuiltInFields.FunctionSpecKey] = OutsourceBuiltInFields.FunctionSpecLabel,
-    };
-
-    internal static string Label(string field) => Labels.GetValueOrDefault(field, field);
-
-    internal static void Add(YfDbContext context, ulong itemId, IEnumerable<AuditChange> changes, string source, ulong? actorUserId,
-        ulong? oemAccountId = null, string? signerName = null)
-    {
-        static string? Value(object? value) => value switch
-        {
-            null => null,
-            DateOnly date => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            IFormattable formattable => formattable.ToString(null, CultureInfo.InvariantCulture),
-            _ => value.ToString() is { Length: > MaximumValueLength } text ? text[..MaximumValueLength] : value.ToString(),
-        };
-        context.OutsourceItemChanges.AddRange(changes.Select(change => new OutsourceItemChange
-        {
-            ItemId = itemId, Field = change.Field, OldValue = Value(change.Before), NewValue = Value(change.After),
-            Source = source, ActorUserId = actorUserId, ActorOemAccountId = oemAccountId, SignerName = signerName,
-        }));
-    }
-}
-
-/// <summary>Writes custom field values: a null value deletes the row (empty), anything else replaces it.</summary>
-internal static class OutsourceItemValues
-{
-    internal static async Task WriteAsync(YfDbContext context, ulong itemId, IEnumerable<(ulong FieldId, string? Value)> values, CancellationToken ct)
-    {
-        foreach (var (fieldId, value) in values)
-        {
-            await context.OutsourceItemValues.Where(x => x.ItemId == itemId && x.FieldId == fieldId).ExecuteDeleteAsync(ct);
-            if (value is not null) context.OutsourceItemValues.Add(new OutsourceItemValue { ItemId = itemId, FieldId = fieldId, Value = value });
-        }
-        await context.SaveChangesAsync(ct);
     }
 }

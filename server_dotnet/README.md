@@ -83,7 +83,7 @@ powershell -NoProfile -File .\server_dotnet\scripts\check-dev.ps1 -ConfigPath 'D
 
 脚本默认检查 `Yf.Api/appsettings.Local.json`，输出 JSON，失败返回非零。它先构建源码，再检查实际生效的配置、数据库迁移和存储目录的临时文件读写与清理。检查不执行数据库初始化或清理，不创建业务记录、不发送邮件、不启动后台任务。已有 `App__*` 环境变量仍参与配置覆盖，检查和正常启动应使用相同环境。
 
-`readyForStartup=true` 仅表示本次依赖检查通过，不能证明 API 已监听。启动后还需检查 `http://127.0.0.1:8080/health` 与实际登录/业务接口；`/health` 返回 `db` 与 `storage`（存储目录读写探测）状态，两者均为 `up` 时才返回 200，否则 503。
+`readyForStartup=true` 仅表示本次依赖检查通过，不能证明 API 已监听。启动后还需检查 `http://127.0.0.1:8080/health` 与实际登录/业务接口；`/health` 返回 `db` 与 `storage`（仿真协作与已配置的 ODM/OEMA 存储目录读写探测，任一不可写即为 `down`，日志写明是哪一个）状态，两者均为 `up` 时才返回 200，否则 503。
 
 常见检查结果：
 

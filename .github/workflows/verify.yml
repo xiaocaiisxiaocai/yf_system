@@ -56,7 +56,7 @@ jobs:
           echo "$result"
           echo "$result" >> "$GITHUB_OUTPUT"
 
-  # The non-browser gates of verify-all.ps1 run as parallel jobs: the .NET tests in four shards
+  # The non-browser gates of verify-all.ps1 run as parallel jobs: the .NET tests in ten shards
   # (tests/test-shards.json; regenerate it with scripts/test-shards.py plan when the shards drift
   # apart), the HTTP contract suite, and the web/script checks. `required-gates` is the single
   # required status check that collects them.
@@ -405,9 +405,7 @@ jobs:
   deploy-security:
     # Deployment/maintenance scripts target IIS on Windows PowerShell 5.1 (ACLs, Protect-YfDirectory),
     # so this self-test cannot run on the Linux job. It needs no database, IIS or MySQL client.
-    # The full maintenance suite (test-maintenance.py / verify-all -IncludeMaintenance) is not run in CI:
-    # it needs mysql.exe/mysqldump.exe plus a MySQL server, and Windows runners cannot host the
-    # MySQL service container used by the Linux job.
+    # The full maintenance suite (backup, restore and upgrade against a real MySQL) runs weekly in `maintenance`.
     needs: changes
     if: needs.changes.outputs.backend == 'true'
     runs-on: windows-latest
@@ -423,4 +421,52 @@ jobs:
         with:
           name: deploy-security-scratch
           path: .artifacts/tests/tmp/
+          if-no-files-found: ignore
+
+  maintenance:
+    # The backup/restore/upgrade suite (test-maintenance.py): the real deployment scripts on Windows PowerShell 5.1
+    # against a real MySQL. It changes rarely and is slow, so it runs weekly and by hand (run it from the Actions page
+    # before a release), not on pull requests, and is not part of `required-gates`. Windows runners cannot host the
+    # MySQL service container, but their image installs MySQL Server with its client tools on PATH.
+    if: github.event_name != 'pull_request'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      YF_TEST_DATABASE_URL: mysql://root:root@127.0.0.1:3306/ignored
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
+      - name: Install test dependency
+        # cryptography: MySQL 8.4 signs in with caching_sha2_password, which pymysql needs it for.
+        run: python -m pip install pymysql==1.1.2 cryptography==50.0.2
+      - name: Start a throwaway MySQL
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $mysqld = (Get-ChildItem 'C:\Program Files\MySQL\*\bin\mysqld.exe' | Select-Object -First 1).FullName
+          if (!$mysqld) { throw 'The runner image no longer contains MySQL Server.' }
+          Split-Path $mysqld | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          $data = Join-Path $env:RUNNER_TEMP 'mysql-data'
+          & $mysqld --no-defaults --initialize-insecure "--datadir=$data"
+          Start-Process $mysqld -ArgumentList '--no-defaults', "--datadir=`"$data`"", '--bind-address=127.0.0.1', '--port=3306', '--mysqlx=OFF' -WindowStyle Hidden
+          $mysql = Join-Path (Split-Path $mysqld) 'mysql.exe'
+          $PSNativeCommandUseErrorActionPreference = $false
+          foreach ($attempt in 1..60) {
+            & $mysql --no-defaults --protocol=TCP -h 127.0.0.1 -u root -e "ALTER USER 'root'@'localhost' IDENTIFIED BY 'root'" 2>$null
+            if ($LASTEXITCODE -eq 0) { exit 0 }
+            Start-Sleep -Seconds 1
+          }
+          throw 'MySQL did not become ready.'
+      - name: Run the maintenance suite
+        run: python server_dotnet/scripts/test-maintenance.py
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: maintenance-results
+          path: .artifacts/tests/maintenance-results.json
+          retention-days: 90
           if-no-files-found: ignore

@@ -33,12 +33,9 @@ public sealed partial class OutsourceItemService
         var matches = db.OutsourceItems.AsNoTracking().Where(x => numbers.Contains(x.WorkOrderNo));
         if (!lockRows) return await matches.ToDictionaryAsync(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase, ct);
         var ids = await matches.OrderBy(x => x.Id).Select(x => x.Id).ToArrayAsync(ct);
-        if (ids.Length == 0) return new(StringComparer.OrdinalIgnoreCase);
         // Lock the existing rows once in primary-key order. A concurrent insert for an absent key is
         // handled by the work-order uniqueness constraint, never converted into an update.
-        var query = "SELECT * FROM outsource_items FORCE INDEX (PRIMARY) WHERE id IN (" + SqlPlaceholders(ids.Length) + ") ORDER BY id FOR UPDATE";
-        return await db.OutsourceItems.FromSqlRaw(query, ids.Cast<object>().ToArray()).AsNoTracking()
-            .ToDictionaryAsync(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase, ct);
+        return (await LockRowsAsync(db, ids, ct)).ToDictionary(x => x.WorkOrderNo, StringComparer.OrdinalIgnoreCase);
     }
 
     private static void PreserveUnspecified(OutsourceItem next, OutsourceItem before, IReadOnlyDictionary<string, string?>? values)
@@ -142,7 +139,8 @@ public sealed partial class OutsourceItemService
         return changes.ToArray();
     }
 
-    private async Task WriteImportUpdateAsync(YfDbContext db, CurrentUser actor, PlannedRow row, DateTime now,
+    /// <summary>Writes the row and queues its history; the caller saves the history, custom values and audit of all rows together.</summary>
+    private static async Task WriteImportUpdateAsync(YfDbContext db, CurrentUser actor, PlannedRow row, DateTime now,
         IReadOnlySet<string> noticeKeys, CancellationToken ct)
     {
         var before = row.Before!;
@@ -164,8 +162,5 @@ public sealed partial class OutsourceItemService
             .SetProperty(x => x.SendStatus, sendStatus).SetProperty(x => x.ModifiedBy, actor.Id)
             .SetProperty(x => x.ModifiedAt, now).SetProperty(x => x.UpdatedAt, version), ct);
         OutsourceHistory.Add(db, before.Id, row.Changes, OutsourceHistory.Edit, actor.Id);
-        await OutsourceItemValues.WriteAsync(db, before.Id, row.StoredValues.Select(pair => (pair.Key, (string?)pair.Value)), ct);
-        await audit.WriteAsync(db.Database.Connection(), db.Database.RequireTransaction(), actor.Id,
-            "OUTSOURCE_ITEM_UPDATE", "outsource_item", before.Id, new { targetName = before.WorkOrderNo, changes = row.Changes, source = "IMPORT" }, null, ct);
     }
 }

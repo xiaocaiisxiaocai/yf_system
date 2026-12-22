@@ -237,6 +237,48 @@ public sealed class MesHttpSourceTests
     }
 
     [Fact]
+    public async Task ADroppedConnectionKeepsAFixedDiagnosticForTheLog()
+    {
+        var (source, _) = Create((seen, _) => seen.Path == LoginPath ? LoginOk("TOKEN-1") : throw new HttpRequestException(HttpRequestError.ConnectionError,
+            Account, new IOException(Password, new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset))));
+        var error = await Assert.ThrowsAsync<IpmsUnavailableException>(() =>
+            source.FetchSpecAsync("S1", "W1", TestContext.Current.CancellationToken));
+        Assert.Equal(("IPMS 暂时无法连接，请稍后再试", "ConnectionError/ConnectionReset"), (error.Message, error.Diagnostic));
+        AssertNoSecrets(error, "TOKEN-1");
+    }
+
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(2, true)]
+    [InlineData(3, false)]
+    public async Task AQueryReconnectsTwiceBeforeItIsReported(int drops, bool succeeds)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tries = 0;
+        var (source, handler) = Create((seen, _) => seen.Path == LoginPath ? LoginOk("TOKEN-1")
+            : ++tries <= drops ? throw new HttpRequestException("reset") : Page(1, "W1"));
+        if (succeeds) Assert.Equal(1, (await source.FetchPageAsync(1, 2, ct)).Total);
+        else await Assert.ThrowsAsync<IpmsUnavailableException>(() => source.FetchPageAsync(1, 2, ct));
+        Assert.Equal(Math.Min(drops + 1, 3), tries);
+        // The session survives a dropped connection: no further login.
+        Assert.Single(handler.Requests, x => x.Path == LoginPath);
+    }
+
+    [Fact]
+    public async Task AnAnswerFromIpmsIsNeverAskedForAgain()
+    {
+        var tries = 0;
+        var (source, _) = Create((seen, _) =>
+        {
+            if (seen.Path == LoginPath) return LoginOk("TOKEN-1");
+            tries++;
+            return Json("busy", HttpStatusCode.ServiceUnavailable);
+        });
+        await Assert.ThrowsAsync<IpmsUnavailableException>(() => source.FetchPageAsync(1, 2, TestContext.Current.CancellationToken));
+        Assert.Equal(1, tries);
+    }
+
+    [Fact]
     public async Task PartialSpecificationCannotOverwriteTheExistingAttachmentList()
     {
         var (source, _) = Create((seen, _) => seen.Path == LoginPath ? LoginOk("TOKEN-1") : Page(2, "W1"));

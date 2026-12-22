@@ -21,6 +21,9 @@ internal static class SpecArchiveService
     private const long MaxExpanded = 1024L * 1024 * 1024;
     private const string TempPrefix = "yf-spec-entry-";
     private static readonly SemaphoreSlim Slots = new(2, 2);
+    // A 3D conversion can take minutes, so it never holds a slot that directory listings and other previews need. These
+    // bound the extracted models waiting on disk for one of ModelMeshService's workers.
+    private static readonly SemaphoreSlim ModelSlots = new(4, 4);
     private static readonly TimeSpan SlotWait = TimeSpan.FromSeconds(30);
     // A solid rar/7z archive has to be decompressed from its start up to the wanted member.
     private static readonly TimeSpan SolidExtractLimit = TimeSpan.FromSeconds(90);
@@ -52,14 +55,14 @@ internal static class SpecArchiveService
         }
     }
 
-    internal static Task<OutsourceFunctionSpecContent> OpenAsync(OutsourceFunctionSpecContent parent, int entryId,
+    internal static async Task<OutsourceFunctionSpecContent> OpenAsync(OutsourceFunctionSpecContent parent, int entryId,
         string version, CancellationToken ct, bool download = false)
     {
         if (string.IsNullOrEmpty(version) || version != parent.Version)
             throw ApiException.Conflict("压缩包已更新，请重新打开目录");
         var modelKey = version + ":" + entryId;
-        if (!download && ModelMeshService.CachedMember(modelKey, parent, entryId) is { } cached) return Task.FromResult(cached);
-        return ReadAsync(parent, async (archive, entries) =>
+        if (!download && ModelMeshService.CachedMember(modelKey, parent, entryId) is { } cached) return cached;
+        var member = await ReadAsync(parent, async (archive, entries) =>
         {
             if (entryId < 1 || entryId > entries.Count) throw ApiException.NotFound("压缩包中找不到此文件");
             var (entry, info) = entries[entryId - 1];
@@ -112,11 +115,9 @@ internal static class SpecArchiveService
                 ct.ThrowIfCancellationRequested();
                 if (!download && ModelMeshService.Supports(name))
                 {
-                    var source = new OutsourceFunctionSpecContent(path, name, "application/octet-stream", null,
-                        parent.SpecificationName, parent.WorkOrderNo, parent.FileName + "/" + info.Path, entryId, version);
-                    var mesh = await ModelMeshService.RenderAsync(source, modelKey, ct);
-                    DeleteTemporary(temp);
-                    return mesh;
+                    // Only extracted here; it is converted below, after the archive slot is free again.
+                    return new OutsourceFunctionSpecContent(path, name, "application/octet-stream", null,
+                        parent.SpecificationName, parent.WorkOrderNo, parent.FileName + "/" + info.Path, entryId, version, temp);
                 }
                 var mime = Types.TryGetContentType(name, out var type) ? type : "application/octet-stream";
                 if (ext == ".dxf") mime = "application/dxf";
@@ -125,7 +126,7 @@ internal static class SpecArchiveService
                     try { conversion.Convert(path, path + conversion.Suffix); }
                     catch (Exception e) when (e is not OperationCanceledException)
                     {
-                        throw ApiException.BadRequest("图纸无法转换为在线预览格式");
+                        throw ApiException.BadRequest("图纸无法转换为在线预览格式", e);
                     }
                     path += conversion.Suffix;
                     name = Path.ChangeExtension(name, conversion.Extension);
@@ -143,6 +144,18 @@ internal static class SpecArchiveService
                 throw;
             }
         }, ct);
+        return !download && ModelMeshService.Supports(member.FileName) ? await RenderMemberAsync(member, modelKey, ct) : member;
+    }
+
+    private static async Task<OutsourceFunctionSpecContent> RenderMemberAsync(OutsourceFunctionSpecContent member, string modelKey, CancellationToken ct)
+    {
+        try
+        {
+            if (!await ModelSlots.WaitAsync(SlotWait, ct)) throw ApiException.Busy("正在转换其他三维模型，请稍后重试");
+            try { return await ModelMeshService.RenderAsync(member, modelKey, ct); }
+            finally { ModelSlots.Release(); }
+        }
+        finally { DeleteTemporary(member.TemporaryDirectory!); }
     }
 
     private static async Task CopyAsync(Stream input, Stream output, long expected, CancellationToken ct)
@@ -201,9 +214,15 @@ internal static class SpecArchiveService
             return await read(archive, entries);
         }
         catch (SharpCompress.Common.CryptographicException) { throw ApiException.BadRequest("压缩包已加密，无法预览"); }
+        // The disk or the cached file failed, not the archive: the middleware answers a full disk, the rest may be retried.
+        catch (IOException e) when ((e.HResult & 0xffff) is 0x70 or 0x27) { throw; }
+        catch (Exception e) when (e is UnauthorizedAccessException or FileNotFoundException or DirectoryNotFoundException)
+        {
+            throw ApiException.Unavailable("暂时无法读取压缩包，请稍后重试", e);
+        }
         catch (Exception e) when (e is not (OperationCanceledException or ApiException or OutOfMemoryException))
         {
-            throw ApiException.BadRequest("压缩包已损坏、加密或格式不受支持");
+            throw ApiException.BadRequest("压缩包已损坏、加密或格式不受支持", e);
         }
         finally { Slots.Release(); }
     }

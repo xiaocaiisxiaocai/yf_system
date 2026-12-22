@@ -166,7 +166,7 @@ public sealed partial class MesHttpSource
             return new(null, response.Content.Headers.ContentType?.MediaType, length);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IpmsUnavailableException(Unavailable); }
-        catch (HttpRequestException) { throw new IpmsUnavailableException(Unavailable); }
+        catch (HttpRequestException error) { throw new IpmsUnavailableException(Unavailable) { Diagnostic = IpmsUnavailableException.DiagnosticOf(error) }; }
     }
 
     public async Task<IpmsDownload> DownloadAttachmentPdfAsync(string url, Stream destination, long maximumBytes, CancellationToken ct)
@@ -200,7 +200,7 @@ public sealed partial class MesHttpSource
             return new(null, "application/pdf", length);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested) { throw new IpmsUnavailableException(Unavailable); }
-        catch (HttpRequestException) { throw new IpmsUnavailableException(Unavailable); }
+        catch (HttpRequestException error) { throw new IpmsUnavailableException(Unavailable) { Diagnostic = IpmsUnavailableException.DiagnosticOf(error) }; }
     }
 
     [GeneratedRegex(@"var url = '([^']+\.pdf)'")]

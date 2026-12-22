@@ -84,8 +84,43 @@ public sealed class ModelMeshServiceTests : IDisposable
 
         var invalid = await Assert.ThrowsAsync<ApiException>(() => ModelMeshService.RenderAsync(Source("坏.stl", "this is not a model"), "key-c", ct));
         Assert.Equal(400, invalid.Status);
+        Assert.Contains("exited with code", invalid.InnerException?.Message);
         var unsupported = await Assert.ThrowsAsync<ApiException>(() => ModelMeshService.RenderAsync(Source("图.pdf", "%PDF"), "key-d", ct));
         Assert.Equal(400, unsupported.Status);
+    }
+
+    [Fact(Timeout = 120_000)]
+    public async Task AnArchiveMemberIsConvertedWithoutKeepingItsExtractedCopy()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        Assert.SkipUnless(NodeAvailable() || File.Exists(Path.Combine(AppContext.BaseDirectory, "ModelConversion", "node.exe")),
+            "Node.js is needed to run the 3D model converter");
+        var path = Path.Combine(directory, "models.zip");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        {
+            using (var good = new StreamWriter(zip.CreateEntry("机构/零件.stl").Open())) good.Write(Triangle);
+            using (var bad = new StreamWriter(zip.CreateEntry("坏.stl").Open())) bad.Write("this is not a model");
+        }
+        var parent = new OutsourceFunctionSpecContent(path, "models.zip", "application/zip", "mesh-" + Guid.NewGuid().ToString("N"));
+        var member = await SpecArchiveService.OpenAsync(parent, 1, parent.Version!, ct);
+        Assert.NotNull(member.Mesh);
+        Assert.Equal(("零件.stl", "models.zip/机构/零件.stl", null, 1),
+            (member.FileName, member.OriginalFileName, member.TemporaryDirectory, member.EntryId));
+        // The second open is served from memory; a member that is no model reports the conversion, not a damaged archive.
+        Assert.Same(member.Mesh, (await SpecArchiveService.OpenAsync(parent, 1, parent.Version!, ct)).Mesh);
+        var invalid = await Assert.ThrowsAsync<ApiException>(() => SpecArchiveService.OpenAsync(parent, 2, parent.Version!, ct));
+        Assert.Contains("模型转换失败", invalid.Message);
+    }
+
+    [Fact]
+    public void TheConvertersErrorOutputIsBoundedToItsEnd()
+    {
+        using var tail = new ModelMeshService.OutputTail();
+        tail.Write(System.Text.Encoding.UTF8.GetBytes(new string('a', 10_000)));
+        tail.Write("the reason"u8);
+        var message = tail.Failure("exited with code 2").Message;
+        Assert.EndsWith("the reason", message);
+        Assert.InRange(message.Length, ModelMeshService.OutputTail.Capacity, ModelMeshService.OutputTail.Capacity + 100);
     }
 
     [Theory]

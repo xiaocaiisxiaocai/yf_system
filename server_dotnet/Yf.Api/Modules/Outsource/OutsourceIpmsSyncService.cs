@@ -205,6 +205,15 @@ public sealed partial class OutsourceIpmsSyncService(
                 var now = await DbClock.UtcNowAsync(context, ct, 3);
                 var snapshots = await EffectiveSnapshotsAsync(context, batch, byNo, now, ct);
                 progress.Stage = "工令写入";
+                var source = trigger switch
+                {
+                    "SCHEDULED" => OutsourceHistory.IpmsScheduled,
+                    "IMPORT" => OutsourceHistory.IpmsImport,
+                    _ => OutsourceHistory.IpmsManual,
+                };
+                var selected = job?.Selected ?? (itemIds is not null);
+                // Most work orders are unchanged from one day to the next: those only record the sync time, all in one transaction.
+                var unchanged = new List<OutsourceItem>();
                 foreach (var item in batch)
                 {
                     progress.CurrentOrder = item.WorkOrderNo;
@@ -216,18 +225,26 @@ public sealed partial class OutsourceIpmsSyncService(
                         progress.Complete(item.WorkOrderNo, false);
                         continue;
                     }
-                    var result = await ApplyAsync(context, item, order, snapshots[item.Id], now,
-                        trigger switch
-                        {
-                            "SCHEDULED" => OutsourceHistory.IpmsScheduled,
-                            "IMPORT" => OutsourceHistory.IpmsImport,
-                            _ => OutsourceHistory.IpmsManual,
-                        },
-                        actor, job?.Selected ?? (itemIds is not null), vendorKeys, ct);
+                    var plan = PlanItem(item, order, snapshots[item.Id]);
+                    if (plan.Untouched)
+                    {
+                        unchanged.Add(item);
+                        continue;
+                    }
+                    var result = await ApplyAsync(context, plan, now, source, actor, selected, vendorKeys, ct);
                     if (!result.Applied) progress.Fail(item.WorkOrderNo, progress.Stage, "同步期间工令已被修改或删除");
                     progress.Complete(item.WorkOrderNo, true);
                     if (result.Changed) changed++;
                     if (result.Closed) closed++;
+                }
+                if (unchanged.Count > 0)
+                {
+                    var touched = await TouchUnchangedAsync(context, unchanged, now, actor, selected, ct);
+                    foreach (var item in unchanged)
+                    {
+                        if (!touched.Contains(item.Id)) progress.Fail(item.WorkOrderNo, progress.Stage, "同步期间工令已被修改或删除");
+                        progress.Complete(item.WorkOrderNo, true);
+                    }
                 }
                 foreach (var group in batch.Where(x => x.IpmsRefreshToken != null && !progress.HasFailed(x.WorkOrderNo))
                     .GroupBy(x => x.IpmsRefreshToken))
@@ -382,8 +399,15 @@ public sealed partial class OutsourceIpmsSyncService(
 
     private sealed record ItemResult(bool Applied, bool Changed, bool Closed);
 
-    private static async Task<ItemResult> ApplyAsync(YfDbContext context, OutsourceItem item, IpmsWorkOrder order, OutsourceItem next, DateTime now,
-        string source, CurrentUser? actor, bool selected, IReadOnlySet<string> vendorKeys, CancellationToken ct)
+    /// <summary>What one work order would become; computed without touching the database.</summary>
+    private sealed record ItemPlan(OutsourceItem Item, OutsourceItem Next, AuditChange[] Changes, bool Closing,
+        DateOnly? OriginalDue, DateOnly? LatestDue, DateOnly? IpmsDue, string? Rebased)
+    {
+        /// <summary>Only the sync time is written. A completed item always takes the single path, which checks for an administrator.</summary>
+        public bool Untouched => Changes.Length == 0 && Rebased is null && Item.ClosedAt is null;
+    }
+
+    private static ItemPlan PlanItem(OutsourceItem item, IpmsWorkOrder order, OutsourceItem next)
     {
         // A work order imported before IPMS data exists gets its first due date here.
         var originalDue = item.OriginalDueDate ?? order.DueDate;
@@ -405,8 +429,6 @@ public sealed partial class OutsourceIpmsSyncService(
         AuditChange[] changes = closing
             ? [.. fieldChanges, new AuditChange("completed", "完成状态", OutsourceItemService.CompletionLabel(false), OutsourceItemService.CompletionLabel(true))]
             : fieldChanges;
-        var changed = changes.Length > 0;
-        DateTime? closedAt = closing ? now : item.ClosedAt;
         // A sent item whose snapshot still holds the legacy 机构课别 marker adopts the IPMS value as its baseline: it was never
         // told an IPMS 机构课别, so the first one is not a change for the vendor (2026-12-15 migration).
         var snapshot = OutsourceChangeMarks.LastNoticeValues(item);
@@ -416,16 +438,49 @@ public sealed partial class OutsourceIpmsSyncService(
             snapshot[SupervisorKey] = next.Supervisor;
             rebased = System.Text.Json.JsonSerializer.Serialize(snapshot);
         }
+        return new(item, next, changes, closing, originalDue, latestDue, ipmsDue, rebased);
+    }
 
-        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-        if (actor is null) await AccessService.LockBusinessAsync(context.Database.Connection(), context.Database.RequireTransaction(), ct);
-        else
+    /// <summary>Takes the business lock and, for a manual run, re-checks the operator's permission and vendor range.</summary>
+    private static async Task LockForWriteAsync(YfDbContext context, CurrentUser? actor, bool selected, IEnumerable<ulong> vendorIds, CancellationToken ct)
+    {
+        if (actor is null)
         {
-            await AuthorizeManualSyncAsync(context, actor, selected, ct);
-            var vendors = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
-            if (!selected) vendors.RequireAll();
-            vendors.Require(item.VendorId);
+            await AccessService.LockBusinessAsync(context.Database.Connection(), context.Database.RequireTransaction(), ct);
+            return;
         }
+        await AuthorizeManualSyncAsync(context, actor, selected, ct);
+        var vendors = await OutsourceVendorScope.LoadAsync(context, actor.Id, ct);
+        if (!selected) vendors.RequireAll();
+        foreach (var vendorId in vendorIds.Distinct()) vendors.Require(vendorId);
+    }
+
+    /// <summary>
+    /// Records the sync time of the items IPMS reports unchanged, without bumping their edit version. Returns the ids written;
+    /// an item edited, completed or deleted since it was read is left out, as in <see cref="ApplyAsync"/>.
+    /// </summary>
+    private static async Task<HashSet<ulong>> TouchUnchangedAsync(YfDbContext context, List<OutsourceItem> items, DateTime now,
+        CurrentUser? actor, bool selected, CancellationToken ct)
+    {
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await LockForWriteAsync(context, actor, selected, items.Select(x => x.VendorId), ct);
+        var read = items.ToDictionary(x => x.Id);
+        var ids = (await OutsourceItemService.LockRowsAsync(context, read.Keys, ct))
+            .Where(row => row.UpdatedAt == read[row.Id].UpdatedAt && row.ClosedAt is null).Select(row => row.Id).ToArray();
+        await context.OutsourceItems.Where(x => ids.Contains(x.Id)).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.IpmsSyncedAt, now).SetProperty(x => x.UpdatedAt, x => x.UpdatedAt), ct);
+        await transaction.CommitAsync(ct);
+        return [.. ids];
+    }
+
+    private static async Task<ItemResult> ApplyAsync(YfDbContext context, ItemPlan plan, DateTime now,
+        string source, CurrentUser? actor, bool selected, IReadOnlySet<string> vendorKeys, CancellationToken ct)
+    {
+        var (item, next, changes, closing, originalDue, latestDue, ipmsDue, rebased) = plan;
+        var changed = changes.Length > 0;
+        DateTime? closedAt = closing ? now : item.ClosedAt;
+        await using var transaction = await context.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+        await LockForWriteAsync(context, actor, selected, [item.VendorId], ct);
         if (item.ClosedAt is not null && (actor is null || !selected || !await AccessService.IsSystemAdminAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, ct)))
             throw ApiException.Forbidden("仅系统管理员可以刷新已完成的工令");
         if (rebased is not null)

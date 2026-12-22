@@ -509,6 +509,44 @@ public sealed class OutsourceFieldTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task ABatchWritesEveryRowsValuesHistoryAndAuditOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var f = await CreateAsync("outsource_fields_batch", ct);
+        await using var _ = f.Database;
+        foreach (var no in new[] { "A1", "B1", "C1" }) await ImportOneAsync(f, no, ct);
+        async Task<OutsourceItemVersion[]> VersionsAsync() => (await f.Items.ListAsync(f.Admin, All(), 1, 50, 0, ct)).List
+            .OrderByDescending(x => x.Id).Select(x => new OutsourceItemVersion(x.Id, x.UpdatedAt)).ToArray();
+        async Task<int> CountAsync(string sql)
+        {
+            await using var conn = await f.Database.Database.OpenAsync(ct);
+            return await conn.ExecuteScalarAsync<int>(sql);
+        }
+        const string Values = "SELECT COUNT(*) FROM outsource_item_values v JOIN outsource_fields d ON d.id=v.field_id WHERE d.field_key='hasRobotV'";
+        const string Audits = "SELECT COUNT(DISTINCT target_id) FROM audit_logs WHERE action='OUTSOURCE_ITEM_UPDATE'";
+
+        var versions = await VersionsAsync();
+        var saved = (await f.Items.BatchUpdateAsync(f.Admin, new(versions, null, null, null, null, null, Values: new() { ["hasRobotV"] = "是" }), ct)).Items;
+        // Rows come back in the order they were asked for.
+        Assert.Equal(versions.Select(x => x.Id), saved.Select(x => x.Id));
+        Assert.All(saved, x => Assert.Equal("true", x.CustomValues!["hasRobotV"]));
+        Assert.Equal((3, 3), (await CountAsync(Values), await CountAsync(Audits)));
+        Assert.Equal(3, await CountAsync("SELECT COUNT(*) FROM outsource_item_changes WHERE field='hasRobotV'"));
+
+        // Replacing the value keeps one row each; a stale or missing row refuses the whole batch.
+        saved = (await f.Items.BatchUpdateAsync(f.Admin, new(await VersionsAsync(), null, null, null, null, null, Values: new() { ["hasRobotV"] = "否" }), ct)).Items;
+        Assert.All(saved, x => Assert.Equal("false", x.CustomValues!["hasRobotV"]));
+        Assert.Equal(3, await CountAsync(Values));
+        var current = await VersionsAsync();
+        Assert.Equal(404, await StatusOfAsync(() => f.Items.BatchDeleteAsync(f.Buyer, new([.. current, new(999_999, DateTime.UtcNow)]), ct)));
+        Assert.Equal(409, await StatusOfAsync(() => f.Items.BatchDeleteAsync(f.Buyer, new([current[0], current[1] with { ExpectedUpdatedAt = DateTime.UtcNow.AddDays(-1) }]), ct)));
+        Assert.Equal(3, (await VersionsAsync()).Length);
+        await f.Items.BatchDeleteAsync(f.Buyer, new(current), ct);
+        Assert.Empty(await VersionsAsync());
+        Assert.Equal(3, await CountAsync("SELECT COUNT(DISTINCT target_id) FROM audit_logs WHERE action='OUTSOURCE_ITEM_DELETE'"));
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task EachColumnIsFilledInOnlyByTheStaffItIsSetUpFor()
     {
         var ct = TestContext.Current.CancellationToken;
