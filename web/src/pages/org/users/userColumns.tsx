@@ -6,6 +6,10 @@ import StatusTag from '../../../components/StatusTag'
 import { fmtTime } from '../../../api/types'
 import { NETWORK_SCOPE_LABELS, type NetworkScope, type UserRow } from './shared'
 
+/** 两个字和四个字按钮的槽位宽度。 */
+const SHORT = 32
+const LONG = 60
+
 type Options = {
   canManage: boolean
   canResetPassword: boolean
@@ -25,6 +29,15 @@ type Options = {
 
 /** 用户表格的列；内置管理员和当前登录账号的停用/删除按钮保留但不可用，各行操作上下对齐。 */
 export function buildUserColumns({ canManage, canResetPassword, canStatus, canDelete, currentUserId, viewerIsAdministrator = false, compact, onAccess, onVendorScope, onEdit, onResetPassword, onToggleStatus, onRemove }: Options): TableColumnProps<UserRow>[] {
+  // 查看者整列都没有的操作不占位；某一行不能用的操作仍保留空位，保证上下对齐。
+  const actionWidths = [
+    canManage && SHORT,
+    onAccess && LONG,
+    onVendorScope && LONG,
+    canResetPassword && LONG,
+    canStatus && SHORT,
+    canDelete && SHORT,
+  ].filter((width): width is number => !!width)
   const columns: TableColumnProps<UserRow>[] = [
     { title: '账号', dataIndex: 'employeeNo', width: 110, ellipsis: true },
     { title: '姓名', dataIndex: 'realName', width: 110, align: 'left' as const, ellipsis: true },
@@ -58,13 +71,14 @@ export function buildUserColumns({ canManage, canResetPassword, canStatus, canDe
     { title: '最近登录', dataIndex: 'lastLoginAt', width: 160, render: fmtTime },
     {
       title: '操作',
-      width: onVendorScope || onAccess ? 320 : 280,
+      // 槽位 + 4px 间距 + 单元格左右内边距。
+      width: Math.max(120, actionWidths.reduce((sum, width) => sum + width + 4, 28)),
       fixed: 'right' as const,
       render: (_: unknown, r: UserRow) => {
         const protectedAccount = r.employeeNo === 'admin' || r.id === currentUserId
         const adminLocked = r.employeeNo === 'admin' && !viewerIsAdministrator
         const lockedTip = '内置管理员只能由系统管理员维护'
-        return actionSlots([
+        const slots = [
           canManage && (adminLocked
             ? <Tooltip key="edit" content={lockedTip}><Button size="mini" type="text" disabled>编辑</Button></Tooltip>
             : <Button key="edit" size="mini" type="text" onClick={() => onEdit(r)}>编辑</Button>),
@@ -99,7 +113,9 @@ export function buildUserColumns({ canManage, canResetPassword, canStatus, canDe
               <Button size="mini" type="text" status="danger">删除</Button>
             </DangerPopconfirm>
           )),
-        ], 'user')
+        ]
+        const allowed = [canManage, onAccess, onVendorScope, canResetPassword, canStatus, canDelete]
+        return actionSlots(slots.filter((_, index) => allowed[index]), 'user', actionWidths)
       },
     },
   ]
