@@ -64,7 +64,6 @@ public sealed partial class DatabaseBackupService(
         var time = NormalizeTime(request.BackupTime);
         if (request.RetentionCount is < 1 or > MaximumRetention)
             throw ApiException.BadRequest($"保留份数需为 1 到 {MaximumRetention}");
-        var tool = NormalizeToolPath(request.MysqldumpPath);
         string[] others;
         await using (var read = await db.OpenAsync(ct))
         {
@@ -77,7 +76,9 @@ public sealed partial class DatabaseBackupService(
                 .SelectMany(item => new[] { item.Path, item.PreviousPath, item.PendingPath })
                 .Where(path => !string.IsNullOrWhiteSpace(path)).Select(path => path!).ToArray();
         }
-        var directory = string.IsNullOrWhiteSpace(request.BackupDirectory) ? null
+        // Only after the grants: even asking whether a file exists can reach out of the server.
+        var tool = NormalizeToolPath(request.MysqldumpPath, options.MysqldumpDirectories);
+        var directory =string.IsNullOrWhiteSpace(request.BackupDirectory) ? null
             : await Task.Run(() => StoragePathPolicy.ValidateBackupDirectory(
                 request.BackupDirectory, environment.ContentRootPath, environment.WebRootPath, others), ct);
         if (request.Enabled && directory is null) throw ApiException.BadRequest("启用定时备份前请先填写备份目录");
@@ -310,7 +311,8 @@ public sealed partial class DatabaseBackupService(
         SweepPartialFiles(directory, Lease);
         await EnsureFreeSpaceAsync(directory, ct);
         var connection = new MySqlConnectionStringBuilder(options.ConnectionString);
-        var tool = string.IsNullOrWhiteSpace(settings.MysqldumpPath) ? "mysqldump" : settings.MysqldumpPath;
+        // Checked again before every run: the stored path may predate the rule or come from a restored database.
+        var tool = NormalizeToolPath(settings.MysqldumpPath, options.MysqldumpDirectories) ?? "mysqldump";
         var token = Guid.NewGuid().ToString("N");
         var dumpPart = Path.Combine(directory, $".yf-dump-{token}.part");
         var stamp = DateTime.UtcNow.AddHours(8).ToString("yyyyMMdd-HHmmss", CultureInfo.InvariantCulture);
@@ -485,17 +487,35 @@ public sealed partial class DatabaseBackupService(
         return time.ToString("HH:mm", CultureInfo.InvariantCulture);
     }
 
-    private static string? NormalizeToolPath(string? value)
+    /// <summary>
+    /// The application executes this path, so a file name alone is no protection: it must be mysqldump or mariadb-dump
+    /// inside a system program directory, which only a server administrator can write to, or inside a directory the
+    /// server configuration lists. Everything but the final existence check is decided from the text alone.
+    /// </summary>
+    internal static string? NormalizeToolPath(string? value, IEnumerable<string> configuredDirectories)
     {
         var text = value?.Trim();
         if (string.IsNullOrEmpty(text)) return null;
         if (text.Length > 500 || !Path.IsPathFullyQualified(text) || text.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
             throw ApiException.BadRequest("mysqldump 路径需为本机完整路径，留空则使用系统 PATH");
-        var name = Path.GetFileNameWithoutExtension(text);
-        if (!name.Equals("mysqldump", StringComparison.OrdinalIgnoreCase) && !name.Equals("mariadb-dump", StringComparison.OrdinalIgnoreCase))
+        var path = Path.GetFullPath(text);
+        // \\server\share and \\?\ device paths: merely opening one can already talk to another machine.
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || path.StartsWith("//", StringComparison.Ordinal))
+            throw ApiException.BadRequest("mysqldump 路径不能是网络路径或设备路径");
+        var windows = OperatingSystem.IsWindows();
+        var comparison = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        var suffix = windows ? ".exe" : "";
+        var name = Path.GetFileName(path);
+        if (!name.Equals("mysqldump" + suffix, comparison) && !name.Equals("mariadb-dump" + suffix, comparison))
             throw ApiException.BadRequest("只能填写 mysqldump 程序的路径");
-        if (!File.Exists(text)) throw ApiException.BadRequest("找不到该 mysqldump 文件");
-        return text;
+        string[] system = windows
+            ? [Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86)]
+            : ["/usr/bin", "/usr/local/bin", "/usr/local/mysql/bin"];
+        if (!system.Concat(configuredDirectories).Where(root => root.Length > 0).Any(root =>
+                path.StartsWith(Path.TrimEndingDirectorySeparator(Path.GetFullPath(root)) + Path.DirectorySeparatorChar, comparison)))
+            throw ApiException.BadRequest("mysqldump 需位于系统程序目录（如 Program Files），或服务器配置 App:MysqldumpDirectories 列出的目录");
+        if (!File.Exists(path)) throw ApiException.BadRequest("找不到该 mysqldump 文件");
+        return path;
     }
 
     private static string? SslModeFor(MySqlConnectionStringBuilder connection) => connection.SslMode switch

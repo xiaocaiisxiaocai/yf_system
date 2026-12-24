@@ -26,9 +26,16 @@ public sealed record TransferFilesState(int Count, bool AnyValidationFailure, bo
 
 public static class OemTransferFiles
 {
+    /// <summary>
+    /// Files that are in some transfer's manifest. One removed from a draft keeps its row for the audit trail but was
+    /// never sent, so nobody may see it as part of the transfer — not even its name.
+    /// </summary>
+    public static IQueryable<OemTransferFile> InManifests(YfDbContext db) =>
+        db.OemTransferFiles.Where(file => file.PurgeReason == null || file.PurgeReason != PurgeReasons.FileRemoved);
+
     /// <summary>Files that are part of the transfer's manifest (files removed from a draft are excluded).</summary>
     public static IQueryable<OemTransferFile> Members(YfDbContext db, ulong transferId) =>
-        db.OemTransferFiles.Where(file => file.TransferId == transferId && (file.PurgeReason == null || file.PurgeReason != PurgeReasons.FileRemoved));
+        InManifests(db).Where(file => file.TransferId == transferId);
 }
 
 /// <summary>

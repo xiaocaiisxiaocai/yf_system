@@ -245,6 +245,41 @@ public sealed class DatabaseBackupTests
         finally { Directory.Delete(sandbox, true); }
     }
 
+    [Fact]
+    public void OnlyMysqldumpFromTrustedDirectoriesMayBeConfigured()
+    {
+        var sandbox = Sandbox();
+        try
+        {
+            var suffix = OperatingSystem.IsWindows() ? ".exe" : "";
+            var tools = Directory.CreateDirectory(Path.Combine(sandbox, "tools")).FullName;
+            var tool = Path.Combine(tools, "mysqldump" + suffix);
+            var planted = Path.Combine(sandbox, "mysqldump" + suffix);
+            File.WriteAllText(tool, "");
+            File.WriteAllText(planted, "");
+            File.WriteAllText(Path.Combine(tools, "mysqldump.bat"), "");
+            File.WriteAllText(Path.Combine(tools, "mysql" + suffix), "");
+
+            Assert.Null(DatabaseBackupService.NormalizeToolPath("  ", []));
+            Assert.Equal(tool, DatabaseBackupService.NormalizeToolPath($" {tool} ", [tools]));
+            string Rejected(string path, params string[] directories) =>
+                Assert.Throws<ApiException>(() => DatabaseBackupService.NormalizeToolPath(path, directories)).Message;
+            // The right name in a directory nobody vouched for is not run, however the path is spelled.
+            Rejected(planted);
+            Rejected(planted, tools);
+            Rejected(Path.Combine(tools, "..", "mysqldump" + suffix), tools);
+            Rejected(Path.Combine(tools, "mysqldump.bat"), tools);
+            Rejected(Path.Combine(tools, "mysql" + suffix), tools);
+            Rejected(Path.Combine("tools", "mysqldump" + suffix), tools);
+            Rejected(@"\\server\share\mysqldump.exe", @"\\server\share");
+            // The system's program directories need no configuration: only the file itself is missing here.
+            var programs = OperatingSystem.IsWindows()
+                ? Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles) : "/usr/local/bin";
+            Assert.Contains("找不到", Rejected(Path.Combine(programs, "yf-missing-" + Guid.NewGuid().ToString("N"), "mysqldump" + suffix)));
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
     [Fact(Timeout = 120_000)]
     public async Task SettingsRejectUnsafeValuesAndASecondRunWhileOneIsActive()
     {

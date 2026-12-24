@@ -146,6 +146,12 @@ public sealed class OutsourceMailTests
         list = (await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List;
         Assert.All(list.Where(x => x.VendorId == duopu.Id), x => Assert.Equal("PENDING_NOTICE", x.SendStatus));
         Assert.All(list.Where(x => x.VendorId == dingya.Id), x => Assert.Equal("SENT", x.SendStatus));
+        // Releasing waiting items (at startup, or when a notice is switched off) and reverting must not call them sent either.
+        Assert.Equal(0, await new OutsourceFieldService(factory, audit).ReleaseStalePendingAsync(ct));
+        var unreached = list.Single(x => x.VendorId == duopu.Id);
+        Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(
+            () => items.RevertToSentAsync(buyer, new([new(unreached.Id, unreached.UpdatedAt)]), ct))).Status);
+        Assert.Equal("PENDING_NOTICE", (await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List.Single(x => x.Id == unreached.Id).SendStatus);
         Assert.Equal(0, await worker.RunOnceAsync(ct));
         var attachment = await mails.AttachmentAsync(buyer, partial.Id, ct);
         Assert.Equal(partial.AttachmentName, attachment.Name);
@@ -168,6 +174,13 @@ public sealed class OutsourceMailTests
         Assert.Equal("FAILED", lost.Status);
         Assert.Contains("发送中断", lost.LastError, StringComparison.Ordinal);
         Assert.All((await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List.Where(x => x.VendorId == duopu.Id), x => Assert.Equal("PENDING_NOTICE", x.SendStatus));
+        // Settling such an item by hand (无需通知) makes what it shows the baseline, so a later change can be reverted.
+        var stuck = (await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List.Single(x => x.VendorId == duopu.Id);
+        var settled = Assert.Single((await items.SkipNoticeAsync(buyer, new([new(stuck.Id, stuck.UpdatedAt)]), ct)).Items);
+        var paused = await items.UpdateAsync(buyer, settled.Id, new("2026-11-04", duopu.Id, null, null, "PAUSED", settled.UpdatedAt), ct);
+        Assert.Equal("PENDING_NOTICE", paused.SendStatus);
+        var restored = Assert.Single((await items.RevertToSentAsync(buyer, new([new(paused.Id, paused.UpdatedAt)]), ct)).Items);
+        Assert.Equal(("SENT", "NORMAL"), (restored.SendStatus, restored.Status));
         Assert.Equal("QUEUED", (await mails.RetryAsync(buyer, failed.Id, ct)).Status);
         list = (await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List;
         Assert.All(list.Where(x => x.VendorId == duopu.Id), x => Assert.Equal("SENT", x.SendStatus));

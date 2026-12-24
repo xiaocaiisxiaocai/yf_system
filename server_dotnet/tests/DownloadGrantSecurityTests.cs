@@ -76,6 +76,29 @@ public sealed class DownloadGrantSecurityTests
     }
 
     [Fact]
+    public void RedeemedDownloadsAreNotCappedByTheGrantQuotaAndOnlyTheOldestSessionsAreDropped()
+    {
+        var service = new DownloadGrantService();
+        DownloadSession Download(ulong userId, DateTimeOffset at)
+        {
+            var issue = service.Issue(userId, "same-session", [7], batch: false, at);
+            return service.Redeem(issue.Handle, issue.Secret, at);
+        }
+
+        var otherAccount = Download(100, Now);
+        // One download after another, far more than the 32 grants that may be waiting and more than are kept.
+        const int count = DownloadGrantService.MaximumSessionsPerUser + 72;
+        var sessions = Enumerable.Range(1, count).Select(index => Download(99, Now.AddSeconds(index))).ToArray();
+
+        var later = Now.AddMinutes(5);
+        service.GetSession(otherAccount.Handle, otherAccount.Secret, later);
+        foreach (var kept in sessions[^DownloadGrantService.MaximumSessionsPerUser..])
+            service.GetSession(kept.Handle, kept.Secret, later);
+        foreach (var dropped in sessions[..^DownloadGrantService.MaximumSessionsPerUser])
+            Assert.Throws<ApiException>(() => service.GetSession(dropped.Handle, dropped.Secret, later));
+    }
+
+    [Fact]
     public async Task AuditDeduplicationSerializesConcurrentWritesAndIsTimeBounded()
     {
         var service = new DownloadGrantService();
