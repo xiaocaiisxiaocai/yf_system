@@ -321,15 +321,23 @@ public sealed class OutsourceMailTests
         var sent = await mails.SendAsync(buyer, new([item.Id], preview.Fingerprint, "key-stale-retry-01", null), ct);
         var mailId = Assert.Single(sent.Mails).Id;
 
+        // The vendor handed the work order on while the notice was still queued: that later mail is not a newer notice,
+        // so the failing notice still reopens the item.
         await using (var connection = await database.Database.OpenAsync(ct))
-            await connection.ExecuteAsync("UPDATE outsource_mails SET status='SENDING', updated_at=UTC_TIMESTAMP(3) - INTERVAL 20 MINUTE WHERE id=@mailId", new { mailId });
+            await connection.ExecuteAsync("""
+                UPDATE outsource_mails SET status='SENDING', updated_at=UTC_TIMESTAMP(3) - INTERVAL 20 MINUTE WHERE id=@mailId;
+                INSERT INTO outsource_mails(batch_key,kind,vendor_id,subject,body_html,body_text,status,attempts,created_at,updated_at,sent_at)
+                SELECT batch_key,'ELECTRICAL_HANDOFF',vendor_id,subject,body_html,body_text,'SENT',1,created_at,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)
+                FROM outsource_mails WHERE id=@mailId;
+                INSERT INTO outsource_mail_items(mail_id,item_id,work_order_no) VALUES(LAST_INSERT_ID(),@itemId,'S1');
+                """, new { mailId, itemId = item.Id });
 
         var smtpOptions = new AppOptions { Smtp = new() { Host = "smtp.example.invalid", Port = 465, Username = "u", Password = "p", From = "noreply@example.invalid" } };
         var worker = new OutsourceMailWorker(factory, new SmtpSettingsService(database.Database, smtpOptions, audit), new FakeTransport(), signal,
             smtpOptions, audit, NullLogger<OutsourceMailWorker>.Instance);
         await worker.RunOnceAsync(ct);
 
-        var failed = Assert.Single((await mails.ListAsync(buyer, vendor.Id, null, 1, 20, 0, ct)).List);
+        var failed = Assert.Single((await mails.ListAsync(buyer, vendor.Id, null, 1, 20, 0, ct)).List, x => x.Id == mailId);
         Assert.Equal("FAILED", failed.Status);
         Assert.Contains("发送中断", failed.LastError, StringComparison.Ordinal);
         Assert.Equal("PENDING_NOTICE", Assert.Single((await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List).SendStatus);
