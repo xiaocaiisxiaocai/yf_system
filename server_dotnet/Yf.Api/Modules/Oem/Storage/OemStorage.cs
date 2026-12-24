@@ -8,7 +8,8 @@ namespace Yf.Api.Modules.Oem.Storage;
 /// <c>uploads/&lt;session&gt;/</c> for chunks, <c>quarantine/</c> for files awaiting validation and
 /// <c>available/</c> for validated files. All three live on one volume so
 /// promotion is an atomic rename. Path safety (lexical containment, reparse points,
-/// free space) reuses the collaboration storage helpers.
+/// free space) reuses the collaboration storage helpers. <c>restore-orphans/</c> holds what a database restore set
+/// aside (<c>OemReconcileService.Isolation.cs</c>); no cleanup looks into it.
 /// While a storage migration runs (存储路径页面配置与在线迁移方案), new content goes to the primary root and existing
 /// content keeps being read, moved and deleted in whichever root currently holds it, so a quarantine → available
 /// promotion stays a same-volume rename.
@@ -18,6 +19,7 @@ public sealed class OemStorage(AppOptions options)
     public const string UploadsArea = "uploads";
     public const string QuarantineArea = "quarantine";
     public const string AvailableArea = "available";
+    public const string RestoreOrphansArea = "restore-orphans";
 
     public bool IsConfigured => options.OemStorageRoots.Root.Length > 0;
 

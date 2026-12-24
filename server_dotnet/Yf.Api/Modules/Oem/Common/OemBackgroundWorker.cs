@@ -11,6 +11,12 @@ public interface IOemBackgroundJob
     Task RunOnceAsync(CancellationToken ct);
 }
 
+/// <summary>Work that has to finish before the first run of any job.</summary>
+public interface IOemStartupStep
+{
+    Task RunAsync(CancellationToken ct);
+}
+
 /// <summary>Adapter turning a service method into a background job.</summary>
 public sealed class DelegateOemJob(string name, TimeSpan interval, Func<CancellationToken, Task> run) : IOemBackgroundJob
 {
@@ -26,17 +32,26 @@ public sealed class DelegateOemJob(string name, TimeSpan interval, Func<Cancella
 /// before its previous attempt completes. Failures are logged and retried with a per-job
 /// exponential backoff (reset after a success) without affecting the others. Correctness never depends on this
 /// process being the only one: every job claims its rows with database leases.
+/// Startup steps run once before the loops; a failed one is logged and left to the jobs.
 /// </summary>
 public sealed class OemBackgroundWorker(IEnumerable<IOemBackgroundJob> jobs, AppOptions options, ILogger<OemBackgroundWorker> logger,
-    TimeProvider? timeProvider = null) : BackgroundService
+    TimeProvider? timeProvider = null, IEnumerable<IOemStartupStep>? startupSteps = null) : BackgroundService
 {
     private readonly IOemBackgroundJob[] jobs = jobs.ToArray();
     private readonly TimeProvider time = timeProvider ?? TimeProvider.System;
+    private readonly IOemStartupStep[] startupSteps = startupSteps?.ToArray() ?? [];
 
-    protected override Task ExecuteAsync(CancellationToken stoppingToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (!options.WorkerEnabled || jobs.Length == 0) return Task.CompletedTask;
-        return Task.WhenAll(jobs.Select(job => RunLoopAsync(job, stoppingToken)));
+        if (!options.WorkerEnabled || jobs.Length == 0) return;
+        await Task.Yield();
+        foreach (var step in startupSteps)
+        {
+            try { await step.RunAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception error) { logger.LogWarning(error, "An OEM startup step failed."); }
+        }
+        await Task.WhenAll(jobs.Select(job => RunLoopAsync(job, stoppingToken)));
     }
 
     /// <summary>Upper bound of the retry delay after consecutive failures of one job.</summary>

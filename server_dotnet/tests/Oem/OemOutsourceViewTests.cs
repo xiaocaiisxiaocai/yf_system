@@ -523,6 +523,12 @@ public sealed class OemOutsourceViewTests
         AssertHandoffLayout(message, "转交<签名>", turnedAt, "已由厂商签名转交迅得电控");
         AssertHandoffLayout(withdrawal, "撤回签名", withdrawnRow["electricalHandoffAt"]!.GetValue<DateTime>(), "签名撤回");
 
+        // The vendor has withdrawn it since, so the handoff notice cannot be sent again even if it had failed.
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("UPDATE outsource_mails SET status='FAILED' WHERE id=@handoffMailId", new { handoffMailId });
+        var overtaken = await admin.PostAsync($"{mailsPath}/{handoffMailId}/retry", null, ct).Status(HttpStatusCode.Conflict);
+        Assert.Equal("不能重新发送：工令 HANDOFF-1 的转交状态已改变。这封邮件已过时", overtaken.Json!["message"]!.GetValue<string>());
+
         // When the last eligible address is removed the item still changes, without creating a fifth mail.
         await admin.PutAsync(ccPath, new { entries = new[] { new { userId = noticeUser, modules = new[] { "OUTSOURCE_NOTICE" } } } }, ct).Ok();
         await using (var conn = await host.OpenAsync(ct))

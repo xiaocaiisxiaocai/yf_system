@@ -77,6 +77,8 @@ public sealed class AdminImportService(
             await context.Database.OpenConnectionAsync(ct);
             await ManagementAuthorization.PrecheckAsync(context, actor, "supplier:account", ct);
             await ManagementAuthorization.PrecheckAsync(context, actor, "supplier:account_import", ct);
+            // Refuses the whole file with the reason; each row checks again inside its own transaction.
+            await DataScopeCeiling.EnsureSeesSupplierProjectsAsync(context, actor, supplierId, ct);
         }
         var existing = await ExistingEmployeeNumbersAsync(rows.Select(row => row.EmployeeNo), ct);
         var duplicateRows = DuplicateRowIndexes(rows.Select(row => row.EmployeeNo));

@@ -197,6 +197,8 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
                 actor, "supplier:account_import", ct);
         var supplier = await FindAsync(context, supplierId, ct) ?? throw ApiException.NotFound();
         if (supplier.Status != AccountStatuses.Active) throw ApiException.BadRequest("供应商已被停用");
+        // Also the import path: whoever chooses the initial password can sign in as this company.
+        await DataScopeCeiling.EnsureSeesSupplierProjectsAsync(context, actor, supplierId, ct);
         var employeeNo = request.EmployeeNo.Trim();
         if (await context.Users.AnyAsync(x => x.EmployeeNo == employeeNo, ct)) throw ApiException.Conflict("账号已存在");
         var roleId = request.RoleId ?? await FallbackSupplierRoleIdAsync(context, ct);
@@ -237,6 +239,8 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
         }
         else await EnsureSupplierAccountWithinCeilingAsync(context, actor, user, ct);
         if (user.Status == status) return AccountJson(user);
+        if (status == AccountStatuses.Active && user.SupplierId is ulong enabledSupplierId)
+            await DataScopeCeiling.EnsureSeesSupplierProjectsAsync(context, actor, enabledSupplierId, ct);
         await context.Users.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, status), ct);
         if (status == AccountStatuses.Disabled) await IdentityService.RevokeAllAsync(context.Database.Connection(), context.Database.RequireTransaction(), id, RefreshRevokeReasons.Admin, ct);
         await audit.WriteAsync(context.Database.Connection(), context.Database.RequireTransaction(), actor.Id, "SUPPLIER_ACCOUNT_STATUS", "user", id, new
@@ -260,6 +264,8 @@ public sealed class SupplierService(IDbContextFactory<YfDbContext> dbFactory, Pe
         var user = await AccountRowAsync(context, locked, ct);
         if (user.UserType != UserTypes.Supplier) throw ApiException.BadRequest("该账号不是供应商人员");
         await EnsureSupplierAccountWithinCeilingAsync(context, actor, user, ct);
+        if (user.SupplierId is ulong supplierId)
+            await DataScopeCeiling.EnsureSeesSupplierProjectsAsync(context, actor, supplierId, ct);
         await context.Users.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.PasswordHash, hash)
             .SetProperty(x => x.MustChangePassword, true).SetProperty(x => x.FailedLoginAttempts, 0).SetProperty(x => x.LockedUntil, (DateTime?)null), ct);
         await IdentityService.RevokeAllAsync(context.Database.Connection(), context.Database.RequireTransaction(), id, RefreshRevokeReasons.Admin, ct);

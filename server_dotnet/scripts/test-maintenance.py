@@ -8,6 +8,7 @@ import secrets
 import subprocess
 import tempfile
 from urllib.parse import unquote, urlsplit
+import uuid
 
 if not __debug__:
     raise SystemExit("Do not run the maintenance suite with Python assertions disabled (-O/PYTHONOPTIMIZE).")
@@ -37,6 +38,11 @@ try:
         cursor.execute(f"INSERT INTO `{schemas[0]}`.evidence VALUES(1,%s,%s)", ("中文备份；quotes ' \"", payload))
         cursor.execute(f"CREATE TABLE `{schemas[0]}`.system_configs(cfg_key VARCHAR(100) PRIMARY KEY,cfg_value TEXT NOT NULL)")
         cursor.execute(f"INSERT INTO `{schemas[0]}`.system_configs VALUES('oem.storage.reconcile_required','')")
+        # The records a restore onto a reused OEM root compares the files with.
+        recorded_oem_file, later_oem_file = str(uuid.uuid4()), str(uuid.uuid4())
+        cursor.execute(f"CREATE TABLE `{schemas[0]}`.oem_transfer_files(id INT PRIMARY KEY,stored_name CHAR(36) NOT NULL,payload_status VARCHAR(32) NOT NULL)")
+        cursor.execute(f"INSERT INTO `{schemas[0]}`.oem_transfer_files VALUES(1,%s,'AVAILABLE')", (recorded_oem_file,))
+        cursor.execute(f"CREATE TABLE `{schemas[0]}`.oem_upload_sessions(id VARCHAR(36) PRIMARY KEY,status VARCHAR(16) NOT NULL)")
         cursor.execute(f"CREATE PROCEDURE `{schemas[2]}`.keep_procedure() SELECT 'preserve-procedure'")
         cursor.execute(f"""CREATE EVENT `{schemas[2]}`.keep_event
                         ON SCHEDULE EVERY 1 DAY STARTS CURRENT_TIMESTAMP + INTERVAL 1 DAY
@@ -76,8 +82,11 @@ try:
         (storage / "empty-directory").mkdir()
         # The live OEM root is never backed up; Restore may reuse it for reconciliation.
         live_oem = root / "oem-live"
-        (live_oem / "available/ab").mkdir(parents=True)
-        (live_oem / "available/ab/keep.bin").write_bytes(b"live oem content")
+        for name, content in ((recorded_oem_file, b"live oem content"), (later_oem_file, b"uploaded after the backup")):
+            (live_oem / "available" / name[:2]).mkdir(parents=True, exist_ok=True)
+            (live_oem / "available" / name[:2] / name).write_bytes(content)
+        (root / "oem-fixture.json").write_text(
+            json.dumps({"recorded": recorded_oem_file, "later": later_oem_file}), encoding="utf-8")
         def quote(value):
             return '"' + str(value).replace('"', '""') + '"'
         for name, schema, path in (("source", schemas[0], storage),

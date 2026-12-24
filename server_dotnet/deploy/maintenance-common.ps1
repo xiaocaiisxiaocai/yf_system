@@ -757,7 +757,119 @@ function New-YfBackup([string]$ApplicationRoot,$Config,[string]$Destination,[str
     Write-YfJson (Join-Path $Destination 'manifest.json') $manifest
     Assert-YfManifest $Destination 'yf-offline-backup' | Out-Null
 }
-function Restore-YfBackup([string]$BackupRoot,$Config,[string]$NewApplicationRoot,[string]$MySql,[switch]$ReuseOemStorage) {
+function Invoke-YfRestoredQuery($Config,[string]$MySql,[string]$Defaults,[string]$Scratch,[string]$Name,[string]$Sql) {
+    $result = Invoke-YfNativeCapture $MySql @("--defaults-file=$Defaults",'--batch','--skip-column-names',"--database=$($Config.Database)","--execute=$Sql") (Join-Path $Scratch "$Name.stderr.log")
+    if ($result.ExitCode -ne 0) { throw 'Unable to read the restored OEM records; no OEM file was moved and the restore is aborted.' }
+    return ,@($result.Output | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ })
+}
+function Get-YfRestoredOemReferences($Config,[string]$MySql,[string]$Defaults,[string]$Scratch) {
+    # The application's rules (OemReconcileService): every file row that is not PURGED protects its stored name,
+    # active upload sessions keep their folder, current and archived specification listings keep their cache files.
+    $tables = Invoke-YfRestoredQuery $Config $MySql $Defaults $Scratch 'oem-tables' "SELECT table_name FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name IN ('oem_transfer_files','oem_upload_sessions','mes_function_specs','mes_function_spec_files','mes_function_spec_revisions')"
+    if ($tables -notcontains 'oem_transfer_files' -or $tables -notcontains 'oem_upload_sessions') {
+        throw 'The restored database has no OEM file records; no OEM file was moved and the restore is aborted.'
+    }
+    $names = Invoke-YfRestoredQuery $Config $MySql $Defaults $Scratch 'oem-files' "SELECT stored_name FROM oem_transfer_files WHERE payload_status<>'PURGED'"
+    $sessions = Invoke-YfRestoredQuery $Config $MySql $Defaults $Scratch 'oem-sessions' "SELECT id FROM oem_upload_sessions WHERE status IN ('UPLOADING','MERGING')"
+    $listings = @()
+    if ($tables -contains 'mes_function_specs') {
+        $listings += Invoke-YfRestoredQuery $Config $MySql $Defaults $Scratch 'oem-specs' 'SELECT export_path FROM mes_function_specs WHERE export_path IS NOT NULL'
+    }
+    if ($tables -contains 'mes_function_spec_files') {
+        $listings += Invoke-YfRestoredQuery $Config $MySql $Defaults $Scratch 'oem-spec-files' 'SELECT cache_path FROM mes_function_spec_files WHERE cache_path IS NOT NULL'
+    }
+    if ($tables -contains 'mes_function_spec_revisions') {
+        $listings += Invoke-YfRestoredQuery $Config $MySql $Defaults $Scratch 'oem-spec-revisions' "SELECT snapshot FROM mes_function_spec_revisions WHERE snapshot LIKE '%ipms-specs%'"
+    }
+    # Archived snapshots are JSON, where a slash may be written escaped.
+    $stems = @([regex]::Matches(($listings -join "`n"),'ipms-specs\\*/([0-9a-fA-F]{32})') | ForEach-Object { $_.Groups[1].Value })
+    return [pscustomobject]@{Names=$names;Sessions=$sessions;SpecStems=$stems}
+}
+function Move-YfOemItem([string]$From,[string]$To,[Collections.Generic.List[object]]$Moves) {
+    # A rename on the same volume; it fails instead of overwriting.
+    [IO.Directory]::CreateDirectory((Split-Path -Parent $To)) | Out-Null
+    if (Test-Path -LiteralPath $From -PathType Container) { [IO.Directory]::Move($From,$To) } else { [IO.File]::Move($From,$To) }
+    $Moves.Add([pscustomobject]@{From=$From;To=$To})
+}
+function Get-YfOemFiles([string]$Path) {
+    if (Test-Path -LiteralPath $Path -PathType Container) { Get-ChildItem -LiteralPath $Path -Recurse -File -Force }
+}
+function Move-YfRestoreOrphans([string]$OemRoot,$References,[Collections.Generic.List[object]]$Moves) {
+    # Moves what the restored database does not know into restore-orphans\<UTC time> (nothing is deleted), and
+    # first moves back what it does know from earlier restores. Every move is recorded so a failed restore can undo it.
+    $OemRoot = Get-YfFullPath $OemRoot
+    Assert-YfNoLinks $OemRoot
+    $names = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($value in $References.Names) { [void]$names.Add([string]$value) }
+    $sessions = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($value in $References.Sessions) { [void]$sessions.Add([string]$value) }
+    $stems = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($value in $References.SpecStems) { [void]$stems.Add([string]$value) }
+    $stemName = '^([0-9a-fA-F]{32})(\.|$)'
+    $holding = Join-Path $OemRoot 'restore-orphans'
+    $returned = 0
+    if (Test-Path -LiteralPath $holding -PathType Container) {
+        foreach ($run in @(Get-ChildItem -LiteralPath $holding -Directory -Force | Sort-Object Name -Descending)) {
+            $known = @()
+            foreach ($area in @('quarantine','available')) {
+                $known += @(Get-YfOemFiles (Join-Path $run.FullName $area) | Where-Object { $names.Contains($_.Name) })
+            }
+            $known += @(Get-YfOemFiles (Join-Path $run.FullName 'ipms-specs') | Where-Object { $_.Name -match $stemName -and $stems.Contains($Matches[1]) })
+            $uploads = Join-Path $run.FullName 'uploads'
+            if (Test-Path -LiteralPath $uploads -PathType Container) {
+                $known += @(Get-ChildItem -LiteralPath $uploads -Directory -Force | Where-Object { $sessions.Contains($_.Name) })
+            }
+            foreach ($item in $known) {
+                $relative = $item.FullName.Substring($run.FullName.Length).TrimStart('\')
+                $target = Join-Path $OemRoot $relative
+                if (Test-Path -LiteralPath $target) { continue }
+                if ($relative -match '^(quarantine|available)\\') {
+                    $prefix = $item.Name.Substring(0,2)
+                    if ((Test-Path -LiteralPath (Join-Path $OemRoot "quarantine\$prefix\$($item.Name)")) -or
+                        (Test-Path -LiteralPath (Join-Path $OemRoot "available\$prefix\$($item.Name)"))) { continue }
+                }
+                Move-YfOemItem $item.FullName $target $Moves
+                $returned++
+            }
+        }
+    }
+    $orphans = @()
+    foreach ($area in @('quarantine','available')) {
+        $orphans += @(Get-YfOemFiles (Join-Path $OemRoot $area) | Where-Object { !$names.Contains($_.Name) })
+    }
+    $uploads = Join-Path $OemRoot 'uploads'
+    if (Test-Path -LiteralPath $uploads -PathType Container) {
+        $orphans += @(Get-ChildItem -LiteralPath $uploads -Force | Where-Object { !$_.PSIsContainer -or !$sessions.Contains($_.Name) })
+    }
+    $orphans += @(Get-YfOemFiles (Join-Path $OemRoot 'ipms-specs') |
+        Where-Object { $_.Name -match $stemName -and !$stems.Contains($Matches[1]) -and $_.Name -notlike '*.part' })
+    $directory = ''
+    if ($orphans.Count) {
+        $stamp = [DateTime]::UtcNow.ToString("yyyyMMdd'T'HHmmss'Z'",[Globalization.CultureInfo]::InvariantCulture)
+        $directory = Join-Path $holding $stamp
+        for ($index=2; (Test-Path -LiteralPath $directory); $index++) { $directory = Join-Path $holding "$stamp-$index" }
+        foreach ($orphan in $orphans) {
+            Move-YfOemItem $orphan.FullName (Join-Path $directory $orphan.FullName.Substring($OemRoot.Length).TrimStart('\')) $Moves
+        }
+    }
+    return [pscustomobject]@{Isolated=$orphans.Count;Returned=$returned;Directory=$directory}
+}
+function Undo-YfOemMoves([Collections.Generic.List[object]]$Moves) {
+    $failed = 0
+    for ($i=$Moves.Count-1; $i -ge 0; $i--) {
+        $move = $Moves[$i]
+        try {
+            if ((Test-Path -LiteralPath $move.To) -and !(Test-Path -LiteralPath $move.From)) {
+                [IO.Directory]::CreateDirectory((Split-Path -Parent $move.From)) | Out-Null
+                if (Test-Path -LiteralPath $move.To -PathType Container) { [IO.Directory]::Move($move.To,$move.From) } else { [IO.File]::Move($move.To,$move.From) }
+            }
+            $Moves.RemoveAt($i)
+        } catch { $failed++ }
+    }
+    if ($failed) { throw "$failed OEM item(s) could not be moved back." }
+}
+function Restore-YfBackup([string]$BackupRoot,$Config,[string]$NewApplicationRoot,[string]$MySql,[switch]$ReuseOemStorage,
+    [Collections.Generic.List[object]]$OemMoves = (New-Object 'Collections.Generic.List[object]')) {
     $BackupRoot = Get-YfFullPath $BackupRoot
     $NewApplicationRoot = Get-YfFullPath $NewApplicationRoot
     $manifest = Assert-YfManifest $BackupRoot 'yf-offline-backup'
@@ -771,8 +883,8 @@ function Restore-YfBackup([string]$BackupRoot,$Config,[string]$NewApplicationRoo
     Assert-YfEmptyDirectory $NewApplicationRoot
     Assert-YfEmptyDirectory $Config.Storage
     if ($ReuseOemStorage -and !$Config.OemStorage) { throw 'ReuseOemStorage requires a configured App.OemStorageRoot.' }
-    # OEM files are never backed up. A reused root keeps its content and is reconciled
-    # against the restored database; otherwise the restore starts from a new empty root.
+    # OEM files are never backed up. A reused root keeps its content: what the restored database does not know
+    # is moved aside below and the rest is reconciled; otherwise the restore starts from a new empty root.
     if ($Config.OemStorage -and !$ReuseOemStorage) { Assert-YfEmptyDirectory $Config.OemStorage }
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('yf-restore-'+[guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $scratch | Out-Null
@@ -819,6 +931,14 @@ function Restore-YfBackup([string]$BackupRoot,$Config,[string]$NewApplicationRoo
         Set-YfRestoredStorageLocations $Config $MySql
         Copy-YfTree (Join-Path $BackupRoot 'storage') $Config.Storage
         Copy-YfTree (Join-Path $BackupRoot 'application') $NewApplicationRoot
+        if ($ReuseOemStorage) {
+            # Before the restored application starts: an older one deletes OEM files its database does not know.
+            $references = Get-YfRestoredOemReferences $Config $MySql $defaults $scratch
+            $oem = Move-YfRestoreOrphans $Config.OemStorage $references $OemMoves
+            if ($oem.Isolated) { Write-Host "Moved $($oem.Isolated) OEM item(s) unknown to the restored database to $($oem.Directory). They are kept there, not deleted." }
+            else { Write-Host 'No OEM item is unknown to the restored database.' }
+            if ($oem.Returned) { Write-Host "Moved $($oem.Returned) OEM item(s) the restored database knows back from restore-orphans." }
+        }
     } finally {
         if ($defaults -and (Test-Path -LiteralPath $defaults -PathType Leaf)) { Remove-Item -LiteralPath $defaults -Force }
         # Only exact owned scratch files; no recursive cleanup of caller paths.

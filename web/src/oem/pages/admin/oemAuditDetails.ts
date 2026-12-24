@@ -82,6 +82,8 @@ export const OEM_ACTIONS: Record<string, ActionMeta> = {
   OEM_RECONCILE_COMPLETED: action('存储核对完成', 'SYSTEM', '系统维护', 'green'),
   OEM_RECONCILE_FILE_RELOCATED: action('文件位置已修复', 'SYSTEM', '系统维护', 'arcoblue'),
   OEM_RECONCILE_ORPHAN_PURGED: action('清理孤立文件', 'SYSTEM', '系统维护', 'gray'),
+  OEM_RECONCILE_ORPHAN_ISOLATED: action('隔离恢复点之后的文件', 'SYSTEM', '系统维护', 'orange'),
+  OEM_RECONCILE_ORPHAN_RETURNED: action('移回隔离文件', 'SYSTEM', '系统维护', 'green'),
   OEM_FILE_STORAGE_RESTORED: action('文件存储已恢复', 'SYSTEM', '系统维护', 'green'),
   OEM_RECONCILE_STORAGE_SUSPECT: action('存储核对暂停（疑似大量丢失）', 'SYSTEM', '系统维护', 'red'),
   OEM_FILE_STORAGE_LOST: action('文件存储丢失', 'SYSTEM', '系统维护', 'red'),
@@ -256,6 +258,10 @@ export function oemDetailSummary(row: AuditLogRow): string {
       return `计划删除：${timeOrNever(detail.purgeDueAt, '不自动删除')}`
     case 'OEM_RECONCILE_COMPLETED':
       return `缺失 ${formatAuditValue(detail.missing)}，完成删除 ${formatAuditValue(detail.completedPurges)}，清理孤立 ${formatAuditValue(detail.orphansDeleted)}，恢复入库 ${formatAuditValue(detail.resumedPromotions)}`
+        + (Number(detail.orphansIsolated) > 0 ? `，隔离 ${formatAuditValue(detail.orphansIsolated)}（${text(detail.isolationDirectory)}）` : '')
+    case 'OEM_RECONCILE_ORPHAN_ISOLATED':
+    case 'OEM_RECONCILE_ORPHAN_RETURNED':
+      return join(hasValue(detail.items) && `${formatAuditValue(detail.items)} 项`, text(detail.directory)) || '-'
     case 'OEM_RECONCILE_ORPHAN_PURGED':
       return join(text(detail.storedName), hasValue(detail.size) && formatByteSize(detail.size)) || '-'
     case 'OEM_ACCOUNT_CREATE':

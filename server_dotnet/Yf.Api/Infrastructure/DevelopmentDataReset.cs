@@ -4,6 +4,7 @@ using MySqlConnector;
 using Yf.Api.Infrastructure.Entities;
 using Yf.Api.Modules.Files;
 using Yf.Api.Modules.Identity;
+using Yf.Api.Modules.Oem.Maintenance;
 using Yf.Api.Modules.Projects;
 
 namespace Yf.Api.Infrastructure;
@@ -286,10 +287,10 @@ internal static class DevelopmentDataReset
             }));
             await db.SaveChangesAsync(ct);
 
-            // OEM files live outside StorageRoot. Mark the independent OEM storage
-            // for reconciliation after its database rows have been removed.
+            // OEM files live outside StorageRoot. Mark the independent OEM storage for reconciliation after its
+            // database rows have been removed; a reset marker makes it delete the files instead of setting them aside.
             await db.SystemConfigs.Where(config => config.CfgKey == "oem.storage.reconcile_required")
-                .ExecuteUpdateAsync(update => update.SetProperty(config => config.CfgValue, "RESTORED"), ct);
+                .ExecuteUpdateAsync(update => update.SetProperty(config => config.CfgValue, OemReconcileService.ResetMarker), ct);
 
             if (settingsBefore != await SettingsSnapshotAsync(db, ct)
                 || admin.PasswordHash != await db.Users

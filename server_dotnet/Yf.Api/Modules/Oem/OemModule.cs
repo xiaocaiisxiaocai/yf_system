@@ -69,6 +69,7 @@ public static class OemModule
         services.AddSingleton<OemDeliveryService>();
         services.AddSingleton<OemPurgeService>();
         services.AddSingleton<OemReconcileService>();
+        services.AddSingleton<IOemStartupStep>(provider => provider.GetRequiredService<OemReconcileService>());
         services.AddSingleton<OemSessionCleanupService>();
         services.AddSingleton<OemAuditQueryService>();
 

@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
 using Yf.Api.Infrastructure;
+using Yf.Api.Modules.Oem.Common;
 using Yf.Api.Modules.Oem.Data;
 using Yf.Api.Modules.Oem.Delivery;
 using Yf.Api.Modules.Oem.Maintenance;
@@ -393,7 +394,7 @@ public sealed class OemDeliveryTests
     }
 
     [Fact(Timeout = 240_000)]
-    public async Task RestoreReconciliationClosesContentMarksMissingFilesAndDeletesOrphans()
+    public async Task RestoreReconciliationClosesContentMarksMissingFilesAndSetsUnknownOnesAside()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var host = await OemTestHost.StartAsync(ct);
@@ -403,9 +404,12 @@ public sealed class OemDeliveryTests
         var oemRoot = Path.Combine(host.StorageRoot, "oem");
         await using (var conn = await host.OpenAsync(ct))
             File.Delete(Path.Combine(oemRoot, (await conn.ExecuteScalarAsync<string>("SELECT storage_path FROM oem_transfer_files WHERE id=@lostId", new { lostId }))!));
-        var orphan = Path.Combine(oemRoot, "available", "ab", Guid.NewGuid().ToString("D"));
+        var orphanName = Guid.NewGuid().ToString("D");
+        var orphan = Path.Combine(oemRoot, "available", "ab", orphanName);
         Directory.CreateDirectory(Path.GetDirectoryName(orphan)!);
         await File.WriteAllTextAsync(orphan, "uploaded after the backup", ct);
+        // Old enough for the routine cleanup, which must not reach the file where it is set aside.
+        File.SetLastWriteTimeUtc(orphan, DateTime.UtcNow.AddDays(-7));
 
         await OemReconcileService.MarkRestoredAsync(new AppDb(host.Service<AppOptions>()), ct);
         await world.Viewer.PostAsync($"/api/v1/oem/files/{keptId}/download-sessions", null, ct).Status(HttpStatusCode.ServiceUnavailable);
@@ -416,10 +420,14 @@ public sealed class OemDeliveryTests
             Assert.Equal("MISSING_UNVERIFIED", await conn.ExecuteScalarAsync<string>("SELECT payload_status FROM oem_transfer_files WHERE id=@lostId", new { lostId }));
             Assert.Equal("AVAILABLE", await conn.ExecuteScalarAsync<string>("SELECT payload_status FROM oem_transfer_files WHERE id=@keptId", new { keptId }));
             Assert.Equal("", await conn.ExecuteScalarAsync<string>("SELECT cfg_value FROM system_configs WHERE cfg_key='oem.storage.reconcile_required'"));
-            Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OEM_RECONCILE_ORPHAN_PURGED'"));
+            Assert.Equal(0, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OEM_RECONCILE_ORPHAN_PURGED'"));
+            Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OEM_RECONCILE_ORPHAN_ISOLATED'"));
             Assert.Contains(await conn.QueryAsync<string>("SELECT event_type FROM email_outbox"), type => type == "OEM_FILE_MISSING");
         }
         Assert.False(File.Exists(orphan));
+        var aside = Assert.Single(Directory.GetFiles(Path.Combine(oemRoot, "restore-orphans"), orphanName, SearchOption.AllDirectories));
+        Assert.EndsWith(Path.Combine("available", "ab", orphanName), aside);
+        Assert.Equal("uploaded after the backup", await File.ReadAllTextAsync(aside, ct));
         await world.Viewer.PostAsync($"/api/v1/oem/files/{keptId}/download-sessions", null, ct).Ok();
         await world.Viewer.PostAsync($"/api/v1/oem/files/{lostId}/download-sessions", null, ct).Status(HttpStatusCode.Conflict);
 
@@ -429,6 +437,66 @@ public sealed class OemDeliveryTests
         await host.Service<OemReconcileService>().RunOnceAsync(ct);
         await using (var conn = await host.OpenAsync(ct))
             Assert.Equal("STORAGE_LOST", await conn.ExecuteScalarAsync<string>("SELECT payload_status FROM oem_transfer_files WHERE id=@keptId", new { keptId }));
+        Assert.True(File.Exists(aside));
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task ContentSetAsideByARestoreMovesBackOnceTheDatabaseNamesItAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        var (_, fileId, content) = await ReleasedInboundAsync(world, ct);
+        var draft = await world.Vendor.PostAsync("/api/v1/oem/transfers", new { title = "续传中", outsourceItemId = world.OutsourceItemId }, ct).Ok();
+        var init = await world.Vendor.PostAsync($"/api/v1/oem/transfers/{TransferId(draft)}/uploads/init",
+            new { fileName = "later.pdf", fileSize = (ulong)content.Length }, ct).Ok();
+        var sessionId = init["sessionId"]!.GetValue<string>();
+        using (var chunk = await world.Vendor.Http.PutAsync($"/api/v1/oem/uploads/{sessionId}/chunks/0",
+                   new ByteArrayContent(content[..Math.Min(content.Length, init["chunkSize"]!.GetValue<int>())]), ct))
+            Assert.True(chunk.IsSuccessStatusCode);
+        var oemRoot = Path.Combine(host.StorageRoot, "oem");
+        var session = Path.Combine(oemRoot, "uploads", sessionId);
+        var reconcile = host.Service<OemReconcileService>();
+        string stored;
+        await using (var conn = await host.OpenAsync(ct))
+            stored = Path.GetFullPath(Path.Combine(oemRoot,
+                (await conn.ExecuteScalarAsync<string>("SELECT storage_path FROM oem_transfer_files WHERE id=@fileId", new { fileId }))!));
+        // A specification file only the database before the restore knows about.
+        var specName = new string('a', 32) + ".pdf";
+        var spec = Path.Combine(Directory.CreateDirectory(Path.Combine(oemRoot, "ipms-specs")).FullName, specName);
+        await File.WriteAllTextAsync(spec, "specification", ct);
+        File.SetLastWriteTimeUtc(spec, DateTime.UtcNow.AddMinutes(-5));
+
+        // The older database of the restore knows neither the file nor the upload.
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            await conn.ExecuteAsync("UPDATE oem_transfer_files SET payload_status='PURGED' WHERE id=@fileId", new { fileId });
+            await conn.ExecuteAsync("UPDATE oem_upload_sessions SET status='ABORTED' WHERE id=@sessionId", new { sessionId });
+        }
+        await OemReconcileService.MarkRestoredAsync(new AppDb(host.Service<AppOptions>()), ct);
+        await reconcile.RunOnceAsync(ct);
+        Assert.False(File.Exists(stored));
+        Assert.False(Directory.Exists(session));
+        Assert.False(File.Exists(spec));
+
+        // Back on the database that knows them: moved back before any job could judge them lost.
+        await using (var conn = await host.OpenAsync(ct))
+        {
+            await conn.ExecuteAsync("UPDATE oem_transfer_files SET payload_status='AVAILABLE' WHERE id=@fileId", new { fileId });
+            await conn.ExecuteAsync("UPDATE oem_upload_sessions SET status='UPLOADING' WHERE id=@sessionId", new { sessionId });
+            await conn.ExecuteAsync("""
+                INSERT INTO mes_function_specs(work_order_no,specification_id,work_id,label_json,approved,fingerprint,fetched_at,export_path)
+                VALUES('RETURN','S','W','{}',1,'fp',UTC_TIMESTAMP(3),@path)
+                """, new { path = "ipms-specs/" + specName });
+        }
+        await ((IOemStartupStep)reconcile).RunAsync(ct);
+
+        Assert.True(File.Exists(Path.Combine(session, "0.part")));
+        Assert.Equal("specification", await File.ReadAllTextAsync(spec, ct));
+        Assert.Equal(content, await File.ReadAllBytesAsync(stored, ct));
+        await using (var conn = await host.OpenAsync(ct))
+            Assert.Equal(1, await conn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM audit_logs WHERE action='OEM_RECONCILE_ORPHAN_RETURNED'"));
+        await world.Viewer.PostAsync($"/api/v1/oem/files/{fileId}/download-sessions", null, ct).Ok();
     }
 
     [Fact(Timeout = 240_000)]

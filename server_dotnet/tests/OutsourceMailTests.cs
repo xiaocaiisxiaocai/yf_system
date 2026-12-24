@@ -353,6 +353,102 @@ public sealed class OutsourceMailTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task ResendingIsRefusedOnceTheWorkOrdersOfAMailHaveMovedOn()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("outsource_mail_resend", ct);
+        await database.InitializeBusinessFixtureAsync(ct);
+        await database.ExecuteAsync("""
+            INSERT INTO roles(id,name,is_built_in,status,created_at,updated_at) VALUES
+              (90,'外协采购',0,'ACTIVE',UTC_TIMESTAMP(),UTC_TIMESTAMP());
+            INSERT INTO role_permissions(role_id,permission_id) SELECT 90,id FROM permissions WHERE code LIKE 'outsource%';
+            INSERT INTO users(id,employee_no,password_hash,real_name,email,user_type,supplier_id,status,must_change_password,failed_login_attempts,created_at,updated_at) VALUES
+              (9951,'om_resend_buyer','unused','采购','buyer@example.invalid','INTERNAL',NULL,'ACTIVE',0,0,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3));
+            INSERT INTO user_roles(user_id,role_id) VALUES(9951,90);
+            """, ct);
+        var buyer = new CurrentUser(9951, "om_resend_buyer", "INTERNAL", null);
+        var factory = EfTestSupport.DbContextFactory(database.Options);
+        var audit = new AuditService([]);
+        var settings = new OutsourceSettingsService(factory, audit);
+        var ipms = new StubIpms();
+        var items = new OutsourceItemService(factory, audit, ipms);
+        var signal = new OutsourceMailSignal();
+        var mails = new OutsourceMailService(factory, audit, signal);
+
+        var dingya = await OutsourceTestVendors.CreateAsync(factory, "鼎亚", ct);
+        var duopu = await OutsourceTestVendors.CreateAsync(factory, "多普", ct);
+        await OutsourceTestVendors.AddOutsourceEmailAsync(factory, dingya.Id, "d1@vendor.invalid", ct);
+        await OutsourceTestVendors.AddOutsourceEmailAsync(factory, duopu.Id, "p1@vendor.invalid", ct);
+        var oema = await settings.CreateTypeAsync(buyer, new("OEMA", "进料+制造", 1), ct);
+        await settings.UpdateTypeSettingsAsync(buyer, oema, ct, vendorIds: [dingya.Id, duopu.Id]);
+        string[] numbers = ["M1", "M2", "M3", "M4", "M5"];
+        foreach (var no in numbers) ipms.Orders[no] = new(no, "客户甲", "ST-201L", null, null, null, 1, new DateOnly(2026, 12, 31), false);
+        await items.ImportAsync(buyer, new([.. numbers.Select((no, index) => new OutsourceImportRow(index + 2, "2026-11-04", no, "鼎亚", "OEMA"))]), ct);
+
+        async Task<OutsourceItemResponse> ItemAsync(string no) =>
+            (await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List.Single(x => x.WorkOrderNo == no);
+        async Task<OutsourceMailResponse[]> ConfirmAsync(string key, params string[] workOrders)
+        {
+            var ids = (await items.ListAsync(buyer, Query(), 1, 20, 0, ct)).List
+                .Where(x => workOrders.Contains(x.WorkOrderNo)).Select(x => x.Id).ToArray();
+            var preview = await mails.PreviewAsync(buyer, new(ids), ct);
+            return (await mails.SendAsync(buyer, new(ids, preview.Fingerprint, key, null), ct)).Mails;
+        }
+        async Task<string> RefusedAsync(ulong mailId)
+        {
+            var refused = await Assert.ThrowsAsync<ApiException>(() => mails.RetryAsync(buyer, mailId, ct));
+            Assert.Equal(409, refused.Status);
+            return refused.Message;
+        }
+
+        // 鼎亚's address is refused, so every mail to it ends as failed.
+        var transport = new FakeTransport();
+        transport.Refuse.Add("d1@vendor.invalid");
+        var smtpOptions = new AppOptions { Smtp = new() { Host = "smtp.example.invalid", Port = 465, Username = "u", Password = "p", From = "noreply@example.invalid" } };
+        var worker = new OutsourceMailWorker(factory, new SmtpSettingsService(database.Database, smtpOptions, audit), transport, signal,
+            smtpOptions, audit, NullLogger<OutsourceMailWorker>.Instance);
+        var bundle = Assert.Single(await ConfirmAsync("resend-bundle-0001", "M1", "M5")).Id;
+        var shipped = Assert.Single(await ConfirmAsync("resend-shipped-0001", "M2")).Id;
+        var older = Assert.Single(await ConfirmAsync("resend-older-0001", "M3")).Id;
+        var removed = Assert.Single(await ConfirmAsync("resend-removed-0001", "M4")).Id;
+        Assert.Equal(4, await worker.RunOnceAsync(ct));
+
+        // M1 goes to another vendor, M2 ships, M3 is mailed again and M4 is deleted.
+        var m1 = await ItemAsync("M1");
+        await items.UpdateAsync(buyer, m1.Id, new("2026-11-04", duopu.Id, null, null, "NORMAL", m1.UpdatedAt), ct);
+        await database.ExecuteAsync("UPDATE outsource_items SET closed_at=UTC_TIMESTAMP(3) WHERE work_order_no='M2'", ct);
+        var newer = Assert.Single(await ConfirmAsync("resend-newer-0001", "M3")).Id;
+        var m4 = await ItemAsync("M4");
+        await items.BatchDeleteAsync(buyer, new([new(m4.Id, m4.UpdatedAt)]), ct);
+
+        Assert.Equal("不能重新发送：工令 M1 已改派给其他厂商。仍需通知的工令请重新发起发送", await RefusedAsync(bundle));
+        Assert.Equal("不能重新发送：工令 M2 已完成。仍需通知的工令请重新发起发送", await RefusedAsync(shipped));
+        Assert.Equal("不能重新发送：工令 M3 之后已有更新的通知邮件。仍需通知的工令请重新发起发送", await RefusedAsync(older));
+        Assert.Equal("不能重新发送：工令 M4 已删除。仍需通知的工令请重新发起发送", await RefusedAsync(removed));
+        var records = (await mails.ListAsync(buyer, null, null, 1, 20, 0, ct)).List.ToDictionary(x => x.Id);
+        Assert.All(new[] { bundle, shipped, older, removed }, id => Assert.Equal("FAILED", records[id].Status));
+        // Nothing is sent in part: M5 is still 鼎亚's, and waits along with the refused mail.
+        Assert.Equal("PENDING_NOTICE", (await ItemAsync("M5")).SendStatus);
+
+        // Mailed afresh, a work order can be resent as usual; the older mail stays refused even once the newer one fails too.
+        var fresh = Assert.Single(await ConfirmAsync("resend-fresh-0001", "M5")).Id;
+        Assert.Equal(2, await worker.RunOnceAsync(ct));
+        await RefusedAsync(older);
+        Assert.Equal("QUEUED", (await mails.RetryAsync(buyer, newer, ct)).Status);
+        Assert.Equal("QUEUED", (await mails.RetryAsync(buyer, fresh, ct)).Status);
+        Assert.Equal("SENT", (await ItemAsync("M5")).SendStatus);
+
+        // A withdrawal is wrong while its vendor holds the work order again, and right once the work order is elsewhere.
+        var withdrawal = (await ConfirmAsync("resend-withdraw-0001", "M1")).Single(x => x.Kind == "WITHDRAW").Id;
+        await worker.RunOnceAsync(ct);
+        var away = await ItemAsync("M1");
+        var back = await items.UpdateAsync(buyer, away.Id, new("2026-11-04", dingya.Id, null, null, "NORMAL", away.UpdatedAt), ct);
+        Assert.Equal("不能重新发送撤回通知：工令 M1 现在由该厂商承接。这封撤回通知已过时", await RefusedAsync(withdrawal));
+        await items.UpdateAsync(buyer, back.Id, new("2026-11-04", duopu.Id, null, null, "NORMAL", back.UpdatedAt), ct);
+        Assert.Equal("QUEUED", (await mails.RetryAsync(buyer, withdrawal, ct)).Status);
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task DeliveredMailsLoseTheirContentAfterTheRetentionPeriodButKeepTheRecord()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -226,8 +226,9 @@ public sealed class OemPurgeService(
 /// script or <c>--oem-mark-restored</c>) content endpoints stay closed until this runs:
 /// unfinished moves are resumed, missing files become MISSING_UNVERIFIED (the restored
 /// database cannot tell a normal purge from a loss), claimed purges complete, and files
-/// uploaded after the backup — unknown to the database — are deleted. In normal
-/// operation it flags unexpected loss as STORAGE_LOST and removes stale orphans.
+/// uploaded after the backup — unknown to the database — are set aside under
+/// <c>restore-orphans/</c>, never deleted (only a development data reset still deletes
+/// them). In normal operation it flags unexpected loss as STORAGE_LOST and removes stale orphans.
 /// </summary>
 public sealed partial class OemReconcileService(
     IDbContextFactory<YfDbContext> dbFactory,
@@ -239,6 +240,9 @@ public sealed partial class OemReconcileService(
     ILogger<OemReconcileService> logger)
 {
     public const string RestoredMarker = "RESTORED";
+
+    /// <summary>Marker of a development data reset: what it leaves behind is deleted instead of set aside.</summary>
+    public const string ResetMarker = "RESET";
 
     /// <summary>
     /// The routine check stats every on-disk row and walks both content areas, so it runs at
@@ -282,10 +286,17 @@ public sealed partial class OemReconcileService(
 
     public async Task<int> ReconcileAfterRestoreAsync(CancellationToken ct)
     {
+        var startedAt = DateTime.UtcNow;
+        await RecoverIsolatedAsync(specifications: true, ct);
+        string? marker;
         string[] prepared;
         await using (var read = await OemUnitOfWork.ReadAsync(dbFactory, ct))
+        {
+            marker = await read.Db.SystemConfigs.AsNoTracking().Where(config => config.CfgKey == OemSettingCatalog.ReconcileRequired)
+                .Select(config => config.CfgValue).SingleOrDefaultAsync(ct);
             prepared = await read.Db.OemFilePromotions.AsNoTracking().Where(item => item.Status == PromotionStatuses.Prepared)
                 .Select(item => item.Id).ToArrayAsync(ct);
+        }
         var unresolved = 0;
         foreach (var id in prepared)
         {
@@ -327,21 +338,24 @@ public sealed partial class OemReconcileService(
             await uow.CommitAsync(ct);
             purgedClaims = gone.Length;
         }
-        var orphans = await DeleteOrphansAsync(TimeSpan.Zero, ct);
+        var orphans = marker == ResetMarker ? await DeleteOrphansAsync(TimeSpan.Zero, ct) : 0;
+        var (isolated, isolationDirectory) = marker == ResetMarker ? (0, null) : await IsolateOrphansAsync(startedAt, ct);
 
         await using (var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct))
         {
             await uow.Db.SystemConfigs.Where(config => config.CfgKey == OemSettingCatalog.ReconcileRequired)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(config => config.CfgValue, string.Empty), ct);
             await audit.WriteAsync(uow, null, "OEM_RECONCILE_COMPLETED", "oem_storage", null,
-                new { missing, restoredFiles = restored, completedPurges = purgedClaims, orphansDeleted = orphans, resumedPromotions = prepared.Length }, ct);
+                new { missing, restoredFiles = restored, completedPurges = purgedClaims, orphansDeleted = orphans,
+                    orphansIsolated = isolated, isolationDirectory, resumedPromotions = prepared.Length }, ct);
             await uow.CommitAsync(ct);
         }
-        return restored + missing + orphans;
+        return restored + missing + orphans + isolated;
     }
 
     public async Task<int> RoutineCheckAsync(CancellationToken ct) =>
-        await RestoreFoundFilesAsync(strict: false, ct) + await MarkMissingAsync(PayloadStatuses.StorageLost, ct)
+        await RecoverIsolatedAsync(specifications: DateTime.UtcNow >= nextSpecCacheSweep, ct)
+        + await RestoreFoundFilesAsync(strict: false, ct) + await MarkMissingAsync(PayloadStatuses.StorageLost, ct)
         + await DeleteOrphansAsync(TimeSpan.FromHours(48), ct) + await SweepSpecCacheIfDueAsync(ct);
 
     /// <summary>
@@ -620,21 +634,7 @@ public sealed partial class OemReconcileService(
     {
         var root = storage.Root();
         ValidateStorageRoot(root, ct);
-        HashSet<string> known;
-        HashSet<string> activeSessions;
-        await using (var read = await OemUnitOfWork.ReadAsync(dbFactory, ct))
-        {
-            // Every row whose content is or may be on disk protects its stored name. Only PURGED
-            // rows are left out: their content was deleted before the row reached that terminal
-            // state, so a file still carrying such a name is a genuine orphan. Lost/missing rows
-            // stay protected because their content may legitimately reappear.
-            known = (await read.Db.OemTransferFiles.AsNoTracking()
-                .Where(file => file.PayloadStatus != PayloadStatuses.Purged)
-                .Select(file => file.StoredName).ToArrayAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            activeSessions = (await read.Db.OemUploadSessions.AsNoTracking()
-                .Where(session => session.Status == Transfers.UploadStatuses.Uploading || session.Status == Transfers.UploadStatuses.Merging)
-                .Select(session => session.Id).ToArrayAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        }
+        var (known, activeSessions) = await ReferencedContentAsync(ct);
         var cutoff = DateTime.UtcNow - minimumAge;
         var deleted = new List<(string Name, long Size)>();
         foreach (var area in new[] { OemStorage.QuarantineArea, OemStorage.AvailableArea })

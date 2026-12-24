@@ -596,6 +596,8 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
             var roleIds = await context.UserRoles.AsNoTracking().Where(x => x.UserId == id).Select(x => x.RoleId).Distinct().ToArrayAsync(ct);
             if (roleIds.Length != 1) throw ApiException.BadRequest("启用的内部用户必须且只能绑定一个角色");
             await EnsureRoleAssignableAsync(context, roleIds[0], ct);
+            // Single and batch enabling both end here, after any profile change of the same request.
+            await DataScopeCeiling.EnsureCoversAccountAsync(context, actor, id, ct);
         }
         await context.Users.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, status), ct);
         if (status == AccountStatuses.Disabled)
@@ -618,6 +620,7 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
         if (user.UserType != UserTypes.Internal) throw ApiException.BadRequest("供应商人员请在供应商模块维护");
         var connection = context.Database.Connection(); var dbTransaction = context.Database.RequireTransaction();
         await permissionCeiling.EnsureManageUserAsync(connection, dbTransaction, actor, id, ct);
+        await DataScopeCeiling.EnsureCoversAccountAsync(context, actor, id, ct);
         await context.Users.Where(x => x.Id == id).ExecuteUpdateAsync(s => s.SetProperty(x => x.PasswordHash, hash)
             .SetProperty(x => x.MustChangePassword, true).SetProperty(x => x.FailedLoginAttempts, 0).SetProperty(x => x.LockedUntil, (DateTime?)null), ct);
         await IdentityService.RevokeAllAsync(connection, dbTransaction, id, RefreshRevokeReasons.Admin, ct);
