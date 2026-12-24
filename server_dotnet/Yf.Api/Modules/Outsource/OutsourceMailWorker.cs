@@ -261,6 +261,20 @@ public sealed class OutsourceMailWorker(
                     && context.OutsourceMails.Any(newer => newer.Id == link.MailId && newer.Status != OutsourceMailStatuses.Failed)))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, OutsourceSendStatuses.PendingNotice), ct);
 
+    /// <summary>
+    /// Items whose kept "last sent" state never reached the vendor: their newest notice failed, and no sender has since
+    /// settled them by hand (无需通知 after the failure). Nothing short of mailing them again may count them as sent.
+    /// </summary>
+    internal static IQueryable<ulong> UndeliveredItems(YfDbContext context, ulong[] itemIds) =>
+        from link in context.OutsourceMailItems.AsNoTracking()
+        join mail in context.OutsourceMails.AsNoTracking() on link.MailId equals mail.Id
+        where itemIds.Contains(link.ItemId) && mail.Kind == OutsourceMailKinds.Notice && mail.Status == OutsourceMailStatuses.Failed
+            && !context.OutsourceMailItems.Any(later => later.ItemId == link.ItemId && later.MailId > link.MailId
+                && context.OutsourceMails.Any(newer => newer.Id == later.MailId && newer.Kind == OutsourceMailKinds.Notice))
+            && !context.OutsourceItemChanges.Any(change => change.ItemId == link.ItemId && change.Field == "sendStatus"
+                && change.NewValue == OutsourceItemService.SkipNoticeLabel && change.ChangedAt > mail.UpdatedAt)
+        select link.ItemId;
+
     internal static MimeMessage BuildMessage(SmtpOptions smtp, OutsourceMail mail, IReadOnlyList<OutsourceMailRecipient> recipients)
     {
         if (!MailboxAddress.TryParse(smtp.From, out var from) && !MailboxAddress.TryParse(smtp.Username, out from))

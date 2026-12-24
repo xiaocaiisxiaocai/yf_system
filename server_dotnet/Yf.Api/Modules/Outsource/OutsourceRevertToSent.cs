@@ -124,6 +124,10 @@ public sealed partial class OutsourceItemService
                 || item.NotifiedVendorId is null || item.LastSentSnapshot is null)
                 throw ApiException.Conflict($"工令 {item.WorkOrderNo} 没有已发送的状态可回退");
         }
+        // A revert ends as "sent", which an item whose last notice failed has never been.
+        var undelivered = await OutsourceMailWorker.UndeliveredItems(context, [.. locked.Select(x => x.Id)]).ToArrayAsync(ct);
+        if (locked.FirstOrDefault(x => undelivered.Contains(x.Id)) is { } unreached)
+            throw ApiException.Conflict($"工令 {unreached.WorkOrderNo} 上次发送失败，厂商没有收到，不能回退，请重新发送");
         var reference = await OutsourceReference.LoadAsync(context, ct);
         if (locked.FirstOrDefault(x => !reference.ActiveVendorIds.Contains(x.NotifiedVendorId!.Value)) is { } stopped)
             throw ApiException.Conflict($"工令 {stopped.WorkOrderNo} 上次发送的厂商已停用，不能回退");

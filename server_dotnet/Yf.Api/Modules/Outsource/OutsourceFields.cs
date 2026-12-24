@@ -480,7 +480,8 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
     /// <summary>
     /// Items waiting for a notice only because of columns whose notice has since been switched off go back to "已发送".
     /// The sent snapshot stays, so their cells keep showing what differs from the last mail; items still waiting for a column
-    /// that notifies, a changed vendor or a never-mailed vendor are left alone. Returns how many items were released.
+    /// that notifies, a changed vendor, a never-mailed vendor or a notice that failed are left alone. Returns how many items
+    /// were released.
     /// </summary>
     private async Task<int> ReleasePendingAsync(YfDbContext context, ulong? actorId, CancellationToken ct)
     {
@@ -497,11 +498,16 @@ public sealed class OutsourceFieldService(IDbContextFactory<YfDbContext> dbFacto
             if (batch.Length == 0) return released;
             afterId = batch[^1].Id;
             await reference.LoadValuesAsync(context, batch, ct);
+            // A failed notice leaves no difference from the snapshot either, yet the vendor has never seen it.
+            var undelivered = (await OutsourceMailWorker.UndeliveredItems(context, [.. batch.Select(x => x.Id)]).ToArrayAsync(ct)).ToHashSet();
             foreach (var item in batch)
             {
+                if (undelivered.Contains(item.Id)) continue;
                 if (OutsourceChangeMarks.LastNoticeValues(item) is not { } snapshot) continue;
                 if (OutsourceWorkbook.Changed(reference.Json(item), snapshot, fields).Count > 0) continue;
-                var rows = await context.OutsourceItems.Where(x => x.Id == item.Id && x.SendStatus == OutsourceSendStatuses.PendingNotice)
+                // The version check keeps an edit made since the batch was read from being released along with it.
+                var rows = await context.OutsourceItems.Where(x => x.Id == item.Id && x.SendStatus == OutsourceSendStatuses.PendingNotice
+                        && x.UpdatedAt == item.UpdatedAt)
                     .ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, OutsourceSendStatuses.Sent), ct);
                 if (rows == 0) continue;
                 released++;

@@ -36,6 +36,11 @@ public sealed class AppOptions
     /// </summary>
     public string LogDirectory { get; set; } = "";
     public bool WorkerEnabled { get; set; } = true;
+    /// <summary>
+    /// Further directories the database backup may run mysqldump from, besides the system's program directories. Only
+    /// the server configuration can add one: the path typed on the settings page is executed by the application.
+    /// </summary>
+    public string[] MysqldumpDirectories { get; set; } = [];
     /// <summary>Runs durable user-requested project copy jobs independently of maintenance workers.</summary>
     public bool CopyWorkerEnabled { get; set; } = true;
     public int AccessTtlMinutes { get; set; } = 30;
@@ -149,6 +154,8 @@ public sealed class AppOptions
             if (origin.Scheme != web.Scheme)
                 throw new InvalidOperationException("App:AdditionalWebOrigins must use the same scheme as App:WebBaseUrl.");
         }
+        if (MysqldumpDirectories.Any(directory => !Path.IsPathFullyQualified(directory)))
+            throw new InvalidOperationException("App:MysqldumpDirectories entries must be absolute paths.");
         if (AccessTtlMinutes is < 1 or > 1440 || RefreshTtlDays is < 1 or > 365
             || AbsoluteSessionLifetimeDays is < 1 or > 365)
             throw new InvalidOperationException("Invalid token lifetime.");

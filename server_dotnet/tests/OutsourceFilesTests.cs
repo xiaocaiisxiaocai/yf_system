@@ -84,6 +84,26 @@ public sealed class OutsourceFilesTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task FilesRemovedFromTheDraftBeforeSendingAreNeitherListedNorCounted()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var (admin, company, item) = await CreateItemAsync(host, ct);
+        var transfer = await AddTransferAsync(host, company, item, ct);
+        await AddFileAsync(host, transfer, "sent.pdf", PayloadStatuses.Available, ValidationStatuses.Valid, ct);
+        // Removing keeps the row for the audit trail; the content is purged later, so both states occur.
+        var waiting = await AddFileAsync(host, transfer, "wrong-vendor.pdf", PayloadStatuses.Available, ValidationStatuses.Valid, ct);
+        var purged = await AddFileAsync(host, transfer, "old-draft.pdf", PayloadStatuses.Purged, ValidationStatuses.Valid, ct);
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("UPDATE oem_transfer_files SET purge_reason=@reason, purge_due_at=UTC_TIMESTAMP(3) WHERE id IN (@waiting, @purged)",
+                new { reason = PurgeReasons.FileRemoved, waiting, purged });
+
+        var row = await RowAsync(admin, item, ct);
+        Assert.Equal((1, 0), (row["fileCount"]!.GetValue<int>(), row["purgedFileCount"]!.GetValue<int>()));
+        await AssertFilesAsync(admin, item, ct, "AVAILABLE", "sent.pdf");
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task FileColumnFilterUsesDisplayedIndicatorIncludingMixedAndProcessingOnlyRecords()
     {
         var ct = TestContext.Current.CancellationToken;

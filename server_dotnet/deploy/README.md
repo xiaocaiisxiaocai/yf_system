@@ -102,6 +102,7 @@
 | `AdditionalWebOrigins` | `[]` | 同一站点的其他访问地址（如内网与外网各一个），JSON 数组，每项只写 `协议://主机[:端口]`，协议须与 `WebBaseUrl` 相同；登录、CORS、实时连接和下载来源校验都接受这些地址。邮件中的链接仍只使用 `WebBaseUrl`，应填收件人都能打开的地址 |
 | `AllowInsecureCookies` | false | 仅用于非回环 HTTP 私有部署时允许 `CookieSecure=false`；HTTPS 站点下无效且被部署脚本拒绝 |
 | `OemStorageRoot` | 空 | OEM 专属本地根；必须与程序、配置、日志、协作 `StorageRoot` 和备份目录独立，空值表示未配置 OEM 文件入口 |
+| `MysqldumpDirectories` | `[]` | 页面内的数据库定时备份默认只执行系统程序目录（`Program Files` 等）下的 `mysqldump`；客户端装在别处（如 `D:\mysql\bin`）时，在此列出其所在目录（绝对路径的 JSON 数组）。这里列出的目录只应允许服务器管理员写入 |
 
 应用运行期间持有 MySQL 命名锁 `yf:app-running:<哈希>`；开发数据重置在锁被占用时拒绝执行。
 

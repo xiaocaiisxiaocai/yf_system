@@ -88,7 +88,7 @@ internal static class OutsourceFiles
 
         return from transfer in transfers
                join link in links on transfer.Id equals link.TransferId
-               join file in db.OemTransferFiles.AsNoTracking() on transfer.Id equals file.TransferId
+               join file in OemTransferFiles.InManifests(db).AsNoTracking() on transfer.Id equals file.TransferId
                where file.ScanStatus != ValidationStatuses.Invalid && file.ScanStatus != ValidationStatuses.Error
                    && !PayloadStatuses.Missing.Contains(file.PayloadStatus)
                select new ArchiveFile
