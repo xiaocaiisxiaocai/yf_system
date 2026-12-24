@@ -558,6 +558,77 @@ try {
     Reject {
         Assert-YfFreeSpace @(@{Path=$spaceTree;Bytes=1GB},@{Path=$storage;Bytes=([long]1GB+1)})
     } 'copies that together exceed one volume refused before the pool stops' 'The pool was not stopped.'
+
+    # Restore onto a reused OEM root: what the restored database does not know is moved aside, never deleted.
+    $restoreRoot=Join-Path $root 'oem-restore'
+    $knownFile=[guid]::NewGuid().ToString('D'); $knownQuarantined=[guid]::NewGuid().ToString('D')
+    $laterUpload=[guid]::NewGuid().ToString('D'); $setAsideKnown=[guid]::NewGuid().ToString('D'); $setAsideUnknown=[guid]::NewGuid().ToString('D')
+    $activeSession=[guid]::NewGuid().ToString('D'); $laterSession=[guid]::NewGuid().ToString('D')
+    $currentSpec=[guid]::NewGuid().ToString('N'); $archivedSpec=[guid]::NewGuid().ToString('N'); $laterSpec=[guid]::NewGuid().ToString('N')
+    function Get-ContentPath([string]$Area,[string]$Name) { return "$Area\$($Name.Substring(0,2))\$Name" }
+    $kept=@((Get-ContentPath 'available' $knownFile),(Get-ContentPath 'quarantine' $knownQuarantined),"uploads\$activeSession\0.part",
+        "ipms-specs\$currentSpec.xlsx","ipms-specs\$archivedSpec.pdf","ipms-specs\$laterSpec.xlsx.part",'ipms-specs\notes.txt')
+    $unknown=@((Get-ContentPath 'available' $laterUpload),"uploads\$laterSession\0.part",'uploads\stray.txt',"ipms-specs\$laterSpec.xlsx")
+    $earlier='restore-orphans\20260101T000000Z'
+    $earlierKnown="$earlier\$(Get-ContentPath 'available' $setAsideKnown)"
+    $earlierUnknown="$earlier\$(Get-ContentPath 'available' $setAsideUnknown)"
+    foreach ($relative in $kept+$unknown+$earlierKnown+$earlierUnknown) {
+        $path=Join-Path $restoreRoot $relative
+        [IO.Directory]::CreateDirectory((Split-Path -Parent $path)) | Out-Null
+        [IO.File]::WriteAllText($path,$relative)
+    }
+    function Assert-Content([string]$Relative,[string]$Expected) {
+        $path=Join-Path $restoreRoot $Relative
+        if (!(Test-Path -LiteralPath $path -PathType Leaf) -or [IO.File]::ReadAllText($path) -ne $Expected) { throw "OEM file is not where expected: $Relative" }
+    }
+    $restoredRows=@{
+        tables=@('oem_transfer_files','oem_upload_sessions','mes_function_specs','mes_function_spec_files','mes_function_spec_revisions')
+        files=@($knownFile,$knownQuarantined,$setAsideKnown); sessions=@($activeSession); specs=@("ipms-specs/$currentSpec.xlsx"); specFiles=@()
+        # mysql --batch doubles the backslash of an escaped JSON slash.
+        revisions=@('{"Spec":{"ExportPath":null},"Files":[{"CachePath":"ipms-specs\\/'+$archivedSpec+'.pdf"}]}')
+    }
+    & {
+        function Invoke-YfNativeCapture([string]$FilePath,[string[]]$Arguments,[string]$StderrPath) {
+            $sql=$Arguments[$Arguments.Count-1]
+            $key=if ($sql -like '*information_schema.tables*') { 'tables' }
+                elseif ($sql -like "*stored_name FROM oem_transfer_files WHERE payload_status<>'PURGED'") { 'files' }
+                elseif ($sql -like "*oem_upload_sessions WHERE status IN ('UPLOADING','MERGING')") { 'sessions' }
+                elseif ($sql -like '*FROM mes_function_specs *') { 'specs' }
+                elseif ($sql -like '*FROM mes_function_spec_files *') { 'specFiles' }
+                elseif ($sql -like '*FROM mes_function_spec_revisions *') { 'revisions' }
+                else { throw "Unexpected restored-database query: $sql" }
+            return [pscustomobject]@{ExitCode=0;Output=@($restoredRows[$key])}
+        }
+        $fixtureConfig=[pscustomobject]@{Database='fixture'}
+        $script:restoredReferences=Get-YfRestoredOemReferences $fixtureConfig 'mysql' 'defaults' $root
+        $restoredRows.tables=@('system_configs')
+        Reject { Get-YfRestoredOemReferences $fixtureConfig 'mysql' 'defaults' $root } 'restored database without OEM records moves nothing' 'no OEM file was moved'
+        function Invoke-YfNativeCapture([string]$FilePath,[string[]]$Arguments,[string]$StderrPath) { return [pscustomobject]@{ExitCode=1;Output=@()} }
+        Reject { Get-YfRestoredOemReferences $fixtureConfig 'mysql' 'defaults' $root } 'failing restored-database query aborts the restore' 'no OEM file was moved'
+    }
+    $moves=New-Object 'Collections.Generic.List[object]'
+    $aside=Move-YfRestoreOrphans $restoreRoot $restoredReferences $moves
+    if ($aside.Isolated -ne 4 -or $aside.Returned -ne 1 -or !$aside.Directory) { throw "Unexpected isolation result: $($aside.Isolated) moved aside, $($aside.Returned) returned." }
+    foreach ($relative in $kept) { Assert-Content $relative $relative }
+    foreach ($relative in $unknown) {
+        if (Test-Path -LiteralPath (Join-Path $restoreRoot $relative)) { throw "OEM file unknown to the restored database was left in place: $relative" }
+        Assert-Content ($aside.Directory.Substring($restoreRoot.Length+1)+'\'+$relative) $relative
+    }
+    Assert-Content (Get-ContentPath 'available' $setAsideKnown) $earlierKnown
+    Assert-Content $earlierUnknown $earlierUnknown
+    Write-Output 'PASS restore onto a reused OEM root moves unknown files aside and known ones back'
+    Undo-YfOemMoves $moves
+    foreach ($relative in $kept+$unknown+$earlierKnown+$earlierUnknown) { Assert-Content $relative $relative }
+    if ($moves.Count) { throw 'Undone OEM moves were kept.' }
+    Write-Output 'PASS failed restore puts the OEM files back'
+    $commonScript=Get-Content -LiteralPath (Join-Path $PSScriptRoot '..\deploy\maintenance-common.ps1') -Raw -Encoding UTF8
+    if ($commonScript.IndexOf('Move-YfRestoreOrphans $Config.OemStorage',[StringComparison]::Ordinal) -lt
+            $commonScript.IndexOf("Copy-YfTree (Join-Path `$BackupRoot 'application')",[StringComparison]::Ordinal) -or
+        $maintainScript.IndexOf('-OemMoves $oemMoves',[StringComparison]::Ordinal) -lt 0 -or
+        $maintainScript.IndexOf('Undo-YfOemMoves $oemMoves',[StringComparison]::Ordinal) -lt 0) {
+        throw 'Restore does not set unknown OEM files aside before the site switches, or does not undo it on failure.'
+    }
+    Write-Output 'PASS restore sets OEM files aside before the restored application can start'
 } finally {
     if (Test-Path -LiteralPath $root) {
         $resolved=[IO.Path]::GetFullPath($root)

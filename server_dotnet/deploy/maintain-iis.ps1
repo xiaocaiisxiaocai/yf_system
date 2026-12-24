@@ -34,6 +34,13 @@ function Test-YfWorkersStopped([string]$Pool) {
     try { return @($manager.WorkerProcesses | Where-Object { $_.AppPoolName -eq $Pool }).Count -eq 0 }
     finally { $manager.Dispose() }
 }
+function Wait-YfPoolStopped([string]$Pool,[string]$TimeoutMessage) {
+    $deadline=[DateTime]::UtcNow.AddSeconds(120)
+    while ((Get-WebAppPoolState -Name $Pool).Value -ne 'Stopped' -or !(Test-YfWorkersStopped $Pool)) {
+        if ([DateTime]::UtcNow -gt $deadline) { throw $TimeoutMessage }
+        Start-Sleep -Milliseconds 200
+    }
+}
 function Set-YfSiteConfig([string]$Root,[string]$ExternalConfig) {
     Set-YfExternalConfigurationFallback $Root
     Set-YfWebConfigEnvironment (Join-Path $Root 'web.config') $ExternalConfig
@@ -188,15 +195,13 @@ Assert-YfFreeSpace $demands
 $wasRunning=(Get-WebAppPoolState -Name $pool).Value -eq 'Started'
 $migrationAttempted=$false
 $pathSwitched=$false
+# OEM files a restore onto the reused root moved; undone when the restore fails.
+$oemMoves=New-Object 'Collections.Generic.List[object]'
 try {
     if ($wasRunning) { Stop-WebAppPool -Name $pool }
-    $deadline=[DateTime]::UtcNow.AddSeconds(120)
-    while ((Get-WebAppPoolState -Name $pool).Value -ne 'Stopped' -or !(Test-YfWorkersStopped $pool)) {
-        if ([DateTime]::UtcNow -gt $deadline) { throw 'Application pool and its workers did not stop within 120 seconds; no backup or restore was started.' }
-        Start-Sleep -Milliseconds 200
-    }
+    Wait-YfPoolStopped $pool 'Application pool and its workers did not stop within 120 seconds; no backup or restore was started.'
     if ($Action -eq 'Restore') {
-        Restore-YfBackup $backupRoot $targetConfig $NewSiteRoot $MySql -ReuseOemStorage:$ReuseOemStorage
+        Restore-YfBackup $backupRoot $targetConfig $NewSiteRoot $MySql -ReuseOemStorage:$ReuseOemStorage -OemMoves $oemMoves
     } else {
         New-YfBackup $currentRoot $currentConfig $backupRoot $MySqlDump $SiteName $MySql
         if ($Action -eq 'Upgrade') { Copy-YfTree $PackageRoot $NewSiteRoot }
@@ -236,6 +241,18 @@ try {
         Write-Warning 'Maintenance failed after database migration may have started. The pool remains stopped and the script did not start the old application; recover the matching application/database/storage set from the protected backup.'
     } else {
         Write-Warning 'Maintenance failed before the site path changed. The pool remains stopped; old application and original database/storage were not deleted.'
+    }
+    if ($oemMoves.Count) {
+        # The current site must find its OEM files again. While the site still points at the restored application,
+        # they stay aside: an older one would delete them.
+        try {
+            if ($pathSwitched) { throw 'The site still points at the restored application.' }
+            Wait-YfPoolStopped $pool 'The application pool did not stop.'
+            Undo-YfOemMoves $oemMoves
+            Write-Warning 'The OEM files moved for the failed restore were moved back.'
+        } catch {
+            Write-Warning "OEM files moved for the failed restore were not all moved back: $($_.Exception.Message) Move them back from restore-orphans (README.md) before starting the pool."
+        }
     }
     throw $originalError
 }

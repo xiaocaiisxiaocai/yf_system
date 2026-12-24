@@ -88,9 +88,18 @@ $reuse=Read-YfMaintenanceConfig (Join-Path $root 'reuse.json')
 $reuseApp=Join-Path $root 'reuse-app'
 Reject { Restore-YfBackup $backup $reuse $reuseApp $sqlClient } 'nonempty OEM storage refused without ReuseOemStorage'
 if (Test-Path -LiteralPath $reuseApp) { throw 'Rejected OEM restore created application files.' }
-Restore-YfBackup $backup $reuse $reuseApp $sqlClient -ReuseOemStorage
-if ([IO.File]::ReadAllText((Join-Path $reuse.OemStorage 'available\ab\keep.bin')) -ne 'live oem content') { throw 'Reused OEM storage content changed.' }
-Write-Output 'PASS restore reuses the live OEM root and marks it for reconciliation'
+$oemFixture=Get-Content -LiteralPath (Join-Path $root 'oem-fixture.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$recorded='available\'+$oemFixture.recorded.Substring(0,2)+'\'+$oemFixture.recorded
+$later='available\'+$oemFixture.later.Substring(0,2)+'\'+$oemFixture.later
+$oemMoves=New-Object 'Collections.Generic.List[object]'
+Restore-YfBackup $backup $reuse $reuseApp $sqlClient -ReuseOemStorage -OemMoves $oemMoves
+if ([IO.File]::ReadAllText((Join-Path $reuse.OemStorage $recorded)) -ne 'live oem content') { throw 'Reused OEM storage content changed.' }
+if ($oemMoves.Count -ne 1 -or (Test-Path -LiteralPath (Join-Path $reuse.OemStorage $later)) -or
+    [IO.File]::ReadAllText($oemMoves[0].To) -ne 'uploaded after the backup' -or
+    !(Test-YfWithin $oemMoves[0].To (Join-Path $reuse.OemStorage 'restore-orphans'))) {
+    throw 'An OEM file uploaded after the backup was not set aside under restore-orphans.'
+}
+Write-Output 'PASS restore reuses the live OEM root, sets later uploads aside and marks it for reconciliation'
 Reject { Restore-YfBackup $backup $second (Join-Path $root 'second-app') $sqlClient } 'nonempty database refused'
 if (Test-Path -LiteralPath (Join-Path $root 'second-app')) { throw 'Rejected restore created application files.' }
 foreach ($relative in @('wwwroot\index.html','Yf.Api.dll','web.config')) {

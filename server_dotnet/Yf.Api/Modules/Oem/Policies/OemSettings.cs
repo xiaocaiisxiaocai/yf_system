@@ -143,8 +143,8 @@ public sealed class OemSettings(IReadOnlyDictionary<string, string?> values)
     }
 
     /// <summary>
-    /// Rejects storage-changing work while the post-restore reconcile runs: it deletes
-    /// every unknown stored file, so content written meanwhile could be lost.
+    /// Rejects storage-changing work while the post-restore reconcile runs: it sets aside
+    /// every unknown stored file, so content written meanwhile would be taken out of use.
     /// </summary>
     public static async Task EnsureStorageSettledAsync(YfDbContext db, string action, CancellationToken ct)
     {

@@ -258,7 +258,8 @@ public sealed class OutsourceMailWorker(
                 && context.OutsourceMailItems.Any(link => link.MailId == mailId && link.ItemId == item.Id)
                 // A newer notice that is still on its way or already delivered has taken over the item's state.
                 && !context.OutsourceMailItems.Any(link => link.ItemId == item.Id && link.MailId > mailId
-                    && context.OutsourceMails.Any(newer => newer.Id == link.MailId && newer.Status != OutsourceMailStatuses.Failed)))
+                    && context.OutsourceMails.Any(newer => newer.Id == link.MailId && newer.Kind == OutsourceMailKinds.Notice
+                        && newer.Status != OutsourceMailStatuses.Failed)))
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.SendStatus, OutsourceSendStatuses.PendingNotice), ct);
 
     /// <summary>

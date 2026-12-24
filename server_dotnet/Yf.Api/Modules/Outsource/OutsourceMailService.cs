@@ -246,7 +246,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         {
             if (!contacts[vendorId].Any()) problems.Add($"厂商「{vendors[vendorId].Name}」未指定外协收件人，请在「外协管理设定 → 厂商与账号」中维护");
         }
-        if (problems.Count > 0) throw ApiException.BadRequest(string.Join("；", problems.Take(10)) + (problems.Count > 10 ? $"……共 {problems.Count} 项" : ""));
+        if (problems.Count > 0) throw ApiException.BadRequest(ListProblems(problems));
 
         var defaultCc = await ModuleRecipientsAsync(context, OutsourceDefaultCcModules.Notice, ct);
         Address[] To(ulong vendorId) => contacts[vendorId].Select(x => new Address(x.Email!.Trim(), null, null))
@@ -323,7 +323,7 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         return new(mails, total, page, size);
     }
 
-    /// <summary>Queues a failed mail again with exactly the content it had.</summary>
+    /// <summary>Queues a failed mail again with exactly the content it had, as long as that content is still right.</summary>
     public async Task<OutsourceMailResponse> RetryAsync(CurrentUser actor, ulong id, CancellationToken ct)
     {
         await using var context = await dbFactory.CreateDbContextAsync(ct);
@@ -337,10 +337,13 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         vendorScope.Require(mail.VendorId);
         if (mail.Status != OutsourceMailStatuses.Failed)
             throw ApiException.Conflict("只有发送失败的邮件可以重新发送");
-        var mailItems = await context.OutsourceItems.AsNoTracking()
-            .Where(item => context.OutsourceMailItems.Any(link => link.MailId == id && link.ItemId == item.Id)).ToArrayAsync(ct);
+        var links = await context.OutsourceMailItems.AsNoTracking().Where(x => x.MailId == id).OrderBy(x => x.ItemId).ToArrayAsync(ct);
+        // The same row locks, in id order, as confirming a send: a reassignment, completion, deletion or newer mail has
+        // either committed before the check below or waits for this retry.
+        var mailItems = await OutsourceItemService.LockRowsAsync(context, links.Select(x => x.ItemId).ToArray(), ct);
         foreach (var item in mailItems) vendorScope.Require(item.VendorId);
         (await OutsourceTypeAccess.LoadAsync(context, actor.Id, OutsourceTypeActions.Send, ct)).RequireSend(mailItems);
+        await RequireStillCurrentAsync(context, mail, links, mailItems, ct);
         var now = await DbClock.UtcNowAsync(context, ct, 3);
         await context.OutsourceMails.Where(x => x.Id == id)
             .ExecuteUpdateAsync(s => s.SetProperty(x => x.Status, OutsourceMailStatuses.Queued).SetProperty(x => x.Attempts, 0)
@@ -358,6 +361,58 @@ public sealed class OutsourceMailService(IDbContextFactory<YfDbContext> dbFactor
         signal.Wake();
         return (await MailsAsync(context, actor.Id, context.OutsourceMails.Where(x => x.Id == id), ct)).Single();
     }
+
+    /// <summary>
+    /// A resend repeats frozen content, so it is refused once the work orders have moved on: the whole mail, never a part of
+    /// it. Call with the mail's work-order rows locked. See 外协清单契约 → 重新发送前的核对.
+    /// </summary>
+    private static async Task RequireStillCurrentAsync(YfDbContext context, OutsourceMail mail, OutsourceMailItem[] links,
+        OutsourceItem[] rows, CancellationToken ct)
+    {
+        if (mail.Kind == OutsourceMailKinds.Withdraw)
+        {
+            // "已取消外发给贵司" is wrong only while this vendor has the work order. Matched by number, so one that was deleted
+            // and imported again counts; a completed or deleted work order stays withdrawn.
+            var numbers = links.Select(x => x.WorkOrderNo).ToArray();
+            var held = await context.OutsourceItems.AsNoTracking()
+                .Where(x => numbers.Contains(x.WorkOrderNo) && x.VendorId == mail.VendorId)
+                .OrderBy(x => x.Id).Select(x => x.WorkOrderNo).ToArrayAsync(ct);
+            if (held.Length == 0) return;
+            var listed = ListProblems([.. held.Select(no => $"工令 {no} 现在由该厂商承接")]);
+            throw ApiException.Conflict($"不能重新发送撤回通知：{listed}。"
+                + (held.Length < links.Length ? "邮件里的其他工令如仍需告知撤回，请另行联系厂商" : "这封撤回通知已过时"));
+        }
+
+        var handoff = OutsourceMailKinds.IsElectricalHandoff(mail.Kind);
+        // A later mail of the same sort takes over, whatever became of it: for notices this is the same "newest notice" as
+        // OutsourceMailWorker.UndeliveredItems.
+        string[] sameSort = handoff
+            ? [OutsourceMailKinds.ElectricalHandoff, OutsourceMailKinds.ElectricalHandoffWithdraw]
+            : [OutsourceMailKinds.Notice];
+        var itemIds = links.Select(x => x.ItemId).ToArray();
+        var superseded = await (from link in context.OutsourceMailItems.AsNoTracking()
+                                join later in context.OutsourceMails.AsNoTracking() on link.MailId equals later.Id
+                                where itemIds.Contains(link.ItemId) && later.Id > mail.Id && sameSort.Contains(later.Kind)
+                                select link.ItemId).ToArrayAsync(ct);
+        var current = rows.ToDictionary(x => x.Id);
+        var problems = new List<string>();
+        foreach (var link in links)
+        {
+            // Another number under this id is not this work order: MySQL 5.7 can hand a deleted highest id out again.
+            var reason = !current.TryGetValue(link.ItemId, out var item) || item.WorkOrderNo != link.WorkOrderNo ? "已删除"
+                : item.VendorId != mail.VendorId ? "已改派给其他厂商"
+                : item.ClosedAt is not null ? "已完成"
+                : handoff && item.ElectricalHandoff != (mail.Kind == OutsourceMailKinds.ElectricalHandoff) ? "的转交状态已改变"
+                : superseded.Contains(link.ItemId) ? handoff ? "之后已有更新的转交邮件" : "之后已有更新的通知邮件"
+                : null;
+            if (reason is not null) problems.Add($"工令 {link.WorkOrderNo} {reason}");
+        }
+        if (problems.Count > 0)
+            throw ApiException.Conflict($"不能重新发送：{ListProblems(problems)}。" + (handoff ? "这封邮件已过时" : "仍需通知的工令请重新发起发送"));
+    }
+
+    private static string ListProblems(IReadOnlyList<string> problems) =>
+        string.Join("；", problems.Take(10)) + (problems.Count > 10 ? $"……共 {problems.Count} 项" : "");
 
     public async Task<(byte[] Content, string Name)> AttachmentAsync(CurrentUser actor, ulong id, CancellationToken ct)
     {

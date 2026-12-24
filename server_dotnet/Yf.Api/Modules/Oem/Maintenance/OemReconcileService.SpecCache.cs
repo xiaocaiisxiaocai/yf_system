@@ -48,13 +48,7 @@ public sealed partial class OemReconcileService
         var stale = candidates.Where(info => info.LastWriteTimeUtc <= cutoff && Stem(info.Name) is not null).ToArray();
         if (stale.Length == 0) return 0;
 
-        HashSet<string> known;
-        try { known = await ReferencedSpecStemsAsync(ct); }
-        catch (JsonException)
-        {
-            logger.LogWarning("An archived specification snapshot is unreadable; the specification cache was left untouched.");
-            return 0;
-        }
+        if (await TryReferencedSpecStemsAsync(ct) is not { } known) return 0;
         var deleted = new List<(string Name, long Size)>();
         foreach (var info in stale)
         {
@@ -84,6 +78,17 @@ public sealed partial class OemReconcileService
             await uow.CommitAsync(ct);
         }
         return deleted.Count;
+    }
+
+    /// <summary>Null when an archived snapshot cannot be read: what it references is unknown.</summary>
+    private async Task<HashSet<string>?> TryReferencedSpecStemsAsync(CancellationToken ct)
+    {
+        try { return await ReferencedSpecStemsAsync(ct); }
+        catch (JsonException)
+        {
+            logger.LogWarning("An archived specification snapshot is unreadable; the specification cache was left untouched.");
+            return null;
+        }
     }
 
     private async Task<HashSet<string>> ReferencedSpecStemsAsync(CancellationToken ct)

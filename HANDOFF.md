@@ -1,5 +1,17 @@
 # 项目踩坑记录
 
+## `maintain-iis.ps1 Restore` 部署的是备份里的旧程序（2026-12-24）
+
+- 现象：只在应用代码里加恢复保护，用现有备份恢复时不起作用，旧程序启动后照样删掉恢复点之后的 ODM/OEMA 文件。
+- 根因：恢复动作会把备份中的 `application/` 部署成新站点目录，真正启动的是备份时的版本；只有脚本是当前版本。
+- 规避：凡是“恢复后首次启动”相关的保护，脚本（`deploy/maintenance-common.ps1`）里也要做。OEM 文件的保护口径在 `OemReconcileService.Isolation.cs` 与 `Move-YfRestoreOrphans` 各有一份，改一处必须改两处。
+
+## 测试 SQL 裸写 `manual` 列名在 MySQL 8.4.9 上报语法错误（2026-12-24）
+
+- 现象：`OemOutsourceViewTests`、`ConnectionLifecycleTests` 等手写的 `INSERT INTO outsource_customer_aliases(...,manual,...)` 在本机 MySQL 8.4.9 上报语法错误，在 CI 的 8.4 服务上通过过。
+- 根因：较新的 8.4 小版本把 `manual` 当关键字解析（`information_schema.KEYWORDS` 仍显示非保留，不可据此判断）。应用代码经 EF 生成的 SQL 自动加反引号，不受影响。
+- 规避：新写的手工 SQL 给 `` `manual` `` 加反引号；CI 升级 MySQL 版本后如出现同类报错，从这里查。
+
 ## 外发记录的「已发送」是确认时写下的意图，不代表厂商收到（2026-12-23）
 
 - 现象：外发邮件发送失败后记录回到「有变更待通知」，但应用重启或关闭通知开关后又变成「已发送」；「回退到上次发送」同样会把它改成已发送。
