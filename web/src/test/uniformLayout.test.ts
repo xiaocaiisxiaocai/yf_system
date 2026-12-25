@@ -40,6 +40,12 @@ describe('全站统一的表格与侧边栏', () => {
     expect(offenders).toEqual([])
   })
 
+  it('路由只经 AppRouter 渲染，含弹层的代码不引入可中断的渲染（React 18 会丢更新，弹层点不动）', () => {
+    const offenders = files.filter(({ path, text }) => (path !== 'AppRouter.tsx' && /<RouterProvider\b/.test(text))
+      || /\bstartTransition\(|\buseTransition\(/.test(text)).map(({ path }) => path)
+    expect(offenders).toEqual([])
+  })
+
   it('二级侧边栏都用可折叠的 NavSider，不另写 Sider', () => {
     const offenders = files.filter(({ path, text }) => path !== 'layouts/NavSider.tsx' && /<Sider\b|Layout\.Sider/.test(text))
       .map(({ path }) => path)

@@ -1,7 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react'
+import { Suspense, useRef, useState, type ReactNode } from 'react'
 import { Button, Drawer, Layout } from '@arco-design/web-react'
 import { IconMenu } from '@arco-design/web-react/icon'
 import { Outlet, useLocation, useNavigate } from 'react-router-dom'
+import PageLoader from '../components/PageLoader'
 import RouteErrorBoundary from '../components/RouteErrorBoundary'
 import AppRail, { type BusinessLine } from './AppRail'
 import NavSider, { NavMenu, type NavItem } from './NavSider'
@@ -53,7 +54,8 @@ export default function SectionShell({ title, shortTitle, subtitle, menu, accoun
       <Layout className="layout-main">
         {line && <AppRail active={line} />}
         {items.length > 0 && <NavSider items={navItems} selectedKey={selected} onSelect={(key) => navigate(target(key))} />}
-        <Content className="layout-content"><RouteErrorBoundary><Outlet /></RouteErrorBoundary></Content>
+        {/* 导航不走 transition（见 AppRouter），新页面的分包没到时只在内容区显示加载，导航栏保持不动。 */}
+        <Content className="layout-content"><RouteErrorBoundary><Suspense fallback={<PageLoader />}><Outlet /></Suspense></RouteErrorBoundary></Content>
       </Layout>
       {hasNavigation && <Drawer className="mobile-nav-drawer" title={(
         <div className="drawer-brand"><img className="drawer-logo" src="/saa-logo.svg" alt="SAA" /><span>{title}</span></div>
