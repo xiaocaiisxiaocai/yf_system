@@ -155,6 +155,31 @@ public sealed partial class DatabaseBackupService(
     }
 
     /// <summary>
+    /// A run still marked RUNNING after its lease ran out has no one left to finish it (writing its outcome failed).
+    /// It is closed here rather than at the next restart, so a failed nightly backup is still reported.
+    /// </summary>
+    internal async Task CloseAbandonedRunsAsync(CancellationToken ct)
+    {
+        if (!running.IsCompleted) return; // a manual run of this process is still working, however long it takes
+        await using var conn = await db.OpenAsync(ct);
+        await using var tx = await AppDb.BeginTransactionAsync(conn, ct);
+        await using var context = EfDb.Use(conn, tx);
+        var now = await DbClock.UtcNowAsync(context, ct, 3);
+        var cutoff = now - Lease;
+        var abandoned = await context.DatabaseBackupRuns.AsNoTracking()
+            .Where(x => x.Status == "RUNNING" && x.StartedAt < cutoff).ToArrayAsync(ct);
+        foreach (var run in abandoned)
+        {
+            var closed = await context.DatabaseBackupRuns.Where(x => x.Id == run.Id && x.Status == "RUNNING")
+                .ExecuteUpdateAsync(set => set.SetProperty(x => x.Status, "FAILED").SetProperty(x => x.FinishedAt, now)
+                    .SetProperty(x => x.Error, "备份结果没有记录下来，请检查备份目录里的文件"), ct);
+            if (closed == 1 && run.Trigger == "SCHEDULED")
+                await DatabaseBackupAlerts.EnqueueAsync(context, run, options.WebBaseUrl, now, ct);
+        }
+        await tx.CommitAsync(ct);
+    }
+
+    /// <summary>
     /// Removes this feature's temporary files older than <paramref name="minimumAge"/>; a file still in use stays for the
     /// next run. Other files, and directories reached through a link, are never touched.
     /// </summary>
@@ -333,7 +358,7 @@ public sealed partial class DatabaseBackupService(
             {
                 var result = await runner.DumpAsync(new MysqldumpRequest(
                     tool, connection.Server, (int)connection.Port, connection.UserID, connection.Password, connection.Database,
-                    SslModeFor(connection), dumpPart, flags, DumpTimeout), ct);
+                    SslModeFor(connection), SslCaFor(connection), dumpPart, flags, DumpTimeout), ct);
                 if (result.ExitCode == 0) break;
                 var message = result.StandardError;
                 if (message.Contains("PROCESS privilege", StringComparison.OrdinalIgnoreCase) && tried.Add("tablespaces")) flags.Add("--no-tablespaces");
@@ -525,6 +550,10 @@ public sealed partial class DatabaseBackupService(
         MySqlSslMode.Required => "REQUIRED",
         _ => null,
     };
+
+    /// <summary>A private CA named by the connection string; without it mysqldump cannot verify the server.</summary>
+    private static string? SslCaFor(MySqlConnectionStringBuilder connection) =>
+        connection.SslMode is MySqlSslMode.VerifyFull or MySqlSslMode.VerifyCA && connection.SslCa is { Length: > 0 } ca ? ca : null;
 
     private string Password() => new MySqlConnectionStringBuilder(options.ConnectionString).Password;
 

@@ -215,8 +215,9 @@ public sealed class OemPurgeService(
         var transfer = await OemTransferProgression.LockTransferAsync(uow, id, ct);
         var cutoff = uow.Now.Subtract((await OemSettings.LoadAsync(uow.Db, ct)).DraftTtl);
         if (transfer.LifecycleStatus != TransferLifecycle.Draft || transfer.UpdatedAt > cutoff) return false;
-        await transfers.AbandonAsync(uow, transfer, null, "草稿超过保留期限", PurgeReasons.DraftExpired, ct);
+        var sessionIds = await transfers.AbandonAsync(uow, transfer, null, "草稿超过保留期限", PurgeReasons.DraftExpired, ct);
         await dispatcher.CommitAsync(uow, ct);
+        await transfers.DiscardChunksAsync(sessionIds);
         return true;
     }
 }

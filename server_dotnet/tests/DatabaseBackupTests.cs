@@ -422,6 +422,35 @@ public sealed class DatabaseBackupTests
     }
 
     [Fact(Timeout = 180_000)]
+    public async Task ARunWhoseOutcomeWasNeverRecordedIsClosedAndReportedOnceItsLeaseIsOver()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("db_backup_abandoned", ct);
+        var sandbox = Sandbox();
+        try
+        {
+            var app = Directory.CreateDirectory(Path.Combine(sandbox, "app")).FullName;
+            var (service, _) = await ServiceAsync(database, app, new FakeRunner(), ct);
+            await using (var conn = await database.Database.OpenAsync(ct))
+                await conn.ExecuteAsync(new CommandDefinition("""
+                    UPDATE users SET email='admin@example.invalid' WHERE employee_no='admin';
+                    INSERT INTO database_backup_runs(trigger_kind,status,started_at) VALUES
+                        ('SCHEDULED','RUNNING',UTC_TIMESTAMP(3) - INTERVAL 3 HOUR),
+                        ('MANUAL','RUNNING',UTC_TIMESTAMP(3) - INTERVAL 1 HOUR);
+                    """, cancellationToken: ct));
+
+            await service.CloseAbandonedRunsAsync(ct);
+            await service.CloseAbandonedRunsAsync(ct);
+
+            await using var check = await database.Database.OpenAsync(ct);
+            Assert.Equal(new[] { "FAILED", "RUNNING" },
+                (await check.QueryAsync<string>("SELECT status FROM database_backup_runs ORDER BY id")).ToArray());
+            Assert.Equal(1, await check.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM email_outbox WHERE event_type='BACKUP_FAILED'"));
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
+    [Fact(Timeout = 180_000)]
     public async Task RealMysqldumpProducesACompleteArchiveWhenTheToolIsInstalled()
     {
         var ct = TestContext.Current.CancellationToken;

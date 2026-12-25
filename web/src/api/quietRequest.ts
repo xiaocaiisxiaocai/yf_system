@@ -13,6 +13,7 @@ export function isQuietRequestError(error: unknown): boolean {
     failure?.code === 'ERR_NETWORK' || failure?.code === 'ECONNABORTED'
     || status === 404 || status === 408 || status === 429 || (typeof status === 'number' && status >= 500))
   const client = config.quietClientError === true && typeof status === 'number' && [400, 403, 404, 413, 422].includes(status)
-  const conflict = config.quietVersionConflict === true && status === 409 && failure?.response?.data?.code === 40903
+  const conflict = status === 409 && (config.quietConflict === true
+    || (config.quietVersionConflict === true && failure?.response?.data?.code === 40903))
   return transient || client || conflict
 }

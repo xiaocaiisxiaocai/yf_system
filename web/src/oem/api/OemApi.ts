@@ -207,7 +207,11 @@ export class OemApi {
       {},
       signal ? { timeout: 0, signal } : { timeout: 0 },
     )
-  abortUpload = (sessionId: string) => this.delete<'DELETE /oem/uploads/{sessionId}'>(`/oem/uploads/${sessionId}`)
+  abortUpload = async (sessionId: string, quiet?: Pick<QuietRequestConfig, 'quietConflict'>) => {
+    const config: QuietRequestConfig = { ...quiet }
+    if (quiet) await this.http.delete<ApiResponses['DELETE /oem/uploads/{sessionId}']>(`/oem/uploads/${sessionId}`, config)
+    else await this.delete<'DELETE /oem/uploads/{sessionId}'>(`/oem/uploads/${sessionId}`)
+  }
 
   // Content
   previewBlob = async (fileId: number, signal?: AbortSignal, onProgress?: (loaded: number) => void) =>

@@ -174,6 +174,20 @@ public class SystemTests
         Assert.Equal("unknown", ClientIp.Resolve(noPeer, options));
     }
 
+    [Theory]
+    [InlineData("127.0.0.1", null, true)]
+    [InlineData("127.0.0.1", "203.0.113.7:8080", true)]
+    [InlineData("::1", "203.0.113.7, 10.0.0.1", true)]
+    [InlineData("127.0.0.1", "203.0.113.7", false)]
+    [InlineData("192.0.2.10", null, false)]
+    public void AProxyThatDoesNotNameItsClientProvesNothingAboutTheNetwork(string peer, string? forwarded, bool unknown)
+    {
+        var context = ContextFor(peer, forwarded);
+
+        Assert.Equal(unknown, ClientIp.IsForwardingUnknown(context, new AppOptions { TrustLoopbackProxy = true }));
+        Assert.False(ClientIp.IsForwardingUnknown(context, new AppOptions { TrustLoopbackProxy = false }));
+    }
+
     [Fact]
     public void NonLoopbackIpv6PeerIsReportedAsIs()
     {

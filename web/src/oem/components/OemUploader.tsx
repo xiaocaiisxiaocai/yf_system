@@ -59,6 +59,7 @@ let nextKey = 0
 
 const CHUNK_RETRIES = 2
 const CHUNK_RETRY_BASE_MS = 500
+const ABORT_RETRY_DELAYS = [500, 1000, 2000, 3000]
 const TRANSIENT_CODES = new Set(['ERR_NETWORK', 'ECONNABORTED', 'ETIMEDOUT', 'ECONNRESET'])
 
 function statusOf(error: unknown): number | undefined {
@@ -103,6 +104,19 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
     }
     signal.addEventListener('abort', onAbort, { once: true })
   })
+}
+
+/** 会话正在合并时服务端用 409 拒绝放弃：客户端断开后合并很快停下，隔一会儿再试。 */
+async function abortOnceMergeStops(abort: () => Promise<unknown>) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await abort()
+      return
+    } catch (error) {
+      if (statusOf(error) !== 409 || attempt >= ABORT_RETRY_DELAYS.length) throw error
+      await new Promise((resolve) => setTimeout(resolve, ABORT_RETRY_DELAYS[attempt]))
+    }
+  }
 }
 
 function errorMessage(error: unknown): string {
@@ -397,8 +411,24 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
           return
         }
       }
-    } else if (latest.session?.mergeReady) {
+    } else if (latest.session?.mergeReady && deferred) {
+      // 新建弹窗里取消后整张草稿会被删掉，合并结果随之清除，不必等放弃的结果。
       void api.abortUpload(latest.session.id).catch(() => undefined)
+    } else if (latest.session?.mergeReady) {
+      // 已有草稿上，文件可能已经或即将挂上去：确认放弃之前条目留在“正在取消”，发送按钮随之停用。
+      patch(latest.key, { phase: 'cancelling', error: undefined })
+      const sessionId = latest.session.id
+      try {
+        await abortOnceMergeStops(() => api.abortUpload(sessionId, { quietConflict: true }))
+      } catch (error) {
+        if (!isSessionGone(error)) {
+          const message = `取消上传失败：${errorMessage(error)}`
+          if (!unmounted.current) Message.warning(`「${latest.file.name}」${message}。请在附件列表中核对`)
+          patch(latest.key, { phase: 'failed', error: message })
+          onUploaded?.()
+          return
+        }
+      }
     }
     removeLocal(latest.key)
   }

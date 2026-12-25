@@ -256,6 +256,8 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
   // 控件被禁用时说明缺哪项权限：新建账号可以选角色，但数据范围仍要授权权限。
   const grantHint = !canGrant && <HelpTip label="缺少授权权限" content="需要「分配角色、个人权限与数据范围」权限" />
   const roleLocked = editing !== null && !canGrant
+  // 把“仅内网”放开成任意网络是授权操作，和后端一致。
+  const widenLocked = !canGrant && editing?.networkScope === 'INTERNAL_ONLY'
   // 能调整个人权限时，数据范围随权限一起放在所属页面里；否则留在基本资料里。
   const scopeInPanel = Boolean(editing && canGrant)
   const scopeSelect = (domain: ScopeDomain) => {
@@ -342,10 +344,10 @@ export default function UserFormDialog({ editing, roles, departments, optionsLoa
           ))}
         </Select>
       </Form.Item>
-      <Form.Item className="form-grid-full" label="登录网络" field="networkScope">
+      <Form.Item className="form-grid-full" label={<>登录网络{widenLocked && grantHint}</>} field="networkScope">
         <Radio.Group aria-label="登录网络">
           <Radio value="INTERNAL_ONLY">{NETWORK_SCOPE_LABELS.INTERNAL_ONLY}</Radio>
-          <Radio value="ANY">{NETWORK_SCOPE_LABELS.ANY}</Radio>
+          <Radio value="ANY" disabled={widenLocked}>{NETWORK_SCOPE_LABELS.ANY}</Radio>
         </Radio.Group>
       </Form.Item>
       {canManage && canSeeAccess && !scopeInPanel && SCOPE_DOMAINS.map(({ domain, label }) => (

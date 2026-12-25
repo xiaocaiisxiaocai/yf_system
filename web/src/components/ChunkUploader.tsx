@@ -42,6 +42,8 @@ interface Attempt {
   running: boolean
   cancelled: boolean
   cancelling: boolean
+  /** 上一次放弃请求没有得到确认。 */
+  cancelFailed?: boolean
   merging: boolean
   mergePending?: boolean
   mergeInvalid?: boolean
@@ -520,6 +522,7 @@ export default function ChunkUploader({ projectId, visible, onClose, onDone, onA
     }
     attempt.cancelled = true
     attempt.cancelling = true
+    attempt.cancelFailed = false
     attempt.controller.abort()
     patchEntry(key, { phase: 'cancelling' })
     await attempt.finished
@@ -533,6 +536,7 @@ export default function ChunkUploader({ projectId, visible, onClose, onDone, onA
     } catch {
       if (attemptsRef.current.get(key) === attempt) {
         attempt.cancelling = false
+        attempt.cancelFailed = true
         patchEntry(key, { phase: 'cancel-failed' })
         Message.warning('无法确认取消结果，请重试取消')
       }
@@ -578,7 +582,20 @@ export default function ChunkUploader({ projectId, visible, onClose, onDone, onA
     try {
       const cancellable = entries.filter((e) => e.phase !== 'done' && e.phase !== 'cancelled')
       const results = await Promise.all(cancellable.map((e) => cancelEntry(e.key)))
-      if (!mountedRef.current || results.some((ok) => !ok)) return
+      if (!mountedRef.current) return
+      if (results.some((ok) => !ok)) {
+        // 放弃请求可能一直失败（会话已结束、权限已变、断网），重试无效时也要让人能关掉弹窗。
+        if ([...attemptsRef.current.values()].some((attempt) => attempt.cancelFailed)) {
+          Modal.confirm({
+            title: '取消结果未确认，仍要关闭吗？',
+            content: '未确认的文件可能已经出现在文件列表里，请关闭后核对；没有传完的上传过期后自动清理。',
+            okText: '仍要关闭',
+            cancelText: '留在这里',
+            onOk: () => { onDone(); resetAll(); onClose() },
+          })
+        }
+        return
+      }
       resetAll()
       onClose()
     } finally {

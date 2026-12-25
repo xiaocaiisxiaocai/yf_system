@@ -495,7 +495,9 @@ public sealed partial class UserService(IDbContextFactory<YfDbContext> dbFactory
         var oldNetworkScope = user.NetworkScope;
         var roleChanged = roleId != 0 && roleId != oldRoleId; var departmentChanged = departmentSpecified && departmentId != user.DepartmentId;
         // 分配角色与数据范围是授权操作，单独的 user:grant；改姓名、组织等资料只需 user:manage。
-        if (roleChanged || request.Scopes is { Count: > 0 } || request.PermissionOverrides is not null)
+        // 把“仅内网”放开成任意网络同样是在扩大账号能力（也包括给自己放开），按授权操作处理；收紧仍只需 user:manage。
+        var networkWidened = networkScope == AccountNetworkAccess.Any && oldNetworkScope == AccountNetworkAccess.InternalOnly;
+        if (roleChanged || networkWidened || request.Scopes is { Count: > 0 } || request.PermissionOverrides is not null)
             await RequireGrantAsync(context, actor, ct);
         if (roleChanged)
         {

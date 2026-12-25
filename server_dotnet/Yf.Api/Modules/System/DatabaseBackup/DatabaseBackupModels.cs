@@ -16,7 +16,7 @@ public sealed record DatabaseBackupSettingsUpdate(
 /// <summary>What one mysqldump invocation needs. The password travels in the child's environment, never on its command line.</summary>
 public sealed record MysqldumpRequest(
     string Executable, string Host, int Port, string User, string Password, string Database, string? SslMode,
-    string OutputFile, IReadOnlyList<string> Flags, TimeSpan Timeout);
+    string? SslCa, string OutputFile, IReadOnlyList<string> Flags, TimeSpan Timeout);
 
 public sealed record MysqldumpResult(int ExitCode, string StandardError);
 

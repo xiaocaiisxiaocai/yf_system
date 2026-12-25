@@ -100,16 +100,18 @@ public sealed class StorageMigrationWorker(
         var progress = await LoadProgressAsync(migration, ct);
         if (phase == StoragePhases.Copying)
         {
+            var last = default(PassResult);
             for (var pass = 0; pass < MaximumPassesPerRun; pass++)
             {
-                var result = await CopyPassAsync(migration, progress, ct);
-                if (result.Copied == 0 && result.Retry == 0)
+                last = await CopyPassAsync(migration, progress, ct);
+                if (last.Copied == 0 && last.Retry == 0)
                 {
                     phase = StoragePhases.Waiting;
                     await SaveAsync(migration, progress, phase, ct);
                     break;
                 }
             }
+            await ReportStuckAsync(migration, last, ct);
             if (phase == StoragePhases.Copying) return;
         }
         if (phase == StoragePhases.Waiting)
@@ -122,6 +124,7 @@ public sealed class StorageMigrationWorker(
                 return;
             }
             var result = await CopyPassAsync(migration, progress, ct);
+            await ReportStuckAsync(migration, result, ct);
             if (result.Copied > 0 || result.Retry > 0)
             {
                 await SaveAsync(migration, progress, phase, ct);
@@ -176,7 +179,24 @@ public sealed class StorageMigrationWorker(
         await CompleteAsync(migration, progress, remaining, ct);
     }
 
-    private async Task<(long Copied, long Retry)> CopyPassAsync(Migration migration, Progress progress, CancellationToken ct)
+    /// <summary>
+    /// A pass that copied nothing and still has files left is stuck (a file held open for good, or unreadable).
+    /// The migration keeps retrying, but the settings page has to say so.
+    /// </summary>
+    private async Task ReportStuckAsync(Migration migration, PassResult result, CancellationToken ct)
+    {
+        var note = result.Copied > 0 || result.Retry == 0 ? null
+            : $"有 {result.Retry} 个文件暂时无法复制，系统会继续重试，例如：{string.Join("、", result.Stuck)}。请检查是否被其他程序占用或磁盘损坏";
+        await using var conn = await db.OpenAsync(ct);
+        await using var context = EfDb.Use(conn);
+        await Current(context, migration).Where(item => item.LastError != note)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.LastError, note), ct);
+    }
+
+    private static bool IsDiskFull(IOException error) =>
+        error.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027);
+
+    private async Task<PassResult> CopyPassAsync(Migration migration, Progress progress, CancellationToken ct)
     {
         var (files, bytes) = await Task.Run(() => StoragePathPolicy.Measure(migration.Source, ct), ct);
         progress.TotalFiles = files;
@@ -185,6 +205,7 @@ public sealed class StorageMigrationWorker(
         progress.CopiedBytes = 0;
         progress.SkippedFiles = 0;
         long copied = 0, retry = 0;
+        var stuck = new List<string>();
         foreach (var file in StorageTree.Files(migration.Source, ct))
         {
             ct.ThrowIfCancellationRequested();
@@ -212,15 +233,17 @@ public sealed class StorageMigrationWorker(
             }
             catch (FileNotFoundException) { /* The source vanished during the copy; nothing left to migrate. */ }
             catch (DirectoryNotFoundException) { /* Same as above. */ }
-            catch (IOException error)
+            // A full disk never clears by retrying: fail the migration so the page reports it and offers to cancel.
+            catch (IOException error) when (!IsDiskFull(error))
             {
                 // In use (an active upload chunk) or changed while copying: the next pass retries it.
                 retry++;
+                if (stuck.Count < 5) stuck.Add(Path.GetRelativePath(migration.Source, file.FullName));
                 logger.LogDebug(error, "Storage migration will retry a busy file.");
             }
             await MaybeSaveAsync(migration, progress, null, ct);
         }
-        return (copied, retry);
+        return new(copied, retry, stuck);
     }
 
     /// <summary>Deletes every old file that has a verified identical copy; returns the relative paths kept.</summary>
@@ -258,7 +281,8 @@ public sealed class StorageMigrationWorker(
             }
             catch (FileNotFoundException) { }
             catch (DirectoryNotFoundException) { }
-            catch (IOException)
+            // Keeping files because the new disk is full would finish the migration and drop the only readable copy.
+            catch (IOException error) when (!IsDiskFull(error))
             {
                 kept.Add(relative);
             }
@@ -420,7 +444,7 @@ public sealed class StorageMigrationWorker(
             {
                 ApiException { Status: 409 } conflict => conflict.Message,
                 UnauthorizedAccessException => "无权限读写存储目录，请检查 IIS 应用池账号的目录权限",
-                IOException io when io.HResult is unchecked((int)0x80070070) or unchecked((int)0x80070027) => "目标磁盘空间不足",
+                IOException io when IsDiskFull(io) => "目标磁盘空间不足",
                 _ => $"迁移出错（{error.GetType().Name}），请检查磁盘与权限后重试",
             };
             var changed = await Current(context, migration).ExecuteUpdateAsync(setters => setters
@@ -499,6 +523,8 @@ public sealed class StorageMigrationWorker(
     }
 
     private sealed record Migration(string Kind, string Source, string Target);
+
+    private readonly record struct PassResult(long Copied, long Retry, IReadOnlyList<string> Stuck);
 
     private sealed class Progress
     {
