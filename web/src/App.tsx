@@ -9,6 +9,7 @@ import { OEM_LOG_PERMISSIONS, OEM_SETTINGS_PERMISSIONS, OUTSOURCE_MANAGEMENT_PAT
 import { OUTSOURCE_PERMISSIONS, OUTSOURCE_SETTINGS_PAGE_PERMISSIONS } from './outsource/outsourceNavigation'
 import { OEM_UI_ENABLED } from './features'
 import { decideAuthStorageSync } from './store/authStorageSync'
+import PageLoader from './components/PageLoader'
 import RouteErrorBoundary from './components/RouteErrorBoundary'
 import { isStorageOnly, pageGuard } from './layouts/navigation'
 import UploadLeaveGuard from './components/UploadLeaveGuard'
@@ -53,14 +54,6 @@ const PortalContacts = lazy(() => import('./oem/pages/PortalContactsPage'))
 const OutsourceIpmsData = lazy(() => import('./outsource/pages/MesOrdersPage'))
 const PortalLogin = lazy(() => import('./oem/pages/portal/PortalAuthPages').then((m) => ({ default: m.PortalLoginPage })))
 const PortalChangePassword = lazy(() => import('./oem/pages/portal/PortalAuthPages').then((m) => ({ default: m.PortalChangePasswordPage })))
-
-function PageLoader() {
-  return (
-    <div className="page-loader">
-      <Spin size={36} tip="正在加载页面…" />
-    </div>
-  )
-}
 
 function Authenticated({ children }: { children: JSX.Element }) {
   const token = useAuth((state) => state.token)

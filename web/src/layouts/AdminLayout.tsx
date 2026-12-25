@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { Suspense, useRef, useState } from 'react'
 import { Layout, Button, Drawer } from '@arco-design/web-react'
 import {
   IconHome,
@@ -16,6 +16,7 @@ import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useShallow } from 'zustand/react/shallow'
 import { useAuth } from '../store/auth'
 import CollaborationNotifications from '../components/CollaborationNotifications'
+import PageLoader from '../components/PageLoader'
 import RouteErrorBoundary from '../components/RouteErrorBoundary'
 import AccountMenu from '../components/AccountMenu'
 import AppRail from './AppRail'
@@ -87,7 +88,8 @@ export default function AdminLayout() {
         {hasMenus && <NavSider items={navItems} selectedKey={selected[0]} onSelect={(key) => nav(key)} />}
         <Content className="layout-content">
           <RouteErrorBoundary>
-            <Outlet />
+            {/* 导航不走 transition（见 AppRouter），新页面的分包没到时只在内容区显示加载，导航栏保持不动。 */}
+            <Suspense fallback={<PageLoader />}><Outlet /></Suspense>
           </RouteErrorBoundary>
         </Content>
       </Layout>

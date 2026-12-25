@@ -1,5 +1,12 @@
 # 项目踩坑记录
 
+## 下拉框打开后一直点不动：React 18 在 transition 渲染中丢失类组件的更新（2026-12-25）
+
+- 现象：Arco `Select` 等弹层已显示，但外层停在 `pointer-events: none` 和 `slideDynamicOrigin-appear-active`，点击落到后面的页面上，一直不恢复（CI `business-controls` 的「对象类型」等满 30 秒失败）。偶发，机器慢时更容易出现，但不降速也能复现。
+- 根因：React Router 7 默认把每次导航放进 `startTransition`，渲染会分片让出主线程。弹层动画的 200 ms 定时器若在间隙里 `setState`，而同一次渲染随后又处理到该组件，React 18.3.1 的 `processUpdateQueue` 只在队列原本非空时登记插入的更新，车道丢失：更新还在队列里，`root.pendingLanes` 却是 0，回调永远不执行。所有类组件都受影响，不只是弹层；React 19 已改写这部分。筛选条件写进网址的页面（`useUrlMirror`）每次选择都会导航，最容易撞上。
+- 规避：路由统一经 `web/src/AppRouter.tsx`（`useTransitions={false}`），升级到 React 19 之前不要去掉。不要在含弹层的组件上用 `startTransition`、`useTransition`、`useDeferredValue`；确有需要时放进只负责显示的子组件（例：公告编辑器的 `ComposePreview`）。关掉 transition 后，新页面分包未到时会立即显示 Suspense 占位，所以布局的 `<Outlet />` 外要有自己的 `Suspense`，否则整个导航栏会跟着消失。
+- 排查提示：用真实浏览器看 `root.pendingLanes` 与 fiber 的 `updateQueue.shared.pending`，前者为 0、后者非空就是这个问题。jsdom 里要复现，必须避开 `act`（Testing Library 的 `fireEvent` 也会包一层），并清掉残留的 `window.event`，见 `web/src/test/popupDuringNavigation.test.tsx`。
+
 ## 部署脚本自测在非管理员终端里跑不完（2026-12-24）
 
 - 现象：`test-deploy-security.ps1` 停在 “storage and log directory ACL” 之后，报 `Access to the path … acl-directory is denied`；`test-maintenance.py` 在 Python 3.14 下一开始就报 `SeSecurityPrivilege`。

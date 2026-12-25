@@ -30,6 +30,34 @@ const PREVIEW_KEY = 'yf:announcement-compose-preview'
 
 const inline = { layout: 'horizontal', labelAlign: 'left', labelCol: { flex: '128px' }, wrapperCol: { flex: '1' } } as const
 
+interface PreviewProps {
+  values: DraftValues
+  issuer: string | null
+  departmentNames: string[]
+  externalAudience: string
+  emptyCompanyNames: string[]
+  announcementId: number | null
+  assets: AnnouncementAsset[]
+}
+
+/**
+ * 延迟值只放在预览里：它会触发可中断的渲染，放在编辑器上会让其中的下拉框一起重绘，
+ * 撞上 React 18 丢更新的缺陷后弹层点不动（见 AppRouter）。
+ */
+function ComposePreview({ values, issuer, departmentNames, externalAudience, emptyCompanyNames, announcementId, assets }: PreviewProps) {
+  const shown = useDeferredValue(values)
+  return <aside className="announcement-compose-pane announcement-compose-preview" aria-label="实时预览">
+    <h3 className="announcement-title">{shown.title || '（未填写标题）'}</h3>
+    <dl className="announcement-metadata">
+      <dt>发布部门</dt><dd>{issuer}</dd>
+      <dt>内部可见</dt><dd>{internalAudience(shown.internalScope, issuer, departmentNames)}</dd>
+      <dt>外部可见</dt><dd>{externalAudience}</dd>
+    </dl>
+    {emptyCompanyNames.length > 0 && <Alert type="warning" content={'暂无可登录账号：' + emptyCompanyNames.join('、')} />}
+    <AnnouncementRichBody announcementId={announcementId} access="manage" body={shown.body} documentJson={shown.documentJson} assets={assets} />
+  </aside>
+}
+
 export default function AnnouncementEditor({ source, copy, options, onClose, onSaved }: Props) {
   const userId = useAuth(state => state.user?.id)
   const canExternal = useAuth(state => state.permissions.includes(ANNOUNCEMENT_PERMISSIONS.external))
@@ -141,7 +169,6 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
   const dirty = draftSignature !== initial
   const externalAudience = !values.externalScope ? '不对外发布' : `${values.externalScope === 'ALL' ? '全部' : '指定'} ODM/OEMA 公司（${companies.length} 家）`
   const audience = `内部：${internalAudience(values.internalScope, issuer, departments.map(item => item.name))}，外部：${externalAudience}`
-  const shown = useDeferredValue(values)
   const publish = async () => {
     if (lock.current) return
     const reason = validation()
@@ -257,17 +284,9 @@ export default function AnnouncementEditor({ source, copy, options, onClose, onS
           value={values.companyIds} onChange={companyIds => change({ companyIds })} />
       </Form.Item>}
     </Form></div>
-    {previewOpen && <aside className="announcement-compose-pane announcement-compose-preview" aria-label="实时预览">
-      <h3 className="announcement-title">{shown.title || '（未填写标题）'}</h3>
-      <dl className="announcement-metadata">
-        <dt>发布部门</dt><dd>{issuer}</dd>
-        <dt>内部可见</dt><dd>{internalAudience(shown.internalScope, issuer, departments.map(item => item.name))}</dd>
-        <dt>外部可见</dt><dd>{externalAudience}</dd>
-      </dl>
-      {emptyCompanies.length > 0 && <Alert type="warning" content={'暂无可登录账号：' + emptyCompanies.map(item => item.name).join('、')} />}
-      <AnnouncementRichBody announcementId={assetOwnerId} access="manage" body={shown.body} documentJson={shown.documentJson}
-        assets={[...images, ...readyAttachments]} />
-    </aside>}</div>
+    {previewOpen && <ComposePreview values={values} issuer={issuer} departmentNames={departments.map(item => item.name)}
+      externalAudience={externalAudience} emptyCompanyNames={emptyCompanies.map(item => item.name)}
+      announcementId={assetOwnerId} assets={[...images, ...readyAttachments]} />}</div>
     <Modal title="确认发布公告？" visible={confirming} okText="确认发布" cancelText="返回编辑" confirmLoading={saving}
       maskClosable={false} closable={!saving} onCancel={() => { if (!lock.current) setConfirming(false) }} onOk={() => void publish()}>
       <p>《{values.title.trim()}》将发布给：</p>
