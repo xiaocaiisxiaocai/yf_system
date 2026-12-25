@@ -312,6 +312,8 @@ async function assertInsideViewport(locator, page, label) {
           assert.equal((await failedAbort).status(), 503);
           await dialog.getByRole('button', { name: '重试取消', exact: true }).waitFor();
           await page.getByText('无法确认取消结果，请重试取消', { exact: true }).waitFor();
+          // 取消结果未确认时会另问是否仍要关闭；选择留下后才能在原弹窗里重试。
+          await page.getByRole('button', { name: '留在这里', exact: true }).click();
         });
         assert.equal((await json('GET', `/uploads/${sessionId}`)).status, 'UPLOADING');
         assert.equal((await listFiles(name)).total, 0);
