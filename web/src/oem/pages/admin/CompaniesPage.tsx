@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { Alert, Button, Empty, Input, Message, Modal, Select, Space, Switch, Tabs, Typography } from '@arco-design/web-react'
 import { DEFAULT_PAGE_SIZE } from '../../../components/tablePagination'
 import { IconDoubleRight, IconPlus } from '@arco-design/web-react/icon'
@@ -19,7 +19,7 @@ import StatusTag from '../../../components/StatusTag'
 import DirectoryPanel from './companies/DirectoryPanel'
 import CompanyFormDialog from './companies/CompanyFormDialog'
 import ContactSheetPanel from '../../../outsource/contactSheet/ContactSheetPanel'
-import { confirmUnsavedLeave } from '../../../components/unsavedChanges'
+import { confirmUnsavedLeave, hasUnsavedChanges, subscribeUnsavedChanges } from '../../../components/unsavedChanges'
 import InternalRecipientsDrawer from './companies/InternalRecipientsDrawer'
 import VendorListPanel from './companies/VendorListPanel'
 import VendorOrderDialog from './companies/VendorOrderDialog'
@@ -85,11 +85,16 @@ export default function CompaniesPage({ openContacts = false }: { openContacts?:
     setActionError('')
   }
   // 停用、启用、删除失败的红字只属于当时选中的那家厂商。
-  const selectedCompany = rows.find((item) => item.id === selectedCompanyId) ?? rows[0] ?? null
+  const listedCompany = rows.find((item) => item.id === selectedCompanyId) ?? rows[0] ?? null
+  // 对接联络表有未保存的修改时固定住当前厂商：搜索、筛选、翻页、刷新让列表换了内容，也不能把它换掉。
+  const editingSheet = useSyncExternalStore(subscribeUnsavedChanges, hasUnsavedChanges)
+  const [pinned, setPinned] = useState<Company | null>(null)
+  if (!editingSheet && pinned !== listedCompany) setPinned(listedCompany)
+  const selectedCompany = editingSheet && pinned ? rows.find((item) => item.id === pinned.id) ?? pinned : listedCompany
   /** 用户换厂商：对接联络表还在编辑且有未保存的修改时先确认。 */
   const pickCompany = (id: number) => {
     if (id === selectedCompany?.id) return
-    confirmUnsavedLeave(() => selectCompany(id))
+    confirmUnsavedLeave(() => { setPinned(null); selectCompany(id) })
   }
 
   // Arco renders static confirmations outside this page. Revoke their callbacks with the current scope.
@@ -187,6 +192,7 @@ export default function CompaniesPage({ openContacts = false }: { openContacts?:
 
     setRows((current) => current.filter((item) => item.id !== company.id))
     setTotal((current) => Math.max(0, current - 1))
+    setPinned((current) => (current?.id === company.id ? null : current))
     if (selectedCompanyId === company.id) selectCompany(null)
     Message.success('厂商已删除')
     if (rows.length === 1 && page > 1) {

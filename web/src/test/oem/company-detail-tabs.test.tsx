@@ -1,7 +1,9 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { resetUnsavedChangesForTests, useUnsavedChanges } from '../../components/unsavedChanges'
 import { OemProvider } from '../../oem/OemContext'
 import type { OemApi } from '../../oem/api/OemApi'
 import type { Company } from '../../oem/api/types'
@@ -10,7 +12,11 @@ import { useAuth } from '../../store/auth'
 
 // 联络表自己有大量测试；这里只关心它在详情页里的位置，用占位组件代替。
 vi.mock('../../outsource/contactSheet/ContactSheetPanel', () => ({
-  default: ({ embedded }: { embedded?: boolean }) => <section aria-label="对接联络表">联络表内容{embedded ? '（页签内）' : ''}</section>,
+  default: function Sheet({ embedded }: { embedded?: boolean }) {
+    const [dirty, setDirty] = useState(false)
+    useUnsavedChanges(dirty)
+    return <section aria-label="对接联络表">联络表内容{embedded ? '（页签内）' : ''}<button type="button" onClick={() => setDirty(true)}>模拟修改</button></section>
+  },
 }))
 
 const vendor: Company = {
@@ -18,10 +24,12 @@ const vendor: Company = {
   accountCount: 0, activeAccountCount: 0, contactCount: 0, createdAt: '2026-10-05T00:00:00Z', updatedAt: '2026-10-05T00:00:00Z',
 }
 
-function renderPage(authPermissions: string[]) {
+const listOf = (company: Company) => ({ list: [company], total: 1, page: 1, pageSize: 100 })
+
+function renderPage(authPermissions: string[], companies = vi.fn().mockResolvedValue(listOf(vendor))) {
   useAuth.setState({ permissions: authPermissions })
   const api = {
-    companies: vi.fn().mockResolvedValue({ list: [vendor], total: 1, page: 1, pageSize: 100 }),
+    companies,
     accounts: vi.fn().mockResolvedValue([]),
     contacts: vi.fn().mockResolvedValue([]),
     allInternalRecipients: vi.fn().mockResolvedValue([]),
@@ -33,7 +41,10 @@ function renderPage(authPermissions: string[]) {
   )
 }
 
-afterEach(() => act(() => { useAuth.setState({ permissions: [] }) }))
+afterEach(() => act(() => {
+  useAuth.setState({ permissions: [] })
+  resetUnsavedChangesForTests()
+}))
 
 describe('厂商详情页签', () => {
   it('有联络表和账号两块权限时用页签，联络表默认显示，可切到账号与联络人', async () => {
@@ -49,6 +60,21 @@ describe('厂商详情页签', () => {
     await user.click(screen.getByRole('tab', { name: '账号与联络人' }))
     expect(await screen.findByRole('region', { name: '账号与联络人' })).toBeVisible()
     expect(screen.queryByRole('region', { name: '对接联络表' })).toBeNull()
+  })
+
+  it('联络表有未保存修改时，列表换了内容也停在原厂商', async () => {
+    const user = userEvent.setup()
+    const companies = vi.fn().mockResolvedValueOnce(listOf(vendor)).mockResolvedValue(listOf({ ...vendor, id: 8, name: '乙厂商' }))
+    renderPage(['outsource:contact_view'], companies)
+    await user.click(await screen.findByRole('button', { name: '模拟修改' }))
+
+    const search = screen.getByPlaceholderText('厂商名称')
+    await user.type(search, '乙')
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 13 })
+
+    await waitFor(() => expect(companies).toHaveBeenCalledTimes(2))
+    await screen.findByText('乙厂商')
+    expect(within(screen.getByRole('region', { name: '厂商信息' })).getByRole('heading', { name: '甲厂商' })).toBeVisible()
   })
 
   it.each([[], ['outsource:view'], ['outsource:contact_manage']].map(permissions => ({ permissions })))('没有联络表查看权限时不出页签 $permissions', async ({ permissions }) => {

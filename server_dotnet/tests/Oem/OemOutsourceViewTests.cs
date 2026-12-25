@@ -196,6 +196,15 @@ public sealed class OemOutsourceViewTests
             .Select(x => x!["values"]!["workOrderNo"]!.GetValue<string>()));
         Assert.Equal(3UL, (await vendor.GetAsync("/api/v1/oem/outsource-items?includeClosed=true", ct).Ok())["total"]!.GetValue<ulong>());
 
+        // A column kept from vendors cannot be searched either, so its values cannot be probed.
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("UPDATE outsource_fields SET vendor_visible=0 WHERE field_key IN ('customer','machineModel')");
+        foreach (var hidden in new[] { "超穎", "ST-201L" })
+            Assert.Equal(0UL, (await vendor.GetAsync($"/api/v1/oem/outsource-items?keyword={hidden}", ct).Ok())["total"]!.GetValue<ulong>());
+        Assert.Equal(1UL, (await vendor.GetAsync("/api/v1/oem/outsource-items?keyword=A2", ct).Ok())["total"]!.GetValue<ulong>());
+        await using (var conn = await host.OpenAsync(ct))
+            await conn.ExecuteAsync("UPDATE outsource_fields SET vendor_visible=1 WHERE field_key IN ('customer','machineModel')");
+
         // The other vendor sees only its own record; internal staff use the outsourcing module, not this view.
         Assert.Equal(["B1"], (await other.GetAsync("/api/v1/oem/outsource-items", ct).Ok())["list"]!.AsArray()
             .Select(x => x!["values"]!["workOrderNo"]!.GetValue<string>()));

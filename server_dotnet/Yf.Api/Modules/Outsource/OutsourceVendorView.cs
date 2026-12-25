@@ -203,11 +203,13 @@ public sealed class OutsourceVendorViewService(IDbContextFactory<YfDbContext> db
         if (keyword.Length > 0)
         {
             var pattern = QueryValues.ContainsPattern(keyword);
-            var byShortName = reference.CustomersWithShortNameContaining(keyword);
+            // A column kept from vendors must not be searchable either, or its value can be probed character by character.
+            var searchCustomer = reference.Layout.VendorColumns.Any(column => column.Key == "customer");
+            var searchModel = reference.Layout.VendorColumns.Any(column => column.Key == "machineModel");
+            var byShortName = searchCustomer ? reference.CustomersWithShortNameContaining(keyword) : [];
             items = items.Where(x => EF.Functions.Like(x.WorkOrderNo, pattern, QueryValues.LikeEscape)
-                || EF.Functions.Like(x.Customer!, pattern, QueryValues.LikeEscape)
-                || byShortName.Contains(x.Customer!)
-                || EF.Functions.Like(x.MachineModel!, pattern, QueryValues.LikeEscape));
+                || (searchCustomer && (EF.Functions.Like(x.Customer!, pattern, QueryValues.LikeEscape) || byShortName.Contains(x.Customer!)))
+                || (searchModel && EF.Functions.Like(x.MachineModel!, pattern, QueryValues.LikeEscape)));
         }
         return (db, reference, items, account.CompanyId);
     }

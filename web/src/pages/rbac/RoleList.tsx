@@ -12,6 +12,7 @@ import { IconPlus } from '@arco-design/web-react/icon'
 import http, { type QuietRequestConfig } from '../../api/client'
 import { createSessionQueryScope } from '../../api/queryClient'
 import { isVersionConflict } from '../../api/versionConflict'
+import { REBASED_MESSAGE, rebaseForm } from '../../utils/rebaseForm'
 import { actionSlots } from '../../components/ActionSlots'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import { useAuth } from '../../store/auth'
@@ -303,6 +304,14 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
     )
   }
 
+  const findRole = async (id: number) => {
+    for (let current = 1; ; current++) {
+      const { list, total } = (await http.get<ApiResponses['GET /admin/roles']>('/admin/roles', { params: { page: current, pageSize: 100 } })).data as PageResp<Role>
+      const found = list.find((role) => role.id === id)
+      if (found || current * 100 >= total) return found
+    }
+  }
+
   const submit = async () => {
     if (saveInFlight.current || !canManageRoles || (editing && !editing.canManage)) return
     saveInFlight.current = true
@@ -311,7 +320,8 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       if (!v || !saveInFlight.current) return
       setSaving(true)
       if (editing) {
-        await http.put<ApiResponses['PUT /admin/roles/{id}']>(`/admin/roles/${editing.id}`, { ...v, expectedVersion: editing.version })
+        await http.put<ApiResponses['PUT /admin/roles/{id}']>(`/admin/roles/${editing.id}`, { ...v, expectedVersion: editing.version },
+          { quietVersionConflict: true } as QuietRequestConfig)
         Message.success('角色已更新')
       } else {
         await http.post<ApiResponses['POST /admin/roles']>('/admin/roles', v)
@@ -320,8 +330,13 @@ function RoleTable({ canManageRoles }: { canManageRoles: boolean }) {
       setEditOpen(false)
       load()
     } catch (error) {
-      if (isVersionConflict(error)) load()
-      else throw error
+      if (!editing || !isVersionConflict(error)) throw error
+      load()
+      const latest = await findRole(editing.id).catch(() => undefined)
+      if (!latest) { setEditOpen(false); return }
+      rebaseForm(form, { name: editing.name, description: editing.description }, { name: latest.name, description: latest.description })
+      setEditing(latest)
+      Message.warning(REBASED_MESSAGE)
     } finally {
       saveInFlight.current = false
       setSaving(false)

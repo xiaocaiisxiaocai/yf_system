@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Checkbox, Form, Input, Message, Modal, Select } from '@arco-design/web-react'
-import http from '../../api/client'
+import http, { type QuietRequestConfig } from '../../api/client'
+import { isVersionConflict } from '../../api/versionConflict'
+import { REBASED_MESSAGE, rebaseForm } from '../../utils/rebaseForm'
+import { listOutsourceItems } from '../itemRequests'
 import type { ApiResponses } from '../../api/types'
 import EnterSubmit from '../../components/EnterSubmit'
 import { SmartDatePicker } from '../../components/SmartDatePicker'
@@ -34,8 +37,20 @@ function CustomInput({ field, value, onChange, placeholder }: {
 
 const isCustom = (field: FieldColumn) => field.category === 'CUSTOM'
 
-export function EditDialog({ item, vendors, types, fields, onClose, onSaved }: {
+const editValues = (item: Item, custom: FieldColumn[]) => ({
+  vendorId: item.vendorId, typeId: item.typeId ?? undefined, status: item.status, remark: item.remark ?? '',
+  ...Object.fromEntries(custom.map((field) => [`custom.${field.key}`, item.customValues?.[field.key] ?? undefined])),
+})
+
+/** 按工令号重新读一条记录；不带页面上的筛选，免得别人改过状态后查不到。 */
+async function findItem(current: Item): Promise<Item | undefined> {
+  const response = await listOutsourceItems({ keyword: current.workOrderNo, includeClosed: 'true', page: 1, pageSize: 100 })
+  return response.data.list.find((row) => row.id === current.id)
+}
+
+export function EditDialog({ item, vendors, types, fields, onClose, onSaved, onConflict }: {
   item: Item | null; vendors: Vendor[]; types: OutsourceType[]; fields: FieldColumn[]; onClose: () => void; onSaved: () => Promise<void>
+  onConflict: () => void
 }) {
   const [form] = Form.useForm()
   const [saving, setSaving] = useState(false)
@@ -44,29 +59,40 @@ export function EditDialog({ item, vendors, types, fields, onClose, onSaved }: {
   // Only the columns this account may fill in are offered; the others are sent back unchanged.
   const can = (key: string) => fields.some((field) => field.key === key)
   const custom = useMemo(() => fields.filter(isCustom), [fields])
+  // 保存冲突后换用的最新记录；弹窗换了目标记录时不再生效。
+  const [rebased, setRebased] = useState<{ from: Item; latest: Item } | null>(null)
+  const current = rebased && rebased.from === item ? rebased.latest : item
   useEffect(() => {
     if (item) form.resetFields()
-    if (item) form.setFieldsValue({
-      vendorId: item.vendorId, typeId: item.typeId ?? undefined, status: item.status, remark: item.remark ?? '',
-      ...Object.fromEntries(custom.map((field) => [`custom.${field.key}`, item.customValues?.[field.key] ?? undefined])),
-    })
+    if (item) form.setFieldsValue(editValues(item, custom))
   }, [item, form, custom])
   const save = async () => {
-    if (!item || saving) return
+    if (!item || !current || saving) return
     const values = await form.validate().catch(() => null)
     if (!values) return
     setSaving(true)
     try {
-      await http.put<ApiResponses['PUT /outsource/items/{id}']>(`/outsource/items/${item.id}`, {
-        vendorId: can('vendor') ? values.vendorId : item.vendorId,
+      await http.put<ApiResponses['PUT /outsource/items/{id}']>(`/outsource/items/${current.id}`, {
+        vendorId: can('vendor') ? values.vendorId : current.vendorId,
         typeId: can('type') ? values.typeId : undefined,
-        status: can('status') ? values.status : item.status,
-        remark: can('remark') ? values.remark?.trim() ?? '' : item.remark ?? '',
+        status: can('status') ? values.status : current.status,
+        remark: can('remark') ? values.remark?.trim() ?? '' : current.remark ?? '',
         values: custom.length > 0 ? Object.fromEntries(custom.map((field) => [field.key, values.custom?.[field.key] ?? ''])) : undefined,
-        expectedUpdatedAt: item.updatedAt,
-      })
+        expectedUpdatedAt: current.updatedAt,
+      }, { quietVersionConflict: true } as QuietRequestConfig)
       Message.success('已保存'); await onSaved()
-    } catch { /* 统一请求层提示，保留输入 */ } finally { setSaving(false) }
+    } catch (error) {
+      // 其他错误由统一请求层提示，保留输入。
+      if (isVersionConflict(error)) {
+        const latest = await findItem(current).catch(() => undefined)
+        if (latest) {
+          rebaseForm(form, editValues(current, custom), editValues(latest, custom))
+          setRebased({ from: item, latest })
+          Message.warning(REBASED_MESSAGE)
+        } else Message.error('数据已被他人修改，请关闭后刷新列表再试')
+        onConflict()
+      }
+    } finally { setSaving(false) }
   }
   return <Modal className="form-dialog" title={item ? `编辑工令 ${item.workOrderNo}` : '编辑'} visible={item !== null} onOk={() => void save()}
     onCancel={() => { if (!saving) confirmClose(onClose) }} confirmLoading={saving} closable={!saving} maskClosable={!saving} escToExit={!saving}
@@ -97,8 +123,9 @@ export function EditDialog({ item, vendors, types, fields, onClose, onSaved }: {
   </Modal>
 }
 
-export function BatchDialog({ visible, items, vendors, types, fields, onClose, onSaved }: {
+export function BatchDialog({ visible, items, vendors, types, fields, onClose, onSaved, onConflict }: {
   visible: boolean; items: Item[]; vendors: Vendor[]; types: OutsourceType[]; fields: FieldColumn[]; onClose: () => void; onSaved: () => Promise<void>
+  onConflict: () => void
 }) {
   const [vendorId, setVendorId] = useState<number>()
   const [typeId, setTypeId] = useState<number>()
@@ -122,7 +149,10 @@ export function BatchDialog({ visible, items, vendors, types, fields, onClose, o
         values: changedCustom.length > 0 ? Object.fromEntries(changedCustom) : undefined,
       })
       Message.success(`已修改 ${items.length} 条记录`); reset(); await onSaved()
-    } catch { /* 统一请求层提示，保留输入 */ } finally { setSaving(false) }
+    } catch (error) {
+      // 统一请求层提示，保留输入；版本冲突时刷新列表，让所选记录带上新版本后可以直接重试。
+      if (isVersionConflict(error)) onConflict()
+    } finally { setSaving(false) }
   }
   return <Modal className="form-dialog" title={`批量修改 ${items.length} 条记录`} visible={visible} onOk={() => void save()}
     okButtonProps={{ disabled: nothing }} cancelButtonProps={{ disabled: saving }}

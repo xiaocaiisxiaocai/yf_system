@@ -1,5 +1,6 @@
 import { Card, Tabs } from '@arco-design/web-react'
 import { Navigate, useSearchParams } from 'react-router-dom'
+import { confirmUnsavedLeave } from '../../../components/unsavedChanges'
 import { OUTSOURCE_PERMISSIONS } from '../../../outsource/outsourceNavigation'
 import OutsourceTypesTab from '../../../outsource/pages/OutsourceTypesTab'
 import { useAuth } from '../../../store/auth'
@@ -38,7 +39,7 @@ export default function OutsourceManagementPage() {
     <Card className="page-card page-card--table">
       <h1 className="visually-hidden">外协管理设定</h1>
       <Tabs className="outsource-management-tabs" activeTab={active.key}
-        onChange={(key) => setParams(paramsFor(key), { replace: true })} destroyOnHide>
+        onChange={(key) => confirmUnsavedLeave(() => setParams(paramsFor(key), { replace: true }))} destroyOnHide>
         {tabs.map((tab) => <Tabs.TabPane key={tab.key} title={tab.title}>{tab.content}</Tabs.TabPane>)}
       </Tabs>
     </Card>

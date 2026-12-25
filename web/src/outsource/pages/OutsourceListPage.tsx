@@ -31,6 +31,7 @@ import { EditDialog, BatchDialog } from './ItemDialogs'
 import { BOOLEAN_OPTIONS, HANDOFF_OPTIONS, STATUS_OPTIONS, type FieldColumn, type Item, type OutsourceType, type Vendor } from './itemListOptions'
 import ResizableTable from '../../components/ResizableTable'
 import { reportRequestError, requestErrorMessage } from '../../api/requestError'
+import { isVersionConflict } from '../../api/versionConflict'
 import { saveBlob } from '../../utils/saveBlob'
 import { useSearchParams } from 'react-router-dom'
 import { isOutsourceSortable, parseOutsourceFilters, serializeOutsourceFilters, type OutsourceFilters } from '../outsourceFiltersUrl'
@@ -390,7 +391,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         items: selectedItems.map((item) => ({ id: item.id, expectedUpdatedAt: item.updatedAt })),
       })
       Message.success(`已删除 ${selectedItems.length} 条记录`); setSelected([]); await load()
-    } catch { /* 统一请求层提示 */ }
+    } catch (error) { if (isVersionConflict(error)) await load() /* 统一请求层提示 */ }
   }
 
   const editable = useMemo(() => canFill ? layout.filter((field) => field.canEdit) : [], [layout, canFill])
@@ -401,7 +402,11 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         items: skipTargets.map((item) => ({ id: item.id, expectedUpdatedAt: item.updatedAt })),
       })
       Message.success(`已将 ${skipTargets.length} 条标记为无需通知`); setSelected([]); await load()
-    } catch { void refreshQueue() /* 统一请求层提示；可能是负责类型刚变动，顺便刷新按钮状态 */ }
+    } catch (error) {
+      // 统一请求层提示；版本冲突时刷新列表，其他情况可能是负责类型刚变动，刷新按钮状态。
+      if (isVersionConflict(error)) await load()
+      else void refreshQueue()
+    }
   }
   const revertTargets = selectedItems.filter((item) => !item.closed && (item.sendStatus === 'SENT' || item.sendStatus === 'PENDING_NOTICE'))
   const revertToSent = async () => {
@@ -410,7 +415,7 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         items: revertTargets.map((item) => ({ id: item.id, expectedUpdatedAt: item.updatedAt })),
       })
       Message.success(`已将 ${revertTargets.length} 条回退到上次发送`); setSelected([]); await load()
-    } catch { /* 统一请求层提示 */ }
+    } catch (error) { if (isVersionConflict(error)) await load() /* 统一请求层提示 */ }
   }
   const closedSelected = selectedItems.filter((item) => item.closed).length
   const sentSelected = selectedItems.filter((item) => item.sendStatus !== 'UNSENT').length
@@ -816,9 +821,11 @@ function OutsourceList({ permissions }: { permissions: ReadonlySet<string> }) {
         }} />}
     {showHistory && <ItemHistoryDrawer item={history} onClose={() => setHistory(null)} />}
     <EditDialog item={editing} vendors={vendors} types={types} fields={editable} onClose={() => setEditing(null)}
-      onSaved={async () => { const ids = editing ? [editing.id] : []; setEditing(null); await load(); offerMail(ids) }} />
+      onSaved={async () => { const ids = editing ? [editing.id] : []; setEditing(null); await load(); offerMail(ids) }}
+      onConflict={() => void load()} />
     <BatchDialog visible={batchOpen} items={openSelectedItems} vendors={vendors} types={types} fields={editable} onClose={() => setBatchOpen(false)}
-      onSaved={async () => { const ids = openSelectedItems.map((item) => item.id); setBatchOpen(false); await load(); offerMail(ids) }} />
+      onSaved={async () => { const ids = openSelectedItems.map((item) => item.id); setBatchOpen(false); await load(); offerMail(ids) }}
+      onConflict={() => void load()} />
     <SendMailDialog itemIds={mailing} onClose={() => { setMailing(null); void refreshQueue() }}
       onSent={() => { setMailing(null); setSelected([]); void load() }} />
     <ExcelImportDialog<ImportRow> visible={importOpen} title="导入外发工令" templateName="外发工令导入模板.xlsx"

@@ -8,6 +8,8 @@ import { useUrlFlag, useUrlNumber, useUrlOneOf, useUrlOptional, useUrlString } f
 import ResponsiveFilters from '../../components/ResponsiveFilters'
 import { fmtSize, fmtTime } from '../../api/types'
 import { oemRequestError } from '../api/requestError'
+import { isQuietRequestError } from '../../api/quietRequest'
+import { waitOutRateLimit } from '../../utils/waitOutRateLimit'
 import type { DepartmentNode, TransferFile, TransferSummary } from '../api/types'
 import { downloadOemFile } from '../components/downloadOemFile'
 import OemFilePreview from '../components/OemFilePreview'
@@ -213,8 +215,10 @@ export default function TransferListPage() {
         if (index > 0) await new Promise((resolve) => setTimeout(resolve, 600))
         setBatchProgress(`下载 ${index + 1}/${files.length}`)
         try {
-          await downloadOemFile(api, file.id)
+          await waitOutRateLimit(() => downloadOemFile(api, file.id, { quietNetworkError: true }),
+            () => setBatchProgress(`${index + 1}/${files.length} 稍后继续`))
         } catch (error) {
+          if (isQuietRequestError(error)) Message.error(oemRequestError(error, '下载失败，请稍后重试'))
           // 中途失败时说清楚已经开始了几个，免得重新下载时重复。
           if (index > 0) Message.warning(`已开始下载 ${index} 个，第 ${index + 1} 个失败，其余未下载`)
           throw error

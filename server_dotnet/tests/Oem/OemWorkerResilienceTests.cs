@@ -87,6 +87,44 @@ public sealed class OemWorkerResilienceTests
     }
 
     [Fact(Timeout = 240_000)]
+    public async Task AFailedResultWriteHandsTheLeaseBackInsteadOfHoldingItUntilItExpires()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        var transferId = TransferId(await CreateOutboundAsync(world, "写库失败", ct));
+        var promoted = (await host.UploadAsync(world.Sender, transferId, "promote.pdf", OemTestHost.Pdf("promote"), ct)).Id();
+        var validation = host.Service<OemFileValidationService>();
+        await using var conn = await host.OpenAsync(ct);
+
+        // The verdict commits, then recording the promotion fails.
+        await conn.ExecuteAsync("""
+            CREATE TRIGGER trg_test_promotion BEFORE UPDATE ON oem_file_promotions FOR EACH ROW
+            BEGIN
+              IF NEW.status = 'COMPLETED' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'promotion write refused'; END IF;
+            END
+            """);
+        Assert.Equal(0, await validation.RunOnceAsync(ct));
+        Assert.Equal(1, await conn.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM oem_file_promotions WHERE file_id=@promoted AND status='PREPARED' AND lease_until IS NULL", new { promoted }));
+        await conn.ExecuteAsync("DROP TRIGGER trg_test_promotion");
+        Assert.Equal(1, await host.Service<OemPromotionService>().RunOnceAsync(ct));
+
+        // Recording the verdict itself fails: the job goes back to the queue.
+        var queued = (await host.UploadAsync(world.Sender, transferId, "verdict.pdf", OemTestHost.Pdf("verdict"), ct)).Id();
+        await conn.ExecuteAsync("""
+            CREATE TRIGGER trg_test_verdict BEFORE INSERT ON audit_logs FOR EACH ROW
+            BEGIN
+              IF NEW.action = 'OEM_VALIDATION_RESULT' THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'verdict write refused'; END IF;
+            END
+            """);
+        Assert.Equal(0, await validation.RunOnceAsync(ct));
+        Assert.Equal(1, await conn.ExecuteScalarAsync<int>(
+            "SELECT COUNT(*) FROM oem_file_scan_jobs WHERE file_id=@queued AND status='PENDING' AND lease_until IS NULL", new { queued }));
+        await conn.ExecuteAsync("DROP TRIGGER trg_test_verdict");
+    }
+
+    [Fact(Timeout = 240_000)]
     public async Task APoisonedDraftDoesNotBlockTheOtherDraftsFromExpiring()
     {
         var ct = TestContext.Current.CancellationToken;
