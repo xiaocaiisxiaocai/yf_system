@@ -196,13 +196,23 @@ async function assertExcelGrid(dialog, expectedRows) {
     await record('文件列表错误重试和迟到响应不覆盖新条件', async () => {
       const path = fileListPath(project.id);
       page.expectedServerErrors = new Set([path]);
-      await page.route(new RegExp(path.replaceAll('/', '\\/') + '(?:\\?|$)'), route => route.fulfill({
-        status: 503,
-        contentType: 'application/json',
-        body: JSON.stringify({ code: 50301, message: 'temporary file-list failure' }),
-      }), { times: 1 });
+      const listPattern = new RegExp(path.replaceAll('/', '\\/') + '(?:\\?|$)');
+      let lastFailure = Date.now();
+      const failList = route => {
+        lastFailure = Date.now();
+        return route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ code: 50301, message: 'temporary file-list failure' }),
+        });
+      };
+      await page.route(listPattern, failList);
       await page.reload();
       await page.getByText('加载失败', { exact: true }).waitFor();
+      // 实时连接建立后页面会自己再拉一次列表：只让第一次失败的话，这一次会抢先清掉错误状态。
+      // 一直让它失败，等这类请求停下来再放行，由“重试”按钮发出下一次请求。
+      while (Date.now() - lastFailure < 1500) await page.waitForTimeout(200);
+      await page.unroute(listPattern, failList);
       const retried = await listAction({ page: 1, pageSize: 100 }, () =>
         page.getByRole('button', { name: '重试', exact: true }).click());
       assert.equal(retried.total, 52);
