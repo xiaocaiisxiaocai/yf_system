@@ -82,6 +82,20 @@ try {
 } finally { Remove-Item -LiteralPath $extra }
 Reject { Restore-YfBackup $backup $guarded (Join-Path $root 'guarded-app') $sqlClient } 'tableless schema procedure and event refused'
 if ((Test-Path -LiteralPath (Join-Path $root 'guarded-app')) -or (Test-Path -LiteralPath $guarded.Storage)) { throw 'Rejected tableless-schema restore created application or storage files.' }
+# A failing import names mysql's own error, although mysql closes its input before the whole dump was sent.
+try {
+    [IO.File]::WriteAllText($sql,"SELECT * FROM yf_missing_table;`n"+("-- padding`n"*500000))
+    $broken=Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $entry=$broken.files | Where-Object { $_.path -eq 'database.sql' }
+    $entry.bytes=(Get-Item -LiteralPath $sql).Length
+    $entry.sha256=(Get-FileHash -LiteralPath $sql -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-YfJson $manifestPath $broken
+    $importMessage=$null
+    try { Restore-YfBackup $backup $target $restored $sqlClient } catch { $importMessage=$_.Exception.Message }
+    if ($importMessage -notmatch '^Database import failed: ERROR 1146 \(42S02\) at line 1: ') { throw "Import failure was not explained: $importMessage" }
+    if (Test-Path -LiteralPath $restored) { throw 'Failed import created application files.' }
+} finally { [IO.File]::WriteAllBytes($sql,$original); [IO.File]::WriteAllBytes($manifestPath,$originalManifest) }
+Write-Output 'PASS failed import reports the database error'
 Restore-YfBackup $backup $target $restored $sqlClient
 Write-Output 'PASS restore into new empty database and directories'
 $reuse=Read-YfMaintenanceConfig (Join-Path $root 'reuse.json')

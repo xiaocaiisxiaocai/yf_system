@@ -574,6 +574,7 @@ foreach ($name in @('ASPNETCORE_ENVIRONMENT', 'DOTNET_ENVIRONMENT')) {
     $variable.SetAttribute('value', 'Production')
 }
 $webConfig.Save($webConfigPath)
+& { . (Join-Path $deployRoot 'maintenance-common.ps1'); Set-YfWebConfigRequestLimit $webConfigPath }
 
 $forbiddenNames = @('secrets.json', '.env')
 $forbiddenExtensions = @('.pfx', '.p12', '.key')

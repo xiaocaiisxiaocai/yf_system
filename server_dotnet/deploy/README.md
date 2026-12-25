@@ -32,7 +32,7 @@
 
 ## 绑定现有开发 IIS 站点
 
-若站点已经创建，网站物理目录可直接指向本包根目录；`appsettings.Production.json` 已写入发布时的配置，`web.config` 无需再设置 `YF_CONFIG_PATH`。应用池使用“无托管代码”、64 位，且 `processModel.maxProcesses=1`，并给其身份对程序目录只读、对独立存储目录修改权限。首次回收应用池会自动初始化新库，之后检查 `/health`。不要把包根目录开放为下载目录，也不要给应用池写入 `appsettings.Production.json` 的权限。本方式只解决当前开发站点直接绑定问题；下述安装和维护脚本仍使用站点外的生产配置。
+若站点已经创建，网站物理目录可直接指向本包根目录；`appsettings.Production.json` 已写入发布时的配置，`web.config` 无需再设置 `YF_CONFIG_PATH`。应用池使用“无托管代码”、64 位，且 `processModel.maxProcesses=1`，并给其身份对程序目录只读、对独立存储目录修改权限。还要设置应用池 `startMode=AlwaysRunning`、`processModel.idleTimeout=0`、`recycling.periodicRestart.time=0`，并开启站点预加载（`preloadEnabled=true`），否则没有人访问时进程会退出，邮件、到期提醒、定时备份等后台任务随之停止；`maintain-iis.ps1` 执行时会对这些设置给出警告和修改命令。包内 `web.config` 已把 IIS 请求体上限设为 64 MiB（与应用一致；IIS 默认约 28.6 MiB，更大的图片和导入会直接返回 413）。首次回收应用池会自动初始化新库，之后检查 `/health`。不要把包根目录开放为下载目录，也不要给应用池写入 `appsettings.Production.json` 的权限。本方式只解决当前开发站点直接绑定问题；下述安装和维护脚本仍使用站点外的生产配置。
 
 ## 安装新站点
 
@@ -52,7 +52,7 @@
 
 启动站点后，脚本从配置的 HTTPS 来源（`https://<HostName>[:端口]`）检查 `/health`，要求 `status=ok, db=up`（`/health` 同时返回 `storage=up|down`，数据库和存储目录（含已配置的 ODM/OEMA 目录）读写探测都正常时才为 200/`status=ok`，否则 503/`status=degraded`），默认最多等待 180 秒（`-HealthCheckWaitSeconds`、`-HealthRequestTimeoutSeconds` 可调）；PowerShell 5.1 会显式启用 TLS 1.2，超时报错会附带最后一次失败原因。检查失败按下述规则整体回滚，因此配置错误、数据库不可达或应用启动失败（HTTP 500.30）不会留下半安装站点。探测需要在服务器本机能按 `HostName` 解析到本站；DNS 尚未切换时可在 hosts 中临时指向本机，或传 `-SkipHealthCheck` 并在切换后人工检查。外部配置 `App.AutoInitializeDatabase` 不为 `true`（示例默认）时空库需另行显式初始化，脚本跳过该检查并给出警告，初始化后必须人工检查 `/health`；为 `true` 且检查通过后，脚本提示把它改回 `false`。
 
-脚本拒绝已存在站点/应用池和非空目标目录，不覆盖其他部署。所有预检完成后才开始写入；复制、ACL、应用池、站点、证书绑定、启动或 `/health` 检查失败时，脚本删除本次创建的站点/池和复制内容以及本次新建且仍为空的日志目录，并恢复配置、存储、已有日志目录及原有空站点目录的 ACL，随后可用原命令重跑。若警告回滚不完整，保持现场并先处理列出的准确资源。它不自动开放防火墙、不修改 DNS，也不停止现有后端服务。请按实际网络环境配置 DNS、443/TCP 与 HTTPS 证书，并在停写窗口切换入口。
+脚本拒绝已存在站点/应用池和非空目标目录，不覆盖其他部署。所有预检完成后才开始写入；复制、ACL、应用池、站点、证书绑定、启动或 `/health` 检查失败时，脚本先等工作进程退出（最多 60 秒），再删除本次创建的站点/池和复制内容以及本次新建且仍为空的日志目录，并恢复配置、存储、已有日志目录及原有空站点目录的 ACL，随后可用原命令重跑。若警告回滚不完整，保持现场并先处理列出的准确资源。它不自动开放防火墙、不修改 DNS，也不停止现有后端服务。请按实际网络环境配置 DNS、443/TCP 与 HTTPS 证书，并在停写窗口切换入口。
 
 ### 日志
 
@@ -161,6 +161,8 @@
 
 恢复只接受清单中 `siteName` 与当前 `-SiteName` 相同的备份。先由 DBA 创建**不同于当前数据库名**的新数据库及专用账号，并确认目标 schema 中表、routines 和 events 均为零；不要把原库清空后复用。再准备新的空程序目录、新的空存储目录和新的外部 JSON 配置。新配置必须指向这些新资源，保持当前站点完全相同的 HTTPS `WebBaseUrl`，并设置 `CookieSecure=true`。
 
+`App.JwtSecret` 必须与备份中 `configuration.json` 的值相同：数据库里的 SMTP 授权码和 IPMS 密码用它派生的密钥加密。脚本在停止应用池之前比对，不一致时拒绝恢复（不会输出密钥）。确实要更换密钥时传 `-AcceptNewJwtSecret`，恢复后须在页面重新填写这两项，所有人需重新登录。
+
 ```powershell
 .\maintain-iis.ps1 `
   -Action Restore `
@@ -170,6 +172,8 @@
   -RestoreConfigPath 'D:\YfConfig\appsettings.Restored.json' `
   -MySql 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe'
 ```
+
+恢复默认会读取**当前**数据库，取得站点实际使用的存储路径。当前数据库已丢失或损坏时，传 `-CurrentDatabaseUnavailable` 跳过读取，当前路径改取外部配置文件中的值；若曾在页面更换过存储位置，这些值可能已过时。此时同时使用 `-ReuseOemStorage`，脚本无法核对 OEM 根是否就是当前在用的目录，只检查其中有 `available` 或 `quarantine` 目录，请自行确认恢复配置中的 `OemStorageRoot` 是站点最后使用的目录：指错会使历史 OEM 文件被永久标记为缺失。
 
 `-ReuseOemStorage` 让恢复沿用当前 `OemStorageRoot`（恢复配置中的 OEM 根必须与当前配置完全相同），不要求其为空、也不重置其 ACL。典型用途是迁移失败后的回退：升级前的离线备份与 OEM 根是在同一次停池期间形成的，沿用后数据库与文件一致。
 
@@ -189,7 +193,7 @@
 
 不经脚本、手工把数据库恢复到较早时点而继续沿用 OEM 根时，必须在启动站点前用同一外部配置执行 `dotnet .\Yf.Api.dll --oem-mark-restored` 写入核对标记，应用随后同样把数据库不认识的内容移到 `restore-orphans\`。不写标记时，这些文件会被日常清理当作孤儿、超过 48 小时后删除，库中已不存在的文件也不会被核对。所部署的程序版本早于这项功能时，它的恢复后核对会直接删除不认识的文件，启动前应先另行复制整个 OEM 根。
 
-Restore 使用备份内的程序和 schema，不接受 `-MigrateDatabase`。若导入失败，新数据库可能只写入了一部分；保留失败现场供 DBA 判断，换另一套全新的空目标重试。成功恢复后如需升级，再使用与目标版本对应的 `Upgrade` 流程。
+Restore 使用备份内的程序和 schema，不接受 `-MigrateDatabase`。若导入失败，脚本给出 MySQL 的错误号、行号和原因（引号中的内容已遮盖），新数据库可能只写入了一部分；保留失败现场供 DBA 判断，换另一套全新的空目标重试。成功恢复后如需升级，再使用与目标版本对应的 `Upgrade` 流程。
 
 三种操作都会先停止该站点的专属应用池并等待其工作进程全部退出。脚本只管理这个命名站点的专属池，不能排除其他 IIS 站点、Windows 服务、计划任务、命令行工具或远程实例继续写同一数据库和存储；管理员必须在维护窗口前识别并停止所有外部写入者。新程序复制并写入站点配置、授予权限后，会在执行 `--migrate-database`/`--convert-file-blobs` 和切换路径之前做一次部署预检：核对新包必需文件、外部配置中的连接串/JWT（至少 32 字节）/存储/`WebBaseUrl`、存储目录读写探测和应用池修改权限、配置的日志目录读写，以及包 `runtimeconfig` 要求的 .NET 运行时；该预检不连数据库、不要求迁移已完成，失败时不会触及数据库。迁移后的最终 schema 由启动校验和 `/health` 确认；原池本来在运行时，切换后从配置中的同一 HTTPS 来源检查 `/health` 的 `status=ok, db=up`，默认最多等待 120 秒，可用 `-HealthCheckWaitSeconds` 和 `-HealthRequestTimeoutSeconds` 调整。未执行数据库迁移时，后续失败会自动恢复原 `physicalPath`，但池保持停止供人工核查；一旦 `-MigrateDatabase` 已开始，脚本绝不自动启动可能不兼容的旧版本，也不切回旧路径。此时按本次受保护备份恢复到一套新数据库、新存储、新程序目录和匹配配置，再切换站点。脚本不会删除旧数据库、旧存储或旧程序目录；旧资源确认不再需要前，按成套回退边界保留。
 
@@ -219,7 +223,7 @@ Restore 使用备份内的程序和 schema，不接受 `-MigrateDatabase`。若�
 静态资源随前端构建生成 `.br/.gz`，发布包根的 `precompressed-assets.json` 用于验包，不应放在 `wwwroot`。必须整体替换发布目录，避免原资源与压缩版本不一致。API 不使用响应压缩。身份缓存依赖数据库九个安全表触发器和内部修订行；不要手工删除这些结构。触发器对部署的额外要求：
 
 - 执行迁移的数据库账号需要 `TRIGGER` 权限。MySQL 开启二进制日志（`log_bin`）时，创建触发器还需要 `SUPER` 权限，或由 DBA 设置 `log_bin_trust_function_creators=1`，否则迁移会在目标服务器上失败。首次部署前在目标库确认。
-- `mysqldump` 备份中的触发器带有 `DEFINER=<账号>@<主机>`。恢复到另一台服务器时，该账号必须在目标 MySQL 上存在（或恢复前把 `DEFINER` 改为目标账号），否则恢复失败，或此后对用户/供应商/会话表的写入报 “definer does not exist”。开发机的维护测试使用同一账号，覆盖不到跨账号恢复。
+- `mysqldump` 备份中的触发器、存储过程、事件和视图带有 `DEFINER=<账号>@<主机>`。`maintain-iis.ps1 -Action Restore` 导入时自动去掉这一项（备份文件本身不改，清单校验不受影响），这些对象归恢复配置中的数据库账号所有，不要求原账号存在。恢复账号仍需上一条所述的 `TRIGGER` 权限和二进制日志设置。**手工**导入 `database.sql` 或页面定时备份的文件时没有这一步，须先建立同名账号或自行去掉 `DEFINER`。
 - 修订号只有一行：登录、刷新、注销及用户、供应商写入都会在同一事务中更新它，这些写入在该行上串行。这是有意取舍；若出现登录高峰排队，先检查长事务。
 
 - 检查 `https://实际主机名/health` 返回 `status=ok, db=up, storage=up`。
