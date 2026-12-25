@@ -244,26 +244,37 @@ describe('管理员表单契约', () => {
     expect(mocks.post.mock.calls[0][1]).toMatchObject({ employeeNo: 'zhuhui.cai', email: '', networkScope: 'INTERNAL_ONLY' })
   })
 
-  it('internal user edit reads the network scope and submits the changed value', async () => {
+  const editWithScope = async (networkScope: 'ANY' | 'INTERNAL_ONLY') => {
     const getFixtures = mocks.get.getMockImplementation()!
     mocks.get.mockImplementation(async (url: string) => {
       if (url === '/admin/users') return { data: page([{
         id: 21, employeeNo: 'limited', realName: '内部员工', email: '', departmentId: 4, departmentName: '研发部',
-        roleId: 7, roleName: '内部成员', status: 'ACTIVE', networkScope: 'INTERNAL_ONLY',
+        roleId: 7, roleName: '内部成员', status: 'ACTIVE', networkScope,
       }]) }
       if (url === '/admin/users/21/data-scopes') return { data: [] }
       return getFixtures(url)
     })
     const user = userEvent.setup()
     render(<MemoryRouter><UserList /></MemoryRouter>)
+    await user.click(await screen.findByRole('button', { name: '编辑' }))
+    return user
+  }
 
-    expect((await screen.findByText('仅内网')).closest('.arco-tag')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '编辑' }))
-    expect(await screen.findByRole('radio', { name: '仅内网' })).toBeChecked()
-    await user.click(screen.getByRole('radio', { name: '内外网均可' }))
+  it('internal user edit reads the network scope and submits the changed value', async () => {
+    const user = await editWithScope('ANY')
+
+    expect(await screen.findByRole('radio', { name: '内外网均可' })).toBeChecked()
+    await user.click(screen.getByRole('radio', { name: '仅内网' }))
     await user.click(screen.getByRole('button', { name: '保存用户' }))
 
-    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/users/21', expect.objectContaining({ networkScope: 'ANY' })))
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledWith('/admin/users/21', expect.objectContaining({ networkScope: 'INTERNAL_ONLY' })))
+  })
+
+  it('does not offer to widen an intranet-only account without the grant permission', async () => {
+    await editWithScope('INTERNAL_ONLY')
+
+    expect(await screen.findByRole('radio', { name: '仅内网' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: '内外网均可' })).toBeDisabled()
   })
 
   const batchUsers = [

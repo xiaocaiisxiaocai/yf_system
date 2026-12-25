@@ -51,6 +51,30 @@ public sealed class OemUploadHardeningTests
     }
 
     [Fact(Timeout = 240_000)]
+    public async Task DeletingADraftRemovesTheChunksOfItsUnfinishedUploadsAtOnce()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var world = await OutboundWorldAsync(host, ct);
+        var draft = await CreateOutboundAsync(world, "删除带分片的草稿", ct);
+        var content = OemTestHost.Pdf(new string('c', 3000));
+        var init = await world.Sender.PostAsync($"/api/v1/oem/transfers/{TransferId(draft)}/uploads/init",
+            new { fileName = "half.pdf", fileSize = (ulong)content.Length }, ct).Ok();
+        var sessionId = init["sessionId"]!.GetValue<string>();
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/oem/uploads/{sessionId}/chunks/0") { Content = new ByteArrayContent(content) };
+        using var chunk = await world.Sender.Http.SendAsync(request, ct);
+        chunk.EnsureSuccessStatusCode();
+        var chunkPath = host.Service<OemStorage>().ChunkPath(sessionId, 0);
+        Assert.True(File.Exists(chunkPath));
+
+        var current = await world.Sender.GetAsync($"/api/v1/oem/transfers/{TransferId(draft)}", ct).Ok();
+        var version = current["summary"]!["version"]!.GetValue<ulong>();
+        await world.Sender.DeleteAsync($"/api/v1/oem/transfers/{TransferId(draft)}?version={version}", ct).Ok();
+
+        Assert.False(Directory.Exists(Path.GetDirectoryName(chunkPath)));
+    }
+
+    [Fact(Timeout = 240_000)]
     public async Task UploadRulesTellEachSideItsAllowedExtensions()
     {
         var ct = TestContext.Current.CancellationToken;

@@ -14,6 +14,7 @@ internal sealed class MysqldumpProcessRunner : IMysqldumpRunner
         info.ArgumentList.Add($"--port={request.Port}");
         info.ArgumentList.Add($"--user={request.User}");
         if (request.SslMode is { Length: > 0 } ssl) info.ArgumentList.Add($"--ssl-mode={ssl}");
+        if (request.SslCa is { Length: > 0 } ca) info.ArgumentList.Add($"--ssl-ca={ca}");
         foreach (var flag in request.Flags) info.ArgumentList.Add(flag);
         info.ArgumentList.Add($"--result-file={request.OutputFile}");
         info.ArgumentList.Add(request.Database);

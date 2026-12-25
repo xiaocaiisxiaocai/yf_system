@@ -631,6 +631,36 @@ public sealed class StorageLocationTests
         finally { Directory.Delete(sandbox, true); }
     }
 
+    [Fact(Timeout = 120_000)]
+    public async Task AFileThatKeepsFailingToCopyIsReportedWhileTheMigrationRetries()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var sandbox = Sandbox();
+        try
+        {
+            var (app, oldRoot, newRoot) = Roots(sandbox);
+            await using var database = await SchemaShapeTests.SchemaDatabaseScope.CreateOrSkipAsync("storage_migration_stuck", ct);
+            await database.InitializeAsync(ct);
+            database.Options.StorageRoot = oldRoot;
+            await StorageLocationBootstrap.ApplyAsync(database.Options, app, seed: true, ct);
+            await WriteAsync(oldRoot, Path.Combine("message-images", "held.png"), 2_000, ct);
+            var (service, worker, admin) = await ServicesAsync(database, app, ct);
+            await service.MigrateAsync(admin, "COLLAB", new StorageMigrationRequest { Path = newRoot }, null, ct);
+
+            using (new FileStream(Path.Combine(oldRoot, "message-images", "held.png"), FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                Assert.True(await worker.RunOnceAsync(ct));
+                var stuck = await ReadAsync(service, "COLLAB", ct);
+                Assert.Equal(("MIGRATING", "COPYING"), (stuck.Status, stuck.Phase));
+                Assert.Contains("held.png", stuck.LastError);
+            }
+
+            Assert.True(await worker.RunOnceAsync(ct));
+            Assert.Null((await ReadAsync(service, "COLLAB", ct)).LastError);
+        }
+        finally { Directory.Delete(sandbox, true); }
+    }
+
     private static async Task<(StorageLocationService Service, StorageMigrationWorker Worker, CurrentUser Admin)> ServicesAsync(
         SchemaShapeTests.SchemaDatabaseScope database, string app, CancellationToken ct, LogDirectorySink? sink = null)
     {

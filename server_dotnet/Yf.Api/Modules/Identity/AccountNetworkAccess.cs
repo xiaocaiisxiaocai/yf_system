@@ -7,10 +7,12 @@ using IpNetwork = Microsoft.AspNetCore.HttpOverrides.IPNetwork;
 
 namespace Yf.Api.Modules.Identity;
 
-public readonly record struct RequestNetworkOrigin(string ClientIp, string Host = "")
+/// <param name="Unverified">The address is only the trusted proxy's own; it never counts as internal.</param>
+public readonly record struct RequestNetworkOrigin(string ClientIp, string Host = "", bool Unverified = false)
 {
     internal static RequestNetworkOrigin Resolve(HttpContext context, AppOptions options) =>
-        new(Infrastructure.ClientIp.Resolve(context, options), context.Request.Host.Value);
+        new(Infrastructure.ClientIp.Resolve(context, options), context.Request.Host.Value,
+            Infrastructure.ClientIp.IsForwardingUnknown(context, options));
 }
 
 internal static class AccountNetworkAccess
@@ -35,7 +37,7 @@ internal static class AccountNetworkAccess
 
     internal static bool IsExternal(RequestNetworkOrigin origin, string? networks, string? hosts)
     {
-        if (networks is null || hosts is null || !TryParseAddress(origin.ClientIp, out var address)) return true;
+        if (origin.Unverified || networks is null || hosts is null || !TryParseAddress(origin.ClientIp, out var address)) return true;
         var externalHosts = SplitEntries(hosts);
         if (externalHosts.Any(host => !IsHostAndPort(host))
             || externalHosts.Contains(origin.Host, StringComparer.OrdinalIgnoreCase)) return true;

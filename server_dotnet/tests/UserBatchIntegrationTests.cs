@@ -209,6 +209,12 @@ public sealed class UserBatchIntegrationTests
         Assert.Equal(target, row.Id());
         Assert.Equal("ANY", row["networkScope"]!.GetValue<string>());
         Assert.False(row.AsObject().ContainsKey("passwordHash"));
+
+        // 收紧只需 user:manage；放开回任意网络是授权操作，单条和批量都一样。
+        await editor.PutAsync($"{users}/{target}", new { networkScope = "INTERNAL_ONLY" }, ct).Ok();
+        await editor.PutAsync($"{users}/{target}", new { networkScope = "ANY" }, ct).Status(HttpStatusCode.Forbidden);
+        Assert.Empty((await UpdateAsync(editor, new([target], NetworkScope: "ANY"), ct)).Succeeded);
+        await admin.PutAsync($"{users}/{target}", new { networkScope = "ANY" }, ct).Ok();
     }
 
     private static async Task<UserBatchResponse> UpdateAsync(ApiClient client, UserBatchUpdate request, CancellationToken ct) =>

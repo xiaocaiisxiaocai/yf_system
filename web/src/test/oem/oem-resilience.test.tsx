@@ -105,6 +105,45 @@ describe('ODM/OEMA 上传队列的中止与失效会话', () => {
     expect(api.abortUpload).toHaveBeenCalledWith('session-1')
   })
 
+  it('合并中取消时等合并停下来再放弃，放弃成功才移除', async () => {
+    const user = userEvent.setup()
+    const merge = vi.fn().mockReturnValue(new Promise(() => undefined))
+    const abortUpload = vi.fn()
+      .mockRejectedValueOnce({ response: { status: 409, data: { message: '该文件正在合并，请稍候' } } })
+      .mockResolvedValue(undefined)
+    renderUploader(uploadApi({ merge, abortUpload } as Partial<OemApi>))
+    await user.upload(screen.getByLabelText('选择文件'), new File(['abc'], '合并中.pdf'))
+    await waitFor(() => expect(merge).toHaveBeenCalled())
+
+    await user.click(screen.getByRole('button', { name: '取消「合并中.pdf」' }))
+    expect(screen.getByText('合并中.pdf')).toBeInTheDocument()
+
+    await waitFor(() => expect(screen.queryByText('合并中.pdf')).not.toBeInTheDocument(), { timeout: 4000 })
+    expect(abortUpload).toHaveBeenCalledTimes(2)
+  })
+
+  it('合并已经完成时不假装取消成功，并刷新附件列表', async () => {
+    const user = userEvent.setup()
+    const merge = vi.fn().mockReturnValue(new Promise(() => undefined))
+    const abortUpload = vi.fn().mockRejectedValue({ response: { status: 409, data: { message: '会话已完成，不可放弃' } } })
+    const onUploaded = vi.fn()
+    render(
+      <OemProvider value={context(uploadApi({ merge, abortUpload } as Partial<OemApi>))}>
+        <OemUploader transferId={41} onUploaded={onUploaded} />
+      </OemProvider>,
+    )
+    await user.upload(screen.getByLabelText('选择文件'), new File(['abc'], '已合并.pdf'))
+    await waitFor(() => expect(merge).toHaveBeenCalled())
+
+    await user.click(screen.getByRole('button', { name: '取消「已合并.pdf」' }))
+
+    // 409 会重试几次，之后才认定取消失败。
+    await waitFor(() => expect(onUploaded).toHaveBeenCalled(), { timeout: 10_000 })
+    expect(screen.getByText('已合并.pdf')).toBeInTheDocument()
+    expect(screen.getByText('取消上传失败：会话已完成，不可放弃')).toBeInTheDocument()
+    expect(abortUpload).toHaveBeenCalledTimes(5)
+  }, 30_000)
+
   it('详情页失败项可单独重试，会话已失效时重新发起上传', async () => {
     const user = userEvent.setup()
     const initUpload = vi.fn()

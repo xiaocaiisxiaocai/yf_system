@@ -14,9 +14,17 @@ public static class ClientIp
         var peer = remote?.ToString() ?? "unknown";
         if (!options.TrustLoopbackProxy || remote is null || !IPAddress.IsLoopback(remote)) return peer;
         var raw = context.Request.Headers["X-Forwarded-For"].ToString();
-        if (IPAddress.TryParse(raw, out var forwarded) && forwarded.ToString() == raw) return raw;
-        return peer;
+        return IsCanonical(raw) ? raw : peer;
     }
+
+    /// <summary>A trusted proxy connected without saying who the client is, so the address from
+    /// <see cref="Resolve"/> is the proxy itself and proves nothing about which network the caller is on.</summary>
+    public static bool IsForwardingUnknown(HttpContext context, AppOptions options) =>
+        options.TrustLoopbackProxy && context.Connection.RemoteIpAddress is { } remote && IPAddress.IsLoopback(remote)
+        && !IsCanonical(context.Request.Headers["X-Forwarded-For"].ToString());
+
+    private static bool IsCanonical(string raw) =>
+        IPAddress.TryParse(raw, out var forwarded) && forwarded.ToString() == raw;
 }
 
 /// <summary>The body of every error response. RequestId is present only for unexpected (500) errors.</summary>

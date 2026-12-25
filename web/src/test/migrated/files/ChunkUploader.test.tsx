@@ -215,10 +215,28 @@ describe('ChunkUploader DOM contracts', () => {
     expect(await screen.findByRole('button', { name: '重试取消' })).toBeInTheDocument()
     expect(callbacks.onClose).not.toHaveBeenCalled()
     expect(callbacks.onAllUploaded).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: '留在这里' }))
 
     fireEvent.click(closeButton())
     await waitFor(() => expect(callbacks.onClose).toHaveBeenCalledOnce())
     expect(mocks.delete).toHaveBeenCalledTimes(2)
+    expect(callbacks.onAllUploaded).not.toHaveBeenCalled()
+  })
+
+  it('lets the dialog be closed after confirming when the cancellation keeps failing', async () => {
+    mocks.put.mockImplementation(abortedUpload)
+    mocks.delete.mockRejectedValue(new Error('session is gone'))
+    const { callbacks } = renderUploader()
+    choose(uploadFile('a'))
+    fireEvent.click(startButton())
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledOnce())
+
+    fireEvent.click(closeButton())
+    expect(callbacks.onClose).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole('button', { name: '仍要关闭' }))
+
+    await waitFor(() => expect(callbacks.onClose).toHaveBeenCalledOnce())
+    expect(callbacks.onDone).toHaveBeenCalled()
     expect(callbacks.onAllUploaded).not.toHaveBeenCalled()
   })
 

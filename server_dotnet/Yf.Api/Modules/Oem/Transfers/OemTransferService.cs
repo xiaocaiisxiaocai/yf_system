@@ -7,6 +7,7 @@ using Yf.Api.Modules.Oem.Common;
 using Yf.Api.Modules.Oem.Data;
 using Yf.Api.Modules.Oem.Notifications;
 using Yf.Api.Modules.Oem.Policies;
+using Yf.Api.Modules.Oem.Storage;
 using Yf.Api.Modules.Oem.Validation;
 
 namespace Yf.Api.Modules.Oem.Transfers;
@@ -45,7 +46,9 @@ public sealed class OemTransferService(
     OemTransferProgression progression,
     OemEventDispatcher dispatcher,
     OemAuditWriter audit,
-    OemTransferReader reader)
+    OemTransferReader reader,
+    OemStorage storage,
+    ILogger<OemTransferService> logger)
 {
     internal const string DraftTitlePlaceholder = "待上传文件";
     internal const int MaxWorkOrdersPerTransfer = 50;
@@ -174,11 +177,13 @@ public sealed class OemTransferService(
         if (current is InternalOemActor)
             await OemAuthorizer.RequireAsync(uow, current, OemPermissions.TransferDelete, ct);
         var transfer = await LockOwnDraftAsync(uow, current, id, version, ct);
-        await AbandonAsync(uow, transfer, current, "发送人删除草稿", PurgeReasons.DraftDeleted, ct);
+        var sessionIds = await AbandonAsync(uow, transfer, current, "发送人删除草稿", PurgeReasons.DraftDeleted, ct);
         await dispatcher.CommitAsync(uow, ct);
+        await DiscardChunksAsync(sessionIds);
     }
 
-    internal async Task AbandonAsync(OemUnitOfWork uow, OemTransfer transfer, OemActor? actor, string reason, string purgeReason, CancellationToken ct)
+    /// <returns>The upload sessions it aborted; pass them to <see cref="DiscardChunksAsync"/> once committed.</returns>
+    internal async Task<string[]> AbandonAsync(OemUnitOfWork uow, OemTransfer transfer, OemActor? actor, string reason, string purgeReason, CancellationToken ct)
     {
         TransferStateMachine.Ensure(transfer.LifecycleStatus, TransferLifecycle.Abandoned);
         transfer.LifecycleStatus = TransferLifecycle.Abandoned;
@@ -188,12 +193,25 @@ public sealed class OemTransferService(
         transfer.ClosedAt = uow.Now;
         OemTransferProgression.Touch(uow, transfer);
         await uow.Db.SaveChangesAsync(ct);
-        await uow.Db.OemUploadSessions
-            .Where(session => session.TransferId == transfer.Id && (session.Status == UploadStatuses.Uploading || session.Status == UploadStatuses.Merging))
-            .ExecuteUpdateAsync(setters => setters.SetProperty(session => session.Status, UploadStatuses.Aborted)
-                .SetProperty(session => session.ReservedBytes, 0UL).SetProperty(session => session.UpdatedAt, uow.Now), ct);
+        var open = uow.Db.OemUploadSessions
+            .Where(session => session.TransferId == transfer.Id && (session.Status == UploadStatuses.Uploading || session.Status == UploadStatuses.Merging));
+        var sessionIds = await open.Select(session => session.Id).ToArrayAsync(ct);
+        await open.ExecuteUpdateAsync(setters => setters.SetProperty(session => session.Status, UploadStatuses.Aborted)
+            .SetProperty(session => session.ReservedBytes, 0UL).SetProperty(session => session.UpdatedAt, uow.Now), ct);
         await OemTransferProgression.SchedulePurgeAsync(uow, transfer.Id, uow.Now, purgeReason, ct);
         await audit.WriteAsync(uow, actor, "OEM_TRANSFER_ABANDON", "oem_transfer", transfer.Id, new { targetName = transfer.Title, reason }, ct);
+        return sessionIds;
+    }
+
+    /// <summary>Removes the chunks of aborted sessions right away: their quota reservation is already released,
+    /// so leaving them for the 48 hour orphan sweep would let an account fill the disk past its quota.</summary>
+    internal async Task DiscardChunksAsync(IReadOnlyCollection<string> sessionIds)
+    {
+        foreach (var sessionId in sessionIds)
+        {
+            try { await storage.DeleteDirectoryAsync(storage.SessionDirectory(sessionId, create: false, CancellationToken.None), CancellationToken.None); }
+            catch (Exception error) { logger.LogWarning("OEM upload directory cleanup failed ({ErrorType}).", error.GetType().Name); }
+        }
     }
 
     /// <summary>

@@ -28,6 +28,7 @@ public sealed class DatabaseBackupWorker(
         {
             try
             {
+                await service.CloseAbandonedRunsAsync(stoppingToken);
                 var (settings, now) = await service.ScheduleSnapshotAsync(stoppingToken);
                 if (!settings.Enabled || string.IsNullOrWhiteSpace(settings.BackupDirectory)) continue;
                 if (!DatabaseBackupService.IsDue(settings.BackupTime, settings.ScheduledFor, now, out var day)) continue;

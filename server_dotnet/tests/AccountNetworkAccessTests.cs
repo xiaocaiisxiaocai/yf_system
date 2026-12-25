@@ -45,6 +45,8 @@ public sealed class AccountNetworkAccessTests
         Assert.True(AccountNetworkAccess.IsExternal(origin, Networks, null));
         Assert.True(AccountNetworkAccess.IsExternal(origin, Networks + ",invalid", ""));
         Assert.True(AccountNetworkAccess.IsExternal(origin, Networks, "missing-port"));
+        Assert.False(AccountNetworkAccess.IsExternal(origin, Networks, ""));
+        Assert.True(AccountNetworkAccess.IsExternal(origin with { Unverified = true }, Networks, ""));
     }
 
     [Theory]

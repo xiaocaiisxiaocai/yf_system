@@ -29,6 +29,8 @@ export type QuietRequestConfig = AxiosRequestConfig & {
   quietClientError?: boolean
   /** 调用方自行处理 409/40903（载入最新内容后保留用户修改）时抑制提示；其他 409 仍正常提示。 */
   quietVersionConflict?: boolean
+  /** 调用方自行重试或汇总展示任何 409 时抑制逐次提示。 */
+  quietConflict?: boolean
   /** 发出请求时期望的登录代际。缺省时拦截器写入当前代际；与当前代际不一致则拒绝发送。 */
   authGeneration?: number
 }
