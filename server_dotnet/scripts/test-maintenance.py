@@ -38,6 +38,14 @@ try:
         cursor.execute(f"INSERT INTO `{schemas[0]}`.evidence VALUES(1,%s,%s)", ("中文备份；quotes ' \"", payload))
         cursor.execute(f"CREATE TABLE `{schemas[0]}`.system_configs(cfg_key VARCHAR(100) PRIMARY KEY,cfg_value TEXT NOT NULL)")
         cursor.execute(f"INSERT INTO `{schemas[0]}`.system_configs VALUES('oem.storage.reconcile_required','')")
+        # Definitions owned by an account that does not exist where the backup is restored, and data that looks like one.
+        absent = "DEFINER=`yf_absent_definer`@`192.0.2.1`"
+        cursor.execute(f"INSERT INTO `{schemas[0]}`.evidence VALUES(2,%s,NULL)", (f"x\nCREATE {absent} PROCEDURE p()",))
+        cursor.execute(f"USE `{schemas[0]}`")
+        cursor.execute(f"CREATE {absent} TRIGGER kept_trigger BEFORE UPDATE ON evidence FOR EACH ROW SET NEW.payload=NULL")
+        cursor.execute(f"CREATE {absent} PROCEDURE kept_routine() SELECT 1")
+        cursor.execute(f"CREATE {absent} EVENT kept_schedule ON SCHEDULE EVERY 1 DAY STARTS CURRENT_TIMESTAMP + INTERVAL 1 DAY DO SET @x=1")
+        cursor.execute(f"CREATE {absent} SQL SECURITY INVOKER VIEW kept_view AS SELECT id FROM evidence")
         # The records a restore onto a reused OEM root compares the files with.
         recorded_oem_file, later_oem_file = str(uuid.uuid4()), str(uuid.uuid4())
         cursor.execute(f"CREATE TABLE `{schemas[0]}`.oem_transfer_files(id INT PRIMARY KEY,stored_name CHAR(36) NOT NULL,payload_status VARCHAR(32) NOT NULL)")
@@ -127,6 +135,17 @@ try:
                 cursor.execute(f"SELECT content,payload FROM `{schema}`.evidence WHERE id=1")
                 text, recovered = cursor.fetchone()
                 assert text == "中文备份；quotes ' \"" and recovered == payload
+                cursor.execute(f"SELECT content FROM `{schema}`.evidence WHERE id=2")
+                assert cursor.fetchone()[0] == f"x\nCREATE {absent} PROCEDURE p()"
+            cursor.execute("SELECT CURRENT_USER()")
+            restoring_account = cursor.fetchone()[0]
+            for schema, expected in ((schemas[0], "yf_absent_definer@192.0.2.1"), (schemas[1], restoring_account)):
+                cursor.execute("""SELECT trigger_name,definer FROM information_schema.triggers WHERE trigger_schema=%s
+                                UNION ALL SELECT routine_name,definer FROM information_schema.routines WHERE routine_schema=%s
+                                UNION ALL SELECT event_name,definer FROM information_schema.events WHERE event_schema=%s
+                                UNION ALL SELECT table_name,definer FROM information_schema.views WHERE table_schema=%s""", (schema,) * 4)
+                assert dict(cursor.fetchall()) == dict.fromkeys(
+                    ("kept_trigger", "kept_routine", "kept_schedule", "kept_view"), expected), "Unexpected definers after restore"
             for schema in (schemas[1], schemas[3]):
                 cursor.execute(f"SELECT cfg_value FROM `{schema}`.system_configs WHERE cfg_key='oem.storage.reconcile_required'")
                 assert cursor.fetchone()[0] == "RESTORED", "Restore did not mark OEM storage for reconciliation"
@@ -142,6 +161,7 @@ try:
         report = {"realMySqlBackupRestore": True, "originalSchemaUnchanged": True,
                   "restoredUnicodeAndBinaryExact": True, "emptyDirectoryPreserved": True,
                   "tablelessRoutineAndEventPreserved": True,
+                  "definersReplacedByRestoringAccount": True,
                   "payloadSha256": hashlib.sha256(payload).hexdigest(),
                   "targetIisTested": False}
 finally:

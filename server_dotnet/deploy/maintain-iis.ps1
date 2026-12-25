@@ -23,27 +23,20 @@ param(
     # Restore only: keep the current, non-backed-up OEM root instead of a new empty one
     # (rolling back a failed upgrade). The restored database is reconciled against it.
     [switch]$ReuseOemStorage,
+    # Restore only: the current database is lost or damaged. The current paths then come from the configuration file.
+    [switch]$CurrentDatabaseUnavailable,
+    # Restore only: accept an App.JwtSecret other than the backup's; stored SMTP and IPMS credentials are lost.
+    [switch]$AcceptNewJwtSecret,
     [ValidateRange(30,600)][int]$HealthCheckWaitSeconds = 120,
     [ValidateRange(2,30)][int]$HealthRequestTimeoutSeconds = 10
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'maintenance-common.ps1')
 
-function Test-YfWorkersStopped([string]$Pool) {
-    $manager=New-Object Microsoft.Web.Administration.ServerManager
-    try { return @($manager.WorkerProcesses | Where-Object { $_.AppPoolName -eq $Pool }).Count -eq 0 }
-    finally { $manager.Dispose() }
-}
-function Wait-YfPoolStopped([string]$Pool,[string]$TimeoutMessage) {
-    $deadline=[DateTime]::UtcNow.AddSeconds(120)
-    while ((Get-WebAppPoolState -Name $Pool).Value -ne 'Stopped' -or !(Test-YfWorkersStopped $Pool)) {
-        if ([DateTime]::UtcNow -gt $deadline) { throw $TimeoutMessage }
-        Start-Sleep -Milliseconds 200
-    }
-}
 function Set-YfSiteConfig([string]$Root,[string]$ExternalConfig) {
     Set-YfExternalConfigurationFallback $Root
     Set-YfWebConfigEnvironment (Join-Path $Root 'web.config') $ExternalConfig
+    Set-YfWebConfigRequestLimit (Join-Path $Root 'web.config')
 }
 function Grant-YfApplicationAccess([string]$Root,$Config,[string]$Pool,[switch]$NewStorage,[switch]$ReuseOemStorage) {
     $identity='IIS AppPool\'+$Pool
@@ -102,8 +95,17 @@ if (!(Test-Path -LiteralPath (Join-Path $currentRoot 'Yf.Api.dll'))) { throw 'Th
 $configNodes=@($currentXml.SelectNodes('//aspNetCore/environmentVariables/environmentVariable[@name="YF_CONFIG_PATH"]'))
 if ($configNodes.Count -ne 1) { throw 'Exactly one external YF_CONFIG_PATH is required in the current IIS deployment.' }
 $currentConfig=Read-YfMaintenanceConfig $configNodes[0].GetAttribute('value')
+if (($CurrentDatabaseUnavailable -or $AcceptNewJwtSecret) -and $Action -ne 'Restore') { throw 'CurrentDatabaseUnavailable and AcceptNewJwtSecret are only supported for Restore.' }
 # Back up, grant and check the storage paths the site actually uses (system settings), not only the configured seeds.
-Resolve-YfEffectiveStorage $currentConfig $MySql
+if ($CurrentDatabaseUnavailable) {
+    Write-Warning 'The current database is not read: the current storage paths come from the configuration file and are outdated if they were changed on the system settings page.'
+} else {
+    try { Resolve-YfEffectiveStorage $currentConfig $MySql }
+    catch {
+        if ($Action -ne 'Restore' -or $_.Exception.Message -notlike 'Unable to read*') { throw }
+        throw ($_.Exception.Message + ' If the current database is lost or damaged, pass -CurrentDatabaseUnavailable; the pool was not stopped.')
+    }
+}
 Assert-YfPublishedConfig $currentRoot -AllowConfigPath
 Assert-YfEffectiveConfiguration $SiteName $pool $currentConfig.Path $currentConfig.Origin
 if ($currentConfig.Origin -notlike 'https://*' -or $currentConfig.Config.App.CookieSecure -ne $true) { throw 'Maintenance requires a production HTTPS origin and secure cookies.' }
@@ -122,13 +124,8 @@ if ($Action -eq 'Restore') {
     if ($targetConfig.Config.App.PSObject.Properties['AllowInsecureCookies'] -and $targetConfig.Config.App.AllowInsecureCookies -eq $true) { throw 'Restore requires App.AllowInsecureCookies to be absent or false.' }
     Assert-YfBackupSite $backupRoot $SiteName | Out-Null
     Assert-YfPublishedConfig (Join-Path $backupRoot 'application') -AllowConfigPath
-    if ($ReuseOemStorage) {
-        if (!$currentConfig.OemStorage -or !$targetConfig.OemStorage -or
-            ![string]::Equals($currentConfig.OemStorage,$targetConfig.OemStorage,[StringComparison]::OrdinalIgnoreCase)) {
-            throw 'ReuseOemStorage requires the restore configuration to keep the current App.OemStorageRoot.'
-        }
-        if (!(Test-Path -LiteralPath $targetConfig.OemStorage -PathType Container)) { throw 'The current OEM storage directory is missing.' }
-    }
+    Assert-YfRestoreSecret $backupRoot $targetConfig -AcceptNewJwtSecret:$AcceptNewJwtSecret
+    if ($ReuseOemStorage) { Assert-YfReusedOemStorage $currentConfig $targetConfig -CurrentDatabaseUnavailable:$CurrentDatabaseUnavailable }
     Get-Command $MySql -ErrorAction Stop | Out-Null
 } else {
     $targetConfig=$currentConfig
@@ -143,7 +140,8 @@ if ($Action -ne 'Backup') {
     if ($currentConfig.CaFile) { Assert-YfSeparate @($currentConfig.CaFile,$currentRoot,$backupRoot,$NewSiteRoot) }
     if ($Action -eq 'Restore') {
         $paths+=@($targetConfig.Storage,$targetConfig.Path)
-        if ($targetConfig.OemStorage -and !$ReuseOemStorage) { $paths += $targetConfig.OemStorage }
+        # A reused root is normally the current one, which is already in the list.
+        if ($targetConfig.OemStorage -and (!$ReuseOemStorage -or $paths -notcontains $targetConfig.OemStorage)) { $paths += $targetConfig.OemStorage }
         if ($targetConfig.CaFile) { Assert-YfSeparate @($targetConfig.CaFile,$currentRoot,$currentConfig.Storage,$currentConfig.Path,$backupRoot,$NewSiteRoot) }
         Assert-YfEmptyDirectory $targetConfig.Storage
         if ($targetConfig.OemStorage -and !$ReuseOemStorage) { Assert-YfEmptyDirectory $targetConfig.OemStorage }

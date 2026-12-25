@@ -82,6 +82,21 @@ function Set-YfWebConfigEnvironment([string]$WebConfigPath,[string]$ExternalConf
     }
     $xml.Save($WebConfigPath)
 }
+function Set-YfWebConfigRequestLimit([string]$WebConfigPath) {
+    # IIS refuses bodies over 30,000,000 bytes on its own (413.1) before the application sees them. Match the
+    # application's 64 MiB so a site bound by hand accepts the same uploads as one made by install-iis.ps1.
+    [xml]$xml = Get-Content -LiteralPath $WebConfigPath -Raw -Encoding UTF8
+    $nodes = @($xml.SelectNodes('//aspNetCore'))
+    if ($nodes.Count -ne 1) { throw 'Published ASP.NET Core IIS configuration missing.' }
+    $element = $nodes[0].ParentNode
+    foreach ($name in @('security','requestFiltering','requestLimits')) {
+        $child = $element.SelectSingleNode($name)
+        if (!$child) { $child = $xml.CreateElement($name); $element.AppendChild($child) | Out-Null }
+        $element = $child
+    }
+    $element.SetAttribute('maxAllowedContentLength','67108864')
+    $xml.Save($WebConfigPath)
+}
 function Assert-YfConfigurationEnvironment(
     [object[]]$AspNetCoreVariables,
     [string[]]$ApplicationPoolVariableNames,
@@ -129,6 +144,31 @@ function Assert-YfInstallationConfiguration([string]$Name) {
             -ProcessVariableNames @(Get-ChildItem Env: | ForEach-Object { $_.Name })
     } finally { $manager.Dispose() }
 }
+function Test-YfWorkersStopped([string]$Pool) {
+    $manager=New-Object Microsoft.Web.Administration.ServerManager
+    try { return @($manager.WorkerProcesses | Where-Object { $_.AppPoolName -eq $Pool }).Count -eq 0 }
+    finally { $manager.Dispose() }
+}
+function Wait-YfPoolStopped([string]$Pool,[string]$TimeoutMessage,[int]$WaitSeconds=120) {
+    $deadline=[DateTime]::UtcNow.AddSeconds($WaitSeconds)
+    while ((Get-WebAppPoolState -Name $Pool).Value -ne 'Stopped' -or !(Test-YfWorkersStopped $Pool)) {
+        if ([DateTime]::UtcNow -gt $deadline) { throw $TimeoutMessage }
+        Start-Sleep -Milliseconds 200
+    }
+}
+function Get-YfBackgroundHostingWarnings([string]$Name,[string]$Pool,[bool]$AlwaysRunning,[TimeSpan]$IdleTimeout,[bool]$PreloadEnabled) {
+    # Mail, reminders, backups and file maintenance run inside the web process: they stop whenever IIS lets it exit,
+    # and stay stopped until the next visitor.
+    if (!$AlwaysRunning) {
+        "Application pool '$Pool' starts only on the first request, so background jobs (mail, reminders, scheduled backups) wait for a visitor after every restart. Fix: Set-ItemProperty 'IIS:\AppPools\$Pool' -Name startMode -Value AlwaysRunning"
+    }
+    if ($IdleTimeout -ne [TimeSpan]::Zero) {
+        "Application pool '$Pool' exits after $IdleTimeout without requests, which stops background jobs. Fix: Set-ItemProperty 'IIS:\AppPools\$Pool' -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)"
+    }
+    if (!$PreloadEnabled) {
+        "Site '$Name' is not preloaded, so the application does not start with its worker process. Fix: Set-ItemProperty 'IIS:\Sites\$Name' -Name applicationDefaults.preloadEnabled -Value `$true"
+    }
+}
 function Assert-YfEffectiveConfiguration([string]$Name,[string]$Pool,[string]$ExternalConfig,[string]$Origin) {
     # Read inherited IIS settings as well as local web.config before stopping anything.
     Add-Type -Path (Join-Path $env:windir 'System32\inetsrv\Microsoft.Web.Administration.dll')
@@ -147,6 +187,11 @@ function Assert-YfEffectiveConfiguration([string]$Name,[string]$Pool,[string]$Ex
         }
         if ($applicationPool.Recycling.PeriodicRestart.Time -ne [TimeSpan]::Zero) {
             Write-Warning "Application pool '$Pool' recycles every $($applicationPool.Recycling.PeriodicRestart.Time) (IIS default). Each recycle is a short outage that drops realtime connections and download grants. Disable it: Set-ItemProperty 'IIS:\AppPools\$Pool' -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)"
+        }
+        # startMode is an enumeration: 0 OnDemand, 1 AlwaysRunning.
+        $preload=[bool]$targetSite.Applications[0]['preloadEnabled'] -or [bool]$targetSite.ApplicationDefaults['preloadEnabled']
+        foreach ($warning in @(Get-YfBackgroundHostingWarnings $Name $Pool ([int]$applicationPool['startMode'] -eq 1) $applicationPool.ProcessModel.IdleTimeout $preload)) {
+            Write-Warning $warning
         }
         $asp=$manager.GetWebConfiguration($Name).GetSection('system.webServer/aspNetCore')
         Assert-YfLaunch ([string]$asp['processPath']) ([string]$asp['arguments']) ([string]$asp['hostingModel'])
@@ -666,6 +711,31 @@ function Assert-YfBackupSite([string]$BackupRoot,[string]$SiteName) {
     }
     return $manifest
 }
+function Assert-YfRestoreSecret([string]$BackupRoot,$Config,[switch]$AcceptNewJwtSecret) {
+    # Stored credentials are encrypted under a key derived from App.JwtSecret (Infrastructure/SecretBox.cs).
+    $backup = Get-Content -LiteralPath (Join-Path $BackupRoot 'configuration.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $secrets = @(foreach ($app in @($backup.App,$Config.Config.App)) {
+        if ($app.PSObject.Properties['JwtSecret']) { [string]$app.JwtSecret } else { '' }
+    })
+    if ($secrets[0] -and [string]::Equals($secrets[0],$secrets[1],[StringComparison]::Ordinal)) { return }
+    if (!$AcceptNewJwtSecret) {
+        throw 'App.JwtSecret in the restore configuration differs from the one in the backup (configuration.json), so the restored SMTP authorization code and IPMS password could not be decrypted. Copy the original value, or pass -AcceptNewJwtSecret and enter both again after the restore.'
+    }
+    Write-Warning 'App.JwtSecret differs from the backup: enter the SMTP authorization code and the IPMS password again on their settings pages after the restore. Everyone has to sign in again.'
+}
+function Assert-YfReusedOemStorage($CurrentConfig,$TargetConfig,[switch]$CurrentDatabaseUnavailable) {
+    if (!$TargetConfig.OemStorage) { throw 'ReuseOemStorage requires App.OemStorageRoot in the restore configuration.' }
+    if (!(Test-Path -LiteralPath $TargetConfig.OemStorage -PathType Container)) { throw 'The current OEM storage directory is missing.' }
+    if ($CurrentDatabaseUnavailable) {
+        # The effective root is recorded in the database that cannot be read, and the configured one may be outdated.
+        # A wrong root would mark every OEM file as missing for good, so it must at least hold OEM content.
+        if (!@('available','quarantine' | Where-Object { Test-Path -LiteralPath (Join-Path $TargetConfig.OemStorage $_) -PathType Container }).Count) {
+            throw 'App.OemStorageRoot in the restore configuration holds no OEM files (no available or quarantine folder). Name the OEM directory the site used last.'
+        }
+    } elseif (!$CurrentConfig.OemStorage -or ![string]::Equals($CurrentConfig.OemStorage,$TargetConfig.OemStorage,[StringComparison]::OrdinalIgnoreCase)) {
+        throw 'ReuseOemStorage requires the restore configuration to keep the current App.OemStorageRoot.'
+    }
+}
 function Get-YfMySqlMajorMinor([string]$VersionText) {
     # "mysqldump  Ver 8.0.36 for Win64", "mysqldump  Ver 10.13 Distrib 5.7.44, for Win64", "5.7.44-log"
     $match = [regex]::Match([string]$VersionText,'Distrib\s+(\d+)\.(\d+)')
@@ -868,6 +938,66 @@ function Undo-YfOemMoves([Collections.Generic.List[object]]$Moves) {
     }
     if ($failed) { throw "$failed OEM item(s) could not be moved back." }
 }
+function Initialize-YfDefinerFilter {
+    if ('YfSqlDefinerFilter' -as [type]) { return }
+    Add-Type -TypeDefinition @'
+using System;
+using System.IO;
+using System.Text;
+using System.Text.RegularExpressions;
+public static class YfSqlDefinerFilter
+{
+    // Latin-1 maps every byte to one character and back, so nothing but the clause can change.
+    static readonly Encoding Latin1 = Encoding.GetEncoding(28591);
+    static readonly Regex Clause = new Regex(
+        @"^(CREATE |(?:/\*!\d+ CREATE\*/ )?/\*!\d+ )DEFINER=`(?:[^`]|``)*`@`(?:[^`]|``)*` ?", RegexOptions.CultureInvariant);
+
+    // mysqldump starts each such statement on its own line and escapes line breaks inside data.
+    public static int Copy(Stream input, Stream output)
+    {
+        byte[] buffer = new byte[1 << 20];
+        MemoryStream line = null;
+        bool lineStart = true;
+        int removed = 0, read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            int position = 0;
+            while (position < read)
+            {
+                if (lineStart) line = buffer[position] == (byte)'/' || buffer[position] == (byte)'C' ? new MemoryStream() : null;
+                int newline = Array.IndexOf(buffer, (byte)'\n', position, read - position);
+                int end = newline < 0 ? read : newline + 1;
+                (line ?? output).Write(buffer, position, end - position);
+                position = end;
+                lineStart = newline >= 0;
+                if (lineStart && line != null) removed += Write(line, output);
+            }
+        }
+        if (!lineStart && line != null) removed += Write(line, output);
+        return removed;
+    }
+
+    static int Write(MemoryStream line, Stream output)
+    {
+        byte[] bytes = line.ToArray();
+        string text = Latin1.GetString(bytes);
+        string cleaned = Clause.Replace(text, "$1");
+        if (cleaned.Length == text.Length) { output.Write(bytes, 0, bytes.Length); return 0; }
+        bytes = Latin1.GetBytes(cleaned);
+        output.Write(bytes, 0, bytes.Length);
+        return 1;
+    }
+}
+'@
+}
+function Get-YfImportError([string]$Stderr) {
+    # Keeps the error number, line and reason; quoted parts may hold business data or account names.
+    $match = [regex]::Match($Stderr,'(?m)^ERROR \d+.*$')
+    if (!$match.Success) { return 'mysql reported no error message.' }
+    $text = [regex]::Replace($match.Value.Trim(),"'.*'?","'...'")
+    if ($match.Value -match "'[^']*'([^']*)$") { $text += $Matches[1].TrimEnd() }
+    return $text
+}
 function Restore-YfBackup([string]$BackupRoot,$Config,[string]$NewApplicationRoot,[string]$MySql,[switch]$ReuseOemStorage,
     [Collections.Generic.List[object]]$OemMoves = (New-Object 'Collections.Generic.List[object]')) {
     $BackupRoot = Get-YfFullPath $BackupRoot
@@ -895,6 +1025,7 @@ function Restore-YfBackup([string]$BackupRoot,$Config,[string]$NewApplicationRoo
         $probe=Invoke-YfNativeCapture $MySql @("--defaults-file=$defaults",'--batch','--skip-column-names',"--database=$($Config.Database)",'--execute=SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE())+(SELECT COUNT(*) FROM information_schema.routines WHERE routine_schema=DATABASE())+(SELECT COUNT(*) FROM information_schema.events WHERE event_schema=DATABASE())') (Join-Path $scratch 'probe.stderr.log')
         $count=@($probe.Output)
         if ($probe.ExitCode -ne 0 -or $count.Count -ne 1 -or $count[0].Trim() -ne '0') { throw 'Restore requires an existing empty database; no data was overwritten.' }
+        Initialize-YfDefinerFilter
         # Stream SQL bytes without shell parsing or embedding credentials in arguments.
         $start = New-Object Diagnostics.ProcessStartInfo
         $start.FileName = (Get-Command $MySql -ErrorAction Stop).Source
@@ -911,11 +1042,21 @@ function Restore-YfBackup([string]$BackupRoot,$Config,[string]$NewApplicationRoo
             $stdout = $process.StandardOutput.ReadToEndAsync()
             $stderr = $process.StandardError.ReadToEndAsync()
             $inputFile = [IO.File]::OpenRead((Join-Path $BackupRoot 'database.sql'))
-            try { $inputFile.CopyTo($process.StandardInput.BaseStream) } finally { $inputFile.Dispose(); $process.StandardInput.Close() }
+            $streamError = $null
+            # Triggers, routines, events and views then belong to the account that restores them, which is the one the
+            # application uses: the original account may not exist here, and naming another one needs extra privileges.
+            try { $definers = [YfSqlDefinerFilter]::Copy($inputFile,$process.StandardInput.BaseStream) } catch { $streamError = $_ }
+            finally {
+                $inputFile.Dispose()
+                try { $process.StandardInput.Close() } catch { if (!$streamError) { $streamError = $_ } }
+            }
             $process.WaitForExit()
             $null = $stdout.GetAwaiter().GetResult()
-            $null = $stderr.GetAwaiter().GetResult()
-            if ($process.ExitCode -ne 0) { throw 'Database import failed. The new database may be partial; the original database is unchanged.' }
+            $importError = $stderr.GetAwaiter().GetResult()
+            # mysql stops at the first error, which also breaks the pipe: its own message is the useful one.
+            if ($process.ExitCode -ne 0) { throw "Database import failed: $(Get-YfImportError $importError) The new database may be partial; the original database is unchanged." }
+            if ($streamError) { throw $streamError }
+            if ($definers) { Write-Host "$definers trigger, routine, event or view definition(s) now belong to the restoring database account." }
         } finally { $process.Dispose() }
         $oemTableProbe = Invoke-YfNativeCapture $MySql @("--defaults-file=$defaults",'--batch','--skip-column-names',"--database=$($Config.Database)","--execute=SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='system_configs'") (Join-Path $scratch 'oem-probe.stderr.log')
         if ($oemTableProbe.ExitCode -ne 0 -or @($oemTableProbe.Output).Count -ne 1) { throw 'Unable to inspect the restored database for OEM reconciliation.' }

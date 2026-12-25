@@ -252,6 +252,9 @@ with tempfile.TemporaryDirectory(prefix="yf_dotnet_release_", dir=test_temp_root
     environment = {node.get("name"): node.get("value") for node in asp.findall("environmentVariables/environmentVariable")}
     if any(environment.get(name) != "Production" for name in ("ASPNETCORE_ENVIRONMENT", "DOTNET_ENVIRONMENT")):
         raise RuntimeError("Published IIS configuration must select Production")
+    limits = web_config.find(".//security/requestFiltering/requestLimits")
+    if limits is None or limits.get("maxAllowedContentLength") != "67108864":
+        raise RuntimeError("Published IIS configuration must accept the application's 64 MiB request bodies")
     for path in package.rglob("*"):
         if path.is_file() and (path.name.lower() in ("appsettings.local.json", "secrets.json", ".env") or path.suffix.lower() in (".pfx", ".p12", ".key")):
             raise RuntimeError("Unexpected private file")

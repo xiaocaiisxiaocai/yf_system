@@ -1,5 +1,11 @@
 # 项目踩坑记录
 
+## 部署脚本自测在非管理员终端里跑不完（2026-12-24）
+
+- 现象：`test-deploy-security.ps1` 停在 “storage and log directory ACL” 之后，报 `Access to the path … acl-directory is denied`；`test-maintenance.py` 在 Python 3.14 下一开始就报 `SeSecurityPrivilege`。
+- 根因：用例把目录权限收紧为只有 SYSTEM、Administrators 和应用池身份，未提升的终端随即失去访问；Python 3.14 的临时目录自带受保护权限，未提升时不能再改。两者都与被测脚本无关。
+- 规避：用管理员 Windows PowerShell 5.1 运行，或看 CI 的 `deploy-security`（每个 PR）与 `maintenance`（每周和手动）任务。失败留下的 `.artifacts/tests/tmp/yf-deploy-security-*` 用 `icacls <目录> /reset /T` 后即可删除。
+
 ## `maintain-iis.ps1 Restore` 部署的是备份里的旧程序（2026-12-24）
 
 - 现象：只在应用代码里加恢复保护，用现有备份恢复时不起作用，旧程序启动后照样删掉恢复点之后的 ODM/OEMA 文件。

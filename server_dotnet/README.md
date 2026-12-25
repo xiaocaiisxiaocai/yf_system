@@ -273,7 +273,7 @@ powershell -ExecutionPolicy Bypass -File .\scripts\publish-iis.ps1
   -MySql 'C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe'
 ```
 
-Restore 的新数据库名必须不同于当前数据库，执行前由 DBA 确认其中表、routines、events 全部为空；新程序目录、新存储和新外部配置也必须与当前资源及备份互相独立。恢复沿用备份内程序和 schema，不能同时传 `-MigrateDatabase`，并且恢复配置必须保持当前站点完全相同的 HTTPS origin。恢复配置必须沿用备份中外部配置的 `App:JwtSecret`：数据库内 SMTP 授权码按该密钥派生加密，已签发令牌也依赖它；换用新密钥会导致授权码无法解密（需在页面重填），所有登录会话失效。备份包含外部配置、数据库、程序和存储，也包含密钥与业务数据，必须在网站目录之外使用受限 ACL 和加密备份介质保护，禁止提交版本库或长期放在普通共享目录。
+Restore 的新数据库名必须不同于当前数据库，执行前由 DBA 确认其中表、routines、events 全部为空；新程序目录、新存储和新外部配置也必须与当前资源及备份互相独立。恢复沿用备份内程序和 schema，不能同时传 `-MigrateDatabase`，并且恢复配置必须保持当前站点完全相同的 HTTPS origin。恢复配置必须沿用备份中外部配置的 `App:JwtSecret`：数据库内 SMTP 授权码按该密钥派生加密，已签发令牌也依赖它；脚本会比对，不一致时拒绝恢复；确需换用新密钥时传 `-AcceptNewJwtSecret`，之后授权码和 IPMS 密码无法解密（需在页面重填），所有登录会话失效。当前数据库已丢失或损坏时传 `-CurrentDatabaseUnavailable`。备份包含外部配置、数据库、程序和存储，也包含密钥与业务数据，必须在网站目录之外使用受限 ACL 和加密备份介质保护，禁止提交版本库或长期放在普通共享目录。
 
 维护期间脚本只停止该命名站点的专属应用池，并等待其 worker 全部退出；它不能排除其他 IIS 站点、服务、计划任务或远程实例写同一数据库和存储，管理员必须在维护窗口前停止所有外部写入者。任一步骤或恢复启动后的 HTTPS `/health` 检查失败，应用池保持停止。首次安装同样在启动后探测 `/health`（`App.AutoInitializeDatabase` 不为 `true` 或传 `-SkipHealthCheck` 时跳过并警告）：应用级启动失败（如 IIS 500.30、配置或迁移历史校验不通过）会使安装失败并按安装回滚路径删除本次创建的站点和应用池。旧数据库、协作存储和程序不会被删除，新数据库导入失败时可能留有部分数据；调查后换新的空目标重试。用 `-ReuseOemStorage` 沿用当前 OEM 根时，恢复出的数据库不认识的 OEM 文件不会删除，而是移到 OEM 根下的 `restore-orphans\`（见发布包内 `README.md` 的 Restore 一节）。完整参数、路径隔离、回退和灾难恢复步骤见发布包内 `README.md`。新机器必须先用备份对应版本的 `install-iis.ps1` 创建同名站点，再运行 Restore；该流程不承诺从裸机一键恢复。
 

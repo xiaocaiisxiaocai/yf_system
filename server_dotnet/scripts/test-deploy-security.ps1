@@ -629,6 +629,114 @@ try {
         throw 'Restore does not set unknown OEM files aside before the site switches, or does not undo it on failure.'
     }
     Write-Output 'PASS restore sets OEM files aside before the restored application can start'
+
+    # Restore checks that must answer before the pool stops.
+    $secretBackup=Join-Path $root 'secret-backup'
+    New-Item -ItemType Directory -Path $secretBackup | Out-Null
+    function New-SecretConfig([string]$Secret) { return [pscustomobject]@{Config=[pscustomobject]@{App=[pscustomobject]@{JwtSecret=$Secret}}} }
+    Write-YfJson (Join-Path $secretBackup 'configuration.json') ([ordered]@{App=[ordered]@{JwtSecret='Fixture-original-secret-0123456789'}})
+    Assert-YfRestoreSecret $secretBackup (New-SecretConfig 'Fixture-original-secret-0123456789')
+    foreach ($changed in @('fixture-original-secret-0123456789','')) {
+        $secretMessage=$null
+        try { Assert-YfRestoreSecret $secretBackup (New-SecretConfig $changed) } catch { $secretMessage=$_.Exception.Message }
+        if (!$secretMessage -or $secretMessage -notmatch 'AcceptNewJwtSecret' -or $secretMessage -match '0123456789') {
+            throw 'A changed App.JwtSecret was accepted, or the refusal printed it.'
+        }
+    }
+    Assert-YfRestoreSecret $secretBackup (New-SecretConfig 'another-secret') -AcceptNewJwtSecret 3>$null
+    Write-YfJson (Join-Path $secretBackup 'configuration.json') ([ordered]@{App=[ordered]@{CookieSecure=$true}})
+    Reject { Assert-YfRestoreSecret $secretBackup (New-SecretConfig '') } 'backup without a JWT secret refused' 'App.JwtSecret'
+    Write-Output 'PASS restore refuses another App.JwtSecret unless it is accepted explicitly, and never prints it'
+
+    $emptyOem=Join-Path $root 'empty-oem'
+    New-Item -ItemType Directory -Path $emptyOem | Out-Null
+    $liveOem=[pscustomobject]@{OemStorage=$restoreRoot}
+    $outdatedOem=[pscustomobject]@{OemStorage=$emptyOem}
+    Assert-YfReusedOemStorage $liveOem $liveOem
+    Reject { Assert-YfReusedOemStorage $liveOem $outdatedOem } 'reuse of another OEM root refused' 'keep the current App.OemStorageRoot'
+    Assert-YfReusedOemStorage $outdatedOem $liveOem -CurrentDatabaseUnavailable
+    Reject { Assert-YfReusedOemStorage $liveOem $outdatedOem -CurrentDatabaseUnavailable } 'reuse of a root without OEM files refused when the database is lost' 'holds no OEM files'
+    $poolStop=$maintainScript.IndexOf('Stop-WebAppPool -Name $pool',[StringComparison]::Ordinal)
+    foreach ($restoreCheck in @('Assert-YfRestoreSecret $backupRoot $targetConfig','Assert-YfReusedOemStorage $currentConfig $targetConfig',
+            'pass -CurrentDatabaseUnavailable; the pool was not stopped')) {
+        $position=$maintainScript.IndexOf($restoreCheck,[StringComparison]::Ordinal)
+        if ($position -lt 0 -or $position -gt $poolStop) { throw "Restore check is missing or runs after the pool stopped: $restoreCheck" }
+    }
+    Write-Output 'PASS restore works without the current database only when asked to'
+
+    # The import drops DEFINER clauses from definitions and leaves every other byte alone.
+    Initialize-YfDefinerFilter
+    $latin1=[Text.Encoding]::GetEncoding(28591)
+    $account='DEFINER=`old``name`@`10.0.0.%`'
+    $filterCases=@(
+        @("/*!50003 CREATE*/ /*!50017 $account*/ /*!50003 TRIGGER t BEFORE INSERT ON a`n","/*!50003 CREATE*/ /*!50017 */ /*!50003 TRIGGER t BEFORE INSERT ON a`n"),
+        @("CREATE $account PROCEDURE ``p``()`n","CREATE PROCEDURE ``p``()`n"),
+        @("/*!50106 CREATE*/ /*!50117 $account*/ /*!50106 EVENT e`n","/*!50106 CREATE*/ /*!50117 */ /*!50106 EVENT e`n"),
+        @("/*!50013 $account SQL SECURITY DEFINER */`n","/*!50013 SQL SECURITY DEFINER */`n")
+    )
+    $untouched="INSERT INTO a VALUES (1,'\nCREATE $account PROCEDURE');`r`n  SELECT 'CREATE $account ';`n"+(-join (128..255 | ForEach-Object { [char]$_ }))+"`n/*!40101 SET NAMES utf8mb4 */;`nCREATE TABLE a(id INT)"
+    $filterInput=$latin1.GetBytes((@($filterCases | ForEach-Object { $_[0] }) -join '')+$untouched)
+    $filterExpected=$latin1.GetBytes((@($filterCases | ForEach-Object { $_[1] }) -join '')+$untouched)
+    $filterOutput=New-Object IO.MemoryStream
+    $filterSource=New-Object IO.MemoryStream (,$filterInput)
+    $filtered=[YfSqlDefinerFilter]::Copy($filterSource,$filterOutput)
+    if ($filtered -ne $filterCases.Count -or [Convert]::ToBase64String($filterOutput.ToArray()) -ne [Convert]::ToBase64String($filterExpected)) {
+        throw "DEFINER filter changed $filtered statement(s) or other bytes: $($latin1.GetString($filterOutput.ToArray()))"
+    }
+    # A definition that spans two read buffers.
+    $padding='-- '+('x'*((1 -shl 20)-20))+"`n"
+    $filterOutput=New-Object IO.MemoryStream
+    $filterSource=New-Object IO.MemoryStream (,$latin1.GetBytes($padding+$filterCases[1][0]))
+    if ([YfSqlDefinerFilter]::Copy($filterSource,$filterOutput) -ne 1 -or $latin1.GetString($filterOutput.ToArray()) -ne $padding+$filterCases[1][1]) {
+        throw 'DEFINER filter missed a definition split across two reads.'
+    }
+    Write-Output 'PASS restored definitions lose their DEFINER and data bytes stay exact'
+    $importErrors=@(
+        @("mysql: [Warning] notice`r`nERROR 1227 (42000) at line 12: Access denied; you need the SUPER privilege`r`n",'ERROR 1227 (42000) at line 12: Access denied; you need the SUPER privilege'),
+        @("ERROR 1062 (23000) at line 3: Duplicate entry 'secret'value' for key 'users.uk'","ERROR 1062 (23000) at line 3: Duplicate entry '...'"),
+        @("ERROR 1045 (28000): Access denied for user 'app'@'host' (using password: YES)","ERROR 1045 (28000): Access denied for user '...' (using password: YES)"),
+        @("ERROR 1064 (42000) at line 9: near 'secret`nvalue' at line 1","ERROR 1064 (42000) at line 9: near '...'"),
+        @('','mysql reported no error message.')
+    )
+    foreach ($case in $importErrors) {
+        $reported=Get-YfImportError $case[0]
+        if ($reported -cne $case[1]) { throw "Import error was reported as '$reported' instead of '$($case[1])'." }
+    }
+    Write-Output 'PASS import errors keep the reason and mask quoted values'
+
+    if (@(Get-YfBackgroundHostingWarnings 'site' 'pool' $true ([TimeSpan]::Zero) $true).Count) { throw 'A correctly configured site was warned about.' }
+    $hosting=@(Get-YfBackgroundHostingWarnings 'site' 'pool' $false ([TimeSpan]::FromMinutes(20)) $false)
+    if ($hosting.Count -ne 3 -or $hosting[0] -notmatch 'startMode -Value AlwaysRunning' -or $hosting[1] -notmatch '00:20:00.*idleTimeout' -or
+        $hosting[2] -notmatch 'preloadEnabled -Value \$true') { throw 'Hosting settings that stop background jobs were not reported with their fix.' }
+    Write-Output 'PASS maintenance reports IIS settings that stop background jobs'
+
+    foreach ($pass in 1..2) { Set-YfWebConfigRequestLimit $webConfig }
+    [xml]$limited=Get-Content -LiteralPath $webConfig -Raw -Encoding UTF8
+    $limits=@($limited.SelectNodes('/configuration/location/system.webServer/security/requestFiltering/requestLimits'))
+    if ($limits.Count -ne 1 -or $limits[0].GetAttribute('maxAllowedContentLength') -ne '67108864' -or @($limited.SelectNodes('//security')).Count -ne 1 -or
+        $installScript.IndexOf('-Name maxAllowedContentLength -Value 67108864',[StringComparison]::Ordinal) -lt 0 -or
+        $publishScript.IndexOf('Set-YfWebConfigRequestLimit $webConfigPath',[StringComparison]::Ordinal) -lt 0 -or
+        $maintainScript.IndexOf('Set-YfWebConfigRequestLimit (Join-Path $Root ''web.config'')',[StringComparison]::Ordinal) -lt 0) {
+        throw 'The packaged and installed IIS request limits do not match the application limit.'
+    }
+    Assert-YfPublishedConfig $webConfigRoot -AllowConfigPath
+    Write-Output 'PASS published web.config accepts the 64 MiB bodies the application accepts'
+
+    $rollbackWait=$installScript.IndexOf('Wait-YfPoolStopped $AppPoolName',[StringComparison]::Ordinal)
+    if ($rollbackWait -lt 0 -or $rollbackWait -gt $installScript.IndexOf('Remove-WebAppPool -Name $AppPoolName',[StringComparison]::Ordinal) -or
+        $rollbackWait -gt $installScript.IndexOf('foreach ($target in $copiedTargets)',[StringComparison]::Ordinal)) {
+        throw 'Installer rollback removes the pool or files before the worker process exited.'
+    }
+    & {
+        $script:poolPolls=0
+        function Get-WebAppPoolState([string]$Name) { return [pscustomobject]@{Value='Stopped'} }
+        function Test-YfWorkersStopped([string]$Pool) { $script:poolPolls++; return $script:poolPolls -ge 3 }
+        Wait-YfPoolStopped 'pool' 'too slow' 30
+        if ($script:poolPolls -ne 3) { throw 'The wait did not last until the worker process exited.' }
+        function Test-YfWorkersStopped([string]$Pool) { return $false }
+        Reject { Wait-YfPoolStopped 'pool' 'worker still running' 0 } 'a worker process that never exits ends the wait' 'worker still running'
+    }
+    Write-Output 'PASS rollback and maintenance wait for the worker process, not only for the pool state'
 } finally {
     if (Test-Path -LiteralPath $root) {
         $resolved=[IO.Path]::GetFullPath($root)

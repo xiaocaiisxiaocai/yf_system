@@ -245,7 +245,11 @@ try {
     }
     if ($createdPool -or (Test-Path "IIS:\AppPools\$AppPoolName")) {
         try {
-            if ((Get-WebAppPoolState -Name $AppPoolName -ErrorAction SilentlyContinue).Value -eq 'Started') { Stop-WebAppPool -Name $AppPoolName }
+            if ((Get-WebAppPoolState -Name $AppPoolName -ErrorAction SilentlyContinue).Value -in @('Started','Starting')) { Stop-WebAppPool -Name $AppPoolName }
+            # The worker keeps the copied files and logs open until it exits, so they could not be removed below.
+            Wait-YfPoolStopped $AppPoolName 'The worker process did not exit.' 60
+        } catch { $cleanupErrors += 'worker process' }
+        try {
             Remove-WebAppPool -Name $AppPoolName
         } catch { $cleanupErrors += 'application pool' }
     }
