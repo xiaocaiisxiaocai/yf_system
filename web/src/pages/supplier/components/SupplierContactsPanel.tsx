@@ -6,6 +6,7 @@ import ResizableTable from '../../../components/ResizableTable'
 import { IconPlus } from '@arco-design/web-react/icon'
 import http, { type QuietRequestConfig } from '../../../api/client'
 import { isVersionConflict } from '../../../api/versionConflict'
+import { REBASED_MESSAGE, rebaseForm } from '../../../utils/rebaseForm'
 import { actionSlots } from '../../../components/ActionSlots'
 import DangerPopconfirm from '../../../components/DangerPopconfirm'
 import { type ApiResponses, type SupplierContact } from '../../../api/types'
@@ -81,7 +82,8 @@ export function SupplierContactsPanel({ supplier, refreshVersion = 0 }: Supplier
       setSaving(true)
       const payload = { name: values.name.trim(), email: values.email.trim(), sortNo: values.sortNo ?? 0 }
       if (editing) {
-        await http.put<ApiResponses['PUT /admin/supplier-contacts/{id}']>(`/admin/supplier-contacts/${editing.id}`, { ...payload, expectedVersion: editing.version })
+        await http.put<ApiResponses['PUT /admin/supplier-contacts/{id}']>(`/admin/supplier-contacts/${editing.id}`, { ...payload, expectedVersion: editing.version },
+          { quietVersionConflict: true } as QuietRequestConfig)
         Message.success('联络人已更新')
       } else {
         await http.post<ApiResponses['POST /admin/suppliers/{id}/contacts']>(`/admin/suppliers/${supplierId}/contacts`, payload)
@@ -91,7 +93,16 @@ export function SupplierContactsPanel({ supplier, refreshVersion = 0 }: Supplier
       void load()
     } catch (error) {
       // 请求层已提示错误；保留对话框和输入，便于修正后重试。
-      if (isVersionConflict(error)) void load()
+      if (!editing || !isVersionConflict(error)) return
+      void load()
+      const rows = await http.get<ApiResponses['GET /admin/suppliers/{id}/contacts']>(`/admin/suppliers/${supplierId}/contacts`)
+        .then((response) => response.data as SupplierContact[], () => [])
+      const latest = rows.find((row) => row.id === editing.id)
+      if (!latest) { setEditOpen(false); return }
+      rebaseForm(form, { name: editing.name, email: editing.email, sortNo: editing.sortNo },
+        { name: latest.name, email: latest.email, sortNo: latest.sortNo })
+      setEditing(latest)
+      Message.warning(REBASED_MESSAGE)
     } finally {
       saveInFlight.current = false
       setSaving(false)

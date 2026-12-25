@@ -5,6 +5,8 @@ import {
 import { IconPlus } from '@arco-design/web-react/icon'
 import http from '../../api/client'
 import { isVersionConflict } from '../../api/versionConflict'
+import type { QuietRequestConfig } from '../../api/client'
+import { REBASED_MESSAGE, rebaseForm } from '../../utils/rebaseForm'
 import DangerPopconfirm from '../../components/DangerPopconfirm'
 import { useAuth } from '../../store/auth'
 import { fmtTime } from '../../api/types'
@@ -311,7 +313,8 @@ export default function SupplierList() {
       if (!values) return
       setSaving(true)
       if (editing) {
-        await http.put<ApiResponses['PUT /admin/suppliers/{id}']>(`/admin/suppliers/${editing.id}`, { ...values, expectedVersion: editing.version })
+        await http.put<ApiResponses['PUT /admin/suppliers/{id}']>(`/admin/suppliers/${editing.id}`, { ...values, expectedVersion: editing.version },
+          { quietVersionConflict: true } as QuietRequestConfig)
         Message.success('供应商已更新')
       } else {
         const response = await http.post<ApiResponses['POST /admin/suppliers']>('/admin/suppliers', values)
@@ -322,8 +325,14 @@ export default function SupplierList() {
       setEditOpen(false)
       load()
     } catch (error) {
-      if (isVersionConflict(error)) load()
-      else throw error
+      if (!editing || !isVersionConflict(error)) throw error
+      load()
+      try {
+        const latest = (await http.get<ApiResponses['GET /admin/suppliers/{id}']>(`/admin/suppliers/${editing.id}`)).data as Supplier
+        rebaseForm(form, { name: editing.name, remark: editing.remark }, { name: latest.name, remark: latest.remark })
+        setEditing(latest)
+        Message.warning(REBASED_MESSAGE)
+      } catch { setEditOpen(false) /* 请求层已提示，例如该供应商已被删除 */ }
     } finally {
       saveInFlight.current = false
       setSaving(false)

@@ -5,6 +5,7 @@ import { createChunkHasher, fileMd5, type ChunkHasher } from '../../api/file-has
 import { fmtSize } from '../../api/types'
 import { oemRequestError } from '../api/requestError'
 import { isQuietRequestError } from '../../api/quietRequest'
+import { waitOutRateLimit } from '../../utils/waitOutRateLimit'
 import { useOem } from '../OemContext'
 import { acceptAttribute, splitSupported, unsupportedMessage } from '../../utils/uploadExtensions'
 import { retainActiveUpload } from '../../components/uploadActivity'
@@ -18,6 +19,8 @@ interface Entry {
   phase: Phase
   percent: number
   error?: string
+  /** 超过每分钟上传限次，正在等下一轮。 */
+  throttled?: boolean
   md5?: string
   session?: {
     id: string
@@ -228,7 +231,11 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
           }
           if (!session) {
             patch(key, { phase: 'uploading', error: undefined, percent: 0 })
-            const init = await api.initUpload(draftId, { fileName: file.name, fileSize: file.size, fileMd5: md5 }, signal)
+            const body = { fileName: file.name, fileSize: file.size, fileMd5: md5 }
+            const init = await waitOutRateLimit(
+              () => api.initUpload(draftId, body, signal, { quietNetworkError: true }),
+              () => patch(key, { throttled: true }), (ms) => wait(ms, signal))
+            patch(key, { throttled: false })
             if (signal.aborted) {
               void api.abortUpload(init.sessionId).catch(() => undefined)
               return false
@@ -403,7 +410,7 @@ const OemUploader = forwardRef<OemUploaderHandle, Props>(function OemUploader({
   const label = (entry: Entry) => ({
     queued: '等待提交',
     hashing: entry.percent > 0 ? `正在校验文件 ${entry.percent}%` : '正在校验文件…',
-    uploading: `上传中 ${entry.percent}%`,
+    uploading: entry.throttled ? '文件较多，稍后自动继续…' : `上传中 ${entry.percent}%`,
     merging: '服务端合并中…',
     cancelling: '正在取消上传…',
     done: '上传完成',

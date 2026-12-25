@@ -153,7 +153,8 @@ describe('ODM/OEMA 上传队列的中止与失效会话', () => {
 
     act(() => { resolveMd5('md5-value') })
     await waitFor(() => expect(putChunk).toHaveBeenCalledTimes(1))
-    expect(api.initUpload).toHaveBeenCalledWith(41, expect.objectContaining({ fileName: '大文件.pdf', fileMd5: 'md5-value' }), expect.any(AbortSignal))
+    expect(api.initUpload).toHaveBeenCalledWith(41, expect.objectContaining({ fileName: '大文件.pdf', fileMd5: 'md5-value' }), expect.any(AbortSignal),
+      { quietNetworkError: true })
     expect(chunkSignal?.aborted).toBe(false)
 
     await user.click(screen.getByRole('button', { name: '取消「大文件.pdf」' }))

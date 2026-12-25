@@ -179,11 +179,14 @@ export class OemApi {
   /** What this side may do when it starts a send (whether the work order can be skipped when the search finds none). */
   sendOptions = () => this.get<'GET /oem/send-options', Api.OemSendOptionsResponse>('/oem/send-options')
   uploadRules = () => this.get<'GET /oem/upload-rules', { allowedExtensions: string[] }>('/oem/upload-rules')
-  initUpload = (transferId: number, body: UploadInitRequest, signal?: AbortSignal) =>
+  initUpload = (
+    transferId: number, body: UploadInitRequest, signal?: AbortSignal,
+    quiet: Pick<QuietRequestConfig, 'quietNetworkError'> = {},
+  ) =>
     this.post<'POST /oem/transfers/{id}/uploads/init', UploadInit>(
       `/oem/transfers/${transferId}/uploads/init`,
       body,
-      signal ? { signal } : undefined,
+      { ...quiet, ...(signal && { signal }) } as QuietRequestConfig,
     )
   /**
    * `sha256` is the chunk's lowercase hex SHA-256, sent as `X-Chunk-SHA256` for the server to verify.
@@ -214,8 +217,9 @@ export class OemApi {
       signal,
       ...(onProgress ? { onDownloadProgress: (event) => onProgress(event.loaded) } : {}),
     })).data as Blob
-  startDownload = (fileId: number) =>
-    this.post<'POST /oem/files/{id}/download-sessions', DownloadSession>(`/oem/files/${fileId}/download-sessions`)
+  startDownload = (fileId: number, quiet?: Pick<QuietRequestConfig, 'quietNetworkError'>) =>
+    this.post<'POST /oem/files/{id}/download-sessions', DownloadSession>(`/oem/files/${fileId}/download-sessions`,
+      undefined, quiet as QuietRequestConfig | undefined)
 
   // Approvals
   pendingApprovals = (params: { page?: number; pageSize?: number } = {}) =>

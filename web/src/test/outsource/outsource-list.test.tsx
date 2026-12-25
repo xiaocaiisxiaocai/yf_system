@@ -548,7 +548,7 @@ describe('外发工令页面', () => {
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/1', {
       vendorId: 1, typeId: 5, status: 'PAUSED', remark: '', expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
-    }))
+    }, { quietVersionConflict: true }))
   })
 
   it('转迅得电控列位于冻结列之后，显示签名与时间，管理员也没有编辑入口', async () => {
@@ -601,7 +601,7 @@ describe('外发工令页面', () => {
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/1', {
       vendorId: 2, typeId: 6, status: 'PAUSED', remark: '', expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
-    }))
+    }, { quietVersionConflict: true }))
   })
 
   it('类型不在字典中的记录要先选择外发类型才能保存', async () => {
@@ -1147,7 +1147,7 @@ describe('外发工令页面', () => {
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/1', {
       vendorId: 1, typeId: 5, status: 'PAUSED', remark: '内部备注',
       values: { hasRobotV: 'false' }, expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
-    }))
+    }, { quietVersionConflict: true }))
   })
 
   it('编辑与发送是两个权限：只能编辑的看不到发送邮件，只能发送的可以勾选发送但不能编辑', async () => {

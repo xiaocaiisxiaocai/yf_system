@@ -68,6 +68,8 @@ public sealed class OemFileValidationService(
                 // One job that keeps failing must not block the others behind it.
                 backoff.Failed(jobId);
                 logger.LogError(error, "OEM validation job {JobId} failed; it is retried later.", jobId);
+                // Without this the job stays RUNNING, and its transfer "processing", until the size-scaled lease expires.
+                if (claim is not null) await ReleaseAsync(claim);
             }
         }
         return processed;
@@ -174,10 +176,10 @@ public sealed class OemFileValidationService(
     }
 
     /// <summary>
-    /// Returns a claimed job to PENDING when the worker stops, so it is picked up right after
-    /// a restart. Fencing is preserved: nothing changes unless this worker still holds the
+    /// Returns a claimed job to PENDING when the worker stops or the attempt fails, so it is not held
+    /// until the lease expires. Fencing is preserved: nothing changes unless this worker still holds the
     /// claim, and the version bump invalidates the abandoned attempt. Runs on its own short
-    /// timeout because the worker's token is already cancelled; on failure the lease simply expires.
+    /// timeout because the worker's token may already be cancelled; on failure the lease simply expires.
     /// </summary>
     internal async Task ReleaseAsync(Claim claim)
     {
@@ -203,7 +205,7 @@ public sealed class OemFileValidationService(
         }
         catch (Exception error)
         {
-            logger.LogWarning(error, "OEM validation job {JobId} could not be released on shutdown; it is reclaimed after its lease expires.", claim.JobId);
+            logger.LogWarning(error, "OEM validation job {JobId} could not be released; it is reclaimed after its lease expires.", claim.JobId);
         }
     }
 
@@ -486,13 +488,27 @@ public sealed class OemPromotionService(
             logger.LogWarning(error, "OEM promotion {PromotionId} failed.", promotionId);
         }
 
+        try
+        {
+            return await RecordPromotionAsync(claim, failure, lost, ct);
+        }
+        catch
+        {
+            // Fenced by version: a no-op when the result did commit, otherwise the next run need not wait out the lease.
+            await ReleaseAsync(claim);
+            throw;
+        }
+    }
+
+    private async Task<bool> RecordPromotionAsync(OemFilePromotion claim, string? failure, bool lost, CancellationToken ct)
+    {
         await using (var uow = await OemUnitOfWork.BeginAsync(dbFactory, ct))
         {
             // Lock order: transfer → file → promotion (see OemLocks).
             var transferId = await uow.Db.OemTransferFiles.Where(item => item.Id == claim.FileId).Select(item => item.TransferId).SingleAsync(ct);
             var transfer = await OemTransferProgression.LockTransferAsync(uow, transferId, ct);
             var file = await OemLocks.ForUpdate<OemTransferFile>(uow.Db, claim.FileId).SingleAsync(ct);
-            var promotion = await LockAsync(uow, promotionId, ct);
+            var promotion = await LockAsync(uow, claim.Id, ct);
             if (promotion is null || promotion.ConcurrencyVersion != claim.ConcurrencyVersion || promotion.Status != PromotionStatuses.Prepared) return false;
             promotion.LeaseOwner = null;
             promotion.LeaseUntil = null;
@@ -544,7 +560,7 @@ public sealed class OemPromotionService(
         }
     }
 
-    /// <summary>Clears this worker's promotion lease on shutdown (fenced by version) so a restart resumes at once.</summary>
+    /// <summary>Clears this worker's promotion lease (fenced by version) on shutdown or a failed write, so it resumes at once.</summary>
     private async Task ReleaseAsync(OemFilePromotion claim)
     {
         using var timeout = new CancellationTokenSource(OemFileValidationService.ReleaseTimeout);
@@ -561,7 +577,7 @@ public sealed class OemPromotionService(
         }
         catch (Exception error)
         {
-            logger.LogWarning(error, "OEM promotion {PromotionId} could not be released on shutdown; it resumes after its lease expires.", claim.Id);
+            logger.LogWarning(error, "OEM promotion {PromotionId} could not be released; it resumes after its lease expires.", claim.Id);
         }
     }
 
