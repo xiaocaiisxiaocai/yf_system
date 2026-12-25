@@ -2,6 +2,7 @@
 using System.Text.Json.Nodes;
 using Dapper;
 using Yf.Api.Modules.Oem.Policies;
+using Yf.Api.Modules.Oem.Transfers;
 
 namespace Yf.Api.Tests.Oem;
 
@@ -246,5 +247,91 @@ public sealed class OemPolicyTests
         Assert.Equal("7", validation.Single(item => item!["key"]!.GetValue<string>() == OemSettingCatalog.ValidationMaxRetries)!["value"]!.GetValue<string>());
         var notify = (await admin.PutAsync("/api/v1/oem/notify-policies", new { items = new[] { new { key = "oem.notify.event.receipt", value = "true" } } }, ct).Ok()).AsArray();
         Assert.Equal("true", notify.Single(item => item!["key"]!.GetValue<string>() == "oem.notify.event.receipt")!["value"]!.GetValue<string>());
+    }
+
+    [Fact(Timeout = 240_000)]
+    public async Task SavingAPolicyMatchesTheStrategyForEveryModeAndSkipsPurgedTransfers()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var host = await OemTestHost.StartAsync(ct);
+        var admin = await host.LoginAdminAsync(ct);
+        var companyId = (await admin.PostAsync("/api/v1/oem/companies", new { name = "厂商R" }, ct).Ok()).Id();
+        await using var db = await host.OpenAsync(ct);
+        // 71001 pending; 71002 released, one file downloaded and one not; 71003 released with one purged and one lost file;
+        // 71004 released with every file purged.
+        await db.ExecuteAsync("""
+            INSERT INTO oem_transfers(id,direction,oem_company_id,title,lifecycle_status,retention_template_id,retention_mode,
+                sent_at,released_at,files_purged,created_at,updated_at,concurrency_version)
+            SELECT s.id,'INTERNAL_TO_OEM',@companyId,'策略应用',s.status,t.id,'KEEP',s.sent,s.released,s.purged,s.sent,s.sent,5
+            FROM (SELECT 71001 AS id,'SEALED' AS status,UTC_TIMESTAMP(3) - INTERVAL 1 DAY AS sent,NULL AS released,0 AS purged
+                  UNION ALL SELECT 71002,'RELEASED',UTC_TIMESTAMP(3) - INTERVAL 3 DAY,UTC_TIMESTAMP(3) - INTERVAL 2 DAY,0
+                  UNION ALL SELECT 71003,'RELEASED',UTC_TIMESTAMP(3) - INTERVAL 3 DAY,UTC_TIMESTAMP(3) - INTERVAL 2 DAY,0
+                  UNION ALL SELECT 71004,'RELEASED',UTC_TIMESTAMP(3) - INTERVAL 9 DAY,UTC_TIMESTAMP(3) - INTERVAL 8 DAY,1) s
+            JOIN oem_retention_templates t ON t.mode='KEEP';
+            INSERT INTO oem_transfer_files(id,transfer_id,original_name,stored_name,ext,size_bytes,sha256,storage_path,payload_status,
+                scan_status,first_recipient_download_at,purge_due_at,purge_reason,purge_attempt_count,concurrency_version,created_at,updated_at)
+            SELECT s.id,s.transfer_id,'a.pdf',CONCAT('s',s.id),'pdf',1,REPEAT('a',64),CONCAT('p/',s.id),s.payload,'VALID',s.receipt,s.due,s.reason,
+                0,5,UTC_TIMESTAMP(3),UTC_TIMESTAMP(3)
+            FROM (SELECT 72001 AS id,71001 AS transfer_id,'QUARANTINED' AS payload,NULL AS receipt,NULL AS due,NULL AS reason
+                  UNION ALL SELECT 72002,71002,'AVAILABLE',UTC_TIMESTAMP(3) - INTERVAL 1 DAY,NULL,NULL
+                  UNION ALL SELECT 72003,71002,'AVAILABLE',NULL,NULL,NULL
+                  UNION ALL SELECT 72004,71002,'AVAILABLE',NULL,UTC_TIMESTAMP(3) + INTERVAL 9 DAY,'BLOCKED'
+                  UNION ALL SELECT 72005,71003,'PURGED',NULL,UTC_TIMESTAMP(3) - INTERVAL 1 DAY,'RETENTION'
+                  UNION ALL SELECT 72006,71003,'STORAGE_LOST',NULL,NULL,NULL
+                  UNION ALL SELECT 72007,71004,'PURGED',NULL,UTC_TIMESTAMP(3) - INTERVAL 7 DAY,'RETENTION') s;
+            """, new { companyId });
+        const string UntouchedSql = "SELECT id,purge_due_at,purge_reason,concurrency_version,updated_at FROM oem_transfer_files WHERE id NOT IN(72002,72003) ORDER BY id";
+        const string EndedSql = "SELECT retention_template_id,retention_mode,release_ttl_minutes,expires_at,concurrency_version,updated_at FROM oem_transfers WHERE id=71004";
+        var untouchedFiles = (await db.QueryAsync<(ulong, DateTime?, string?, ulong, DateTime)>(UntouchedSql)).ToArray();
+        var ended = await db.QuerySingleAsync<(ulong, string, uint?, DateTime?, ulong, DateTime)>(EndedSql);
+
+        const uint Day = 24 * 60;
+        // Shorter and longer than the time already passed, so both ends of "earliest" and both sides of now are hit.
+        (string Mode, uint? Ttl, uint? Grace, int Files, int Due)[] policies =
+        [
+            (RetentionModes.AfterRelease, 5 * Day, null, 2, 0),
+            (RetentionModes.AfterFirstReceipt, null, 60, 2, 1),
+            (RetentionModes.FirstReceiptOrDeadline, 10 * Day, 3 * Day, 2, 0),
+            (RetentionModes.FirstReceiptOrDeadline, Day, 3 * Day, 2, 2),
+            (RetentionModes.Keep, null, null, 2, 0),
+        ];
+        var version = 5UL;
+        foreach (var policy in policies)
+        {
+            var body = new { name = $"策略{version}", mode = policy.Mode, releaseTtlMinutes = policy.Ttl, receiptGraceMinutes = policy.Grace };
+            var impact = await admin.PostAsync("/api/v1/oem/retention-templates/impact", body, ct).Ok();
+            Assert.Equal((3, policy.Files, policy.Due),
+                (impact["transfers"]!.GetValue<int>(), impact["files"]!.GetValue<int>(), impact["immediatelyDue"]!.GetValue<int>()));
+            var saved = await admin.PostAsync("/api/v1/oem/retention-templates", body, ct).Ok();
+            version++;
+            // The save reports what the preview promised, and nothing is left to change.
+            var audited = System.Text.Json.Nodes.JsonNode.Parse((await db.QuerySingleAsync<string>(
+                "SELECT detail FROM audit_logs WHERE action='OEM_RETENTION_TEMPLATE_CREATE' ORDER BY id DESC LIMIT 1")))!.ToJsonString();
+            Assert.Contains($"\"files\":{policy.Files}", audited, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains($"\"immediatelyDue\":{policy.Due}", audited, StringComparison.OrdinalIgnoreCase);
+            var after = await admin.PostAsync("/api/v1/oem/retention-templates/impact", body, ct).Ok();
+            Assert.Equal(0, after["transfers"]!.GetValue<int>() + after["files"]!.GetValue<int>());
+
+            var snapshot = new RetentionSnapshot(policy.Mode, policy.Ttl, policy.Grace);
+            var transfers = (await db.QueryAsync<(ulong Id, ulong Template, string Mode, uint? Ttl, uint? Grace, DateTime? Released, DateTime? Expires, ulong Version)>(
+                "SELECT id,retention_template_id,retention_mode,release_ttl_minutes,receipt_grace_minutes,released_at,expires_at,concurrency_version FROM oem_transfers WHERE id IN(71001,71002,71003)")).ToArray();
+            Assert.Equal(3, transfers.Length);
+            Assert.All(transfers, transfer =>
+            {
+                Assert.Equal((saved.Id(), policy.Mode, policy.Ttl, policy.Grace, version),
+                    (transfer.Template, transfer.Mode, transfer.Ttl, transfer.Grace, transfer.Version));
+                Assert.Equal(transfer.Released is DateTime at ? snapshot.Strategy.ExpiresAt(snapshot, at) : null, transfer.Expires);
+            });
+            var released = transfers.Single(transfer => transfer.Id == 71002);
+            foreach (var file in await db.QueryAsync<(DateTime? Receipt, DateTime? Due, string? Reason, ulong Version)>(
+                "SELECT first_recipient_download_at,purge_due_at,purge_reason,concurrency_version FROM oem_transfer_files WHERE id IN(72002,72003)"))
+            {
+                var due = snapshot.Strategy.InitialPurgeDue(snapshot, released.Released!.Value);
+                if (file.Receipt is DateTime receipt) due = snapshot.Strategy.PurgeDueAfterFirstReceipt(snapshot, due, released.Expires, receipt);
+                Assert.Equal((due, due is null ? null : PurgeReasons.Retention), (file.Due, file.Reason));
+            }
+            Assert.Equal(untouchedFiles, (await db.QueryAsync<(ulong, DateTime?, string?, ulong, DateTime)>(UntouchedSql)).ToArray());
+            Assert.Equal(ended, await db.QuerySingleAsync<(ulong, string, uint?, DateTime?, ulong, DateTime)>(EndedSql));
+        }
     }
 }
