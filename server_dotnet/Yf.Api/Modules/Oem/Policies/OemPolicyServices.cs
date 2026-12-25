@@ -127,74 +127,121 @@ public sealed class OemRetentionTemplateService(IDbContextFactory<YfDbContext> d
         ?? throw ApiException.BadRequest("未配置启用的删除策略，请联系管理员");
 
     /// <summary>
-    /// Makes the effective policy apply to every transfer that has not ended, not only to later ones: the snapshot on
-    /// SEALED and RELEASED transfers is replaced, and for RELEASED transfers the expiry and each stored file's purge time
-    /// are recomputed from the release time and the first receipt. Files with another purge reason (blocked, rejected,
-    /// removed...) and files already being purged are left alone. A shorter period can therefore make existing files
-    /// overdue at once, and the purge worker then deletes them. Runs inside the management transaction, which already
-    /// serialises with every OEM business transaction and the purge worker.
+    /// Makes the effective policy apply to every transfer that still has files to keep or delete, not only to later ones:
+    /// the snapshot on SEALED and RELEASED transfers is replaced, and for RELEASED transfers the expiry and each stored
+    /// file's purge time are recomputed from the release time and the first receipt. Transfers whose files are all purged
+    /// keep the policy they ended under. Files with another purge reason (blocked, rejected, removed...) and files already
+    /// being purged are left alone. A shorter period can therefore make existing files overdue at once, and the purge
+    /// worker then deletes them. Runs inside the management transaction, which already serialises with every OEM business
+    /// transaction and the purge worker; every write waits for it, so the rows are updated by set and never loaded.
     /// </summary>
     private static async Task<OemRetentionImpactResponse> ApplyToExistingTransfersAsync(OemUnitOfWork uow, CancellationToken ct)
     {
         var effective = await EffectiveActiveAsync(uow.Db, ct);
-        var impact = await CalculateImpactAsync(uow, effective.Id,
-            new RetentionSnapshot(effective.Mode, effective.ReleaseTtlMinutes, effective.ReceiptGraceMinutes), ct);
-        await uow.Db.SaveChangesAsync(ct);
-        return impact;
+        var snapshot = new RetentionSnapshot(effective.Mode, effective.ReleaseTtlMinutes, effective.ReceiptGraceMinutes);
+        // One statement covers the whole history, so the default 30 seconds could fail the save for good on a large one.
+        uow.Db.Database.SetCommandTimeout(TimeSpan.FromMinutes(5));
+        var now = uow.Now;
+        var files = OutdatedFiles(uow.Db, snapshot);
+        // Counted first: afterwards nothing is outdated any more.
+        var immediatelyDue = await CountImmediatelyDueAsync(files, now, ct);
+        var changedFiles = await files.ExecuteUpdateAsync(setters => setters
+            .SetProperty(row => row.File.PurgeDueAt, row => row.Due)
+            .SetProperty(row => row.File.PurgeReason, row => row.Due == null ? null : PurgeReasons.Retention)
+            .SetProperty(row => row.File.ConcurrencyVersion, row => row.File.ConcurrencyVersion + 1)
+            .SetProperty(row => row.File.UpdatedAt, now), ct);
+        var changedTransfers = await OutdatedTransfers(uow.Db, effective.Id, snapshot).ExecuteUpdateAsync(setters => setters
+            .SetProperty(row => row.Transfer.RetentionTemplateId, effective.Id)
+            .SetProperty(row => row.Transfer.RetentionMode, snapshot.Mode)
+            .SetProperty(row => row.Transfer.ReleaseTtlMinutes, snapshot.ReleaseTtlMinutes)
+            .SetProperty(row => row.Transfer.ReceiptGraceMinutes, snapshot.ReceiptGraceMinutes)
+            .SetProperty(row => row.Transfer.ExpiresAt, row => row.ExpiresAt)
+            .SetProperty(row => row.Transfer.ConcurrencyVersion, row => row.Transfer.ConcurrencyVersion + 1)
+            .SetProperty(row => row.Transfer.UpdatedAt, now), ct);
+        return new(changedTransfers, changedFiles, immediatelyDue);
     }
 
+    /// <summary>What saving would change, from the same two queries the save updates through.</summary>
     private static async Task<OemRetentionImpactResponse> CalculateImpactAsync(
         OemUnitOfWork uow, ulong templateId, RetentionSnapshot snapshot, CancellationToken ct)
     {
-        // Detached entities in a preview allow the file calculation to use the projected transfer expiry.
-        var transfers = await (uow.IsWrite ? uow.Db.OemTransfers.AsQueryable() : uow.Db.OemTransfers.AsNoTracking())
-            .Where(item => item.RetentionMode != null
-                && (item.LifecycleStatus == TransferLifecycle.Sealed || item.LifecycleStatus == TransferLifecycle.Released))
-            .ToArrayAsync(ct);
-        var strategy = snapshot.Strategy;
-        var released = transfers.Where(item => item.LifecycleStatus == TransferLifecycle.Released && item.ReleasedAt is not null)
-            .ToDictionary(item => item.Id);
-        string?[] reasons = [null, PurgeReasons.Retention];
-        string[] stored = [PayloadStatuses.Quarantined, PayloadStatuses.Available];
-        var files = released.Count == 0 ? [] : await (uow.IsWrite ? uow.Db.OemTransferFiles.AsQueryable() : uow.Db.OemTransferFiles.AsNoTracking())
-            .Where(file => stored.Contains(file.PayloadStatus) && reasons.Contains(file.PurgeReason)
-                && uow.Db.OemTransfers.Any(item => item.Id == file.TransferId && item.LifecycleStatus == TransferLifecycle.Released))
-            .ToArrayAsync(ct);
-        var changedTransfers = 0;
-        foreach (var transfer in transfers)
-        {
-            var expiresAt = transfer.LifecycleStatus == TransferLifecycle.Released && transfer.ReleasedAt is DateTime releasedAt
-                ? strategy.ExpiresAt(snapshot, releasedAt) : transfer.ExpiresAt;
-            if (transfer.RetentionTemplateId == templateId && transfer.RetentionMode == snapshot.Mode
-                && transfer.ReleaseTtlMinutes == snapshot.ReleaseTtlMinutes && transfer.ReceiptGraceMinutes == snapshot.ReceiptGraceMinutes
-                && transfer.ExpiresAt == expiresAt) continue;
-            transfer.RetentionTemplateId = templateId;
-            transfer.RetentionMode = snapshot.Mode;
-            transfer.ReleaseTtlMinutes = snapshot.ReleaseTtlMinutes;
-            transfer.ReceiptGraceMinutes = snapshot.ReceiptGraceMinutes;
-            transfer.ExpiresAt = expiresAt;
-            transfer.ConcurrencyVersion++;
-            transfer.UpdatedAt = uow.Now;
-            changedTransfers++;
-        }
-        var changedFiles = 0;
-        var immediatelyDue = 0;
-        foreach (var file in files)
-        {
-            if (!released.TryGetValue(file.TransferId, out var transfer)) continue;
-            var due = strategy.InitialPurgeDue(snapshot, transfer.ReleasedAt!.Value);
-            if (file.FirstRecipientDownloadAt is DateTime firstReceipt)
-                due = strategy.PurgeDueAfterFirstReceipt(snapshot, due, transfer.ExpiresAt, firstReceipt);
-            var reason = due is null ? null : PurgeReasons.Retention;
-            if (file.PurgeDueAt == due && file.PurgeReason == reason) continue;
-            if (due <= uow.Now && (file.PurgeDueAt is null || file.PurgeDueAt > uow.Now)) immediatelyDue++;
-            file.PurgeDueAt = due;
-            file.PurgeReason = reason;
-            file.ConcurrencyVersion++;
-            file.UpdatedAt = uow.Now;
-            changedFiles++;
-        }
-        return new(changedTransfers, changedFiles, immediatelyDue);
+        var files = OutdatedFiles(uow.Db, snapshot);
+        return new(
+            await OutdatedTransfers(uow.Db, templateId, snapshot).CountAsync(ct),
+            await files.CountAsync(ct),
+            await CountImmediatelyDueAsync(files, uow.Now, ct));
+    }
+
+    private static Task<int> CountImmediatelyDueAsync(IQueryable<OutdatedFile> files, DateTime now, CancellationToken ct) =>
+        files.CountAsync(row => row.Due <= now && (row.File.PurgeDueAt == null || row.File.PurgeDueAt > now), ct);
+
+    /// <summary>Submitted or released transfers with at least one file that is not purged. PURGED is terminal, so a skipped transfer never needs the policy again.</summary>
+    private static IQueryable<OemTransfer> InForce(YfDbContext db)
+    {
+        var purged = false; // A parameter, so the listing index can seek on it (see OemTransferReader.InTab).
+        return db.OemTransfers.Where(transfer => transfer.FilesPurged == purged && transfer.RetentionMode != null
+            && (transfer.LifecycleStatus == TransferLifecycle.Sealed || transfer.LifecycleStatus == TransferLifecycle.Released));
+    }
+
+    internal static IQueryable<OutdatedTransfer> OutdatedTransfers(YfDbContext db, ulong templateId, RetentionSnapshot snapshot)
+    {
+        var (mode, ttl, grace) = snapshot;
+        var hasTtl = ttl is not null;
+        double ttlMinutes = ttl ?? 0;
+        return InForce(db)
+            .Select(transfer => new OutdatedTransfer
+            {
+                Transfer = transfer,
+                ExpiresAt = transfer.LifecycleStatus != TransferLifecycle.Released || transfer.ReleasedAt == null ? transfer.ExpiresAt
+                    : hasTtl ? transfer.ReleasedAt.Value.AddMinutes(ttlMinutes) : null,
+            })
+            .Where(row => row.Transfer.RetentionTemplateId != templateId || row.Transfer.RetentionMode != mode
+                || row.Transfer.ReleaseTtlMinutes != ttl || row.Transfer.ReceiptGraceMinutes != grace
+                || row.Transfer.ExpiresAt != row.ExpiresAt);
+    }
+
+    /// <summary>
+    /// Stored files of released transfers whose purge time differs from what the policy gives them. The SQL form of
+    /// <see cref="IRetentionStrategy"/>: a mode only sets the durations it uses, so for every mode the purge time is the
+    /// earlier of "release + period" and "first receipt + grace", each absent when its duration or start is.
+    /// </summary>
+    internal static IQueryable<OutdatedFile> OutdatedFiles(YfDbContext db, RetentionSnapshot snapshot)
+    {
+        var hasTtl = snapshot.ReleaseTtlMinutes is not null;
+        double ttlMinutes = snapshot.ReleaseTtlMinutes ?? 0;
+        var hasGrace = snapshot.ReceiptGraceMinutes is not null;
+        double graceMinutes = snapshot.ReceiptGraceMinutes ?? 0;
+        return db.OemTransferFiles
+            .Where(file => (file.PayloadStatus == PayloadStatuses.Quarantined || file.PayloadStatus == PayloadStatuses.Available)
+                && (file.PurgeReason == null || file.PurgeReason == PurgeReasons.Retention))
+            .Join(InForce(db).Where(transfer => transfer.LifecycleStatus == TransferLifecycle.Released && transfer.ReleasedAt != null),
+                file => file.TransferId, transfer => transfer.Id, (file, transfer) => new
+                {
+                    File = file,
+                    ByRelease = hasTtl ? transfer.ReleasedAt!.Value.AddMinutes(ttlMinutes) : (DateTime?)null,
+                    ByReceipt = hasGrace && file.FirstRecipientDownloadAt != null
+                        ? file.FirstRecipientDownloadAt.Value.AddMinutes(graceMinutes) : (DateTime?)null,
+                })
+            .Select(row => new OutdatedFile
+            {
+                File = row.File,
+                Due = row.ByRelease == null ? row.ByReceipt
+                    : row.ByReceipt == null || row.ByRelease < row.ByReceipt ? row.ByRelease : row.ByReceipt,
+            })
+            .Where(row => row.File.PurgeDueAt != row.Due
+                || (row.Due == null ? row.File.PurgeReason != null : row.File.PurgeReason == null));
+    }
+
+    internal sealed class OutdatedTransfer
+    {
+        public required OemTransfer Transfer { get; init; }
+        public DateTime? ExpiresAt { get; init; }
+    }
+
+    internal sealed class OutdatedFile
+    {
+        public required OemTransferFile File { get; init; }
+        public DateTime? Due { get; init; }
     }
 
     private static Task<OemRetentionTemplate[]> LockAllAsync(OemUnitOfWork uow, CancellationToken ct) =>

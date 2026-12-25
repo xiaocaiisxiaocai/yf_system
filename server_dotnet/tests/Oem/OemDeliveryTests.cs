@@ -309,8 +309,9 @@ public sealed class OemDeliveryTests
         Assert.Equal(1, await host.Service<OemPurgeService>().RunOnceAsync(ct));
 
         // Files that already carry another purge reason are never touched by a policy change.
-        await db.ExecuteAsync("UPDATE oem_transfer_files SET payload_status='AVAILABLE', purged_at=NULL, purge_reason='BLOCKED', purge_due_at=@due WHERE id=@fileId",
-            new { fileId, due = DateTime.UtcNow.AddDays(3) });
+        await db.ExecuteAsync("UPDATE oem_transfer_files SET payload_status='AVAILABLE', purged_at=NULL, purge_reason='BLOCKED', purge_due_at=@due WHERE id=@fileId; " +
+            "UPDATE oem_transfers SET files_purged=0 WHERE id=@transferId",
+            new { fileId, transferId, due = DateTime.UtcNow.AddDays(3) });
         await world.Admin.PutAsync($"/api/v1/oem/retention-templates/{five.Id()}", new
         {
             name = "发布后 5 天", mode = "KEEP", status = "ACTIVE", version = five["version"]!.GetValue<ulong>(),
