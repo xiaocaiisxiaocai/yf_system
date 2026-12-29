@@ -50,4 +50,33 @@ describe('智能日期选择器', () => {
     fireEvent.click(screen.getByText('一周后'))
     expect(change.mock.calls[0][0]).toBe(dayjs().add(7, 'day').format('YYYY-MM-DD'))
   })
+
+  const type = (container: HTMLElement, value: string) =>
+    fireEvent.change(container.querySelector('.arco-picker input') as HTMLElement, { target: { value } })
+
+  it('键入完整有效的日期不按 Enter 就生效，未输完或不存在的日期不提交', () => {
+    const change = vi.fn()
+    const { container } = render(<SmartDatePicker value="2026-12-20" onChange={change} />)
+    open(container)
+    for (const text of ['2026-12-', '2026-12-2', '2026-02-31', '2026/12/25']) type(container, text)
+    expect(change).not.toHaveBeenCalled()
+    type(container, '2026-12-25')
+    expect(change).toHaveBeenCalledOnce()
+    expect(change.mock.calls[0][0]).toBe('2026-12-25')
+  })
+
+  it('键入不可选的日期不提交：past 的未来日期，以及调用方自己禁用的日期', () => {
+    const change = vi.fn()
+    const past = render(<SmartDatePicker kind="past" onChange={change} />)
+    open(past.container)
+    type(past.container, dayjs().add(1, 'day').format('YYYY-MM-DD'))
+    expect(change).not.toHaveBeenCalled()
+    type(past.container, dayjs().format('YYYY-MM-DD'))
+    expect(change).toHaveBeenCalledOnce()
+    past.unmount()
+    const custom = render(<SmartDatePicker disabledDate={(day) => day.year() < 2026} onChange={change} />)
+    open(custom.container)
+    type(custom.container, '2025-12-31')
+    expect(change).toHaveBeenCalledOnce()
+  })
 })

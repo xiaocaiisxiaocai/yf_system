@@ -421,6 +421,9 @@ describe('外发工令页面', () => {
     const day = await readyForPointer(await screen.findByPlaceholderText('选择日期'))
     await user.click(day)
     fireEvent.change(day, { target: { value: '2026-11-25' } })
+    // 键入的日期按 Enter 才筛选：立即应用会在只改到一半时关掉弹层。
+    expect(JSON.stringify(get.mock.calls)).not.toContain('modifiedAt')
+    expect(day).toBeVisible()
     fireEvent.keyDown(day, { key: 'Enter', keyCode: 13 })
     await waitFor(() => expect(get).toHaveBeenCalledWith('/outsource/items', expect.objectContaining({
       params: expect.objectContaining({
