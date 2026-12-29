@@ -299,6 +299,8 @@ public sealed class OutsourceItemTests
         Assert.Equal(["outsourceDate", "remark", "status"], edits.Select(x => x.Field).Order(StringComparer.Ordinal));
         Assert.All(edits, x => Assert.Equal(("EDIT", "采购乙"), (x.Source, x.ActorName)));
         Assert.Equal(("正常", "暂停"), edits.Where(x => x.Field == "status").Select(x => (x.OldValue, x.NewValue)).Single());
+        Assert.Equal(("外发日期", "2026-11-04", "2026-11-08"),
+            edits.Where(x => x.Field == "outsourceDate").Select(x => (x.Label, x.OldValue, x.NewValue)).Single());
         await database.ExecuteAsync($"UPDATE outsource_items SET send_status='SENT' WHERE id={first.Id}", ct);
         var sent = (await service.ListAsync(buyer, Query(vendorId: dingya.Id), 1, 20, 0, ct)).List.Single();
         var noticed = await service.UpdateAsync(buyer, sent.Id, new("2026-11-08", dingya.Id, null, "", "PAUSED", sent.UpdatedAt), ct);
@@ -310,6 +312,15 @@ public sealed class OutsourceItemTests
             null, null, null, null, "CANCELLED"), ct);
         Assert.All(batch.Items, x => Assert.Equal("CANCELLED", x.Status));
         Assert.Equal(new DateOnly(2026, 11, 8), batch.Items.Single(x => x.WorkOrderNo == "21089901").OutsourceDate);
+        // A batch may change the date alone; every row keeps its own history entry (old and new date, who) and audit record.
+        var dated = await service.BatchUpdateAsync(buyer, new(batch.Items.Select(x => new OutsourceItemVersion(x.Id, x.UpdatedAt)).ToArray(),
+            "2026-11-20", null, null, null, null), ct);
+        Assert.All(dated.Items, x => Assert.Equal((new DateOnly(2026, 11, 20), "CANCELLED"), (x.OutsourceDate, x.Status)));
+        foreach (var before in batch.Items)
+        {
+            var change = (await service.ChangesAsync(viewer, before.Id, ct)).Single(x => x.Field == "outsourceDate" && x.NewValue == "2026-11-20");
+            Assert.Equal(("EDIT", "采购乙", before.OutsourceDate.ToString("yyyy-MM-dd")), (change.Source, change.ActorName, change.OldValue));
+        }
         Assert.Equal(400, (await Assert.ThrowsAsync<ApiException>(() =>
             service.BatchUpdateAsync(buyer, new([new(first.Id, DateTime.UtcNow)], null, null, null, null, null), ct))).Status);
 
@@ -365,7 +376,13 @@ public sealed class OutsourceItemTests
             "SELECT action FROM audit_logs WHERE action LIKE 'OUTSOURCE_ITEM_%' ORDER BY id")).ToArray();
         Assert.Equal(2, actions.Count(x => x == "OUTSOURCE_ITEM_IMPORT"));
         Assert.Equal(1, actions.Count(x => x == "OUTSOURCE_ITEM_DELETE"));
-        Assert.Equal(4, actions.Count(x => x == "OUTSOURCE_ITEM_UPDATE"));
+        Assert.Equal(6, actions.Count(x => x == "OUTSOURCE_ITEM_UPDATE"));
+        // The batch date change is audited once per row, with the date as its only change.
+        Assert.Equal(["2026-11-20", "2026-11-20"], await connection.QueryAsync<string>("""
+            SELECT JSON_UNQUOTE(JSON_EXTRACT(detail,'$.changes[0].after')) FROM audit_logs
+            WHERE action='OUTSOURCE_ITEM_UPDATE' AND JSON_LENGTH(detail,'$.changes')=1
+              AND JSON_UNQUOTE(JSON_EXTRACT(detail,'$.changes[0].field'))='outsourceDate'
+            """));
     }
 
     [Fact(Timeout = 180_000)]

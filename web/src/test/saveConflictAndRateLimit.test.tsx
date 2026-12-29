@@ -15,9 +15,9 @@ const conflict = () => new AxiosError('conflict', undefined, undefined, undefine
 
 describe('保存冲突后重试', () => {
   it('换用最新版本号，改过的项保留输入，没改过的项跟随最新值', async () => {
-    const item = { id: 5, workOrderNo: 'S1', vendorId: 1, typeId: 2, status: 'NORMAL', remark: null, updatedAt: 'v1', customValues: {} } as unknown as Item
-    const latest = { ...item, status: 'PAUSED', remark: '别人写的备注', updatedAt: 'v2' }
-    const fields = [{ key: 'status' }, { key: 'remark' }] as unknown as FieldColumn[]
+    const item = { id: 5, workOrderNo: 'S1', outsourceDate: '2026-12-01', vendorId: 1, typeId: 2, status: 'NORMAL', remark: null, updatedAt: 'v1', customValues: {} } as unknown as Item
+    const latest = { ...item, outsourceDate: '2026-12-09', status: 'PAUSED', remark: '别人写的备注', updatedAt: 'v2' }
+    const fields = [{ key: 'outsourceDate' }, { key: 'status' }, { key: 'remark' }] as unknown as FieldColumn[]
     mocks.put.mockRejectedValueOnce(conflict()).mockResolvedValue({ data: {} })
     mocks.list.mockResolvedValue({ data: { list: [latest] } })
     const onConflict = vi.fn()
@@ -25,13 +25,13 @@ describe('保存冲突后重试', () => {
     const user = userEvent.setup()
     render(<EditDialog item={item} vendors={[]} types={[]} fields={fields} onClose={() => {}} onSaved={onSaved} onConflict={onConflict} />)
 
-    await user.type(await screen.findByRole('textbox'), '我写的备注')
+    await user.type(await screen.findByRole('textbox', { name: '备注' }), '我写的备注')
     await user.click(screen.getByRole('button', { name: '保存' }))
     await waitFor(() => expect(onConflict).toHaveBeenCalledOnce())
     await user.click(screen.getByRole('button', { name: '保存' }))
 
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
-    expect(mocks.put.mock.calls[1][1]).toMatchObject({ remark: '我写的备注', status: 'PAUSED', expectedUpdatedAt: 'v2' })
+    expect(mocks.put.mock.calls[1][1]).toMatchObject({ outsourceDate: '2026-12-09', remark: '我写的备注', status: 'PAUSED', expectedUpdatedAt: 'v2' })
   })
 })
 
