@@ -69,7 +69,8 @@ export default function ItemHeaderFilter({ label, control, values, options = [],
     input = <SmartRangePicker kind="any" shortcutsPlacementLeft={false} aria-label={name} placeholder={['开始日期', '结束日期']} getPopupContainer={popupParent}
       value={draft.length === 2 ? [draft[0], draft[1]] : undefined} onChange={next => { const values = next ?? []; setDraft(values); if (values.length === 2) onApply(values) }} />
   } else if (control === 'date') {
-    input = <SmartDatePicker aria-label={name} placeholder="选择日期" value={value || undefined}
+    // pick 会立即筛选并关闭弹层：键入的日期等按 Enter 再生效，否则只改到一半就被应用。
+    input = <SmartDatePicker commitTyped={false} aria-label={name} placeholder="选择日期" value={value || undefined}
       onChange={pick} getPopupContainer={popupParent} />
   } else {
     input = <Input aria-label={name} autoFocus allowClear placeholder={control === 'number' ? '输入数值' : '输入关键字'}

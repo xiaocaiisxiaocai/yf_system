@@ -70,11 +70,22 @@ export function SmartRangePicker({ kind = 'past', ...props }: RangePickerProps &
     onVisibleChange={visible => { if (!visible) setPanels(undefined); props.onVisibleChange?.(visible) }} />
 }
 
-/** Single date picker with quick picks; the footer's 此刻/今天 button stays. */
-export function SmartDatePicker({ kind = 'any', ...props }: DatePickerProps & { kind?: DateMode }) {
+/**
+ * Single date picker (YYYY-MM-DD) with quick picks; the footer's 此刻/今天 button stays.
+ * Arco reports a typed date only on Enter and drops it when the panel closes, so a form saved right after typing kept the
+ * old date. A complete, allowed date is therefore reported as soon as it is typed. Turn `commitTyped` off where onChange
+ * applies and closes at once (header filters): there a half-edited date would apply too early.
+ */
+export function SmartDatePicker({ kind = 'any', commitTyped = true, ...props }: DatePickerProps & { kind?: DateMode; commitTyped?: boolean }) {
+  const { inputProps, onChange, disabledDate = kind === 'past' ? notFuture : undefined } = props
+  const commit = (text: string) => {
+    const date = dayjs(text)
+    if (date.format('YYYY-MM-DD') === text && !disabledDate?.(date)) onChange?.(text, date)
+  }
   return <DatePicker
     allowClear
     shortcuts={singleShortcuts(kind)}
-    disabledDate={kind === 'past' ? notFuture : undefined}
-    {...props} />
+    {...props}
+    disabledDate={disabledDate}
+    inputProps={{ ...inputProps, onChange: event => { inputProps?.onChange?.(event); if (commitTyped) commit(event.target.value) } }} />
 }

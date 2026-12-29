@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import dayjs from 'dayjs'
-import { Checkbox, Form, Input, Message, Modal, Select, type DatePickerProps } from '@arco-design/web-react'
+import { Checkbox, Form, Input, Message, Modal, Select } from '@arco-design/web-react'
 import http, { type QuietRequestConfig } from '../../api/client'
 import { isVersionConflict } from '../../api/versionConflict'
 import { REBASED_MESSAGE, rebaseForm } from '../../utils/rebaseForm'
@@ -22,20 +21,6 @@ function vendorOptions(vendors: Vendor[], types: OutsourceType[], item: Item, ty
 const typeOptions = (types: OutsourceType[]) => types.filter((type) => type.status === 'ACTIVE')
   .map((type) => ({ label: `${type.code}【${type.name}】`, value: type.id }))
 
-/**
- * 日期输入：手动输入的完整有效日期立即生效。
- * Arco 只在点选日历或按 Enter 时提交，输完直接点「保存」会提示已保存，存的却是旧日期。
- */
-function DateInput({ label, onChange, ...props }: Omit<DatePickerProps, 'value' | 'onChange'> & {
-  label: string; value?: string; onChange?: (value: string | undefined) => void
-}) {
-  return <SmartDatePicker style={{ width: '100%' }} {...props} onChange={(next) => onChange?.(next || undefined)}
-    inputProps={{
-      'aria-label': label,
-      onChange: ({ target: { value } }) => { if (dayjs(value).format('YYYY-MM-DD') === value) onChange?.(value) },
-    }} />
-}
-
 /** The input of a custom field, by its type; `undefined` means empty. */
 function CustomInput({ field, value, onChange, placeholder }: {
   field: FieldColumn; value?: string; onChange?: (value: string | undefined) => void; placeholder?: string
@@ -44,7 +29,8 @@ function CustomInput({ field, value, onChange, placeholder }: {
   if (field.dataType === 'BOOLEAN') return <Select aria-label={label} allowClear placeholder={placeholder} value={value} onChange={onChange} options={BOOLEAN_OPTIONS} />
   if (field.dataType === 'SELECT') return <Select aria-label={label} allowClear placeholder={placeholder} value={value} onChange={onChange}
     options={field.options.map((option) => ({ label: option, value: option }))} />
-  if (field.dataType === 'DATE') return <DateInput label={label} placeholder={placeholder} value={value} onChange={onChange} />
+  if (field.dataType === 'DATE') return <SmartDatePicker inputProps={{ 'aria-label': label }} style={{ width: '100%' }} placeholder={placeholder} value={value}
+    onChange={(next) => onChange?.(next || undefined)} />
   return <Input aria-label={label} placeholder={placeholder} value={value} maxLength={field.dataType === 'NUMBER' ? 32 : 500}
     onChange={(next) => onChange?.(next || undefined)} />
 }
@@ -115,7 +101,7 @@ export function EditDialog({ item, vendors, types, fields, onClose, onSaved, onC
     cancelButtonProps={{ disabled: saving }} okText="保存" cancelText="取消" unmountOnExit>
     <Form form={form} layout="vertical" disabled={saving} onSubmit={() => void save()}>
       {can('outsourceDate') && <Form.Item field="outsourceDate" label="外发日期" rules={[{ required: true, message: '请选择外发日期' }]}>
-        <DateInput label="外发日期" allowClear={false} />
+        <SmartDatePicker inputProps={{ 'aria-label': '外发日期' }} style={{ width: '100%' }} allowClear={false} />
       </Form.Item>}
       {can('type') && <Form.Item field="typeId" label="外发类型" rules={[{ required: true, message: '请选择外发类型' }]}
         extra={item && item.typeId == null ? '当前外发类型不在字典中，请重新选择' : undefined}>
@@ -180,7 +166,8 @@ export function BatchDialog({ visible, items, vendors, types, fields, onClose, o
     okText="保存" cancelText="取消" unmountOnExit>
     <Form layout="vertical" disabled={saving} onSubmit={() => void save()}>
       {can('outsourceDate') && <Form.Item label="外发日期">
-        <DateInput label="外发日期" placeholder="不修改" value={outsourceDate} onChange={setOutsourceDate} />
+        <SmartDatePicker inputProps={{ 'aria-label': '外发日期' }} style={{ width: '100%' }} placeholder="不修改" value={outsourceDate}
+          onChange={(next) => setOutsourceDate(next || undefined)} />
       </Form.Item>}
       {can('type') && <Form.Item label="外发类型"><Select aria-label="外发类型" allowClear placeholder="不修改" value={typeId}
         onChange={(value: number | undefined) => {

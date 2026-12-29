@@ -323,6 +323,22 @@ describe('ProjectList migrated behavior', () => {
     expect(mocks.put.mock.calls[1][1]).toEqual(expect.objectContaining({ name: '我的名称', expectedUpdatedAt: t2 }))
   })
 
+  it('需求完成时间键入后不按 Enter 直接保存，存的是新日期', async () => {
+    const user = userEvent.setup()
+    render(<MemoryRouter><ProjectFormModal visible onCancel={vi.fn()} onSaved={vi.fn()}
+      project={editableGroup('2026-10-01T00:00:00.000000Z') as never} /></MemoryRouter>)
+    const dialog = await screen.findByRole('dialog')
+    const save = within(dialog).getByRole('button', { name: '保存' })
+    await waitFor(() => expect(save).toBeEnabled())
+    const date = within(dialog).getByPlaceholderText('选择需求完成时间')
+    expect(date).toHaveValue('2026-09-30')
+    await user.tripleClick(date)
+    await user.keyboard('2026-11-15')
+    await user.click(save)
+    await waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1))
+    expect(mocks.put.mock.calls[0][1]).toEqual(expect.objectContaining({ expectedCompletionDate: '2026-11-15' }))
+  })
+
   it('a parent refresh while the dialog is open keeps the typed draft', async () => {
     mocks.get.mockImplementation((url: string, config?: GetConfig) => successfulGet(url, config))
     const first = editableGroup('2026-10-01T00:00:00.000000Z')
