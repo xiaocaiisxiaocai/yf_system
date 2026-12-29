@@ -97,8 +97,11 @@ describe('系统参数与 SMTP 生产界面', () => {
 
     expect(await screen.findByRole('tab', { name: tab })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getAllByRole('tab')).toHaveLength(1)
-    const system = mocks.get.mock.calls.map(([url]) => url as string).filter((url) => url.startsWith('/admin/system/'))
-    expect(system.sort()).toEqual([...requests].sort())
+    // The mail log is requested by an effect that runs after the render that shows the tab, so it may not be sent yet.
+    await waitFor(() => {
+      const system = mocks.get.mock.calls.map(([url]) => url as string).filter((url) => url.startsWith('/admin/system/'))
+      expect(system.sort()).toEqual([...requests].sort())
+    })
   })
 
   it('edits internal networks and external hosts as one item per line', async () => {
