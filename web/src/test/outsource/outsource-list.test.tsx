@@ -547,7 +547,7 @@ describe('外发工令页面', () => {
     const dialog = await screen.findByRole('dialog')
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/1', {
-      vendorId: 1, typeId: 5, status: 'PAUSED', remark: '', expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
+      outsourceDate: '2026-11-04', vendorId: 1, typeId: 5, status: 'PAUSED', remark: '', expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
     }, { quietVersionConflict: true }))
   })
 
@@ -600,7 +600,7 @@ describe('外发工令页面', () => {
     fireEvent.click(await readyForPointer(await screen.findByRole('option', { name: '元控' })))
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/1', {
-      vendorId: 2, typeId: 6, status: 'PAUSED', remark: '', expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
+      outsourceDate: '2026-11-04', vendorId: 2, typeId: 6, status: 'PAUSED', remark: '', expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
     }, { quietVersionConflict: true }))
   })
 
@@ -621,6 +621,68 @@ describe('外发工令页面', () => {
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
     expect(put).not.toHaveBeenCalled()
     expect(await within(dialog).findByText('请选择外发类型')).toBeInTheDocument()
+  })
+
+  it('单笔编辑可改外发日期，手动输入后直接保存也生效；最新交期不在编辑框里', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:fill', 'outsource:sync'])
+    mockApi()
+    const put = vi.spyOn(http, 'put').mockResolvedValue({ data: items[0] } as never)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    await user.click(await screen.findByRole('button', { name: '编辑工令 21089901' }))
+    const dialog = await screen.findByRole('dialog')
+    const date = within(dialog).getByRole('textbox', { name: '外发日期' })
+    expect(date).toHaveValue('2026-11-04')
+    expect(within(dialog).queryByText('最新交期')).not.toBeInTheDocument()
+    // Typed, not picked and not confirmed with Enter: the picker alone would drop it and save the old date.
+    fireEvent.change(date, { target: { value: '2026-11-20' } })
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/1', {
+      outsourceDate: '2026-11-20', vendorId: 1, typeId: 5, status: 'PAUSED', remark: '', expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
+    }, { quietVersionConflict: true }))
+  })
+
+  it('批量修改可只改外发日期，没有选日期时不能保存', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:fill', 'outsource:sync'])
+    mockApi()
+    const put = vi.spyOn(http, 'put').mockResolvedValue({ data: { items } } as never)
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    for (const no of ['21089901', '21089961']) await user.click(within((await screen.findByText(no)).closest('tr')!).getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: '批量修改 (2)' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).queryByText('最新交期')).not.toBeInTheDocument()
+    const date = within(dialog).getByRole('textbox', { name: '外发日期' })
+    // 2026-02-30 is no date: nothing to save yet.
+    fireEvent.change(date, { target: { value: '2026-02-30' } })
+    expect(within(dialog).getByRole('button', { name: '保存' })).toBeDisabled()
+    fireEvent.change(date, { target: { value: '2026-11-20' } })
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/batch', {
+      items: [1, 2].map((id) => ({ id, expectedUpdatedAt: '2026-11-10T01:02:03.456Z' })), outsourceDate: '2026-11-20',
+    }))
+  })
+
+  it('栏位设定不让当前账号填写外发日期时，编辑框与批量修改都不显示，保存也不提交日期', async () => {
+    const user = userEvent.setup()
+    setSession(['outsource:fill', 'outsource:sync'])
+    mockApi({ fields: fieldLayout.fields.map((field) => field.key === 'outsourceDate' ? { ...field, canEdit: false } : field) })
+    const put = vi.spyOn(http, 'put').mockRejectedValue(new Error('stop'))
+    render(<MemoryRouter><OutsourceListPage /></MemoryRouter>)
+
+    await user.click(within((await screen.findByText('21089901')).closest('tr')!).getByRole('checkbox'))
+    await user.click(screen.getByRole('button', { name: '批量修改 (1)' }))
+    const batch = await screen.findByRole('dialog', { name: /批量修改/ })
+    expect(within(batch).queryByRole('textbox', { name: '外发日期' })).not.toBeInTheDocument()
+    await user.click(within(batch).getByRole('button', { name: '取消' }))
+    await user.click(screen.getByRole('button', { name: '编辑工令 21089901' }))
+    const dialog = await screen.findByRole('dialog', { name: /编辑工令/ })
+    expect(within(dialog).queryByRole('textbox', { name: '外发日期' })).not.toBeInTheDocument()
+    await user.click(within(dialog).getByRole('button', { name: '保存' }))
+    await waitFor(() => expect(put).toHaveBeenCalledOnce())
+    expect((put.mock.calls[0][1] as { outsourceDate?: string }).outsourceDate).toBeUndefined()
   })
 
   it('批量修改可选外发类型，选了才提交', async () => {
@@ -1145,7 +1207,7 @@ describe('外发工令页面', () => {
     await user.click(within(dialog).getByRole('button', { name: '保存' }))
     // 备注 is sent back unchanged; the custom value goes in `values`.
     await waitFor(() => expect(put).toHaveBeenCalledWith('/outsource/items/1', {
-      vendorId: 1, typeId: 5, status: 'PAUSED', remark: '内部备注',
+      outsourceDate: '2026-11-04', vendorId: 1, typeId: 5, status: 'PAUSED', remark: '内部备注',
       values: { hasRobotV: 'false' }, expectedUpdatedAt: '2026-11-10T01:02:03.456Z',
     }, { quietVersionConflict: true }))
   })

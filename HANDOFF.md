@@ -1,5 +1,11 @@
 # 项目踩坑记录
 
+## 日期框手动输入后直接点保存，存的还是旧日期（2026-12-29）
+
+- 现象：在日期框里输入新日期，不按 Enter、不点日历，直接点弹窗的「保存」，提示「已保存」，数据却没变。
+- 根因：Arco `DatePicker` 只在点选日历或按 Enter 时触发 `onChange`；点到别处会关闭面板，并丢弃未确认的输入。
+- 规避：表单里的日期用 `ItemDialogs.tsx` 的 `DateInput` 写法，经 `inputProps.onChange` 在输入成完整有效日期时立即提交。其他直接用 `SmartDatePicker` 的表单（如 `ProjectFormModal.tsx` 的需求完成时间）用的是同一控件，按代码看也会丢，尚未实测。
+
 ## 下拉框打开后一直点不动：React 18 在 transition 渲染中丢失类组件的更新（2026-12-25）
 
 - 现象：Arco `Select` 等弹层已显示，但外层停在 `pointer-events: none` 和 `slideDynamicOrigin-appear-active`，点击落到后面的页面上，一直不恢复（CI `business-controls` 的「对象类型」等满 30 秒失败）。偶发，机器慢时更容易出现，但不降速也能复现。
