@@ -310,8 +310,10 @@ export default function TransferDetailPage() {
       const filesSettling = current.files.some((file) => ['PENDING', 'VALIDATING'].includes(file.validationStatus) || file.payloadStatus === 'PROMOTING')
       if (current.summary.lifecycleStatus === 'DRAFT') return filesSettling ? 5000 : false
       if (current.summary.lifecycleStatus !== 'SEALED') return false
-      const approvalSettling = current.summary.direction === 'INTERNAL_TO_OEM'
-        && ['WAITING_FILES', 'PENDING', 'APPROVED', 'SKIPPED'].includes(current.summary.approvalStatus ?? '')
+      // A vendor transfer has no approval, so SEALED always moves on by itself. The server reads the transfer before
+      // its files: a release in between returns SEALED with files that are already available, which is not the end.
+      if (current.summary.direction === 'OEM_TO_INTERNAL') return 5000
+      const approvalSettling = ['WAITING_FILES', 'PENDING', 'APPROVED', 'SKIPPED'].includes(current.summary.approvalStatus ?? '')
       return filesSettling || approvalSettling ? 5000 : false
     },
   })
