@@ -123,6 +123,41 @@ describe('ODM/OEMA 终止传递', () => {
   })
 })
 
+describe('ODM/OEMA 厂商发来的传递单自动刷新', () => {
+  // 详情接口先读传递单、后读文件，不是同一快照：发布刚好在两次读取之间提交时，返回的是“处理中 + 文件可用”。
+  it.each([
+    ['文件已可用', 'VALID', 'AVAILABLE', 'RELEASED', '已发送'],
+    ['文件未通过校验', 'INVALID', 'QUARANTINED', 'BLOCKED', '文件阻断'],
+  ])('%s但传递单仍显示处理中时继续刷新，直到显示最终状态', async (_case, validationStatus, payloadStatus, finalStatus, finalLabel) => {
+    const file = {
+      id: 3, originalName: '回传.pdf', ext: 'pdf', sizeBytes: 10, sha256: 'a'.repeat(64), validationStatus, payloadStatus,
+      validationAttempts: 0, validationMessage: null, createdAt: '2026-10-05T00:00:00Z', firstRecipientDownloadAt: null,
+      purgeDueAt: null, purgedAt: null, downloadable: false, previewable: false,
+    } as TransferFile
+    const inbound = (lifecycleStatus: string) => ({
+      ...detail(),
+      summary: { ...detail().summary, direction: 'OEM_TO_INTERNAL', lifecycleStatus, approvalStatus: 'NOT_REQUIRED', approvalBlockedReason: null },
+      files: [file],
+      approval: null,
+    }) as TransferDetail
+    const transfer = vi.fn().mockResolvedValueOnce(inbound('SEALED')).mockResolvedValue(inbound(finalStatus))
+    // Only the polling interval is faked: Testing Library keeps waiting in real time.
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      renderDetail({ transfer })
+      expect(await screen.findByText('处理中', {}, { timeout: 10_000 })).toBeInTheDocument()
+      expect(transfer).toHaveBeenCalledTimes(1)
+      act(() => { vi.advanceTimersByTime(5000) })
+      expect(transfer).toHaveBeenCalledTimes(2)
+      expect(await screen.findByText(finalLabel, {}, { timeout: 5000 })).toBeInTheDocument()
+      act(() => { vi.advanceTimersByTime(20_000) })
+      expect(transfer).toHaveBeenCalledTimes(2)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('ODM/OEMA 撤回传递', () => {
   const withdrawable = () => ({
     ...detail(),

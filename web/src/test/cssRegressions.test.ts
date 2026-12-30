@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { readdirSync, readFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const css = readFileSync(join(__dirname, '..', 'index.css'), 'utf8')
@@ -143,5 +143,22 @@ describe('shared CSS regression guards (index.css)', () => {
     expect(imagePreviewCss).toMatch(/\.image-preview-stage img\s*\{[^}]*cursor:\s*default;/)
     expect(imagePreviewCss).toMatch(/\.image-preview-stage\.is-pannable img\s*\{\s*cursor:\s*grab;\s*\}/)
     expect(imagePreviewCss).toMatch(/\.image-preview-stage\.is-pannable img:active\s*\{\s*cursor:\s*grabbing;\s*\}/)
+  })
+})
+
+describe('every stylesheet is loaded', () => {
+  // 删掉组件时容易把唯一的 import 一起带走：类名只是字符串，类型检查和组件测试都不会报错，页面却没有样式。
+  it('has at least one import in the app source for each css file under src', () => {
+    const root = join(__dirname, '..')
+    const files = readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => join(entry.parentPath, entry.name))
+      .filter((file) => !file.startsWith(__dirname))
+    const imported = new Set(files.filter((file) => /\.(?:tsx?|css)$/.test(file)).flatMap((file) =>
+      [...readFileSync(file, 'utf8').matchAll(/^\s*@?import\s+['"](\.[^'"]+\.css)['"]/gm)]
+        .map((match) => resolve(dirname(file), match[1]))))
+    const stylesheets = files.filter((file) => file.endsWith('.css'))
+    expect(stylesheets.length).toBeGreaterThan(0)
+    expect(stylesheets.filter((file) => !imported.has(file))).toEqual([])
   })
 })

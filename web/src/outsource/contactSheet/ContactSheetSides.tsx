@@ -17,6 +17,7 @@ import {
   deletionSummary, MAX_COLUMN_NAME_LENGTH, MAX_COLUMNS_PER_SIDE, MAX_DEPARTMENTS, MAX_ROWS_PER_SHEET, MAX_SAVE_OPERATIONS,
   PROJECT_CLEAR_HINT, PROJECT_RULE, replayOps, saveRequestOf, STANDARD_COLUMNS, validProject, type SheetOp, type SideName,
 } from './sheetDraft'
+import './ContactSheet.css'
 
 /** 本页内最近一次复制的单元格（跨部门、跨厂商可用），系统剪贴板读不到时作为后备。 */
 let sheetClipboard = ''

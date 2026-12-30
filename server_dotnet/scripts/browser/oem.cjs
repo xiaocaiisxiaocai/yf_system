@@ -628,14 +628,15 @@ async function openReleasedFile(page, url, fileName) {
       try {
         await page.locator('.oem-transfer-detail').getByText('已发送', { exact: true }).waitFor({ timeout: 90000 });
       } catch (error) {
-        // A stall here has been seen on a developer machine without a server error: record what the server holds.
-        const state = await api(admin.context, 'GET', '/oem/transfers/' + sent.summary.id, undefined, adminToken)
+        // Record what the server holds: RELEASED here means the page stopped refreshing, not that a job stalled.
+        // The admin page is closed long before this step, so the request goes through the vendor page's context.
+        const state = await api(portal.context, 'GET', '/oem/transfers/' + sent.summary.id, undefined, adminToken)
           .then(response => response.json())
           .then(detail => JSON.stringify({
             lifecycle: detail.summary?.lifecycleStatus, approval: detail.summary?.approvalStatus,
             files: (detail.files ?? []).map(file => ({ validation: file.validationStatus, payload: file.payloadStatus, attempts: file.validationAttempts, message: file.validationMessage })),
           }))
-          .catch(() => 'unavailable');
+          .catch(reason => 'unavailable (' + String(reason?.message ?? reason).split('\n')[0] + ')');
         throw new Error(error.message.split('\n')[0] + ' | server state: ' + state);
       }
       return sent.summary.id;
